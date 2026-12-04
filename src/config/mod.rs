@@ -17,6 +17,7 @@ mod ids;
 mod ingress;
 mod limits;
 mod oauth;
+mod oauth_server;
 mod parse;
 mod preview;
 mod random;
@@ -43,6 +44,10 @@ pub use ids::{
 pub use ingress::IngressConfig;
 pub use limits::{BodyLimits, StorageLimits};
 pub use oauth::OAuthConfig;
+pub use oauth_server::{
+    DEFAULT_OAUTH_AS_ACCESS_TOKEN_TTL_SECONDS, DEFAULT_OAUTH_AS_GRANT_TTL_SECONDS,
+    DEFAULT_OAUTH_AS_REFRESH_TOKEN_TTL_SECONDS, OAuthServerConfig,
+};
 pub use preview::PreviewConfig;
 pub use random::{OsRandom, RandomSource};
 pub use seed_keys::{SeedKey, SeedKeys};
@@ -107,6 +112,8 @@ pub struct AppConfig {
     pub access_sync: Option<crate::integrations::access_sync::AccessSyncConfig>,
     /// Optional OAuth service-credential resource-server configuration.
     pub oauth: OAuthConfig,
+    /// Optional built-in OAuth authorization server (ADR-0027).
+    pub oauth_server: OAuthServerConfig,
     /// `WEBHOOK_ENC_KEY`, validated as canonical 32-byte base64.
     pub webhook_enc_key: Option<Secret>,
     /// `DISCORD_BOT_TOKEN`, used only for Discord's authenticated thread-management REST calls.
@@ -155,6 +162,7 @@ impl AppConfig {
                 ..AccessConfig::default()
             },
             oauth: OAuthConfig::default(),
+            oauth_server: OAuthServerConfig::default(),
             access_sync: None,
             webhook_enc_key: None,
             discord_bot_token: None,
@@ -218,6 +226,20 @@ impl AppConfig {
 
         let public_base_url = raw_string(env, "PUBLIC_BASE_URL", DEFAULT_PUBLIC_BASE_URL);
         validate_public_base_url(&public_base_url)?;
+        let oauth_server = OAuthServerConfig::from_source(env)?;
+        let mut oauth = OAuthConfig::from_source(
+            env,
+            oauth_server.enabled().then_some(public_base_url.as_str()),
+        )?;
+        oauth.built_in_admin_grants = oauth.built_in && oauth_server.admin_grants;
+        if oauth_server.enabled()
+            && oauth_server.access_token_ttl_seconds > oauth.max_token_lifetime_seconds
+        {
+            return Err(AppError::Validation(
+                "MCP_OAUTH_AS_ACCESS_TOKEN_TTL_S must not exceed MCP_OAUTH_MAX_TOKEN_LIFETIME_S"
+                    .to_owned(),
+            ));
+        }
 
         Ok(Self {
             action_grants: crate::integrations::actions::load_grants(
@@ -235,7 +257,8 @@ impl AppConfig {
             preview: PreviewConfig::from_source(env)?,
             access: AccessConfig::from_source(env)?,
             access_sync: parse_access_sync(env)?,
-            oauth: OAuthConfig::from_source(env)?,
+            oauth,
+            oauth_server,
             webhook_enc_key: parse_webhook_enc_key(present(env, "WEBHOOK_ENC_KEY").as_deref())?,
             discord_bot_token: parse_discord_bot_token(
                 present(env, "DISCORD_BOT_TOKEN").as_deref(),
@@ -304,6 +327,14 @@ bind ({host}). Set LISTEN_HOST=127.0.0.1 for local dev, configure CF_ACCESS_* fo
 production, or set HEADER_TRUST_ALLOW_INSECURE=1 only when a proxy controls host exposure."
                 )));
             }
+        }
+        if self.oauth_server.enabled()
+            && self.access.identity_mode() == AccessIdentityMode::Disabled
+        {
+            return Err(AppError::Validation(
+                "MCP_OAUTH_AS_SIGNING_KEY requires a viewer identity mode (CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD, or loopback TRUST_ACCESS_HEADERS=1) so /oauth/authorize can identify the person; refusing to start"
+                    .to_owned(),
+            ));
         }
         if !self.oauth.api_keys_enabled && !self.oauth.enabled() {
             return Err(AppError::Validation(

@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer"><link rel="icon" href="{{ favicon }}"><title>Connected apps &middot; {{ app_name }}</title>
+<script>{{ theme_boot }}</script><style>{{ css }}{{ oauth_css }}</style></head>
+<body><main class="si oauth oauth-wide" data-ui="oauth-grants">
+  <div class="brand"><span class="mark" aria-hidden="true">{{ app_brand }}</span><span><strong>{{ app_name }}</strong><small>{{ site_host }}</small></span></div>
+  <div class="code">Settings</div>
+  <h1>Connected apps</h1>
+  <p>Apps you allowed to use your artifacts as <strong>{{ email }}</strong>. Revoking an app stops its access on its next request.</p>
+  {% if revoked %}<p class="oauth-flash" role="status">The app was disconnected.</p>{% endif %}
+  {% if grants.is_empty() %}<p class="oauth-empty">No apps are connected.</p>{% else %}
+  <ul class="oauth-grants">{% for grant in grants %}<li class="oauth-grant" data-grant-id="{{ grant.grant_id }}">
+    <div class="oauth-grant-head"><strong>{{ grant.client_name }}</strong><code>{{ grant.org }}</code></div>
+    <dl class="oauth-grant-meta"><dt>Returns to</dt><dd>{% for origin in grant.origins %}<code>{{ origin }}</code> {% endfor %}</dd><dt>Access</dt><dd>{% for scope in grant.scopes %}<code>{{ scope }}</code> {% endfor %}</dd><dt>Connected</dt><dd>{{ grant.created }}</dd><dt>Last refreshed</dt><dd>{{ grant.last_used }}</dd><dt>Expires</dt><dd>{{ grant.expires }}</dd></dl>
+    <form method="post" action="/settings/oauth/grants/{{ grant.grant_id }}/revoke"><input type="hidden" name="token" value="{{ grant.revoke_token }}"><button class="oauth-deny" type="submit" aria-label="Revoke {{ grant.client_name }}">Revoke</button></form>
+  </li>{% endfor %}</ul>{% endif %}
+  <p class="hint"><a href="/">Back to artifacts</a></p>
+</main></body></html>

@@ -652,6 +652,7 @@ fn deps_with_config(harness: Arc<RouteHarness>, config: AppConfig) -> AppDeps {
         delivery_wake: artifact_mcp::integrations::delivery_runtime::DeliveryWakeSignal::default(),
         audit_access: None,
         push: None,
+        oauth_server: None,
         config: Arc::new(config),
     }
 }

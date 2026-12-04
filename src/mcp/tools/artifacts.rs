@@ -82,6 +82,17 @@ pub(crate) async fn list_artifacts(
 ) -> Result<Value, McpError> {
     let rows = match AccessPolicy::publisher_list_scope(auth) {
         ListScope::Org => deps.artifacts.list_org_artifacts(&auth.org, true).await?,
+        // ADR-0027: an OAuth token for the `admin` organization acts for an administrator, who
+        // sees every organization in the gallery. Admin API keys keep listing their own rows.
+        // External-issuer admin tokens keep the API-key behaviour; only a built-in
+        // all-organizations grant, re-checked on every request, lists every organization.
+        ListScope::All if auth.is_oauth() && deps.config.oauth.built_in_admin_grants => deps
+            .artifacts
+            .list_all_grouped_by_org(true)
+            .await?
+            .into_iter()
+            .flat_map(|group| group.items)
+            .collect(),
         ListScope::All | ListScope::Own => deps.artifacts.list_for_publisher(auth).await?,
     };
     let count = u64::try_from(rows.len()).unwrap_or(u64::MAX);

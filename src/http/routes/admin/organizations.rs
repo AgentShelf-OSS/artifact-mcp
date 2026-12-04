@@ -210,6 +210,12 @@ pub(super) async fn remove_email_member(
         Ok(removed) => removed,
         Err(error) => return error.into_response(),
     };
+    // ADR-0027: removing a member also ends that person's OAuth grants for the organization.
+    if let Some(server) = deps.oauth_server.as_ref()
+        && let Err(error) = server.revoke_for_removed_member(&email.0, &name).await
+    {
+        return error.into_response();
+    }
     let mut response = serde_json::json!({ "org": name, "email": email, "removed": removed });
     let sync = deps.admin.access_sync_status();
     if sync.state != "disabled" {

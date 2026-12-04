@@ -626,6 +626,17 @@ impl AccessViewerIdentity {
     }
 }
 
+/// ADR-0027: the built-in authorization server re-resolves a grant's person on every request,
+/// with exactly the rules a viewer request uses.
+impl crate::ports::oauth::OAuthOrgResolver for AccessViewerIdentity {
+    fn org_for_email<'a>(
+        &'a self,
+        email: &'a str,
+    ) -> BoxFuture<'a, Result<(OrgId, bool), AppError>> {
+        Box::pin(Self::org_for_email(self, email))
+    }
+}
+
 impl ViewerIdentity for AccessViewerIdentity {
     fn resolve<'a>(&'a self, headers: &'a HeaderMap) -> BoxFuture<'a, Result<Viewer, AppError>> {
         Box::pin(async move {

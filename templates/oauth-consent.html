@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer"><link rel="icon" href="{{ favicon }}"><title>Connect {{ client_name }} &middot; {{ app_name }}</title>
+<script>{{ theme_boot }}</script><style>{{ css }}{{ oauth_css }}</style></head>
+<body><main class="si oauth" data-ui="oauth-consent">
+  <div class="brand"><span class="mark" aria-hidden="true">{{ app_brand }}</span><span><strong>{{ app_name }}</strong><small>{{ site_host }}</small></span></div>
+  <div class="code">Connection request</div>
+  <h1>Allow {{ client_name }} to use your artifacts?</h1>
+  <p>You are signed in as <strong>{{ email }}</strong>. This app registered itself, so its name is not verified. After you answer, you return to <code class="oauth-origin">{{ redirect_origin }}</code>.</p>
+  <form class="oauth-form" method="post" action="/oauth/authorize">
+    <input type="hidden" name="ticket" value="{{ ticket }}">
+    <section class="oauth-section" aria-labelledby="oauth-org-heading">
+      <h2 id="oauth-org-heading">Organization</h2>
+      {% if choose_org %}<label class="oauth-label" for="oauth-org">Give access to one organization</label><select id="oauth-org" name="org" required><option value="" disabled selected>Select an organization&hellip;</option>{% for org in orgs %}<option value="{{ org }}">{{ org }}</option>{% endfor %}{% if !all_scopes.is_empty() %}<option value="{{ all_value }}">All organizations (limited to {{ all_scopes }})</option>{% endif %}</select>
+      <p class="oauth-note">As an administrator, you choose one organization, and the app cannot see the others.{% if !all_scopes.is_empty() %} Choosing <strong>All organizations</strong> lets the app use every organization with only <code>{{ all_scopes }}</code>, for as long as you remain an administrator.{% if all_writes %} <strong>These permissions then cover every artifact in every organization, including artifacts other people published: the app can change{% if all_scopes.contains("artifacts:delete") %} and delete{% endif %} any of them.</strong>{% endif %}{% endif %}</p>{% else %}<p class="oauth-fixed"><code>{{ fixed_org }}</code></p>{% endif %}
+    </section>
+    <section class="oauth-section" aria-labelledby="oauth-scope-heading">
+      <h2 id="oauth-scope-heading">The app will be able to</h2>
+      <ul class="oauth-scopes">{% for scope in scopes %}<li><span>{{ scope.description }}</span><code>{{ scope.name }}</code></li>{% endfor %}</ul>
+    </section>
+    <div class="oauth-actions"><button class="go" type="submit" name="decision" value="approve">Allow access</button><button class="oauth-deny" type="submit" name="decision" value="deny">Deny</button></div>
+  </form>
+  <p class="hint">Access lasts until you revoke it, or for at most {{ grant_days }} days. Review and revoke connected apps on <a href="/settings/oauth">Connected apps</a>.</p>
+</main></body></html>

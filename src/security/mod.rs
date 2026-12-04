@@ -8,3 +8,4 @@ pub mod crypto;
 pub mod identity;
 pub mod jwks;
 pub mod oauth;
+pub mod oauth_server;

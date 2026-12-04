@@ -83,6 +83,20 @@ pub enum OAuthTokenRejection {
     NotYetValid,
     Expired,
     LifetimeTooLong,
+    /// A built-in token whose grant is revoked, expired or no longer authorized.
+    GrantNotLive,
+}
+
+/// Request-time grant check for tokens from the built-in authorization server (ADR-0027).
+pub trait OAuthGrantCheck: Send + Sync + fmt::Debug {
+    /// Whether grant `grant_id` is live and still issued to this subject, client and org.
+    fn grant_is_live<'a>(
+        &'a self,
+        grant_id: &'a str,
+        subject: &'a str,
+        client_id: &'a str,
+        org: &'a str,
+    ) -> BoxFuture<'a, Result<bool, AppError>>;
 }
 
 #[derive(Clone, Debug)]
@@ -90,6 +104,13 @@ pub struct OAuthAuthenticator {
     config: OAuthConfig,
     jwks: Arc<dyn JwksProvider>,
     clock: Arc<dyn Clock>,
+    grants: Option<Arc<dyn OAuthGrantCheck>>,
+}
+
+/// Claims of a built-in token that the grant check needs.
+struct BuiltInBinding {
+    grant_id: String,
+    client_id: String,
 }
 
 impl OAuthAuthenticator {
@@ -108,7 +129,15 @@ impl OAuthAuthenticator {
             config,
             jwks,
             clock,
+            grants: None,
         }
+    }
+
+    /// Check every built-in token's grant on each request (ADR-0027).
+    #[must_use]
+    pub fn with_grant_check(mut self, grants: Arc<dyn OAuthGrantCheck>) -> Self {
+        self.grants = Some(grants);
+        self
     }
 
     /// Verify one signed access token and map its trusted claims into the existing publisher
@@ -128,6 +157,12 @@ impl OAuthAuthenticator {
         };
         let header = decode_json_object(protected).ok_or(OAuthTokenRejection::Malformed)?;
         if header.contains_key("crit") || header.get("b64") == Some(&Value::Bool(false)) {
+            return Err(OAuthTokenRejection::UnsupportedHeader);
+        }
+        if self.config.built_in
+            && header.get("typ").and_then(Value::as_str)
+                != Some(crate::security::oauth_server::ACCESS_TOKEN_TYPE)
+        {
             return Err(OAuthTokenRejection::UnsupportedHeader);
         }
         let algorithm = required_string_claim(&header, "alg")?;
@@ -152,15 +187,45 @@ impl OAuthAuthenticator {
             return Err(OAuthTokenRejection::BadSignature);
         }
 
-        self.verify_claims(payload)
+        let (identity, binding) = self.verify_claims(payload)?;
+        if let Some(binding) = binding {
+            let Some(grants) = &self.grants else {
+                return Err(OAuthTokenRejection::GrantNotLive);
+            };
+            let live = grants
+                .grant_is_live(
+                    &binding.grant_id,
+                    &identity.client_id.0,
+                    &binding.client_id,
+                    &identity.org.0,
+                )
+                .await
+                .map_err(|error| {
+                    tracing::error!(%error, "OAuth grant check failed");
+                    OAuthTokenRejection::GrantNotLive
+                })?;
+            if !live {
+                return Err(OAuthTokenRejection::GrantNotLive);
+            }
+        }
+        Ok(identity)
     }
 
-    fn verify_claims(&self, payload: &str) -> Result<PublisherIdentity, OAuthTokenRejection> {
+    fn verify_claims(
+        &self,
+        payload: &str,
+    ) -> Result<(PublisherIdentity, Option<BuiltInBinding>), OAuthTokenRejection> {
         let claims = decode_json_object(payload).ok_or(OAuthTokenRejection::Malformed)?;
         if required_string_claim(&claims, "iss")? != self.config.issuer {
             return Err(OAuthTokenRejection::WrongIssuer);
         }
-        if !audience_matches(claims.get("aud"), &self.config.audience) {
+        // Built-in tokens carry exactly one audience string (ADR-0027).
+        let audience_ok = if self.config.built_in {
+            claims.get("aud").and_then(Value::as_str) == Some(self.config.audience.as_str())
+        } else {
+            audience_matches(claims.get("aud"), &self.config.audience)
+        };
+        if !audience_ok {
             return Err(if claims.contains_key("aud") {
                 OAuthTokenRejection::WrongAudience
             } else {
@@ -191,12 +256,26 @@ impl OAuthAuthenticator {
 
         let subject = claims.get("sub").and_then(Value::as_str);
         let client_id = claims.get("client_id").and_then(Value::as_str);
-        if let (Some(subject), Some(client_id)) = (subject, client_id)
-            && subject != client_id
-        {
-            return Err(OAuthTokenRejection::InvalidClaim("client_id"));
-        }
-        let client_id = client_id
+        // Built-in tokens are delegated (RFC 9068): `sub` is the person, `client_id` the OAuth
+        // client, and `gid` the grant the request-time check looks up. The publisher identity is
+        // the person, so artifacts stay theirs across client registrations.
+        let binding = if self.config.built_in {
+            let grant_id = required_string_claim(&claims, "gid")?;
+            let oauth_client = required_string_claim(&claims, "client_id")?;
+            required_string_claim(&claims, "sub")?;
+            Some(BuiltInBinding {
+                grant_id: grant_id.to_owned(),
+                client_id: oauth_client.to_owned(),
+            })
+        } else {
+            if let (Some(subject), Some(client_id)) = (subject, client_id)
+                && subject != client_id
+            {
+                return Err(OAuthTokenRejection::InvalidClaim("client_id"));
+            }
+            None
+        };
+        let client_id = (if binding.is_some() { None } else { client_id })
             .or(subject)
             .map(str::trim)
             .filter(|value| !value.is_empty())
@@ -204,7 +283,13 @@ impl OAuthAuthenticator {
         let org = required_string_claim(&claims, "org")?
             .trim()
             .to_ascii_lowercase();
-        if org.is_empty() {
+        // A built-in token carries the cross-tenant admin organization only when all-organizations
+        // grants are enabled; the grant check then re-verifies them (ADR-0027).
+        if org.is_empty()
+            || (self.config.built_in
+                && !self.config.built_in_admin_grants
+                && org == crate::security::auth::ADMIN_ORG)
+        {
             return Err(OAuthTokenRejection::InvalidClaim("org"));
         }
         let role = claims
@@ -225,13 +310,16 @@ impl OAuthAuthenticator {
             .take(120)
             .collect();
 
-        Ok(PublisherIdentity {
-            client_id: ClientId::from(client_id),
-            org: OrgId::from(org),
-            label,
-            role,
-            scopes: Some(scope_set(&claims)?),
-        })
+        Ok((
+            PublisherIdentity {
+                client_id: ClientId::from(client_id),
+                org: OrgId::from(org),
+                label,
+                role,
+                scopes: Some(scope_set(&claims)?),
+            },
+            binding,
+        ))
     }
 }
 
@@ -296,8 +384,8 @@ pub fn required_scope(method: &str, name: Option<&str>) -> Option<&'static str> 
         "tools/call" => match name {
             Some(
                 "list_artifacts" | "read_artifact" | "list_categories" | "list_revisions"
-                | "list_collections" | "get_collection" | "list_shares" | "artifact_stats"
-                | "list_data_sources" | "get_data_bindings",
+                | "list_collections" | "get_collection" | "artifact_stats" | "list_data_sources"
+                | "get_data_bindings",
             ) => Some(SCOPE_READ),
             Some(
                 "set_data_bindings"
@@ -326,7 +414,11 @@ pub fn required_scope(method: &str, name: Option<&str>) -> Option<&'static str> 
             Some("list_feedback" | "resolve_feedback" | "reopen_feedback" | "submit_feedback") => {
                 Some(SCOPE_REVIEW)
             }
-            Some("set_visibility" | "create_share" | "revoke_share") => Some(SCOPE_VISIBILITY),
+            // Listing returns raw share tokens, which are reusable read credentials, so it needs
+            // the share-management scope rather than read access (ADR-0027).
+            Some("set_visibility" | "create_share" | "revoke_share" | "list_shares") => {
+                Some(SCOPE_VISIBILITY)
+            }
             Some("delete_artifact") => Some(SCOPE_DELETE),
             _ => None,
         },

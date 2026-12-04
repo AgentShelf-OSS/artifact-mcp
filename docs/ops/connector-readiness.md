@@ -20,9 +20,16 @@ the checklist itself is not evidence.
   Prometheus rule validation, `/health`, `/metrics`, backup verification, rollback capture, and
   live legacy/modern MCP smoke results are recorded in the deployment log and GitHub issue
   closure comments.
-- Enterprise OAuth remains intentionally disabled in production pending the IdP/topology decision
-  tracked by PBI-074; the optional OAuth implementation and its fail-closed behavior are tested,
-  but this release does not claim a configured enterprise connector.
+- At that release, enterprise OAuth remained disabled in production pending the IdP/topology
+  decision tracked by PBI-074. The optional OAuth implementation and its fail-closed behavior were
+  tested, but the release did not claim a configured enterprise connector.
+
+## PBI-074 decision (2026-12-04)
+
+[ADR-0027](../adr/0027-built-in-oauth-authorization-server.md) resolves PBI-074 with a built-in
+authorization server. People approve connections behind Cloudflare Access; machine endpoints
+bypass Access; the existing resource-server verifier checks the issued tokens and their grant on
+every request. The external-issuer mode remains available but is not used together with it.
 
 ## Protocol and discovery
 
@@ -45,8 +52,25 @@ the checklist itself is not evidence.
       tested.
 - [ ] Admin-or-owner rules pass for visibility, sharing, and deletion; cross-org access remains
       concealed.
-- [ ] Enterprise-managed authorization remains disabled until PBI-074's IdP/topology ADR is
-      approved.
+- [ ] For the built-in authorization server (ADR-0027): `MCP_OAUTH_AS_SIGNING_KEY` is stored as a
+      deployment secret, `MCP_OAUTH_AS_REDIRECT_ORIGINS` names only the expected client origins,
+      and the derived issuer equals the public origin byte for byte.
+- [ ] `MCP_OAUTH_AS_ALLOW_ADMIN_GRANTS` is `0` unless an administrator needs one connection
+      across all organizations; if `1`, `MCP_OAUTH_AS_ADMIN_GRANT_SCOPES` is the narrowest set
+      that works (default `artifacts:read`).
+- [ ] The machine OAuth paths in `docs/DEPLOY-CLOUDFLARE.md` bypass Access, and
+      `/oauth/authorize` plus `/settings/oauth` stay behind Access. Check with an unauthenticated
+      `curl` that each bypassed path returns JSON, not an Access login page.
+- [ ] A fresh connection completes discovery, registration, consent, token exchange, userinfo,
+      one read-only tool call, refresh rotation and revocation, without token material in logs.
+- [ ] A revoked grant, a reused refresh token and a replayed authorization code each make the
+      next MCP request return 401.
+- [ ] Offboarding: remove the person's explicit membership on the Administration page, which
+      revokes their OAuth grants for that organization. If they reach the organization only by
+      email domain, also revoke their grants with
+      `UPDATE oauth_grants SET revoked_at = unixepoch(), revoked_reason = 'operator' WHERE email = '<email>' AND revoked_at IS NULL;`
+      and `DELETE FROM oauth_refresh_tokens WHERE grant_id IN (SELECT grant_id FROM oauth_grants WHERE email = '<email>');`
+      on the production database.
 
 ## Privacy and security
 
@@ -77,3 +101,6 @@ the checklist itself is not evidence.
       security/privacy regression.
 - [ ] After rollback, verify `/health`, one legacy tool call, one modern discovery request, one
       scoped OAuth call, and metrics ingestion.
+- [ ] To disable the built-in authorization server, unset `MCP_OAUTH_AS_SIGNING_KEY` and restart.
+      Its endpoints then return 404, issued tokens stop verifying, and API keys keep working. The
+      `oauth_*` tables can stay; they hold only hashes and grant metadata.

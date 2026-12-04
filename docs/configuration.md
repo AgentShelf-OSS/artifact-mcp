@@ -17,7 +17,7 @@ See [live-data setup](live-data.md) and the [PR Watch example](../ops/data-sourc
 | Variable | Purpose |
 |---|---|
 | `ARTIFACT_API_KEYS` | Bootstrap keys in comma-separated `clientId:org:secret` form. SQLite becomes authoritative after the first boot. |
-| `MCP_API_KEYS_ENABLED` | Enables API-key compatibility. Defaults to `1`. Set it to `0` only with complete, verified OAuth configuration. |
+| `MCP_API_KEYS_ENABLED` | Enables API-key compatibility. Defaults to `1`. Set it to `0` only with complete, verified OAuth configuration (an external issuer or the built-in authorization server). |
 | `MCP_JSON_LIMIT` | Optional JSON-envelope size limit. The default remains above the configured bundle cap. |
 
 ## OAuth
@@ -61,6 +61,73 @@ explicit `scope` string or `scp` string or array. Artifact MCP recognizes these 
 Configured deployments publish RFC 9728 metadata at `/.well-known/oauth-protected-resource`.
 Insufficient scope returns HTTP 403 with a `WWW-Authenticate` challenge that names the required
 scope.
+
+## Built-in OAuth authorization server
+
+[ADR-0027](adr/0027-built-in-oauth-authorization-server.md) adds an optional authorization server,
+so OAuth-only MCP clients (for example the AgentShelf Organization MCP gateway) can connect without
+an external identity provider. It is off unless `MCP_OAUTH_AS_SIGNING_KEY` is set. API keys keep
+working while it is on.
+
+| Variable | Purpose |
+|---|---|
+| `MCP_OAUTH_AS_SIGNING_KEY` | Enables the server. A P-256 private key: the base64url (no padding) encoding of a 32-byte scalar, the same format as `WEB_PUSH_VAPID_PRIVATE_KEY`. Store it as a deployment secret. |
+| `MCP_OAUTH_AS_PREVIOUS_SIGNING_KEYS` | Optional comma-separated retired keys. They are published in the JWKS and accepted for verification, never used to sign. |
+| `MCP_OAUTH_AS_ACCESS_TOKEN_TTL_S` | Access-token lifetime. Defaults to `600`. At least `60`, and no more than `MCP_OAUTH_MAX_TOKEN_LIFETIME_S`. |
+| `MCP_OAUTH_AS_REFRESH_TOKEN_TTL_S` | Idle lifetime of each refresh token. Defaults to `1209600` (14 days). |
+| `MCP_OAUTH_AS_GRANT_TTL_S` | Absolute lifetime of a grant, after which the person must approve again behind Access. Defaults to `2592000` (30 days). |
+| `MCP_OAUTH_AS_REDIRECT_ORIGINS` | Optional comma-separated origins, such as `https://agentshelf.example.com`. When set, dynamic registration accepts only redirect URIs on these origins. Set it in production. |
+| `MCP_OAUTH_AS_ALLOW_ADMIN_GRANTS` | `1` lets an administrator choose "All organizations" on the consent page. Defaults to `0`. Turning it off and restarting revokes every existing all-organizations grant permanently; turning it back on does not restore them. |
+| `MCP_OAUTH_AS_ADMIN_GRANT_SCOPES` | The most an all-organizations grant may hold, as a comma- or space-separated list of `artifacts:*` scopes. Defaults to `artifacts:read`. Narrowing it and restarting permanently revokes grants that exceed it. Write scopes here apply to every artifact in every organization, including other people's. |
+
+When the server is enabled:
+
+- `PUBLIC_BASE_URL` must be an HTTPS origin with no path. It becomes the issuer. HTTP is accepted
+  only for a loopback host with `MCP_OAUTH_ALLOW_LOOPBACK_HTTP=1`.
+- The resource-server settings are derived: `MCP_OAUTH_ISSUER` is the issuer,
+  `MCP_OAUTH_AUDIENCE` is `${issuer}/mcp`, `MCP_OAUTH_JWKS_URL` is `${issuer}/oauth/jwks`, and
+  `MCP_OAUTH_ALLOWED_ALGS` is `ES256`. Leave them unset; an explicit value that differs is a
+  startup error. Tokens are verified in process with the published keys.
+- A viewer identity mode is required (Cloudflare Access JWT, or loopback header trust for
+  development), because `/oauth/authorize` identifies the person approving the request.
+
+Generate a signing key with any tool that produces 32 random bytes, for example:
+
+```bash
+python3 -c 'import secrets,base64;print(base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode())'
+```
+
+To rotate the key, move the current value to `MCP_OAUTH_AS_PREVIOUS_SIGNING_KEYS`, set a new
+`MCP_OAUTH_AS_SIGNING_KEY`, and restart. Remove the previous key after the access-token lifetime
+has passed. Refresh tokens are opaque database records, so rotation does not disconnect clients.
+
+The server publishes RFC 8414 metadata at `/.well-known/oauth-authorization-server` and serves:
+
+| Endpoint | Purpose |
+|---|---|
+| `/oauth/authorize` | Authorization code with PKCE `S256` only. Shows a consent page with the client name, its redirect origin, the scopes and the organization. |
+| `/oauth/token` | `authorization_code` and `refresh_token` grants. Client authentication is `client_secret_post`, `client_secret_basic` or `none`. |
+| `/oauth/register` | RFC 7591 dynamic client registration. Redirect URIs must be HTTPS or loopback HTTP, without fragments, and match exactly at authorization time. |
+| `/oauth/revoke` | RFC 7009 revocation of a refresh or access token; it ends the whole grant. |
+| `/oauth/jwks` | The public signing keys. |
+| `/oauth/userinfo` | Returns `{"sub": …}` for a live access token. |
+| `/settings/oauth` | Signed-in people list and revoke their own connected apps. |
+
+Issued tokens carry an opaque per-person `sub`, the OAuth `client_id`, the organization, the
+granted `scope` and a grant ID. The resource server checks the grant on every request, so
+revocation, refresh-token reuse and organization membership changes take effect immediately.
+A member's token covers their own organization. An administrator chooses one registered
+organization on the consent page or, when `MCP_OAUTH_AS_ALLOW_ADMIN_GRANTS=1`, "All
+organizations". That grant carries the `admin` organization, is capped to
+`MCP_OAUTH_AS_ADMIN_GRANT_SCOPES` (read-only by default), and lists every organization's artifacts.
+It stops working as soon as the person is no longer an administrator. The server
+grants only `artifacts:*` scopes; `audit:*` scopes are never issued. A request without `scope`
+receives `artifacts:read`. For every OAuth token, `list_shares` requires `artifacts:visibility`,
+because it returns reusable share tokens. Removing a person's explicit membership revokes their
+grants for that organization.
+
+See [Built-in OAuth authorization server](DEPLOY-CLOUDFLARE.md#built-in-oauth-authorization-server)
+for the Cloudflare Access paths that must bypass login.
 
 ## Viewer identity and public URLs
 

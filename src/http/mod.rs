@@ -13,6 +13,7 @@ pub(crate) fn router() -> Router<AppDeps> {
     Router::new()
         .merge(routes::health::router())
         .merge(routes::mcp::router())
+        .merge(routes::oauth::router())
         .merge(routes::admin::router())
         .merge(routes::discussions::router())
         .merge(routes::public_share::router())

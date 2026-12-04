@@ -30,6 +30,8 @@ The server separates three access paths:
 | Route | Role |
 |---|---|
 | `POST /mcp` | MCP JSON-RPC with API-key or configured OAuth authentication. |
+| `/.well-known/oauth-authorization-server`, `/oauth/*` | Optional built-in OAuth authorization server (ADR-0027): metadata, consent, token, registration, revocation, JWKS and userinfo. |
+| `GET /settings/oauth` | A signed-in person's connected OAuth apps, with revocation. |
 | `GET /metrics` | Prometheus request, outcome, latency, cancellation, and bounded result-size metrics. |
 | `GET /` | Organization-scoped gallery. Administrators can see all organizations. |
 | `GET /:id` | Trusted viewer shell around a sandboxed artifact iframe. |

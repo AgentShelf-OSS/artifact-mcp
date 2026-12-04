@@ -129,6 +129,11 @@ async fn bootstrap(
 
     // Stage 3: publisher authentication and viewer identity.
     let auth = startup::authentication(&config, &pool)?;
+    // ADR-0027: all-organizations grants that the current switch or scope cap no longer allow
+    // are revoked durably, before any request is served.
+    if let Some(server) = &auth.oauth_server {
+        server.reconcile_admin_grants().await?;
+    }
 
     // Stage 4: integration stores and background workers. Durable workers start only after
     // storage reconciliation, digest recovery, and preview cache reconciliation have finished.
@@ -165,6 +170,7 @@ async fn bootstrap(
         delivery_wake: workers.delivery_wake,
         audit_access: services.audit_access,
         push: workers.push,
+        oauth_server: auth.oauth_server,
         config,
     };
     artifact_mcp::mcp::tasks::resume_preview_tasks(deps.clone()).await;

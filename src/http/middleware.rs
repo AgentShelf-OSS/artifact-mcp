@@ -80,9 +80,17 @@ pub async fn same_origin_gate(
     request: Request,
     next: Next,
 ) -> Response {
-    if request.uri().path() == "/mcp" || !is_unsafe_method(request.method()) {
+    let path = request.uri().path();
+    if path == "/mcp"
+        || crate::http::routes::oauth::is_machine_mutation_path(path)
+        || !is_unsafe_method(request.method())
+    {
         return next.run(request).await;
     }
+    // ADR-0027 consent and revoke forms are plain HTML form posts, which cannot send the portal
+    // header. Each carries its own single-use ticket or HMAC form token; same-origin fetch
+    // metadata (or `Origin`) is still required.
+    let form_post = crate::http::routes::oauth::is_form_post_path(path);
 
     // A viewer request only reaches a protected handler when Access credentials are present.
     // Retaining this distinction means the router's deterministic, credential-free tests remain
@@ -94,7 +102,7 @@ pub async fn same_origin_gate(
         return response;
     }
 
-    let accepted = portal_header_present(request.headers())
+    let accepted = (form_post || portal_header_present(request.headers()))
         && same_origin_metadata_or_origin(request.headers(), &state);
     if !accepted {
         return csrf_forbidden_response();
