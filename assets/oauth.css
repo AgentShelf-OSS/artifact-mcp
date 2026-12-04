@@ -1,0 +1,27 @@
+/* ADR-0027 consent and connected-apps pages, layered on not-signed-in.css. */
+.oauth-wide{width:min(100%,760px)}
+.oauth h2{margin:0 0 .5rem;color:var(--ink);font:600 14px/1.3 var(--sans)}
+.oauth code{padding:.05rem .3rem;border:1px solid var(--line);border-radius:5px;background:var(--paper);color:var(--ink);font:12.5px/1.5 var(--mono);overflow-wrap:anywhere}
+.oauth-form{display:grid;gap:1.25rem;margin:1.25rem 0 0}
+.oauth-section{min-width:0;padding:1rem;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+.oauth-section p{margin:.5rem 0 0}
+.oauth-label{display:block;margin-bottom:.4rem;color:var(--ink-2);font:13px/1.4 var(--sans)}
+.oauth select{width:100%;min-height:40px;padding:0 .6rem;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:14px var(--sans)}
+.oauth-note{color:var(--muted);font-size:13px}
+.oauth-fixed{margin:0}
+.oauth-scopes{display:grid;gap:.5rem;margin:0;padding:0;list-style:none}
+.oauth-scopes li{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.35rem .75rem;color:var(--ink-2);font:14px/1.5 var(--sans)}
+.oauth-actions{display:flex;flex-wrap:wrap;gap:.6rem}
+.oauth-deny{min-height:40px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:600 13px var(--sans);cursor:pointer}
+.oauth-deny:hover{border-color:var(--ink)}
+.oauth .go{cursor:pointer}
+.oauth-grants{display:grid;gap:.75rem;margin:1rem 0 0;padding:0;list-style:none}
+.oauth-grant{display:grid;gap:.6rem;min-width:0;padding:1rem;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+.oauth-grant-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem;font:600 15px/1.3 var(--sans)}
+.oauth-grant-meta{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.25rem .9rem;margin:0;font:13px/1.5 var(--sans)}
+.oauth-grant-meta dt{color:var(--muted)}
+.oauth-grant-meta dd{min-width:0;margin:0;color:var(--ink-2)}
+.oauth-flash{padding:.6rem .8rem;border:1px solid var(--accent);border-radius:8px;background:var(--accent-soft);color:var(--ink)}
+.oauth-empty{color:var(--muted)}
+.oauth a{color:var(--accent)}
+@media(max-width:430px){.oauth-actions>*{flex:1 1 100%}.oauth-grant-meta{grid-template-columns:minmax(0,1fr)}}

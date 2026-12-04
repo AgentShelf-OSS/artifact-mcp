@@ -545,6 +545,7 @@ mod tests {
             delivery_wake: crate::integrations::delivery_runtime::DeliveryWakeSignal::default(),
             audit_access: None,
             push: None,
+            oauth_server: None,
             config: Arc::new(AppConfig::default()),
         }
     }

@@ -51,6 +51,8 @@ pub struct AppDeps {
     pub audit_access: Option<Arc<AuditAccess>>,
     /// ADR-0012 reminders and Web Push. `None` when the feature is disabled.
     pub push: Option<Arc<crate::integrations::push_runtime::PushService>>,
+    /// ADR-0027 built-in OAuth authorization server. `None` when not configured.
+    pub oauth_server: Option<Arc<crate::security::oauth_server::OAuthServer>>,
     pub config: Arc<AppConfig>,
 }
 

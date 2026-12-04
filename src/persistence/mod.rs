@@ -14,6 +14,7 @@ pub mod feedback_delivery;
 pub mod keys;
 pub mod migrations;
 pub mod notifications;
+pub mod oauth;
 pub mod orgs;
 pub mod outbox;
 pub mod outbox_fanout;

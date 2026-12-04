@@ -165,6 +165,7 @@ async fn bootstrap(
         delivery_wake: workers.delivery_wake,
         audit_access: services.audit_access,
         push: workers.push,
+        oauth_server: auth.oauth_server,
         config,
     };
     artifact_mcp::mcp::tasks::resume_preview_tasks(deps.clone()).await;

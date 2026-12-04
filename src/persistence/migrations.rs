@@ -10,6 +10,7 @@ mod m025_m027;
 mod m028_m029;
 mod m030_m031;
 mod m032_m040;
+mod m041_m050;
 mod schema_helpers;
 mod webhook_urls;
 
@@ -39,13 +40,14 @@ use m032_m040::{
     m037_artifact_collections_and_viewer_preferences, m038_collection_principals,
     m039_web_push_reminders, m040_artifact_keys,
 };
+use m041_m050::m041_oauth_authorization_server;
 use schema_helpers::table_exists;
 pub use webhook_urls::{
     EncryptedUrl, WebhookUrlCipher, encrypt_plaintext_webhook_urls, mask_webhook_url,
 };
 
 /// Latest schema version. The ledger is append-only; preserve shipped versions and names.
-pub const LATEST_SCHEMA_VERSION: i64 = 40;
+pub const LATEST_SCHEMA_VERSION: i64 = 41;
 
 /// Environment-derived inputs consumed by migrations with programmatic side effects.
 ///
@@ -302,6 +304,11 @@ pub static MIGRATIONS: &[Migration] = &[
         version: 40,
         name: "artifact-keys",
         up: m040_artifact_keys,
+    },
+    Migration {
+        version: 41,
+        name: "oauth-authorization-server",
+        up: m041_oauth_authorization_server,
     },
 ];
 

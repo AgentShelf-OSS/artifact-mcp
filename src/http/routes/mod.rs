@@ -10,6 +10,7 @@ pub mod feedback;
 pub mod gallery;
 pub mod health;
 pub mod mcp;
+pub mod oauth;
 pub mod public_share;
 pub mod push;
 pub mod raw;

@@ -29,6 +29,9 @@ pub struct OAuthConfig {
     pub api_keys_enabled: bool,
     /// Permit HTTP OAuth endpoints only when each HTTP endpoint is a canonical loopback host.
     pub allow_loopback_http: bool,
+    /// The issuer is this server's built-in authorization server (ADR-0027). Its tokens carry a
+    /// delegated subject and a grant ID that the verifier checks on every request.
+    pub built_in: bool,
 }
 
 impl Default for OAuthConfig {
@@ -42,6 +45,7 @@ impl Default for OAuthConfig {
             max_token_lifetime_seconds: DEFAULT_OAUTH_MAX_TOKEN_LIFETIME_SECONDS,
             api_keys_enabled: true,
             allow_loopback_http: false,
+            built_in: false,
         }
     }
 }
@@ -53,10 +57,43 @@ impl OAuthConfig {
         !self.issuer.is_empty() && !self.audience.is_empty() && !self.jwks_url.is_empty()
     }
 
-    pub(super) fn from_source(env: &dyn EnvSource) -> Result<Self, AppError> {
-        let issuer = non_empty_string(env, "MCP_OAUTH_ISSUER", "");
-        let audience = non_empty_string(env, "MCP_OAUTH_AUDIENCE", "");
-        let jwks_url = non_empty_string(env, "MCP_OAUTH_JWKS_URL", "");
+    /// Parse the resource-server settings. `built_in_base_url` is `PUBLIC_BASE_URL` when the
+    /// built-in authorization server is enabled; the issuer, audience and JWKS URL are then
+    /// derived from it, and explicit values must agree.
+    pub(super) fn from_source(
+        env: &dyn EnvSource,
+        built_in_base_url: Option<&str>,
+    ) -> Result<Self, AppError> {
+        let mut issuer = non_empty_string(env, "MCP_OAUTH_ISSUER", "");
+        let mut audience = non_empty_string(env, "MCP_OAUTH_AUDIENCE", "");
+        let mut jwks_url = non_empty_string(env, "MCP_OAUTH_JWKS_URL", "");
+        if let Some(base) = built_in_base_url {
+            let allow_loopback_http = strict_oauth_loopback_opt_in(env)?;
+            let origin = super::oauth_server::built_in_issuer(base, allow_loopback_http)?;
+            let derived = [
+                ("MCP_OAUTH_ISSUER", &mut issuer, origin.clone()),
+                ("MCP_OAUTH_AUDIENCE", &mut audience, format!("{origin}/mcp")),
+                (
+                    "MCP_OAUTH_JWKS_URL",
+                    &mut jwks_url,
+                    format!("{origin}/oauth/jwks"),
+                ),
+            ];
+            for (key, value, expected) in derived {
+                if !value.is_empty() && *value != expected {
+                    return Err(AppError::Validation(format!(
+                        "{key} conflicts with the built-in authorization server; unset it or set it to {expected}"
+                    )));
+                }
+                *value = expected;
+            }
+            if present(env, "MCP_OAUTH_ALLOWED_ALGS").is_some_and(|raw| raw.trim() != "ES256") {
+                return Err(AppError::Validation(
+                    "MCP_OAUTH_ALLOWED_ALGS must be unset or ES256 with the built-in authorization server"
+                        .to_owned(),
+                ));
+            }
+        }
         let configured = [
             !issuer.is_empty(),
             !audience.is_empty(),
@@ -84,8 +121,13 @@ impl OAuthConfig {
             validate_oauth_url("MCP_OAUTH_JWKS_URL", &jwks_url, allow_loopback_http)?;
         }
 
+        let default_algorithm = if built_in_base_url.is_some() {
+            "ES256"
+        } else {
+            "RS256"
+        };
         let algorithms = present(env, "MCP_OAUTH_ALLOWED_ALGS").map_or_else(
-            || vec!["RS256".to_owned()],
+            || vec![default_algorithm.to_owned()],
             |raw| {
                 raw.split(',')
                     .map(str::trim)
@@ -126,6 +168,7 @@ impl OAuthConfig {
             )?,
             api_keys_enabled: enabled_unless_zero(env, "MCP_API_KEYS_ENABLED")?,
             allow_loopback_http,
+            built_in: built_in_base_url.is_some(),
         })
     }
 }

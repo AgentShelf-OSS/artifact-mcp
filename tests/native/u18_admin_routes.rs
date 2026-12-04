@@ -148,6 +148,7 @@ impl Harness {
                 artifact_mcp::integrations::delivery_runtime::DeliveryWakeSignal::default(),
             audit_access,
             push: None,
+            oauth_server: None,
             config: Arc::new(config),
         }
     }

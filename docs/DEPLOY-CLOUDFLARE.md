@@ -31,9 +31,13 @@ application exists, while artifact-mcp reads `CF_ACCESS_AUD` once at startup.
 3. In Zero Trust, create or verify these applications and policies, with specific paths taking
    precedence over the catch-all:
 
-   - `artifact.example.com/mcp`: **Bypass → Everyone**. Agents authenticate with an API key.
+   - `artifact.example.com/mcp`: **Bypass → Everyone**. Agents authenticate with an API key or an
+     OAuth bearer token.
    - `artifact.example.com/s/*`: **Bypass → Everyone**. The app validates the unguessable share
      token. Application code cannot make an Access-gated route public.
+   - Only with OAuth enabled: the machine OAuth paths in
+     [Built-in OAuth authorization server](#built-in-oauth-authorization-server), **Bypass →
+     Everyone**.
    - Catch-all `artifact.example.com`: **Allow** only the intended viewers.
 
 4. Put the emitted values in the artifact-mcp runtime environment:
@@ -70,6 +74,48 @@ share, visibility, move, and restore; feedback create/delete/resolve; the notifi
 all publisher-key, organization, category, membership, color, and webhook settings operations.
 New human `POST`, `PUT`, `PATCH`, or `DELETE` routes inherit it automatically. Public share/raw
 routes are read-only, and `/mcp` is the explicit bearer-authenticated exception.
+
+## Built-in OAuth authorization server
+
+ADR-0027 adds an optional OAuth authorization server, enabled by `MCP_OAUTH_AS_SIGNING_KEY` (see
+[configuration](configuration.md#built-in-oauth-authorization-server)). OAuth clients such as the
+AgentShelf Organization MCP gateway call its machine endpoints from their own servers, with no
+Cloudflare Access session. A person approves each connection in a browser, behind Access.
+
+Route each path as shown. Paths not listed stay under the catch-all **Allow** application.
+
+| Path | Access | Why |
+|---|---|---|
+| `/.well-known/oauth-authorization-server` | **Bypass** | RFC 8414 metadata. Clients fetch it before they have any credential. |
+| `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` | **Bypass** | RFC 9728 metadata, named in the `/mcp` 401 challenge. |
+| `/oauth/jwks` | **Bypass** | Public verification keys. |
+| `/oauth/register` | **Bypass** | Dynamic client registration. |
+| `/oauth/token` | **Bypass** | Code and refresh-token exchange, authenticated by client credentials. |
+| `/oauth/revoke` | **Bypass** | Token revocation, authenticated by client credentials. |
+| `/oauth/userinfo` | **Bypass** | Returns the subject for a valid bearer token. |
+| `/mcp` | **Bypass** | Already bypassed; accepts the issued bearer tokens. |
+| `/oauth/authorize` | **Allow** (catch-all) | The consent page needs the person's verified identity. |
+| `/settings/oauth`, `/settings/oauth/grants/*` | **Allow** (catch-all) | Each person reviews and revokes their own connections. |
+
+Do not bypass `/oauth/*` as a whole: that would expose `/oauth/authorize` without a verified
+identity. The application then shows only a "Sign in required" page, but the edge must still
+enforce Access. One self-hosted Access application with **Bypass → Everyone** may hold every
+bypassed path above as separate destinations. More specific paths take precedence over the
+catch-all.
+
+Every bypassed endpoint answers 404 when `MCP_OAUTH_AS_SIGNING_KEY` is unset. The bypass rules
+are therefore harmless before rollout, but add them in the same change that enables the key.
+
+Unauthenticated `POST /oauth/register`, `/oauth/token` and `/oauth/revoke` requests use the same
+ingress admission budget as other mutations. Consider a Cloudflare rate-limiting rule on
+`/oauth/register` as defense in depth.
+
+The consent form and the grant revoke forms are plain HTML form posts. The mutation gate accepts
+them without the `X-Artifact-Mutation` header, but still requires `Sec-Fetch-Site: same-origin` or
+a matching `Origin`. Each form also carries a single-use consent ticket or an HMAC form token bound
+to the signed-in email. `/oauth/register`, `/oauth/token`, `/oauth/revoke` and `/oauth/userinfo`
+are excluded from the gate as `/mcp` is, because they authenticate with client credentials or
+bearer tokens rather than an ambient browser session.
 
 ## Setup inputs
 
@@ -117,6 +163,7 @@ rule, the script warns and continues because the origin `no-transform` header is
 | Strict startup says `CF_ACCESS_*` is missing | Run setup before strict startup, copy the emitted AUD/team domain, set both runtime vars, and fully restart. |
 | First request after login briefly says it is completing sign-in | This is the one-shot JWT-assertion propagation retry. If the guarded retry still fails, artifact-mcp renders the normal signed-out page and remains fail closed. |
 | `/mcp` returns an Access login page or public shares prompt for login | Create/repair the two explicit **Bypass → Everyone** applications. The setup command never changes policies. |
+| An OAuth client reports a metadata, registration or token failure with an HTML body | A machine OAuth path is still behind Access. Add the missing bypass destination from [Built-in OAuth authorization server](#built-in-oauth-authorization-server). |
 | Portal mutation returns `403` with `same_origin_required` | Confirm the request originated in the first-party portal, `PUBLIC_BASE_URL` is the public canonical URL, and the proxy forwards `Origin` and `Sec-Fetch-Site` unchanged. Do not remove the portal mutation header. |
 | Login logo has a CSP/load error | Use a separately hosted public HTTPS image in `CF_ACCESS_LOGIN_LOGO_URL`; do not point it at a route behind the same Access gate. |
 

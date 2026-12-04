@@ -22,6 +22,8 @@ The application is a dependency-light modular monolith: one server process, one 
 - **Viewer** — a person authenticated by Cloudflare Access. Their verified email resolves to one organization.
 - **Administrator** — a viewer allowed to browse all organizations and create or revoke publisher keys. An admin publisher key may target an explicit organization.
 - **Publisher key** — a revocable, per-organization upload credential. Only its hash is stored; the secret is displayed once.
+- **OAuth grant** — a person's approval, on the consent page, for one OAuth client to act for them in one organization with named scopes. The built-in authorization server issues short-lived access tokens and rotating refresh tokens under a grant. Revoking the grant, reusing a refresh token, or replaying a code ends it. See `docs/adr/0027-built-in-oauth-authorization-server.md`.
+- **OAuth subject** — the opaque `oasub_…` identifier for one person. It is the publisher `client_id` for anything a built-in OAuth token publishes, so those artifacts belong to the person, not to the client.
 - **Reaction** — a viewer’s favorite flag and sentiment vote (`-1`, `0`, or `1`) for an artifact.
 - **Gallery** — the organization-scoped artifact index.
 - **Collection** — an organization-owned topic grouping that references existing artifacts. The gallery calls a collection a folder. An artifact can belong to several collections in its organization.
@@ -71,6 +73,7 @@ The authentication paths are:
 
 - `POST /mcp` is bypassed by Cloudflare Access and authenticated by a publisher bearer key or a scoped OAuth access token. `src/security/oauth.rs` validates OAuth tokens; `src/http/routes/mcp/admission.rs` enforces tool scopes.
 - Human routes are protected by Cloudflare Access. In production, `src/security/identity.rs` verifies the Access JWT before deriving viewer email, organization, and administrator status.
+- The optional built-in OAuth authorization server (`src/security/oauth_server/`, routes in `src/http/routes/oauth.rs`) serves its machine endpoints outside Access and its consent page (`/oauth/authorize`) and grants page (`/settings/oauth`) behind Access. A built-in token is accepted only while its grant is live and the person still resolves to the token's organization.
 - Operational audit routes `/audit/events` and `/audit/export` authenticate publisher bearer credentials in `src/http/routes/mcp/routes.rs`; `src/security/audit/query.rs` requires OAuth audit scopes and rejects legacy API keys.
 
 The application shell is trusted code. Published artifact code is untrusted. CSP sandboxing gives raw HTML an opaque origin, including when it is opened directly, but the current deployment still delivers trusted and untrusted documents from one hostname. A separate artifact-delivery origin remains a defense-in-depth option; see ADR-0003.

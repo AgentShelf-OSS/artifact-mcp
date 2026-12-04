@@ -1,0 +1,238 @@
+//! Grant liveness, own-token inspection, userinfo and the person's grants page (ADR-0027).
+
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use serde_json::{Map, Value, json};
+
+use crate::{
+    error::AppError,
+    model::Viewer,
+    ports::oauth::{GrantRecord, RevocationReason},
+};
+
+use super::{
+    ACCESS_TOKEN_TYPE, OAuthServer, SIGNING_ALGORITHM,
+    secrets::{form_token, form_token_matches},
+};
+
+/// The verified claims of a token this server issued.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct OwnClaims {
+    pub subject: String,
+    pub client_id: String,
+    pub grant_id: String,
+}
+
+/// One row on the grants page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GrantView {
+    pub grant_id: String,
+    pub client_name: String,
+    pub redirect_origins: Vec<String>,
+    pub org: String,
+    pub scopes: Vec<String>,
+    pub created_at: i64,
+    pub last_used_at: Option<i64>,
+    pub expires_at: i64,
+    /// HMAC form token for this grant's revoke button.
+    pub revoke_token: String,
+}
+
+const REVOKE_PURPOSE: &str = "oauth-grant-revoke";
+
+fn decode_object(segment: &str) -> Option<Map<String, Value>> {
+    let bytes = URL_SAFE_NO_PAD.decode(segment).ok()?;
+    serde_json::from_slice::<Value>(&bytes)
+        .ok()?
+        .as_object()
+        .cloned()
+}
+
+impl OAuthServer {
+    /// Whether the grant still matches the person's current organization and role.
+    pub(super) async fn grant_still_authorized(
+        &self,
+        grant: &GrantRecord,
+    ) -> Result<bool, AppError> {
+        if !grant.is_live(self.now()) {
+            return Ok(false);
+        }
+        let party = &grant.party;
+        let (org, is_admin) = self.orgs.org_for_email(&party.email).await?;
+        if party.admin_chosen {
+            if !is_admin {
+                return Ok(false);
+            }
+            let registered = self.store.registered_orgs().await?;
+            Ok(registered.contains(&party.org))
+        } else {
+            Ok(!is_admin && org == party.org)
+        }
+    }
+
+    /// The request-time check behind [`crate::security::oauth::OAuthGrantCheck`].
+    pub(super) async fn check_grant(
+        &self,
+        grant_id: &str,
+        subject: &str,
+        client_id: &str,
+        org: &str,
+    ) -> Result<bool, AppError> {
+        let Some(grant) = self.store.grant(grant_id).await? else {
+            return Ok(false);
+        };
+        if grant.party.subject != subject
+            || grant.client_id != client_id
+            || grant.party.org.0 != org
+        {
+            return Ok(false);
+        }
+        self.grant_still_authorized(&grant).await
+    }
+
+    /// Verify a token this server signed: signature, `typ`, issuer, audience and expiry. Does not
+    /// check the grant.
+    pub(super) async fn own_token_claims(&self, token: &str) -> Option<OwnClaims> {
+        let mut segments = token.split('.');
+        let (Some(protected), Some(payload), Some(signature), None) = (
+            segments.next(),
+            segments.next(),
+            segments.next(),
+            segments.next(),
+        ) else {
+            return None;
+        };
+        let header = decode_object(protected)?;
+        if header.get("alg").and_then(Value::as_str) != Some(SIGNING_ALGORITHM)
+            || header.get("typ").and_then(Value::as_str) != Some(ACCESS_TOKEN_TYPE)
+            || header.contains_key("crit")
+        {
+            return None;
+        }
+        let kid = header.get("kid").and_then(Value::as_str);
+        let key = self.verifier.resolve(SIGNING_ALGORITHM, kid).await.ok()?;
+        let signing_input = format!("{protected}.{payload}");
+        if !jsonwebtoken::crypto::verify(
+            signature,
+            signing_input.as_bytes(),
+            key.key(),
+            key.algorithm(),
+        )
+        .unwrap_or(false)
+        {
+            return None;
+        }
+        let claims = decode_object(payload)?;
+        let text = |name: &str| claims.get(name).and_then(Value::as_str).map(str::to_owned);
+        if text("iss").as_deref() != Some(self.settings.issuer.as_str())
+            || text("aud").as_deref() != Some(self.settings.resource.as_str())
+            || claims
+                .get("exp")
+                .and_then(Value::as_i64)
+                .is_none_or(|exp| exp <= self.now())
+        {
+            return None;
+        }
+        Some(OwnClaims {
+            subject: text("sub")?,
+            client_id: text("client_id")?,
+            grant_id: text("gid")?,
+        })
+    }
+
+    /// The userinfo response for a live access token: `{ "sub": … }` only.
+    ///
+    /// # Errors
+    /// [`AppError`] for storage failures.
+    pub async fn userinfo(&self, token: &str) -> Result<Option<Value>, AppError> {
+        let Some(claims) = self.own_token_claims(token).await else {
+            return Ok(None);
+        };
+        let Some(grant) = self.store.grant(&claims.grant_id).await? else {
+            return Ok(None);
+        };
+        if grant.party.subject != claims.subject
+            || grant.client_id != claims.client_id
+            || !self.grant_still_authorized(&grant).await?
+        {
+            return Ok(None);
+        }
+        Ok(Some(json!({ "sub": claims.subject })))
+    }
+
+    /// The signed-in person's live grants.
+    ///
+    /// # Errors
+    /// [`AppError`] for storage failures.
+    pub async fn grants_for_viewer(&self, viewer: &Viewer) -> Result<Vec<GrantView>, AppError> {
+        let Some(email) = viewer.email.as_ref() else {
+            return Ok(Vec::new());
+        };
+        let listings = self.store.grants_for_email(&email.0, self.now()).await?;
+        Ok(listings
+            .into_iter()
+            .map(|listing| {
+                let grant = listing.grant;
+                GrantView {
+                    revoke_token: form_token(
+                        self.keys.form_key(),
+                        &[REVOKE_PURPOSE, &email.0.to_lowercase(), &grant.grant_id],
+                    ),
+                    grant_id: grant.grant_id,
+                    client_name: listing.client_name,
+                    redirect_origins: listing
+                        .redirect_uris
+                        .iter()
+                        .filter_map(|uri| url::Url::parse(uri).ok())
+                        .map(|url| url.origin().ascii_serialization())
+                        .collect(),
+                    org: grant.party.org.0,
+                    scopes: grant
+                        .party
+                        .scope
+                        .split_ascii_whitespace()
+                        .map(str::to_owned)
+                        .collect(),
+                    created_at: grant.created_at,
+                    last_used_at: grant.last_used_at,
+                    expires_at: grant.expires_at,
+                }
+            })
+            .collect())
+    }
+
+    /// Revoke one of the signed-in person's grants. Returns `false` for a bad form token or a
+    /// grant that is not theirs.
+    ///
+    /// # Errors
+    /// [`AppError`] for storage failures.
+    pub async fn revoke_for_viewer(
+        &self,
+        viewer: &Viewer,
+        grant_id: &str,
+        presented_token: &str,
+    ) -> Result<bool, AppError> {
+        let Some(email) = viewer.email.as_ref() else {
+            return Ok(false);
+        };
+        let email = email.0.to_lowercase();
+        if !form_token_matches(
+            self.keys.form_key(),
+            &[REVOKE_PURPOSE, &email, grant_id],
+            presented_token,
+        ) {
+            return Ok(false);
+        }
+        let revoked = self
+            .store
+            .revoke_grant(
+                grant_id,
+                Some(&email),
+                None,
+                RevocationReason::UserRevoked,
+                self.now(),
+            )
+            .await?;
+        tracing::info!(revoked, "OAuth grant revoked from settings");
+        Ok(revoked)
+    }
+}
