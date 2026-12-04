@@ -8,7 +8,7 @@ use crate::error::AppError;
 
 use super::{
     env::{EnvSource, Secret},
-    parse::{invalid, positive_integer, present},
+    parse::{disabled_unless_one, invalid, positive_integer, present},
 };
 
 /// Default access-token lifetime: ten minutes.
@@ -41,7 +41,22 @@ pub struct OAuthServerConfig {
     /// `MCP_OAUTH_AS_REDIRECT_ORIGINS`: when non-empty, the only origins a registered client may
     /// redirect to.
     pub redirect_origins: Vec<String>,
+    /// `MCP_OAUTH_AS_ALLOW_ADMIN_GRANTS`: administrators may grant one connection access to all
+    /// organizations. Off by default.
+    pub admin_grants: bool,
+    /// `MCP_OAUTH_AS_ADMIN_GRANT_SCOPES`: the most an all-organizations grant may hold. Defaults
+    /// to `artifacts:read`.
+    pub admin_grant_scopes: Vec<String>,
 }
+
+/// Scopes an all-organizations grant may be configured to hold. Mirrors the grantable set.
+const ADMIN_GRANT_SCOPE_CHOICES: [&str; 5] = [
+    "artifacts:read",
+    "artifacts:publish",
+    "artifacts:review",
+    "artifacts:visibility",
+    "artifacts:delete",
+];
 
 impl Default for OAuthServerConfig {
     fn default() -> Self {
@@ -52,6 +67,8 @@ impl Default for OAuthServerConfig {
             refresh_token_ttl_seconds: DEFAULT_OAUTH_AS_REFRESH_TOKEN_TTL_SECONDS,
             grant_ttl_seconds: DEFAULT_OAUTH_AS_GRANT_TTL_SECONDS,
             redirect_origins: Vec::new(),
+            admin_grants: false,
+            admin_grant_scopes: vec!["artifacts:read".to_owned()],
         }
     }
 }
@@ -114,6 +131,10 @@ impl OAuthServerConfig {
             redirect_origins: parse_redirect_origins(
                 present(env, "MCP_OAUTH_AS_REDIRECT_ORIGINS").as_deref(),
             )?,
+            admin_grants: disabled_unless_one(env, "MCP_OAUTH_AS_ALLOW_ADMIN_GRANTS")?,
+            admin_grant_scopes: parse_admin_grant_scopes(
+                present(env, "MCP_OAUTH_AS_ADMIN_GRANT_SCOPES").as_deref(),
+            )?,
         })
     }
 }
@@ -156,6 +177,36 @@ pub(super) fn built_in_issuer(
 
 fn valid_p256_scalar(encoded: &str) -> bool {
     super::vapid_public_key(encoded).is_some()
+}
+
+fn parse_admin_grant_scopes(raw: Option<&str>) -> Result<Vec<String>, AppError> {
+    let Some(raw) = raw else {
+        return Ok(vec!["artifacts:read".to_owned()]);
+    };
+    let mut scopes = Vec::new();
+    for scope in raw
+        .split(|character: char| character == ',' || character.is_ascii_whitespace())
+        .filter(|scope| !scope.is_empty())
+    {
+        if !ADMIN_GRANT_SCOPE_CHOICES.contains(&scope) {
+            return Err(invalid(
+                "MCP_OAUTH_AS_ADMIN_GRANT_SCOPES",
+                scope,
+                "a list of artifacts:* scopes",
+            ));
+        }
+        if !scopes.iter().any(|known| known == scope) {
+            scopes.push(scope.to_owned());
+        }
+    }
+    if scopes.is_empty() {
+        return Err(invalid(
+            "MCP_OAUTH_AS_ADMIN_GRANT_SCOPES",
+            raw,
+            "at least one artifacts:* scope",
+        ));
+    }
+    Ok(scopes)
 }
 
 fn parse_redirect_origins(raw: Option<&str>) -> Result<Vec<String>, AppError> {
@@ -222,6 +273,20 @@ mod tests {
             .with("MCP_OAUTH_AS_SIGNING_KEY", KEY)
             .with("MCP_OAUTH_AS_PREVIOUS_SIGNING_KEYS", KEY);
         assert!(OAuthServerConfig::from_source(&env).is_err());
+    }
+
+    #[test]
+    fn admin_grants_are_off_and_read_only_by_default() {
+        let config =
+            OAuthServerConfig::from_source(&MapEnv::empty().with("MCP_OAUTH_AS_SIGNING_KEY", KEY))
+                .expect("valid");
+        assert!(!config.admin_grants);
+        assert_eq!(config.admin_grant_scopes, vec!["artifacts:read"]);
+        assert!(parse_admin_grant_scopes(Some("artifacts:read audit:global")).is_err());
+        assert_eq!(
+            parse_admin_grant_scopes(Some("artifacts:read,artifacts:publish")).expect("ok"),
+            vec!["artifacts:read", "artifacts:publish"]
+        );
     }
 
     #[test]

@@ -76,9 +76,18 @@ Each can be added later without changing the stored format.
 `ViewerIdentity` port as every human route. An anonymous viewer gets no consent page.
 
 - A non-admin viewer can only grant access to their own resolved organization.
-- An administrator chooses one registered organization on the consent page. A token never
-  carries the `admin` organization. This keeps a delegated token inside one tenant, so
+- An administrator chooses one registered organization on the consent page. By default a token
+  never carries the `admin` organization. This keeps a delegated token inside one tenant, so
   cross-organization access stays concealed (404) for OAuth callers.
+- **All-organizations grants (opt-in).** With `MCP_OAUTH_AS_ALLOW_ADMIN_GRANTS=1`, an
+  administrator may instead choose "All organizations". The token then carries the `admin`
+  organization, so it can read every tenant, as the administrator does in the gallery. It is
+  capped to `MCP_OAUTH_AS_ADMIN_GRANT_SCOPES`, which defaults to `artifacts:read`; requested
+  scopes outside the cap are dropped, and the choice is hidden when nothing requested is inside
+  it. The request-time check rejects the token as soon as the person stops being an
+  administrator, the switch is turned off, or the cap no longer covers the grant's scopes.
+  `list_artifacts` for an OAuth `admin` identity lists every organization's artifacts; admin
+  API keys keep listing only the rows they published. Members cannot choose this option.
 - Scopes are the intersection of the requested scopes and `artifacts:read`, `artifacts:publish`,
   `artifacts:review`, `artifacts:visibility` and `artifacts:delete`. A missing `scope` means
   `artifacts:read`. If nothing remains after the intersection, the request fails with
@@ -153,7 +162,8 @@ limit how long a person removed from Access keeps a connected app:
 | Token used at another resource | `resource` must equal the MCP resource URI and becomes `aud`. The verifier requires the exact audience. |
 | Stolen refresh token | Rotation on every use. Presenting a used refresh token revokes the whole grant and its tokens. |
 | Revoked person keeps access | The request-time grant check above. |
-| Cross-tenant access | One organization per token, never `admin`. Existing concealed-404 policy applies unchanged. |
+| Cross-tenant access | One organization per token by default. The `admin` organization only through the opt-in all-organizations grant, read-only by default, re-checked against admin status and the switch on every request. Existing concealed-404 policy applies unchanged. |
+| A leaked all-organizations connection | Off by default. When enabled, capped to `artifacts:read` unless the operator widens the cap; ends when the switch is turned off or the person stops being an administrator; listed on the grants page as "All organizations". |
 | Unauthenticated registration flood | Ingress admission rate-limits `POST /oauth/*` per source as mutations. Bodies are capped at 16 KiB and read under the ingress body deadline, so a stalled upload cannot hold a mutation permit. The capacity check and insert run in one transaction. Clients with no grant are pruned after 24 hours, finished grants after 30 days, expired refresh tokens at once, and registration stops at 10,000 clients. |
 | Stolen code presented by another client | Code consumption is bound to the authenticated client inside the transaction. Another client's attempt changes nothing and cannot revoke the grant. |
 | Signing-key disclosure | The key is a deployment secret outside the database. Rotate it as described above, and revoke grants if a compromise is suspected. |

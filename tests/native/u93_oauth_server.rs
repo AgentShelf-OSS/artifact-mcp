@@ -20,7 +20,7 @@ use artifact_mcp::{
         oauth::{OAuthAuthenticator, OAuthTokenRejection},
         oauth_server::{
             AuthorizeOutcome, AuthorizeQuery, ClientCredentials, ConsentDecision, OAuthError,
-            OAuthServer, PresentedAuth, SigningKeys, TokenRequest, TokenResponse,
+            OAuthServer, OrgChoice, PresentedAuth, SigningKeys, TokenRequest, TokenResponse,
         },
     },
 };
@@ -86,27 +86,35 @@ struct Harness {
     pool: artifact_mcp::persistence::db::DbPool,
 }
 
-fn config(data_dir: &std::path::Path) -> AppConfig {
+fn config(data_dir: &std::path::Path, admin_grants: bool) -> AppConfig {
     AppConfig::from_source(
         &MapEnv::empty()
             .with("PUBLIC_BASE_URL", ISSUER)
             .with("MCP_OAUTH_AS_SIGNING_KEY", SIGNING_KEY)
             .with("TRUST_ACCESS_HEADERS", "1")
             .with("LISTEN_HOST", "127.0.0.1")
-            .with("DATA_DIR", data_dir.to_str().expect("utf-8 temp path")),
+            .with("DATA_DIR", data_dir.to_str().expect("utf-8 temp path"))
+            .with(
+                "MCP_OAUTH_AS_ALLOW_ADMIN_GRANTS",
+                if admin_grants { "1" } else { "0" },
+            ),
     )
     .expect("valid built-in OAuth configuration")
 }
 
 impl Harness {
     fn new() -> Self {
+        Self::with_admin_grants(false)
+    }
+
+    fn with_admin_grants(admin_grants: bool) -> Self {
         let sequence = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
             "artifact-mcp-u93-{}-{sequence}",
             std::process::id()
         ));
         std::fs::create_dir_all(&path).expect("temp dir");
-        let config = config(&path);
+        let config = config(&path, admin_grants);
         let pool = Database::open(&config).expect("migrated database");
         let clock = Arc::new(FixedClock::from_seconds(1_900_000_000));
         let orgs = Arc::new(Orgs::default());
@@ -136,6 +144,27 @@ impl Harness {
             authenticator,
             pool,
         }
+    }
+
+    /// Restart the server on the same database with all-organizations grants on or off.
+    fn reconfigure(&mut self, admin_grants: bool) {
+        let config = config(&self._temp.0, admin_grants);
+        self.server = Arc::new(
+            OAuthServer::with_sources(
+                &config,
+                Arc::new(SqliteOAuthStore::new(self.pool.clone())),
+                self.orgs.clone(),
+                self.clock.clone(),
+                Arc::new(OsRandom),
+            )
+            .expect("server"),
+        );
+        self.authenticator = OAuthAuthenticator::with_clock(
+            config.oauth.clone(),
+            self.server.keys().jwks_provider().expect("jwks"),
+            self.clock.clone(),
+        )
+        .with_grant_check(self.server.clone());
     }
 
     fn add_org(&self, name: &str) {
@@ -1158,4 +1187,158 @@ async fn credentials_never_appear_in_debug_output() {
     for grant in grants {
         assert!(!format!("{grant:?}").contains(&grant.revoke_token));
     }
+}
+
+fn admin() -> Viewer {
+    Viewer {
+        email: Some(EmailAddress::from("root@ops.test")),
+        org: Some(OrgId::from("admin")),
+        is_admin: true,
+    }
+}
+
+async fn all_organizations_choice(
+    harness: &Harness,
+    client_id: &str,
+    scope: &str,
+) -> Option<Vec<&'static str>> {
+    let query = AuthorizeQuery {
+        scope: Some(scope.to_owned()),
+        ..request_for(client_id)
+    };
+    let AuthorizeOutcome::Consent(view) = harness
+        .server
+        .begin_authorization(&query, &admin())
+        .await
+        .expect("begin")
+    else {
+        panic!("consent");
+    };
+    let OrgChoice::Choose {
+        all_organizations, ..
+    } = view.org
+    else {
+        panic!("an administrator chooses");
+    };
+    all_organizations
+}
+
+#[tokio::test]
+async fn all_organizations_grants_are_off_unless_enabled() {
+    let harness = Harness::new();
+    harness.add_org("acme");
+    let (client_id, _) = harness.register("client_secret_post").await;
+    assert_eq!(
+        all_organizations_choice(&harness, &client_id, "artifacts:read").await,
+        None,
+        "the consent page offers no all-organizations choice"
+    );
+    let AuthorizeOutcome::Consent(view) = harness
+        .server
+        .begin_authorization(&request_for(&client_id), &admin())
+        .await
+        .expect("begin")
+    else {
+        panic!("consent");
+    };
+    let outcome = harness
+        .server
+        .decide(
+            &ConsentDecision {
+                ticket: view.ticket,
+                decision: "approve".to_owned(),
+                org: Some("*".to_owned()),
+            },
+            &admin(),
+        )
+        .await
+        .expect("decide");
+    assert!(matches!(outcome, AuthorizeOutcome::ErrorPage(_)));
+}
+
+#[tokio::test]
+async fn an_all_organizations_grant_is_capped_and_ends_with_admin_status_or_the_switch() {
+    let mut harness = Harness::with_admin_grants(true);
+    harness.add_org("acme");
+    let (client_id, secret) = harness.register("client_secret_post").await;
+    let credentials = post_credentials(&client_id, secret.as_deref());
+    assert_eq!(
+        all_organizations_choice(&harness, &client_id, "artifacts:read artifacts:publish").await,
+        Some(vec!["artifacts:read"])
+    );
+    assert_eq!(
+        all_organizations_choice(&harness, &client_id, "artifacts:publish").await,
+        None,
+        "nothing requested is inside the cap"
+    );
+
+    let code = harness
+        .code_for(
+            &client_id,
+            "root@ops.test",
+            "artifacts:read artifacts:publish",
+            Some("*"),
+        )
+        .await;
+    let issued = harness
+        .exchange(&credentials, &code, VERIFIER)
+        .await
+        .expect("token");
+    assert_eq!(issued.scope, "artifacts:read");
+    let token_claims = claims(&issued.access_token);
+    assert_eq!(token_claims["org"], "admin");
+    assert_eq!(token_claims["role"], "reader");
+    let identity = harness
+        .authenticate(&issued.access_token)
+        .await
+        .expect("accepted");
+    assert!(identity.is_admin());
+    assert!(identity.has_scope("artifacts:read"));
+    assert!(!identity.has_scope("artifacts:publish"));
+    assert!(!identity.has_scope("artifacts:delete"));
+
+    // Turning the switch off ends existing all-organizations grants at the next request.
+    harness.reconfigure(false);
+    assert!(harness.authenticate(&issued.access_token).await.is_err());
+    assert!(matches!(
+        harness
+            .refresh(
+                &credentials,
+                issued.refresh_token.as_deref().expect("rt"),
+                None
+            )
+            .await,
+        Err(OAuthError::InvalidGrant(_))
+    ));
+
+    // With the switch back on, losing administrator status ends a fresh grant too.
+    harness.reconfigure(true);
+    let code = harness
+        .code_for(&client_id, "root@ops.test", "artifacts:read", Some("*"))
+        .await;
+    let issued = harness
+        .exchange(&credentials, &code, VERIFIER)
+        .await
+        .expect("token");
+    assert!(harness.authenticate(&issued.access_token).await.is_ok());
+    harness.orgs.set("root@ops.test", "ops.test", false);
+    assert!(harness.authenticate(&issued.access_token).await.is_err());
+}
+
+#[tokio::test]
+async fn a_member_cannot_choose_all_organizations() {
+    let harness = Harness::with_admin_grants(true);
+    let (client_id, secret) = harness.register("client_secret_post").await;
+    let code = harness
+        .code_for(&client_id, "alice@acme.test", "artifacts:read", Some("*"))
+        .await;
+    let issued = harness
+        .exchange(
+            &post_credentials(&client_id, secret.as_deref()),
+            &code,
+            VERIFIER,
+        )
+        .await
+        .expect("token");
+    assert_eq!(claims(&issued.access_token)["org"], "acme");
 }

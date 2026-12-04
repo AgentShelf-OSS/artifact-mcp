@@ -310,7 +310,10 @@ impl OAuthServer {
         refresh: Option<OpaqueSecret>,
         now: i64,
     ) -> Result<TokenResponse, OAuthError> {
-        if grant.party.org.0.is_empty() || grant.party.org.0 == ADMIN_ORG {
+        let all_organizations = grant.party.org.0 == ADMIN_ORG
+            && grant.party.admin_chosen
+            && self.settings.admin_grants;
+        if grant.party.org.0.is_empty() || (grant.party.org.0 == ADMIN_ORG && !all_organizations) {
             return Err(OAuthError::InvalidGrant("the grant names no tenant"));
         }
         let expires_at = now

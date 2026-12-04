@@ -19,8 +19,8 @@ use crate::{
 };
 
 use super::{
-    CODE_TTL_SECONDS, CONSENT_TTL_SECONDS, OAuthServer, grantable_scope, join_scopes,
-    role_for_scopes,
+    ALL_ORGANIZATIONS, CODE_TTL_SECONDS, CONSENT_TTL_SECONDS, OAuthServer, grantable_scope,
+    join_scopes, role_for_scopes,
     secrets::{OpaqueSecret, random_id, valid_s256_challenge},
 };
 
@@ -45,8 +45,12 @@ pub struct AuthorizeQuery {
 pub enum OrgChoice {
     /// A member's own organization.
     Fixed(OrgId),
-    /// An administrator picks one registered organization.
-    Choose(Vec<OrgId>),
+    /// An administrator picks one registered organization or, when enabled, all of them.
+    Choose {
+        orgs: Vec<OrgId>,
+        /// Scopes an all-organizations grant would hold; `None` hides that choice.
+        all_organizations: Option<Vec<&'static str>>,
+    },
 }
 
 /// Everything the consent page shows. `Debug` redacts the ticket.
@@ -286,7 +290,12 @@ impl OAuthServer {
                     "No organization is registered yet. Create one in Administration first.",
                 ));
             }
-            OrgChoice::Choose(orgs)
+            OrgChoice::Choose {
+                orgs,
+                all_organizations: self
+                    .settings
+                    .all_organizations_scopes(scopes.iter().copied()),
+            }
         } else if reserved_org(viewer_org) {
             return Ok(AuthorizeOutcome::ErrorPage(
                 "Your account does not resolve to an organization that can be connected.",
@@ -309,7 +318,7 @@ impl OAuthServer {
                     resource: self.settings.resource.clone(),
                     fixed_org: match &org {
                         OrgChoice::Fixed(org) => Some(org.clone()),
-                        OrgChoice::Choose(_) => None,
+                        OrgChoice::Choose { .. } => None,
                     },
                     expires_at: now + CONSENT_TTL_SECONDS,
                 },
@@ -382,25 +391,39 @@ impl OAuthServer {
                 "Your organization changed after this page opened. Start again from the app.",
             ));
         }
-        let (org, admin_chosen) = if viewer.is_admin {
-            let chosen = decision.org.as_deref().unwrap_or_default();
-            let registered = self.store.registered_orgs().await?;
-            if chosen == ADMIN_ORG || !registered.iter().any(|org| org.0 == chosen) {
-                return Ok(AuthorizeOutcome::ErrorPage(
-                    "Choose one registered organization for this connection.",
-                ));
-            }
-            (OrgId(chosen.to_owned()), true)
-        } else {
-            (viewer_org.clone(), false)
-        };
+        let mut scope = consent.scope.clone();
+        let (org, admin_chosen) =
+            if viewer.is_admin && decision.org.as_deref() == Some(ALL_ORGANIZATIONS) {
+                // ADR-0027 all-organizations grant: opt-in, and capped to the configured scopes.
+                let Some(scopes) = self
+                    .settings
+                    .all_organizations_scopes(consent.scope.split_ascii_whitespace())
+                else {
+                    return Ok(AuthorizeOutcome::ErrorPage(
+                        "Access to all organizations is not available for this request.",
+                    ));
+                };
+                scope = join_scopes(scopes);
+                (OrgId(ADMIN_ORG.to_owned()), true)
+            } else if viewer.is_admin {
+                let chosen = decision.org.as_deref().unwrap_or_default();
+                let registered = self.store.registered_orgs().await?;
+                if chosen == ADMIN_ORG || !registered.iter().any(|org| org.0 == chosen) {
+                    return Ok(AuthorizeOutcome::ErrorPage(
+                        "Choose one registered organization for this connection.",
+                    ));
+                }
+                (OrgId(chosen.to_owned()), true)
+            } else {
+                (viewer_org.clone(), false)
+            };
         let candidate = random_id(self.random.as_ref(), "oasub_")?;
         let subject = self
             .store
             .subject_for_email(&email.0, &candidate, now)
             .await?;
         let code = OpaqueSecret::generate(self.random.as_ref(), "oac_")?;
-        let role = role_for_scopes(consent.scope.split_ascii_whitespace());
+        let role = role_for_scopes(scope.split_ascii_whitespace());
         self.store
             .put_code(AuthorizationCodeRecord {
                 code_hash: code.hash(),
@@ -414,7 +437,7 @@ impl OAuthServer {
                     org,
                     admin_chosen,
                     role,
-                    scope: consent.scope,
+                    scope,
                 },
                 expires_at: now + CODE_TTL_SECONDS,
             })

@@ -59,6 +59,10 @@ impl runtime::StartupObserver for Observer {
 }
 
 fn config(data_dir: &Path, with_server: bool) -> AppConfig {
+    config_with(data_dir, with_server, false)
+}
+
+fn config_with(data_dir: &Path, with_server: bool, admin_grants: bool) -> AppConfig {
     let mut env = MapEnv::empty()
         .with("PUBLIC_BASE_URL", BASE)
         .with("TRUST_ACCESS_HEADERS", "1")
@@ -78,7 +82,11 @@ fn config(data_dir: &Path, with_server: bool) -> AppConfig {
     if with_server {
         env = env
             .with("MCP_OAUTH_AS_SIGNING_KEY", SIGNING_KEY)
-            .with("MCP_OAUTH_ALLOW_LOOPBACK_HTTP", "1");
+            .with("MCP_OAUTH_ALLOW_LOOPBACK_HTTP", "1")
+            .with(
+                "MCP_OAUTH_AS_ALLOW_ADMIN_GRANTS",
+                if admin_grants { "1" } else { "0" },
+            );
     }
     AppConfig::from_source(&env).expect("test configuration")
 }
@@ -1017,6 +1025,81 @@ async fn a_stalled_registration_body_times_out() {
             .await
             .expect("the body deadline ends the request");
             assert_eq!(reply.status, StatusCode::REQUEST_TIMEOUT);
+            Ok(())
+        },
+    )
+    .await
+    .expect("runtime");
+}
+
+#[tokio::test]
+async fn an_administrator_all_organizations_grant_reads_every_organization_only() {
+    let temp = TempDir::new();
+    runtime::run_with_bind(
+        config_with(&temp.0, true, true),
+        Arc::new(Observer),
+        |_, _, router| async move {
+            publish(&router, "owner-secret", "Acme roadmap").await;
+            publish(&router, "foreign-secret", "Other plan").await;
+            for org in ["acme", "other"] {
+                let created =
+                    admin_json(&router, "POST", "/settings/orgs", json!({ "name": org })).await;
+                assert!(
+                    created.status.is_success() || created.text().contains("already exists"),
+                    "{}",
+                    created.text()
+                );
+            }
+            let client = register(&router, "client_secret_post").await;
+            let client_id = client["client_id"].as_str().expect("id");
+            let page = consent(
+                &router,
+                client_id,
+                "root@ops.test",
+                "artifacts:read artifacts:publish",
+            )
+            .await;
+            assert!(
+                page.text()
+                    .contains("All organizations (limited to artifacts:read)")
+            );
+            let code = authorize(
+                &router,
+                client_id,
+                "root@ops.test",
+                "artifacts:read artifacts:publish",
+                Some("*"),
+            )
+            .await;
+            let issued = exchange_post(&router, &client, &code).await;
+            assert_eq!(issued["scope"], "artifacts:read");
+            let access = issued["access_token"].as_str().expect("access");
+
+            let mut titles =
+                listed_titles(&mcp(&router, access, "list_artifacts", json!({})).await);
+            titles.sort();
+            assert_eq!(
+                titles,
+                vec!["Acme roadmap".to_owned(), "Other plan".to_owned()]
+            );
+            let denied = mcp(
+                &router,
+                access,
+                "publish_artifact",
+                json!({ "html": "<p>x</p>", "title": "No", "org": "acme" }),
+            )
+            .await;
+            assert_eq!(denied.status, StatusCode::FORBIDDEN);
+
+            let grants = send(
+                &router,
+                Request::get("/settings/oauth")
+                    .header("cf-access-authenticated-user-email", "root@ops.test")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await;
+            assert!(grants.text().contains("All organizations"));
             Ok(())
         },
     )

@@ -227,10 +227,11 @@ impl AppConfig {
         let public_base_url = raw_string(env, "PUBLIC_BASE_URL", DEFAULT_PUBLIC_BASE_URL);
         validate_public_base_url(&public_base_url)?;
         let oauth_server = OAuthServerConfig::from_source(env)?;
-        let oauth = OAuthConfig::from_source(
+        let mut oauth = OAuthConfig::from_source(
             env,
             oauth_server.enabled().then_some(public_base_url.as_str()),
         )?;
+        oauth.built_in_admin_grants = oauth.built_in && oauth_server.admin_grants;
         if oauth_server.enabled()
             && oauth_server.access_token_ttl_seconds > oauth.max_token_lifetime_seconds
         {

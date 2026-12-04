@@ -10,8 +10,8 @@
     <input type="hidden" name="ticket" value="{{ ticket }}">
     <section class="oauth-section" aria-labelledby="oauth-org-heading">
       <h2 id="oauth-org-heading">Organization</h2>
-      {% if choose_org %}<label class="oauth-label" for="oauth-org">Give access to one organization</label><select id="oauth-org" name="org" required><option value="" disabled selected>Select an organization&hellip;</option>{% for org in orgs %}<option value="{{ org }}">{{ org }}</option>{% endfor %}</select>
-      <p class="oauth-note">As an administrator, you choose one organization. The app cannot see the others.</p>{% else %}<p class="oauth-fixed"><code>{{ fixed_org }}</code></p>{% endif %}
+      {% if choose_org %}<label class="oauth-label" for="oauth-org">Give access to one organization</label><select id="oauth-org" name="org" required><option value="" disabled selected>Select an organization&hellip;</option>{% for org in orgs %}<option value="{{ org }}">{{ org }}</option>{% endfor %}{% if !all_scopes.is_empty() %}<option value="{{ all_value }}">All organizations (limited to {{ all_scopes }})</option>{% endif %}</select>
+      <p class="oauth-note">As an administrator, you choose one organization, and the app cannot see the others.{% if !all_scopes.is_empty() %} Choosing <strong>All organizations</strong> lets the app use every organization with only <code>{{ all_scopes }}</code>, for as long as you remain an administrator.{% endif %}</p>{% else %}<p class="oauth-fixed"><code>{{ fixed_org }}</code></p>{% endif %}
     </section>
     <section class="oauth-section" aria-labelledby="oauth-scope-heading">
       <h2 id="oauth-scope-heading">The app will be able to</h2>

@@ -32,6 +32,8 @@ pub struct OAuthConfig {
     /// The issuer is this server's built-in authorization server (ADR-0027). Its tokens carry a
     /// delegated subject and a grant ID that the verifier checks on every request.
     pub built_in: bool,
+    /// Built-in tokens may carry the `admin` organization (ADR-0027 all-organizations grants).
+    pub built_in_admin_grants: bool,
 }
 
 impl Default for OAuthConfig {
@@ -46,6 +48,7 @@ impl Default for OAuthConfig {
             api_keys_enabled: true,
             allow_loopback_http: false,
             built_in: false,
+            built_in_admin_grants: false,
         }
     }
 }
@@ -169,6 +172,7 @@ impl OAuthConfig {
             api_keys_enabled: enabled_unless_zero(env, "MCP_API_KEYS_ENABLED")?,
             allow_loopback_http,
             built_in: built_in_base_url.is_some(),
+            built_in_admin_grants: false,
         })
     }
 }

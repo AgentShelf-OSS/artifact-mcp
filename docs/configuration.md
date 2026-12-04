@@ -77,6 +77,8 @@ working while it is on.
 | `MCP_OAUTH_AS_REFRESH_TOKEN_TTL_S` | Idle lifetime of each refresh token. Defaults to `1209600` (14 days). |
 | `MCP_OAUTH_AS_GRANT_TTL_S` | Absolute lifetime of a grant, after which the person must approve again behind Access. Defaults to `2592000` (30 days). |
 | `MCP_OAUTH_AS_REDIRECT_ORIGINS` | Optional comma-separated origins, such as `https://agentshelf.example.com`. When set, dynamic registration accepts only redirect URIs on these origins. Set it in production. |
+| `MCP_OAUTH_AS_ALLOW_ADMIN_GRANTS` | `1` lets an administrator choose "All organizations" on the consent page. Defaults to `0`. Turning it off ends existing all-organizations grants at their next request. |
+| `MCP_OAUTH_AS_ADMIN_GRANT_SCOPES` | The most an all-organizations grant may hold, as a comma- or space-separated list of `artifacts:*` scopes. Defaults to `artifacts:read`. Narrowing it ends grants that exceed it. |
 
 When the server is enabled:
 
@@ -114,8 +116,11 @@ The server publishes RFC 8414 metadata at `/.well-known/oauth-authorization-serv
 Issued tokens carry an opaque per-person `sub`, the OAuth `client_id`, the organization, the
 granted `scope` and a grant ID. The resource server checks the grant on every request, so
 revocation, refresh-token reuse and organization membership changes take effect immediately.
-A member's token covers their own organization; an administrator chooses one registered
-organization on the consent page, and a token never carries the `admin` organization. The server
+A member's token covers their own organization. An administrator chooses one registered
+organization on the consent page or, when `MCP_OAUTH_AS_ALLOW_ADMIN_GRANTS=1`, "All
+organizations". That grant carries the `admin` organization, is capped to
+`MCP_OAUTH_AS_ADMIN_GRANT_SCOPES` (read-only by default), and lists every organization's artifacts.
+It stops working as soon as the person is no longer an administrator. The server
 grants only `artifacts:*` scopes; `audit:*` scopes are never issued. A request without `scope`
 receives `artifacts:read`. For every OAuth token, `list_shares` requires `artifacts:visibility`,
 because it returns reusable share tokens. Removing a person's explicit membership revokes their

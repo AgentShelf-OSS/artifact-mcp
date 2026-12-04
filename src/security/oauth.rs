@@ -283,8 +283,13 @@ impl OAuthAuthenticator {
         let org = required_string_claim(&claims, "org")?
             .trim()
             .to_ascii_lowercase();
-        // A built-in token never carries the cross-tenant admin organization (ADR-0027).
-        if org.is_empty() || (self.config.built_in && org == crate::security::auth::ADMIN_ORG) {
+        // A built-in token carries the cross-tenant admin organization only when all-organizations
+        // grants are enabled; the grant check then re-verifies them (ADR-0027).
+        if org.is_empty()
+            || (self.config.built_in
+                && !self.config.built_in_admin_grants
+                && org == crate::security::auth::ADMIN_ORG)
+        {
             return Err(OAuthTokenRejection::InvalidClaim("org"));
         }
         let role = claims

@@ -55,6 +55,9 @@ every request. The external-issuer mode remains available but is not used togeth
 - [ ] For the built-in authorization server (ADR-0027): `MCP_OAUTH_AS_SIGNING_KEY` is stored as a
       deployment secret, `MCP_OAUTH_AS_REDIRECT_ORIGINS` names only the expected client origins,
       and the derived issuer equals the public origin byte for byte.
+- [ ] `MCP_OAUTH_AS_ALLOW_ADMIN_GRANTS` is `0` unless an administrator needs one connection
+      across all organizations; if `1`, `MCP_OAUTH_AS_ADMIN_GRANT_SCOPES` is the narrowest set
+      that works (default `artifacts:read`).
 - [ ] The machine OAuth paths in `docs/DEPLOY-CLOUDFLARE.md` bypass Access, and
       `/oauth/authorize` plus `/settings/oauth` stay behind Access. Check with an unauthenticated
       `curl` that each bypassed path returns JSON, not an Access login page.

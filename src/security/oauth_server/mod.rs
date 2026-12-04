@@ -55,6 +55,8 @@ pub const CODE_TTL_SECONDS: i64 = 120;
 pub const CONSENT_TTL_SECONDS: i64 = 600;
 /// Registered clients that never completed a grant are pruned after one day.
 pub const STALE_CLIENT_SECONDS: i64 = 86_400;
+/// Consent-form value for an administrator's all-organizations grant.
+pub const ALL_ORGANIZATIONS: &str = "*";
 /// Hard ceiling on registered clients.
 pub const MAX_CLIENTS: u64 = 10_000;
 /// Endpoint paths, relative to the issuer.
@@ -134,6 +136,10 @@ pub struct OAuthServerSettings {
     pub refresh_token_ttl_seconds: i64,
     pub grant_ttl_seconds: i64,
     pub redirect_origins: Vec<String>,
+    /// Administrators may grant all organizations (`MCP_OAUTH_AS_ALLOW_ADMIN_GRANTS`).
+    pub admin_grants: bool,
+    /// The most an all-organizations grant may hold.
+    pub admin_grant_scopes: BTreeSet<&'static str>,
 }
 
 impl OAuthServerSettings {
@@ -155,6 +161,17 @@ impl OAuthServerSettings {
             refresh_token_ttl_seconds: seconds(config.oauth_server.refresh_token_ttl_seconds),
             grant_ttl_seconds: seconds(config.oauth_server.grant_ttl_seconds),
             redirect_origins: config.oauth_server.redirect_origins.clone(),
+            admin_grants: config.oauth_server.admin_grants,
+            admin_grant_scopes: GRANTABLE_SCOPES
+                .into_iter()
+                .filter(|scope| {
+                    config
+                        .oauth_server
+                        .admin_grant_scopes
+                        .iter()
+                        .any(|allowed| allowed == scope)
+                })
+                .collect(),
         })
     }
 
@@ -315,6 +332,28 @@ pub fn role_for_scopes<'a>(scopes: impl IntoIterator<Item = &'a str>) -> Role {
 #[must_use]
 pub fn join_scopes<'a>(scopes: impl IntoIterator<Item = &'a str>) -> String {
     scopes.into_iter().collect::<Vec<_>>().join(" ")
+}
+
+impl OAuthServerSettings {
+    /// The scopes an all-organizations grant would hold for `requested`, or `None` when such
+    /// grants are disabled or nothing requested is allowed.
+    #[must_use]
+    pub fn all_organizations_scopes<'a>(
+        &self,
+        requested: impl IntoIterator<Item = &'a str>,
+    ) -> Option<Vec<&'static str>> {
+        if !self.admin_grants {
+            return None;
+        }
+        let requested: BTreeSet<&str> = requested.into_iter().collect();
+        let scopes: Vec<&'static str> = self
+            .admin_grant_scopes
+            .iter()
+            .copied()
+            .filter(|scope| requested.contains(scope))
+            .collect();
+        (!scopes.is_empty()).then_some(scopes)
+    }
 }
 
 impl OAuthGrantCheck for OAuthServer {

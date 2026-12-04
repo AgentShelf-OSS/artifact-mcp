@@ -9,7 +9,12 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use crate::{
     config::AppConfig,
     error::AppError,
-    security::oauth_server::{ConsentView, GrantView, OrgChoice, consent_scope_description},
+    security::{
+        auth::ADMIN_ORG,
+        oauth_server::{
+            ALL_ORGANIZATIONS, ConsentView, GrantView, OrgChoice, consent_scope_description,
+        },
+    },
 };
 
 use super::portal::{FAVICON, THEME_BOOT, TrustedStatic};
@@ -39,6 +44,9 @@ struct ConsentTemplate<'a> {
     choose_org: bool,
     orgs: Vec<&'a str>,
     fixed_org: &'a str,
+    /// Comma-joined scopes of the all-organizations choice; empty hides it.
+    all_scopes: String,
+    all_value: &'static str,
     scopes: Vec<ScopeRow>,
     grant_days: i64,
 }
@@ -116,9 +124,17 @@ fn date(seconds: i64) -> String {
 /// # Errors
 /// [`AppError`] when rendering fails.
 pub fn consent_page(config: &AppConfig, view: &ConsentView) -> Result<String, AppError> {
-    let (choose_org, orgs, fixed_org) = match &view.org {
-        OrgChoice::Fixed(org) => (false, Vec::new(), org.0.as_str()),
-        OrgChoice::Choose(orgs) => (true, orgs.iter().map(|org| org.0.as_str()).collect(), ""),
+    let (choose_org, orgs, fixed_org, all_scopes) = match &view.org {
+        OrgChoice::Fixed(org) => (false, Vec::new(), org.0.as_str(), None),
+        OrgChoice::Choose {
+            orgs,
+            all_organizations,
+        } => (
+            true,
+            orgs.iter().map(|org| org.0.as_str()).collect(),
+            "",
+            all_organizations.as_ref().map(|scopes| scopes.join(", ")),
+        ),
     };
     let grant_days = i64::try_from(config.oauth_server.grant_ttl_seconds / 86_400).unwrap_or(0);
     render(&ConsentTemplate {
@@ -136,6 +152,8 @@ pub fn consent_page(config: &AppConfig, view: &ConsentView) -> Result<String, Ap
         choose_org,
         orgs,
         fixed_org,
+        all_scopes: all_scopes.unwrap_or_default(),
+        all_value: ALL_ORGANIZATIONS,
         scopes: view
             .scopes
             .iter()
@@ -173,7 +191,11 @@ pub fn grants_page(
             .map(|grant| GrantRow {
                 grant_id: &grant.grant_id,
                 client_name: &grant.client_name,
-                org: &grant.org,
+                org: if grant.org == ADMIN_ORG {
+                    "All organizations"
+                } else {
+                    &grant.org
+                },
                 origins: &grant.redirect_origins,
                 scopes: &grant.scopes,
                 created: date(grant.created_at),

@@ -7,6 +7,7 @@ use crate::{
     error::AppError,
     model::Viewer,
     ports::oauth::{GrantRecord, RevocationReason},
+    security::auth::ADMIN_ORG,
 };
 
 use super::{
@@ -73,6 +74,15 @@ impl OAuthServer {
         if party.admin_chosen {
             if !is_admin {
                 return Ok(false);
+            }
+            if party.org.0 == ADMIN_ORG {
+                // All-organizations grant: the switch must still be on and the grant must stay
+                // inside the current scope cap.
+                return Ok(self.settings.admin_grants
+                    && party
+                        .scope
+                        .split_ascii_whitespace()
+                        .all(|scope| self.settings.admin_grant_scopes.contains(scope)));
             }
             let registered = self.store.registered_orgs().await?;
             Ok(registered.contains(&party.org))
