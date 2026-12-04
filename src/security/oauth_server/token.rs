@@ -166,7 +166,11 @@ impl OAuthServer {
             .ok_or(OAuthError::InvalidRequest("code is required"))?;
         let code_hash = OpaqueSecret::presented(code).hash();
         let now = self.now();
-        let record = match self.store.consume_code(&code_hash, now).await? {
+        let record = match self
+            .store
+            .consume_code(&code_hash, &client.client_id, now)
+            .await?
+        {
             CodeRedemption::Fresh(record) => *record,
             CodeRedemption::Replayed => {
                 tracing::warn!("OAuth authorization code replayed; its grant is revoked");
@@ -176,7 +180,7 @@ impl OAuthServer {
                 return Err(OAuthError::InvalidGrant("authorization code is invalid"));
             }
         };
-        if record.client_id != client.client_id || record.expires_at <= now {
+        if record.expires_at <= now {
             return Err(OAuthError::InvalidGrant("authorization code is invalid"));
         }
         let redirect_ok = match request.redirect_uri.as_deref() {

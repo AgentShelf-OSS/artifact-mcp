@@ -419,6 +419,32 @@ async fn client_authentication_is_enforced() {
 }
 
 #[tokio::test]
+async fn another_client_can_neither_burn_nor_revoke_a_code() {
+    let harness = Harness::new();
+    let (client_id, secret) = harness.register("client_secret_post").await;
+    let (attacker, attacker_secret) = harness.register("client_secret_post").await;
+    let credentials = post_credentials(&client_id, secret.as_deref());
+    let attacker = post_credentials(&attacker, attacker_secret.as_deref());
+    let code = harness
+        .code_for(&client_id, "alice@acme.test", "artifacts:read", None)
+        .await;
+
+    let stolen = harness.exchange(&attacker, &code, VERIFIER).await;
+    assert!(matches!(stolen, Err(OAuthError::InvalidGrant(_))));
+    let issued = harness
+        .exchange(&credentials, &code, VERIFIER)
+        .await
+        .expect("the legitimate client still redeems its code");
+
+    let late = harness.exchange(&attacker, &code, VERIFIER).await;
+    assert!(matches!(late, Err(OAuthError::InvalidGrant(_))));
+    assert!(
+        harness.authenticate(&issued.access_token).await.is_ok(),
+        "another client presenting the code does not revoke the grant"
+    );
+}
+
+#[tokio::test]
 async fn an_expired_code_is_rejected() {
     let harness = Harness::new();
     let (client_id, secret) = harness.register("client_secret_post").await;

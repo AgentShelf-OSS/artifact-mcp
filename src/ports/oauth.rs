@@ -236,10 +236,14 @@ pub trait OAuthStore: Send + Sync + fmt::Debug {
     /// Store a new authorization code.
     fn put_code(&self, code: AuthorizationCodeRecord) -> BoxFuture<'_, Result<(), AppError>>;
 
-    /// Atomically consume a code. A second consumption revokes the grant issued from it.
+    /// Atomically consume a code issued to `client_id`. A second consumption by the same client
+    /// revokes the grant issued from it. A code issued to another client is reported as
+    /// [`CodeRedemption::Missing`] and left unchanged, so a client holding someone else's code can
+    /// neither burn it nor revoke the grant issued from it.
     fn consume_code<'a>(
         &'a self,
         code_hash: &'a str,
+        client_id: &'a str,
         now: i64,
     ) -> BoxFuture<'a, Result<CodeRedemption, AppError>>;
 

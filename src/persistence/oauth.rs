@@ -144,6 +144,7 @@ fn revoke_in(
 fn consume_code_in(
     conn: &mut Connection,
     code_hash: &str,
+    client_id: &str,
     now: i64,
 ) -> Result<CodeRedemption, AppError> {
     let tx = begin(conn)?;
@@ -181,6 +182,10 @@ fn consume_code_in(
     let Some((record, consumed_at, grant_id)) = row else {
         return Ok(CodeRedemption::Missing);
     };
+    // Another client's code: no state change (the transaction rolls back on drop).
+    if record.client_id != client_id {
+        return Ok(CodeRedemption::Missing);
+    }
     let outcome = if consumed_at.is_some() {
         tx.execute(
             "UPDATE oauth_authorization_codes SET replayed_at = COALESCE(replayed_at, ?2) \
@@ -507,11 +512,12 @@ impl OAuthStore for SqliteOAuthStore {
     fn consume_code<'a>(
         &'a self,
         code_hash: &'a str,
+        client_id: &'a str,
         now: i64,
     ) -> BoxFuture<'a, Result<CodeRedemption, AppError>> {
-        let code_hash = code_hash.to_owned();
+        let (code_hash, client_id) = (code_hash.to_owned(), client_id.to_owned());
         Box::pin(interact(&self.pool, move |conn| {
-            consume_code_in(conn, &code_hash, now)
+            consume_code_in(conn, &code_hash, &client_id, now)
         }))
     }
 
