@@ -90,6 +90,8 @@ pub struct ConsentRequestRecord {
     pub state: Option<String>,
     pub code_challenge: String,
     pub resource: String,
+    /// The organization the page showed to a member; `None` when an administrator chooses.
+    pub fixed_org: Option<OrgId>,
     pub expires_at: i64,
 }
 
@@ -163,6 +165,8 @@ pub enum RefreshRotation {
     Reused,
     /// Unknown, expired, another client's, or its grant is no longer live.
     Invalid,
+    /// The requested scope is wider than the grant. The token was not spent.
+    InvalidScope,
 }
 
 /// Why a grant was revoked. Stored for operators; never shown to clients.
@@ -176,6 +180,8 @@ pub enum RevocationReason {
     CodeReplay,
     /// A used refresh token was presented again.
     RefreshReuse,
+    /// An administrator removed the person's explicit organization membership.
+    MembershipRemoved,
 }
 
 impl RevocationReason {
@@ -187,22 +193,23 @@ impl RevocationReason {
             Self::ClientRevoked => "client_revoked",
             Self::CodeReplay => "code_replay",
             Self::RefreshReuse => "refresh_reuse",
+            Self::MembershipRemoved => "membership_removed",
         }
     }
 }
 
 /// Durable authorization-server state.
 pub trait OAuthStore: Send + Sync + fmt::Debug {
-    /// Delete clients with no grant or code created before `stale_before`, then report whether
-    /// fewer than `max_clients` remain.
-    fn client_capacity(
+    /// In one transaction: purge finished state, delete clients with no grant or code created
+    /// before `stale_before`, and store `client` only when fewer than `max_clients` remain.
+    /// Returns whether the client was stored.
+    fn register_client(
         &self,
+        client: OAuthClientRecord,
         stale_before: i64,
         max_clients: u64,
+        now: i64,
     ) -> BoxFuture<'_, Result<bool, AppError>>;
-
-    /// Store a new client.
-    fn insert_client(&self, client: OAuthClientRecord) -> BoxFuture<'_, Result<(), AppError>>;
 
     /// Look up a client.
     fn client<'a>(
@@ -258,11 +265,13 @@ pub trait OAuthStore: Send + Sync + fmt::Debug {
     ) -> BoxFuture<'a, Result<bool, AppError>>;
 
     /// Spend `old_hash` for `client_id` and store `new_hash`. The new token expires at
-    /// `new_expires_at` or at the grant's own expiry, whichever is first.
+    /// `new_expires_at` or at the grant's own expiry, whichever is first. Reuse is detected
+    /// before `requested_scope` is checked, so a scope error never hides a reuse.
     fn rotate_refresh<'a>(
         &'a self,
         old_hash: &'a str,
         client_id: &'a str,
+        requested_scope: Option<&'a str>,
         new_hash: &'a str,
         new_expires_at: i64,
         now: i64,
@@ -291,6 +300,15 @@ pub trait OAuthStore: Send + Sync + fmt::Debug {
         reason: RevocationReason,
         now: i64,
     ) -> BoxFuture<'a, Result<bool, AppError>>;
+
+    /// Revoke every live grant of `email` in `org`. Returns how many were revoked.
+    fn revoke_grants_for_member<'a>(
+        &'a self,
+        email: &'a str,
+        org: &'a str,
+        reason: RevocationReason,
+        now: i64,
+    ) -> BoxFuture<'a, Result<u64, AppError>>;
 
     /// Live grants that belong to `email`, newest first.
     fn grants_for_email<'a>(

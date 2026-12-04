@@ -1,10 +1,9 @@
 //! Machine endpoints: metadata, JWKS, registration, token, revocation and userinfo.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
 
 use axum::{
     Json,
-    body::{Bytes, to_bytes},
     extract::{Request, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
@@ -14,6 +13,7 @@ use serde_json::json;
 
 use crate::{
     AppDeps,
+    http::ingress::{BodyReadError, read_body_limited},
     security::oauth_server::{ClientCredentials, OAuthError, PresentedAuth, TokenRequest},
 };
 
@@ -46,12 +46,27 @@ fn oauth_error(error: &OAuthError) -> Response {
     no_store(response)
 }
 
-async fn read_body(request: Request) -> Result<(HeaderMap, Bytes), Response> {
+/// Read a bounded body before any state change. The deadline releases the ingress mutation
+/// permit held for this request even when an unauthenticated client stalls its upload.
+async fn read_body(deps: &AppDeps, request: Request) -> Result<(HeaderMap, Vec<u8>), Response> {
     let (parts, body) = request.into_parts();
-    match to_bytes(body, MAX_BODY_BYTES).await {
+    match read_body_limited(
+        body,
+        MAX_BODY_BYTES,
+        Duration::from_millis(deps.config.ingress.read_timeout_ms),
+    )
+    .await
+    {
         Ok(bytes) => Ok((parts.headers, bytes)),
+        Err(BodyReadError::Timeout) => Err(no_store(
+            (
+                StatusCode::REQUEST_TIMEOUT,
+                Json(json!({ "error": "invalid_request", "error_description": "request timeout" })),
+            )
+                .into_response(),
+        )),
         Err(_) => Err(oauth_error(&OAuthError::InvalidRequest(
-            "request body is too large",
+            "request body is too large or unreadable",
         ))),
     }
 }
@@ -167,7 +182,7 @@ pub(super) async fn register(State(deps): State<AppDeps>, request: Request) -> R
     let Some(server) = server(&deps) else {
         return not_configured();
     };
-    let (_, body) = match read_body(request).await {
+    let (_, body) = match read_body(&deps, request).await {
         Ok(read) => read,
         Err(response) => return response,
     };
@@ -186,7 +201,7 @@ pub(super) async fn token(State(deps): State<AppDeps>, request: Request) -> Resp
     let Some(server) = server(&deps) else {
         return not_configured();
     };
-    let (headers, body) = match read_body(request).await {
+    let (headers, body) = match read_body(&deps, request).await {
         Ok(read) => read,
         Err(response) => return response,
     };
@@ -215,7 +230,7 @@ pub(super) async fn revoke(State(deps): State<AppDeps>, request: Request) -> Res
     let Some(server) = server(&deps) else {
         return not_configured();
     };
-    let (headers, body) = match read_body(request).await {
+    let (headers, body) = match read_body(&deps, request).await {
         Ok(read) => read,
         Err(response) => return response,
     };

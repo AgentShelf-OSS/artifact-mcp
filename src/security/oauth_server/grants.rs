@@ -22,8 +22,8 @@ pub(super) struct OwnClaims {
     pub grant_id: String,
 }
 
-/// One row on the grants page.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// One row on the grants page. `Debug` redacts the form token.
+#[derive(Clone, PartialEq, Eq)]
 pub struct GrantView {
     pub grant_id: String,
     pub client_name: String,
@@ -35,6 +35,18 @@ pub struct GrantView {
     pub expires_at: i64,
     /// HMAC form token for this grant's revoke button.
     pub revoke_token: String,
+}
+
+impl std::fmt::Debug for GrantView {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("GrantView")
+            .field("grant_id", &self.grant_id)
+            .field("client_name", &self.client_name)
+            .field("org", &self.org)
+            .field("scopes", &self.scopes)
+            .finish_non_exhaustive()
+    }
 }
 
 const REVOKE_PURPOSE: &str = "oauth-grant-revoke";
@@ -198,6 +210,26 @@ impl OAuthServer {
                 }
             })
             .collect())
+    }
+
+    /// Revoke a person's grants in `org` after an administrator removes their explicit
+    /// membership. With Access sync enabled this is the offboarding path, so the grants end with
+    /// the Access policy entry rather than at the next membership-dependent check.
+    ///
+    /// # Errors
+    /// [`AppError`] for storage failures.
+    pub async fn revoke_for_removed_member(&self, email: &str, org: &str) -> Result<u64, AppError> {
+        let revoked = self
+            .store
+            .revoke_grants_for_member(
+                &email.to_lowercase(),
+                org,
+                RevocationReason::MembershipRemoved,
+                self.now(),
+            )
+            .await?;
+        tracing::info!(revoked, "OAuth grants revoked after membership removal");
+        Ok(revoked)
     }
 
     /// Revoke one of the signed-in person's grants. Returns `false` for a bad form token or a

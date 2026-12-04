@@ -24,7 +24,10 @@ CREATE TABLE IF NOT EXISTS oauth_consent_requests (
   state TEXT,
   code_challenge TEXT NOT NULL,
   resource TEXT NOT NULL,
-  expires_at INTEGER NOT NULL
+  org TEXT,
+  admin_mode INTEGER NOT NULL CHECK (admin_mode IN (0, 1)),
+  expires_at INTEGER NOT NULL,
+  CHECK ((admin_mode = 1) = (org IS NULL))
 );
 CREATE INDEX IF NOT EXISTS oauth_consent_requests_expiry ON oauth_consent_requests(expires_at);
 CREATE TABLE IF NOT EXISTS oauth_grants (

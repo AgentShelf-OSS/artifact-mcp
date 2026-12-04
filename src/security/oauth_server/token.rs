@@ -10,7 +10,7 @@ use crate::{
         CodeRedemption, GrantRecord, OAuthClientRecord, RefreshRotation, RefreshTokenRecord,
         RevocationReason,
     },
-    security::auth::sha256_hex,
+    security::auth::{ADMIN_ORG, sha256_hex},
 };
 
 use super::{
@@ -183,11 +183,9 @@ impl OAuthServer {
         if record.expires_at <= now {
             return Err(OAuthError::InvalidGrant("authorization code is invalid"));
         }
-        let redirect_ok = match request.redirect_uri.as_deref() {
-            Some(uri) => uri == record.redirect_uri,
-            None => client.redirect_uris.len() == 1,
-        };
-        if !redirect_ok {
+        // The authorization request always names the redirect URI, so the exchange must repeat
+        // it exactly (RFC 6749 §4.1.3).
+        if request.redirect_uri.as_deref() != Some(record.redirect_uri.as_str()) {
             return Err(OAuthError::InvalidGrant("redirect_uri does not match"));
         }
         let verifier = request
@@ -257,34 +255,20 @@ impl OAuthServer {
             return Err(OAuthError::InvalidTarget);
         }
         let old_hash = OpaqueSecret::presented(presented).hash();
-        // Check a requested downscope before spending the token, so a bad scope never strands
-        // the client without a refresh token.
-        let scope = match request
+        // The store checks reuse first, then this scope, before spending the token.
+        let scope = request
             .scope
             .as_deref()
             .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            None => None,
-            Some(requested) => {
-                let Some(grant_id) = self
-                    .store
-                    .grant_for_refresh(&old_hash, &client.client_id)
-                    .await?
-                else {
-                    return Err(OAuthError::InvalidGrant("refresh token is invalid"));
-                };
-                let Some(grant) = self.store.grant(&grant_id).await? else {
-                    return Err(OAuthError::InvalidGrant("refresh token is invalid"));
-                };
-                let granted: BTreeSet<&str> = grant.party.scope.split_ascii_whitespace().collect();
-                let asked: BTreeSet<&str> = requested.split_ascii_whitespace().collect();
-                if !asked.is_subset(&granted) {
-                    return Err(OAuthError::InvalidScope);
-                }
-                Some(asked.into_iter().collect::<Vec<_>>().join(" "))
-            }
-        };
+            .filter(|scope| !scope.is_empty())
+            .map(|requested| {
+                requested
+                    .split_ascii_whitespace()
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            });
         let now = self.now();
         let next = OpaqueSecret::generate(self.random.as_ref(), "oar_")?;
         let grant = match self
@@ -292,6 +276,7 @@ impl OAuthServer {
             .rotate_refresh(
                 &old_hash,
                 &client.client_id,
+                scope.as_deref(),
                 &next.hash(),
                 now.saturating_add(self.settings.refresh_token_ttl_seconds),
                 now,
@@ -306,6 +291,7 @@ impl OAuthServer {
             RefreshRotation::Invalid => {
                 return Err(OAuthError::InvalidGrant("refresh token is invalid"));
             }
+            RefreshRotation::InvalidScope => return Err(OAuthError::InvalidScope),
         };
         if !self.grant_still_authorized(&grant).await? {
             return Err(OAuthError::InvalidGrant(
@@ -324,6 +310,9 @@ impl OAuthServer {
         refresh: Option<OpaqueSecret>,
         now: i64,
     ) -> Result<TokenResponse, OAuthError> {
+        if grant.party.org.0.is_empty() || grant.party.org.0 == ADMIN_ORG {
+            return Err(OAuthError::InvalidGrant("the grant names no tenant"));
+        }
         let expires_at = now
             .saturating_add(self.settings.access_token_ttl_seconds)
             .min(grant.expires_at);

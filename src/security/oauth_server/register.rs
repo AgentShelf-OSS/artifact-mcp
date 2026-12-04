@@ -173,31 +173,33 @@ impl OAuthServer {
     pub async fn register(&self, body: &Value) -> Result<Value, OAuthError> {
         let metadata = parse_metadata(body, &self.settings.redirect_origins)?;
         let now = self.now();
-        if !self
-            .store
-            .client_capacity(now - STALE_CLIENT_SECONDS, MAX_CLIENTS)
-            .await?
-        {
-            tracing::warn!("OAuth client registration refused: client ceiling reached");
-            return Err(OAuthError::TemporarilyUnavailable);
-        }
         let client_id = random_id(self.random.as_ref(), "oacl_")?;
         let secret = if metadata.auth_method.is_confidential() {
             Some(OpaqueSecret::generate(self.random.as_ref(), "oas_")?)
         } else {
             None
         };
-        self.store
-            .insert_client(OAuthClientRecord {
-                client_id: client_id.clone(),
-                secret_hash: secret.as_ref().map(OpaqueSecret::hash),
-                auth_method: metadata.auth_method,
-                client_name: metadata.client_name.clone(),
-                redirect_uris: metadata.redirect_uris.clone(),
-                refresh_allowed: metadata.refresh_allowed,
-                created_at: now,
-            })
+        let stored = self
+            .store
+            .register_client(
+                OAuthClientRecord {
+                    client_id: client_id.clone(),
+                    secret_hash: secret.as_ref().map(OpaqueSecret::hash),
+                    auth_method: metadata.auth_method,
+                    client_name: metadata.client_name.clone(),
+                    redirect_uris: metadata.redirect_uris.clone(),
+                    refresh_allowed: metadata.refresh_allowed,
+                    created_at: now,
+                },
+                now - STALE_CLIENT_SECONDS,
+                MAX_CLIENTS,
+                now,
+            )
             .await?;
+        if !stored {
+            tracing::warn!("OAuth client registration refused: client ceiling reached");
+            return Err(OAuthError::TemporarilyUnavailable);
+        }
         tracing::info!(
             auth_method = metadata.auth_method.as_str(),
             refresh_allowed = metadata.refresh_allowed,

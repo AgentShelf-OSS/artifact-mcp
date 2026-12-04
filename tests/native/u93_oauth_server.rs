@@ -969,6 +969,7 @@ async fn the_verifier_rejects_a_wrong_audience_and_foreign_or_unbound_tokens() {
         with(json!({ "aud": "https://other.example.test/mcp" })),
         with(json!({ "aud": ISSUER })),
         with(json!({ "org": "admin" })),
+        with(json!({ "aud": [RESOURCE, "https://other.example.test/mcp"] })),
         with(json!({})),
     ] {
         assert!(
@@ -984,4 +985,177 @@ async fn the_verifier_rejects_a_wrong_audience_and_foreign_or_unbound_tokens() {
         .verify(&artifact_mcp::security::oauth::OAuthAccessToken::new(token))
         .await;
     assert_eq!(rejection, Err(OAuthTokenRejection::WrongAudience));
+}
+
+fn member(email: &str, org: &str) -> Viewer {
+    Viewer {
+        email: Some(EmailAddress::from(email)),
+        org: Some(OrgId::from(org)),
+        is_admin: false,
+    }
+}
+
+fn request_for(client_id: &str) -> AuthorizeQuery {
+    AuthorizeQuery {
+        response_type: Some("code".to_owned()),
+        client_id: Some(client_id.to_owned()),
+        redirect_uri: Some(REDIRECT.to_owned()),
+        state: Some("st".to_owned()),
+        code_challenge: Some(challenge(VERIFIER)),
+        code_challenge_method: Some("S256".to_owned()),
+        resource: Some(RESOURCE.to_owned()),
+        ..AuthorizeQuery::default()
+    }
+}
+
+#[tokio::test]
+async fn consent_grants_only_the_organization_the_page_showed() {
+    let harness = Harness::new();
+    let (client_id, _) = harness.register("client_secret_post").await;
+    let AuthorizeOutcome::Consent(view) = harness
+        .server
+        .begin_authorization(&request_for(&client_id), &member("alice@acme.test", "acme"))
+        .await
+        .expect("begin")
+    else {
+        panic!("consent");
+    };
+    // Alice moves to another organization before pressing Allow.
+    let outcome = harness
+        .server
+        .decide(
+            &ConsentDecision {
+                ticket: view.ticket,
+                decision: "approve".to_owned(),
+                org: None,
+            },
+            &member("alice@acme.test", "globex"),
+        )
+        .await
+        .expect("decide");
+    assert!(matches!(outcome, AuthorizeOutcome::ErrorPage(_)));
+}
+
+#[tokio::test]
+async fn the_admin_organization_is_never_granted_to_a_member() {
+    let harness = Harness::new();
+    let (client_id, _) = harness.register("client_secret_post").await;
+    for org in ["admin", ""] {
+        let outcome = harness
+            .server
+            .begin_authorization(&request_for(&client_id), &member("odd@example.test", org))
+            .await
+            .expect("begin");
+        assert!(matches!(outcome, AuthorizeOutcome::ErrorPage(_)), "{org:?}");
+    }
+}
+
+#[tokio::test]
+async fn redirect_uri_is_required_on_both_legs() {
+    let harness = Harness::new();
+    let (client_id, secret) = harness.register("client_secret_post").await;
+    let without = AuthorizeQuery {
+        redirect_uri: None,
+        ..request_for(&client_id)
+    };
+    assert!(matches!(
+        harness
+            .server
+            .begin_authorization(&without, &member("alice@acme.test", "acme"))
+            .await
+            .expect("begin"),
+        AuthorizeOutcome::ErrorPage(_)
+    ));
+    let code = harness
+        .code_for(&client_id, "alice@acme.test", "artifacts:read", None)
+        .await;
+    let omitted = harness
+        .server
+        .token(
+            &post_credentials(&client_id, secret.as_deref()),
+            &TokenRequest {
+                grant_type: Some("authorization_code".to_owned()),
+                code: Some(code),
+                code_verifier: Some(VERIFIER.to_owned()),
+                ..TokenRequest::default()
+            },
+        )
+        .await;
+    assert!(matches!(omitted, Err(OAuthError::InvalidGrant(_))));
+}
+
+#[tokio::test]
+async fn a_scope_error_never_hides_refresh_token_reuse() {
+    let harness = Harness::new();
+    let (client_id, secret) = harness.register("client_secret_post").await;
+    let credentials = post_credentials(&client_id, secret.as_deref());
+    let code = harness
+        .code_for(&client_id, "alice@acme.test", "artifacts:read", None)
+        .await;
+    let first = harness
+        .exchange(&credentials, &code, VERIFIER)
+        .await
+        .expect("token");
+    let rt1 = first.refresh_token.clone().expect("rt1");
+    let second = harness
+        .refresh(&credentials, &rt1, None)
+        .await
+        .expect("rotation");
+    let reuse_with_wide_scope = harness
+        .refresh(&credentials, &rt1, Some("artifacts:delete"))
+        .await;
+    assert!(matches!(
+        reuse_with_wide_scope,
+        Err(OAuthError::InvalidGrant(_))
+    ));
+    assert!(
+        harness.authenticate(&second.access_token).await.is_err(),
+        "reuse revoked the family even though the scope was also invalid"
+    );
+}
+
+#[tokio::test]
+async fn credentials_never_appear_in_debug_output() {
+    let harness = Harness::new();
+    let (client_id, _) = harness.register("client_secret_post").await;
+    let viewer = member("alice@acme.test", "acme");
+    let AuthorizeOutcome::Consent(view) = harness
+        .server
+        .begin_authorization(&request_for(&client_id), &viewer)
+        .await
+        .expect("begin")
+    else {
+        panic!("consent");
+    };
+    let ticket = view.ticket.clone();
+    assert!(!format!("{view:?}").contains(&ticket));
+    let decision = ConsentDecision {
+        ticket: ticket.clone(),
+        decision: "approve".to_owned(),
+        org: None,
+    };
+    assert!(!format!("{decision:?}").contains(&ticket));
+    let outcome = harness
+        .server
+        .decide(&decision, &viewer)
+        .await
+        .expect("decide");
+    let AuthorizeOutcome::Redirect(location) = &outcome else {
+        panic!("redirect");
+    };
+    let code = url::Url::parse(location)
+        .expect("url")
+        .query_pairs()
+        .find(|(key, _)| key == "code")
+        .map(|(_, value)| value.into_owned())
+        .expect("code");
+    assert!(!format!("{outcome:?}").contains(&code));
+    let grants = harness
+        .server
+        .grants_for_viewer(&viewer)
+        .await
+        .expect("grants");
+    for grant in grants {
+        assert!(!format!("{grant:?}").contains(&grant.revoke_token));
+    }
 }

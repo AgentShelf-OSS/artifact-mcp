@@ -28,7 +28,7 @@
   },
   "database": {
     "path": "artifacts.db",
-    "sha256": "773099fea5f641d8dda7c1e1fe62c96d42fafad6579df52c9c72a7cda4634d56"
+    "sha256": "44891ed7284f5620ad3b41021649ad751a8b63d5d6fb33c7408d465089c400d8"
   },
   "bodies": [
     {

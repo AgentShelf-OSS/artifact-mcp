@@ -62,7 +62,7 @@ The profile is the smallest set that the gateway and the MCP authorization speci
 | Response | `code` with `response_mode=query`. Every redirect carries `iss` (RFC 9207). |
 | Client authentication | `none`, `client_secret_post`, `client_secret_basic` |
 | Access token | ES256 JWT, `typ: at+jwt` (RFC 9068), default lifetime 600 s |
-| Refresh token | Opaque, rotated on every use, 30-day idle lifetime, 90-day grant lifetime |
+| Refresh token | Opaque, rotated on every use, 14-day idle lifetime, 30-day grant lifetime |
 | Subject | Opaque per-person `sub`, returned by `/oauth/userinfo` and in the access token |
 
 Out of scope: OpenID Connect (`id_token`, `openid` scope), implicit and password grants,
@@ -85,6 +85,10 @@ Each can be added later without changing the stored format.
   `invalid_scope`.
 - The token role is `reader` when the only scope is `artifacts:read`, otherwise `author`. Scope
   checks (`required_scope`) and the existing owner and organization rules both still apply.
+- `list_shares` returns raw share tokens, which are reusable read credentials. It therefore needs
+  `artifacts:visibility` (share management), not `artifacts:read`, for every OAuth token.
+- The consent ticket records the organization the page showed. If a member's organization
+  changes before they press Allow, the approval is refused and must start again.
 - The subject is a random `oasub_` identifier stored once per email (`oauth_subjects`). It is
   the publisher `client_id` for anything the token publishes. Artifacts published through
   OAuth therefore belong to the person, not to the OAuth client, and keep the same owner when
@@ -103,6 +107,21 @@ request and rejects the token when:
 
 Revocation, reuse detection and membership changes take effect on the next request. The check
 costs two indexed SQLite reads per MCP request.
+
+### Offboarding
+
+The server cannot read Cloudflare Access policy membership. It sees only the app's own
+organization mapping (explicit members, registered domains, `ORG_EMAIL_DOMAINS`). Three controls
+limit how long a person removed from Access keeps a connected app:
+
+- Removing a person's explicit membership on the Administration page revokes their grants for
+  that organization at once. With Access sync enabled, this is the same action that removes them
+  from the Access policy.
+- A grant lasts at most 30 days by default (`MCP_OAUTH_AS_GRANT_TTL_S`). Renewal needs a new
+  consent behind Access, which re-checks the Access policy.
+- A person removed only in Cloudflare Access, whose email still maps to the organization by
+  domain, keeps an existing grant until it expires. Operators must also revoke that person's
+  grants. The offboarding step is in `docs/ops/connector-readiness.md`.
 
 ### Token formats and storage
 
@@ -135,7 +154,8 @@ costs two indexed SQLite reads per MCP request.
 | Stolen refresh token | Rotation on every use. Presenting a used refresh token revokes the whole grant and its tokens. |
 | Revoked person keeps access | The request-time grant check above. |
 | Cross-tenant access | One organization per token, never `admin`. Existing concealed-404 policy applies unchanged. |
-| Unauthenticated registration flood | Ingress admission rate-limits `POST /oauth/*` as mutations. Bodies are capped at 16 KiB. Clients with no grant are pruned after 24 hours, and registration stops at 10,000 clients. |
+| Unauthenticated registration flood | Ingress admission rate-limits `POST /oauth/*` per source as mutations. Bodies are capped at 16 KiB and read under the ingress body deadline, so a stalled upload cannot hold a mutation permit. The capacity check and insert run in one transaction. Clients with no grant are pruned after 24 hours, finished grants after 30 days, expired refresh tokens at once, and registration stops at 10,000 clients. |
+| Stolen code presented by another client | Code consumption is bound to the authenticated client inside the transaction. Another client's attempt changes nothing and cannot revoke the grant. |
 | Signing-key disclosure | The key is a deployment secret outside the database. Rotate it as described above, and revoke grants if a compromise is suspected. |
 | Token leakage in logs | Tokens and secrets use redacting types and are never logged. Responses set `Cache-Control: no-store`. |
 

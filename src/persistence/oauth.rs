@@ -141,6 +141,39 @@ fn revoke_in(
     Ok(changed == 1)
 }
 
+/// Days a finished grant (revoked or expired) is kept for the record before deletion.
+const FINISHED_GRANT_RETENTION_SECONDS: i64 = 30 * 86_400;
+
+/// Delete state that can no longer authorize anything. Consumed codes stay while the grant they
+/// issued is live, so a late replay still revokes it.
+fn purge_in(tx: &Transaction<'_>, now: i64) -> Result<(), AppError> {
+    tx.execute(
+        "DELETE FROM oauth_consent_requests WHERE expires_at <= ?1",
+        params![now],
+    )
+    .map_err(db_error("purge consents"))?;
+    tx.execute(
+        "DELETE FROM oauth_refresh_tokens WHERE expires_at <= ?1",
+        params![now],
+    )
+    .map_err(db_error("purge refresh tokens"))?;
+    tx.execute(
+        "DELETE FROM oauth_grants WHERE COALESCE(revoked_at, expires_at) <= ?1 - ?2 \
+         AND (revoked_at IS NOT NULL OR expires_at <= ?1)",
+        params![now, FINISHED_GRANT_RETENTION_SECONDS],
+    )
+    .map_err(db_error("purge grants"))?;
+    tx.execute(
+        "DELETE FROM oauth_authorization_codes WHERE expires_at <= ?1 - 86400 \
+         AND (grant_id IS NULL OR NOT EXISTS (SELECT 1 FROM oauth_grants g \
+              WHERE g.grant_id = oauth_authorization_codes.grant_id \
+                AND g.revoked_at IS NULL AND g.expires_at > ?1))",
+        params![now],
+    )
+    .map_err(db_error("purge codes"))?;
+    Ok(())
+}
+
 fn consume_code_in(
     conn: &mut Connection,
     code_hash: &str,
@@ -270,6 +303,7 @@ fn rotate_in(
     conn: &mut Connection,
     old_hash: &str,
     client_id: &str,
+    requested_scope: Option<&str>,
     new_hash: &str,
     new_expires_at: i64,
     now: i64,
@@ -300,6 +334,16 @@ fn rotate_in(
     if !grant.is_live(now) || token_expires_at <= now {
         return Ok(RefreshRotation::Invalid);
     }
+    if let Some(requested) = requested_scope {
+        let granted: std::collections::BTreeSet<&str> =
+            grant.party.scope.split_ascii_whitespace().collect();
+        if !requested
+            .split_ascii_whitespace()
+            .all(|scope| granted.contains(scope))
+        {
+            return Ok(RefreshRotation::InvalidScope);
+        }
+    }
     tx.execute(
         "UPDATE oauth_refresh_tokens SET used_at = ?2 WHERE token_hash = ?1",
         params![old_hash, now],
@@ -323,27 +367,13 @@ fn rotate_in(
 }
 
 impl OAuthStore for SqliteOAuthStore {
-    fn client_capacity(
+    fn register_client(
         &self,
+        client: OAuthClientRecord,
         stale_before: i64,
         max_clients: u64,
+        now: i64,
     ) -> BoxFuture<'_, Result<bool, AppError>> {
-        Box::pin(interact(&self.pool, move |conn| {
-            conn.execute(
-                "DELETE FROM oauth_clients WHERE created_at < ?1 \
-                 AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = oauth_clients.client_id) \
-                 AND NOT EXISTS (SELECT 1 FROM oauth_authorization_codes c WHERE c.client_id = oauth_clients.client_id)",
-                params![stale_before],
-            )
-            .map_err(db_error("prune clients"))?;
-            let count: i64 = conn
-                .query_row("SELECT COUNT(*) FROM oauth_clients", [], |row| row.get(0))
-                .map_err(db_error("count clients"))?;
-            Ok(u64::try_from(count).unwrap_or(u64::MAX) < max_clients)
-        }))
-    }
-
-    fn insert_client(&self, client: OAuthClientRecord) -> BoxFuture<'_, Result<(), AppError>> {
         Box::pin(async move {
             let redirect_uris = json_list(&client.redirect_uris)?;
             let mut grant_types = vec!["authorization_code".to_owned()];
@@ -352,7 +382,23 @@ impl OAuthStore for SqliteOAuthStore {
             }
             let grant_types = json_list(&grant_types)?;
             interact(&self.pool, move |conn| {
-                conn.execute(
+                let tx = begin(conn)?;
+                purge_in(&tx, now)?;
+                tx.execute(
+                    "DELETE FROM oauth_clients WHERE created_at < ?1 \
+                     AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = oauth_clients.client_id) \
+                     AND NOT EXISTS (SELECT 1 FROM oauth_authorization_codes c WHERE c.client_id = oauth_clients.client_id)",
+                    params![stale_before],
+                )
+                .map_err(db_error("prune clients"))?;
+                let count: i64 = tx
+                    .query_row("SELECT COUNT(*) FROM oauth_clients", [], |row| row.get(0))
+                    .map_err(db_error("count clients"))?;
+                if u64::try_from(count).unwrap_or(u64::MAX) >= max_clients {
+                    tx.commit().map_err(db_error("commit prune"))?;
+                    return Ok(false);
+                }
+                tx.execute(
                     "INSERT INTO oauth_clients (client_id, secret_hash, auth_method, client_name, \
                      redirect_uris, grant_types, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                     params![
@@ -366,7 +412,8 @@ impl OAuthStore for SqliteOAuthStore {
                     ],
                 )
                 .map_err(db_error("insert client"))?;
-                Ok(())
+                tx.commit().map_err(db_error("commit client"))?;
+                Ok(true)
             })
             .await
         })
@@ -418,20 +465,11 @@ impl OAuthStore for SqliteOAuthStore {
     ) -> BoxFuture<'_, Result<(), AppError>> {
         Box::pin(interact(&self.pool, move |conn| {
             let tx = begin(conn)?;
-            tx.execute(
-                "DELETE FROM oauth_consent_requests WHERE expires_at <= ?1",
-                params![now],
-            )
-            .map_err(db_error("prune consents"))?;
-            tx.execute(
-                "DELETE FROM oauth_authorization_codes WHERE expires_at <= ?1 - 86400",
-                params![now],
-            )
-            .map_err(db_error("prune codes"))?;
+            purge_in(&tx, now)?;
             tx.execute(
                 "INSERT INTO oauth_consent_requests (ticket_hash, email, client_id, redirect_uri, \
-                 scope, state, code_challenge, resource, expires_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                 scope, state, code_challenge, resource, org, admin_mode, expires_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     consent.ticket_hash,
                     consent.email,
@@ -441,6 +479,8 @@ impl OAuthStore for SqliteOAuthStore {
                     consent.state,
                     consent.code_challenge,
                     consent.resource,
+                    consent.fixed_org.as_ref().map(|org| org.0.clone()),
+                    consent.fixed_org.is_none(),
                     consent.expires_at,
                 ],
             )
@@ -461,7 +501,7 @@ impl OAuthStore for SqliteOAuthStore {
                 "DELETE FROM oauth_consent_requests \
                  WHERE ticket_hash = ?1 AND email = ?2 AND expires_at > ?3 \
                  RETURNING ticket_hash, email, client_id, redirect_uri, scope, state, \
-                 code_challenge, resource, expires_at",
+                 code_challenge, resource, org, expires_at",
                 params![ticket_hash, email, now],
                 |row| {
                     Ok(ConsentRequestRecord {
@@ -473,7 +513,8 @@ impl OAuthStore for SqliteOAuthStore {
                         state: row.get(5)?,
                         code_challenge: row.get(6)?,
                         resource: row.get(7)?,
-                        expires_at: row.get(8)?,
+                        fixed_org: row.get::<_, Option<String>>(8)?.map(OrgId),
+                        expires_at: row.get(9)?,
                     })
                 },
             )
@@ -538,6 +579,7 @@ impl OAuthStore for SqliteOAuthStore {
         &'a self,
         old_hash: &'a str,
         client_id: &'a str,
+        requested_scope: Option<&'a str>,
         new_hash: &'a str,
         new_expires_at: i64,
         now: i64,
@@ -547,8 +589,17 @@ impl OAuthStore for SqliteOAuthStore {
             client_id.to_owned(),
             new_hash.to_owned(),
         );
+        let requested_scope = requested_scope.map(str::to_owned);
         Box::pin(interact(&self.pool, move |conn| {
-            rotate_in(conn, &old_hash, &client_id, &new_hash, new_expires_at, now)
+            rotate_in(
+                conn,
+                &old_hash,
+                &client_id,
+                requested_scope.as_deref(),
+                &new_hash,
+                new_expires_at,
+                now,
+            )
         }))
     }
 
@@ -609,6 +660,40 @@ impl OAuthStore for SqliteOAuthStore {
             let changed = revoke_in(&tx, &grant_id, reason, now)?;
             tx.commit().map_err(db_error("commit revoke"))?;
             Ok(changed)
+        }))
+    }
+
+    fn revoke_grants_for_member<'a>(
+        &'a self,
+        email: &'a str,
+        org: &'a str,
+        reason: RevocationReason,
+        now: i64,
+    ) -> BoxFuture<'a, Result<u64, AppError>> {
+        let (email, org) = (email.to_owned(), org.to_owned());
+        Box::pin(interact(&self.pool, move |conn| {
+            let tx = begin(conn)?;
+            let grant_ids = {
+                let mut statement = tx
+                    .prepare(
+                        "SELECT grant_id FROM oauth_grants \
+                         WHERE email = ?1 AND org = ?2 AND revoked_at IS NULL",
+                    )
+                    .map_err(db_error("prepare member grants"))?;
+                let rows = statement
+                    .query_map(params![email, org], |row| row.get::<_, String>(0))
+                    .map_err(db_error("list member grants"))?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()
+                    .map_err(db_error("read member grants"))?
+            };
+            let mut revoked = 0_u64;
+            for grant_id in grant_ids {
+                if revoke_in(&tx, &grant_id, reason, now)? {
+                    revoked += 1;
+                }
+            }
+            tx.commit().map_err(db_error("commit member revoke"))?;
+            Ok(revoked)
         }))
     }
 

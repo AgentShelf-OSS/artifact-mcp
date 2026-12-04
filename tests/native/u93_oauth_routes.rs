@@ -73,7 +73,8 @@ fn config(data_dir: &Path, with_server: bool) -> AppConfig {
             "publisher:acme:owner-secret,foreign:other:foreign-secret",
         )
         .with("ORG_EMAIL_DOMAINS", "acme.test:acme,other.test:other")
-        .with("ADMIN_EMAILS", "root@ops.test");
+        .with("ADMIN_EMAILS", "root@ops.test")
+        .with("INGRESS_READ_TIMEOUT_MS", "300");
     if with_server {
         env = env
             .with("MCP_OAUTH_AS_SIGNING_KEY", SIGNING_KEY)
@@ -525,6 +526,17 @@ async fn an_oauth_client_completes_the_flow_and_lists_its_organization_artifacts
             );
             assert!(challenge.contains("resource_metadata=\""), "{challenge}");
 
+            // Listing raw share tokens needs the share-management scope, not read access.
+            let shares = mcp(&router, access, "list_shares", json!({ "id": foreign_id })).await;
+            assert_eq!(shares.status, StatusCode::FORBIDDEN);
+            assert!(
+                shares
+                    .headers
+                    .get(header::WWW_AUTHENTICATE)
+                    .and_then(|value| value.to_str().ok())
+                    .is_some_and(|value| value.contains("scope=\"artifacts:visibility\""))
+            );
+
             // userinfo returns the stable subject.
             let userinfo = send(
                 &router,
@@ -896,6 +908,115 @@ async fn api_keys_keep_working_beside_the_authorization_server() {
             publish(&router, "owner-secret", "Key published").await;
             let listed = mcp(&router, "owner-secret", "list_artifacts", json!({})).await;
             assert_eq!(listed_titles(&listed), vec!["Key published".to_owned()]);
+            Ok(())
+        },
+    )
+    .await
+    .expect("runtime");
+}
+
+async fn admin_json(router: &Router, method: &str, path: &str, body: Value) -> Reply {
+    send(
+        router,
+        Request::builder()
+            .method(method)
+            .uri(path)
+            .header("cf-access-authenticated-user-email", "root@ops.test")
+            .header("x-artifact-mutation", "1")
+            .header("sec-fetch-site", "same-origin")
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .expect("admin request"),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn removing_a_member_revokes_their_grants_even_when_the_domain_still_matches() {
+    let temp = TempDir::new();
+    runtime::run_with_bind(
+        config(&temp.0, true),
+        Arc::new(Observer),
+        |_, _, router| async move {
+            let created =
+                admin_json(&router, "POST", "/settings/orgs", json!({ "name": "acme" })).await;
+            // Seeded publisher keys may already have registered the organization.
+            assert!(
+                created.status.is_success() || created.text().contains("already exists"),
+                "{}",
+                created.text()
+            );
+            let added = admin_json(
+                &router,
+                "POST",
+                "/settings/orgs/acme/emails",
+                json!({ "email": "dana@acme.test" }),
+            )
+            .await;
+            assert!(added.status.is_success(), "{}", added.text());
+
+            let client = register(&router, "client_secret_post").await;
+            let code = authorize(
+                &router,
+                client["client_id"].as_str().expect("id"),
+                "dana@acme.test",
+                "artifacts:read",
+                None,
+            )
+            .await;
+            let issued = exchange_post(&router, &client, &code).await;
+            let access = issued["access_token"].as_str().expect("access");
+            assert_eq!(
+                mcp(&router, access, "list_artifacts", json!({}))
+                    .await
+                    .status,
+                StatusCode::OK
+            );
+
+            let removed = admin_json(
+                &router,
+                "DELETE",
+                "/settings/orgs/acme/emails/dana@acme.test",
+                json!({}),
+            )
+            .await;
+            assert!(removed.status.is_success(), "{}", removed.text());
+            // dana@acme.test still resolves to acme by domain, but the grant is gone.
+            assert_eq!(
+                mcp(&router, access, "list_artifacts", json!({}))
+                    .await
+                    .status,
+                StatusCode::UNAUTHORIZED
+            );
+            Ok(())
+        },
+    )
+    .await
+    .expect("runtime");
+}
+
+#[tokio::test]
+async fn a_stalled_registration_body_times_out() {
+    let temp = TempDir::new();
+    runtime::run_with_bind(
+        config(&temp.0, true),
+        Arc::new(Observer),
+        |_, _, router| async move {
+            let stalled =
+                futures_util::stream::pending::<Result<axum::body::Bytes, std::io::Error>>();
+            let reply = tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                send(
+                    &router,
+                    Request::post("/oauth/register")
+                        .header("content-type", "application/json")
+                        .body(Body::from_stream(stalled))
+                        .expect("req"),
+                ),
+            )
+            .await
+            .expect("the body deadline ends the request");
+            assert_eq!(reply.status, StatusCode::REQUEST_TIMEOUT);
             Ok(())
         },
     )

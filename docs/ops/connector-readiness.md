@@ -62,6 +62,12 @@ every request. The external-issuer mode remains available but is not used togeth
       one read-only tool call, refresh rotation and revocation, without token material in logs.
 - [ ] A revoked grant, a reused refresh token and a replayed authorization code each make the
       next MCP request return 401.
+- [ ] Offboarding: remove the person's explicit membership on the Administration page, which
+      revokes their OAuth grants for that organization. If they reach the organization only by
+      email domain, also revoke their grants with
+      `UPDATE oauth_grants SET revoked_at = unixepoch(), revoked_reason = 'operator' WHERE email = '<email>' AND revoked_at IS NULL;`
+      and `DELETE FROM oauth_refresh_tokens WHERE grant_id IN (SELECT grant_id FROM oauth_grants WHERE email = '<email>');`
+      on the production database.
 
 ## Privacy and security
 

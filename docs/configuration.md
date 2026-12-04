@@ -74,8 +74,8 @@ working while it is on.
 | `MCP_OAUTH_AS_SIGNING_KEY` | Enables the server. A P-256 private key: the base64url (no padding) encoding of a 32-byte scalar, the same format as `WEB_PUSH_VAPID_PRIVATE_KEY`. Store it as a deployment secret. |
 | `MCP_OAUTH_AS_PREVIOUS_SIGNING_KEYS` | Optional comma-separated retired keys. They are published in the JWKS and accepted for verification, never used to sign. |
 | `MCP_OAUTH_AS_ACCESS_TOKEN_TTL_S` | Access-token lifetime. Defaults to `600`. At least `60`, and no more than `MCP_OAUTH_MAX_TOKEN_LIFETIME_S`. |
-| `MCP_OAUTH_AS_REFRESH_TOKEN_TTL_S` | Idle lifetime of each refresh token. Defaults to `2592000` (30 days). |
-| `MCP_OAUTH_AS_GRANT_TTL_S` | Absolute lifetime of a grant, after which the person must approve again. Defaults to `7776000` (90 days). |
+| `MCP_OAUTH_AS_REFRESH_TOKEN_TTL_S` | Idle lifetime of each refresh token. Defaults to `1209600` (14 days). |
+| `MCP_OAUTH_AS_GRANT_TTL_S` | Absolute lifetime of a grant, after which the person must approve again behind Access. Defaults to `2592000` (30 days). |
 | `MCP_OAUTH_AS_REDIRECT_ORIGINS` | Optional comma-separated origins, such as `https://agentshelf.example.com`. When set, dynamic registration accepts only redirect URIs on these origins. Set it in production. |
 
 When the server is enabled:
@@ -117,7 +117,9 @@ revocation, refresh-token reuse and organization membership changes take effect 
 A member's token covers their own organization; an administrator chooses one registered
 organization on the consent page, and a token never carries the `admin` organization. The server
 grants only `artifacts:*` scopes; `audit:*` scopes are never issued. A request without `scope`
-receives `artifacts:read`.
+receives `artifacts:read`. For every OAuth token, `list_shares` requires `artifacts:visibility`,
+because it returns reusable share tokens. Removing a person's explicit membership revokes their
+grants for that organization.
 
 See [Built-in OAuth authorization server](DEPLOY-CLOUDFLARE.md#built-in-oauth-authorization-server)
 for the Cloudflare Access paths that must bypass login.

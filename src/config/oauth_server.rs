@@ -13,10 +13,11 @@ use super::{
 
 /// Default access-token lifetime: ten minutes.
 pub const DEFAULT_OAUTH_AS_ACCESS_TOKEN_TTL_SECONDS: u64 = 600;
-/// Default idle lifetime of one refresh token: 30 days.
-pub const DEFAULT_OAUTH_AS_REFRESH_TOKEN_TTL_SECONDS: u64 = 30 * 24 * 3_600;
-/// Default absolute lifetime of one grant: 90 days.
-pub const DEFAULT_OAUTH_AS_GRANT_TTL_SECONDS: u64 = 90 * 24 * 3_600;
+/// Default idle lifetime of one refresh token: 14 days.
+pub const DEFAULT_OAUTH_AS_REFRESH_TOKEN_TTL_SECONDS: u64 = 14 * 24 * 3_600;
+/// Default absolute lifetime of one grant: 30 days. The person then approves again behind
+/// Cloudflare Access, which re-checks the Access policy (ADR-0027).
+pub const DEFAULT_OAUTH_AS_GRANT_TTL_SECONDS: u64 = 30 * 24 * 3_600;
 /// Shortest accepted access-token lifetime.
 pub const MIN_OAUTH_AS_ACCESS_TOKEN_TTL_SECONDS: u64 = 60;
 

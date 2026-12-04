@@ -219,7 +219,13 @@ impl OAuthAuthenticator {
         if required_string_claim(&claims, "iss")? != self.config.issuer {
             return Err(OAuthTokenRejection::WrongIssuer);
         }
-        if !audience_matches(claims.get("aud"), &self.config.audience) {
+        // Built-in tokens carry exactly one audience string (ADR-0027).
+        let audience_ok = if self.config.built_in {
+            claims.get("aud").and_then(Value::as_str) == Some(self.config.audience.as_str())
+        } else {
+            audience_matches(claims.get("aud"), &self.config.audience)
+        };
+        if !audience_ok {
             return Err(if claims.contains_key("aud") {
                 OAuthTokenRejection::WrongAudience
             } else {
@@ -373,8 +379,8 @@ pub fn required_scope(method: &str, name: Option<&str>) -> Option<&'static str> 
         "tools/call" => match name {
             Some(
                 "list_artifacts" | "read_artifact" | "list_categories" | "list_revisions"
-                | "list_collections" | "get_collection" | "list_shares" | "artifact_stats"
-                | "list_data_sources" | "get_data_bindings",
+                | "list_collections" | "get_collection" | "artifact_stats" | "list_data_sources"
+                | "get_data_bindings",
             ) => Some(SCOPE_READ),
             Some(
                 "set_data_bindings"
@@ -403,7 +409,11 @@ pub fn required_scope(method: &str, name: Option<&str>) -> Option<&'static str> 
             Some("list_feedback" | "resolve_feedback" | "reopen_feedback" | "submit_feedback") => {
                 Some(SCOPE_REVIEW)
             }
-            Some("set_visibility" | "create_share" | "revoke_share") => Some(SCOPE_VISIBILITY),
+            // Listing returns raw share tokens, which are reusable read credentials, so it needs
+            // the share-management scope rather than read access (ADR-0027).
+            Some("set_visibility" | "create_share" | "revoke_share" | "list_shares") => {
+                Some(SCOPE_VISIBILITY)
+            }
             Some("delete_artifact") => Some(SCOPE_DELETE),
             _ => None,
         },

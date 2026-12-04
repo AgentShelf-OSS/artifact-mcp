@@ -1,8 +1,9 @@
 //! Browser pages behind Cloudflare Access: consent and connected apps.
 
+use std::time::Duration;
+
 use axum::{
-    body::Bytes,
-    extract::{Path, Query, State, rejection::QueryRejection},
+    extract::{Path, Query, Request, State, rejection::QueryRejection},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Response},
 };
@@ -10,6 +11,7 @@ use serde::Deserialize;
 
 use crate::{
     AppDeps,
+    http::ingress::read_body_limited,
     model::Viewer,
     render::oauth::{consent_page, grants_page, message_page},
     security::oauth_server::{AuthorizeOutcome, AuthorizeQuery, ConsentDecision},
@@ -94,6 +96,19 @@ fn parse_form<T: for<'de> Deserialize<'de>>(body: &[u8]) -> Option<T> {
     serde_json::from_value(serde_json::Value::Object(object)).ok()
 }
 
+/// Read a form body with the ingress deadline, so a stalled upload releases its admission permit.
+async fn read_form(deps: &AppDeps, request: Request) -> (HeaderMap, Option<Vec<u8>>) {
+    let (parts, body) = request.into_parts();
+    let bytes = read_body_limited(
+        body,
+        MAX_FORM_BYTES,
+        Duration::from_millis(deps.config.ingress.read_timeout_ms),
+    )
+    .await
+    .ok();
+    (parts.headers, bytes)
+}
+
 fn outcome_response(deps: &AppDeps, outcome: AuthorizeOutcome) -> Response {
     match outcome {
         AuthorizeOutcome::Redirect(location) => redirect(&location),
@@ -136,19 +151,16 @@ pub(super) async fn authorize(
     }
 }
 
-pub(super) async fn decide(
-    State(deps): State<AppDeps>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
+pub(super) async fn decide(State(deps): State<AppDeps>, request: Request) -> Response {
     let Some(server) = server(&deps) else {
         return not_configured();
     };
+    let (headers, body) = read_form(&deps, request).await;
     let viewer = match signed_in_viewer(&deps, &headers).await {
         Ok(viewer) => viewer,
         Err(response) => return response,
     };
-    let Some(decision) = parse_form::<ConsentDecision>(&body) else {
+    let Some(decision) = body.as_deref().and_then(parse_form::<ConsentDecision>) else {
         return message(
             &deps,
             StatusCode::BAD_REQUEST,
@@ -204,17 +216,17 @@ struct RevokeForm {
 pub(super) async fn revoke_grant(
     State(deps): State<AppDeps>,
     Path(grant_id): Path<String>,
-    headers: HeaderMap,
-    body: Bytes,
+    request: Request,
 ) -> Response {
     let Some(server) = server(&deps) else {
         return not_configured();
     };
+    let (headers, body) = read_form(&deps, request).await;
     let viewer = match signed_in_viewer(&deps, &headers).await {
         Ok(viewer) => viewer,
         Err(response) => return response,
     };
-    let Some(form) = parse_form::<RevokeForm>(&body) else {
+    let Some(form) = body.as_deref().and_then(parse_form::<RevokeForm>) else {
         return message(
             &deps,
             StatusCode::BAD_REQUEST,

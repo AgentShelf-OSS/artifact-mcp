@@ -4,6 +4,8 @@
 //! §4.1.2.1). Once the client and redirect URI are verified, errors go back to the client with
 //! `state` and `iss`.
 
+use std::fmt;
+
 use serde::Deserialize;
 
 use crate::{
@@ -47,8 +49,8 @@ pub enum OrgChoice {
     Choose(Vec<OrgId>),
 }
 
-/// Everything the consent page shows.
-#[derive(Clone, Debug)]
+/// Everything the consent page shows. `Debug` redacts the ticket.
+#[derive(Clone)]
 pub struct ConsentView {
     /// Single-use ticket the form posts back. Shown only in this page.
     pub ticket: String,
@@ -59,16 +61,38 @@ pub struct ConsentView {
     pub email: String,
 }
 
-/// The person's answer on the consent page.
-#[derive(Clone, Debug, Default, Deserialize)]
+impl fmt::Debug for ConsentView {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ConsentView")
+            .field("client_name", &self.client_name)
+            .field("redirect_origin", &self.redirect_origin)
+            .field("scopes", &self.scopes)
+            .field("org", &self.org)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The person's answer on the consent page. `Debug` redacts the ticket.
+#[derive(Clone, Default, Deserialize)]
 pub struct ConsentDecision {
     pub ticket: String,
     pub decision: String,
     pub org: Option<String>,
 }
 
-/// What the authorization endpoint does next.
-#[derive(Clone, Debug)]
+impl fmt::Debug for ConsentDecision {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ConsentDecision")
+            .field("decision", &self.decision)
+            .field("org", &self.org)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What the authorization endpoint does next. `Debug` redacts redirect URLs, which carry codes.
+#[derive(Clone)]
 pub enum AuthorizeOutcome {
     /// Show an error page; never redirect.
     ErrorPage(&'static str),
@@ -78,6 +102,16 @@ pub enum AuthorizeOutcome {
     Consent(ConsentView),
 }
 
+impl fmt::Debug for AuthorizeOutcome {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ErrorPage(message) => formatter.debug_tuple("ErrorPage").field(message).finish(),
+            Self::Redirect(_) => formatter.write_str("Redirect(<redacted>)"),
+            Self::Consent(view) => formatter.debug_tuple("Consent").field(view).finish(),
+        }
+    }
+}
+
 /// Plain-language description of one scope for the consent page.
 #[must_use]
 pub const fn consent_scope_description(scope: &str) -> &'static str {
@@ -85,7 +119,7 @@ pub const fn consent_scope_description(scope: &str) -> &'static str {
         b"artifacts:read" => "Read artifacts, collections, revisions and data bindings",
         b"artifacts:publish" => "Publish and update artifacts, categories, collections and data",
         b"artifacts:review" => "Read and resolve feedback",
-        b"artifacts:visibility" => "Change visibility and create or revoke share links",
+        b"artifacts:visibility" => "Change visibility and create, list or revoke share links",
         b"artifacts:delete" => "Delete artifacts that you own",
         _ => "Unknown permission",
     }
@@ -114,6 +148,11 @@ const _: () = {
         b"Unknown permission"
     ));
 };
+
+/// The cross-tenant `admin` organization and an empty organization can never be granted.
+fn reserved_org(org: &OrgId) -> bool {
+    org.0.is_empty() || org.0 == ADMIN_ORG
+}
 
 /// Append query parameters to a registered redirect URI.
 fn redirect_with(uri: &str, params: &[(&str, &str)]) -> Result<String, AppError> {
@@ -176,7 +215,6 @@ impl OAuthServer {
                     "The redirect URI does not match the registered client.",
                 ));
             }
-            None if client.redirect_uris.len() == 1 => client.redirect_uris[0].clone(),
             None => {
                 return Ok(Err(
                     "The request must name one of the client's redirect URIs.",
@@ -249,6 +287,10 @@ impl OAuthServer {
                 ));
             }
             OrgChoice::Choose(orgs)
+        } else if reserved_org(viewer_org) {
+            return Ok(AuthorizeOutcome::ErrorPage(
+                "Your account does not resolve to an organization that can be connected.",
+            ));
         } else {
             OrgChoice::Fixed(viewer_org.clone())
         };
@@ -265,6 +307,10 @@ impl OAuthServer {
                     state: query.state.clone(),
                     code_challenge: code_challenge.to_owned(),
                     resource: self.settings.resource.clone(),
+                    fixed_org: match &org {
+                        OrgChoice::Fixed(org) => Some(org.clone()),
+                        OrgChoice::Choose(_) => None,
+                    },
                     expires_at: now + CONSENT_TTL_SECONDS,
                 },
                 now,
@@ -323,6 +369,18 @@ impl OAuthServer {
                 "the person declined the request",
                 state,
             );
+        }
+        // The approval must cover what the page showed: the same mode and, for a member, the
+        // same organization. A change in between needs a fresh consent.
+        if viewer.is_admin != consent.fixed_org.is_none()
+            || consent
+                .fixed_org
+                .as_ref()
+                .is_some_and(|shown| shown != viewer_org || reserved_org(shown))
+        {
+            return Ok(AuthorizeOutcome::ErrorPage(
+                "Your organization changed after this page opened. Start again from the app.",
+            ));
         }
         let (org, admin_chosen) = if viewer.is_admin {
             let chosen = decision.org.as_deref().unwrap_or_default();
