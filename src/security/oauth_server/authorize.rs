@@ -320,6 +320,13 @@ impl OAuthServer {
                         OrgChoice::Fixed(org) => Some(org.clone()),
                         OrgChoice::Choose { .. } => None,
                     },
+                    all_orgs_scope: match &org {
+                        OrgChoice::Choose {
+                            all_organizations: Some(scopes),
+                            ..
+                        } => Some(join_scopes(scopes.iter().copied())),
+                        _ => None,
+                    },
                     expires_at: now + CONSENT_TTL_SECONDS,
                 },
                 now,
@@ -392,31 +399,40 @@ impl OAuthServer {
             ));
         }
         let mut scope = consent.scope.clone();
-        let (org, admin_chosen) =
-            if viewer.is_admin && decision.org.as_deref() == Some(ALL_ORGANIZATIONS) {
-                // ADR-0027 all-organizations grant: opt-in, and capped to the configured scopes.
-                let Some(scopes) = self
-                    .settings
-                    .all_organizations_scopes(consent.scope.split_ascii_whitespace())
-                else {
-                    return Ok(AuthorizeOutcome::ErrorPage(
-                        "Access to all organizations is not available for this request.",
-                    ));
-                };
-                scope = join_scopes(scopes);
-                (OrgId(ADMIN_ORG.to_owned()), true)
-            } else if viewer.is_admin {
-                let chosen = decision.org.as_deref().unwrap_or_default();
-                let registered = self.store.registered_orgs().await?;
-                if chosen == ADMIN_ORG || !registered.iter().any(|org| org.0 == chosen) {
-                    return Ok(AuthorizeOutcome::ErrorPage(
-                        "Choose one registered organization for this connection.",
-                    ));
-                }
-                (OrgId(chosen.to_owned()), true)
-            } else {
-                (viewer_org.clone(), false)
+        let (org, admin_chosen) = if viewer.is_admin
+            && decision.org.as_deref() == Some(ALL_ORGANIZATIONS)
+        {
+            // ADR-0027 all-organizations grant: opt-in, and capped to the configured scopes.
+            let Some(scopes) = self
+                .settings
+                .all_organizations_scopes(consent.scope.split_ascii_whitespace())
+            else {
+                return Ok(AuthorizeOutcome::ErrorPage(
+                    "Access to all organizations is not available for this request.",
+                ));
             };
+            let current = join_scopes(scopes);
+            // Grant exactly what the page showed; a cap change in between needs fresh
+            // consent.
+            if consent.all_orgs_scope.as_deref() != Some(current.as_str()) {
+                return Ok(AuthorizeOutcome::ErrorPage(
+                    "The permissions for all organizations changed after this page opened. Start again from the app.",
+                ));
+            }
+            scope = current;
+            (OrgId(ADMIN_ORG.to_owned()), true)
+        } else if viewer.is_admin {
+            let chosen = decision.org.as_deref().unwrap_or_default();
+            let registered = self.store.registered_orgs().await?;
+            if chosen == ADMIN_ORG || !registered.iter().any(|org| org.0 == chosen) {
+                return Ok(AuthorizeOutcome::ErrorPage(
+                    "Choose one registered organization for this connection.",
+                ));
+            }
+            (OrgId(chosen.to_owned()), true)
+        } else {
+            (viewer_org.clone(), false)
+        };
         let candidate = random_id(self.random.as_ref(), "oasub_")?;
         let subject = self
             .store

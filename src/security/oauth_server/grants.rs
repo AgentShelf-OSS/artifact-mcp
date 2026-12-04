@@ -62,13 +62,10 @@ fn decode_object(segment: &str) -> Option<Map<String, Value>> {
 
 impl OAuthServer {
     /// Whether the grant still matches the person's current organization and role.
-    pub(super) async fn grant_still_authorized(
-        &self,
-        grant: &GrantRecord,
-    ) -> Result<bool, AppError> {
-        if !grant.is_live(self.now()) {
-            return Ok(false);
-        }
+    /// Whether the grant still matches the current policy: the person's organization and
+    /// administrator status, and for an all-organizations grant the switch and the scope cap.
+    /// Does not check liveness and changes nothing.
+    pub(super) async fn policy_allows(&self, grant: &GrantRecord) -> Result<bool, AppError> {
         let party = &grant.party;
         let (org, is_admin) = self.orgs.org_for_email(&party.email).await?;
         if party.admin_chosen {
@@ -91,6 +88,69 @@ impl OAuthServer {
         }
     }
 
+    /// Live and allowed by policy. A live grant that fails the policy is revoked, so restoring
+    /// the policy later (re-promotion, the switch turned back on, a wider cap) never revives it.
+    pub(super) async fn enforce_policy(&self, grant: &GrantRecord) -> Result<bool, AppError> {
+        let now = self.now();
+        if !grant.is_live(now) {
+            return Ok(false);
+        }
+        if self.policy_allows(grant).await? {
+            return Ok(true);
+        }
+        let revoked = self
+            .store
+            .revoke_grant(
+                &grant.grant_id,
+                None,
+                None,
+                RevocationReason::PolicyChanged,
+                now,
+            )
+            .await?;
+        tracing::info!(revoked, "OAuth grant revoked after a policy change");
+        Ok(false)
+    }
+
+    /// Revoke every live all-organizations grant the current switch and scope cap no longer
+    /// allow. Run at startup, because those settings change only with a restart.
+    ///
+    /// # Errors
+    /// [`AppError`] for storage failures.
+    pub async fn reconcile_admin_grants(&self) -> Result<u64, AppError> {
+        let now = self.now();
+        let mut revoked = 0_u64;
+        for grant in self.store.live_grants_in_org(ADMIN_ORG, now).await? {
+            let allowed = self.settings.admin_grants
+                && grant
+                    .party
+                    .scope
+                    .split_ascii_whitespace()
+                    .all(|scope| self.settings.admin_grant_scopes.contains(scope));
+            if !allowed
+                && self
+                    .store
+                    .revoke_grant(
+                        &grant.grant_id,
+                        None,
+                        None,
+                        RevocationReason::PolicyChanged,
+                        now,
+                    )
+                    .await?
+            {
+                revoked += 1;
+            }
+        }
+        if revoked > 0 {
+            tracing::warn!(
+                revoked,
+                "all-organizations OAuth grants revoked by the current policy"
+            );
+        }
+        Ok(revoked)
+    }
+
     /// The request-time check behind [`crate::security::oauth::OAuthGrantCheck`].
     pub(super) async fn check_grant(
         &self,
@@ -108,7 +168,7 @@ impl OAuthServer {
         {
             return Ok(false);
         }
-        self.grant_still_authorized(&grant).await
+        self.enforce_policy(&grant).await
     }
 
     /// Verify a token this server signed: signature, `typ`, issuer, audience and expiry. Does not
@@ -174,7 +234,7 @@ impl OAuthServer {
         };
         if grant.party.subject != claims.subject
             || grant.client_id != claims.client_id
-            || !self.grant_still_authorized(&grant).await?
+            || !self.enforce_policy(&grant).await?
         {
             return Ok(None);
         }

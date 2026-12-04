@@ -87,6 +87,10 @@ struct Harness {
 }
 
 fn config(data_dir: &std::path::Path, admin_grants: bool) -> AppConfig {
+    config_with_cap(data_dir, admin_grants, "artifacts:read")
+}
+
+fn config_with_cap(data_dir: &std::path::Path, admin_grants: bool, cap: &str) -> AppConfig {
     AppConfig::from_source(
         &MapEnv::empty()
             .with("PUBLIC_BASE_URL", ISSUER)
@@ -97,7 +101,8 @@ fn config(data_dir: &std::path::Path, admin_grants: bool) -> AppConfig {
             .with(
                 "MCP_OAUTH_AS_ALLOW_ADMIN_GRANTS",
                 if admin_grants { "1" } else { "0" },
-            ),
+            )
+            .with("MCP_OAUTH_AS_ADMIN_GRANT_SCOPES", cap),
     )
     .expect("valid built-in OAuth configuration")
 }
@@ -148,7 +153,11 @@ impl Harness {
 
     /// Restart the server on the same database with all-organizations grants on or off.
     fn reconfigure(&mut self, admin_grants: bool) {
-        let config = config(&self._temp.0, admin_grants);
+        self.reconfigure_with(admin_grants, "artifacts:read");
+    }
+
+    fn reconfigure_with(&mut self, admin_grants: bool, cap: &str) {
+        let config = config_with_cap(&self._temp.0, admin_grants, cap);
         self.server = Arc::new(
             OAuthServer::with_sources(
                 &config,
@@ -1341,4 +1350,158 @@ async fn a_member_cannot_choose_all_organizations() {
         .await
         .expect("token");
     assert_eq!(claims(&issued.access_token)["org"], "acme");
+}
+
+#[tokio::test]
+async fn a_cap_change_while_the_consent_page_is_open_needs_fresh_consent() {
+    let mut harness = Harness::with_admin_grants(true);
+    harness.add_org("acme");
+    let (client_id, _) = harness.register("client_secret_post").await;
+    let query = AuthorizeQuery {
+        scope: Some("artifacts:read artifacts:publish".to_owned()),
+        ..request_for(&client_id)
+    };
+    let AuthorizeOutcome::Consent(view) = harness
+        .server
+        .begin_authorization(&query, &admin())
+        .await
+        .expect("begin")
+    else {
+        panic!("consent");
+    };
+    // The page offered read only; the operator widens the cap before the person submits.
+    harness.reconfigure_with(true, "artifacts:read,artifacts:publish");
+    let outcome = harness
+        .server
+        .decide(
+            &ConsentDecision {
+                ticket: view.ticket,
+                decision: "approve".to_owned(),
+                org: Some("*".to_owned()),
+            },
+            &admin(),
+        )
+        .await
+        .expect("decide");
+    assert!(matches!(outcome, AuthorizeOutcome::ErrorPage(_)));
+}
+
+#[tokio::test]
+async fn policy_changes_revoke_all_organizations_grants_for_good() {
+    let mut harness = Harness::with_admin_grants(true);
+    harness.add_org("acme");
+    let (client_id, secret) = harness.register("client_secret_post").await;
+    let credentials = post_credentials(&client_id, secret.as_deref());
+
+    // Switch off, reconcile at startup, switch back on: the grant stays revoked.
+    let code = harness
+        .code_for(&client_id, "root@ops.test", "artifacts:read", Some("*"))
+        .await;
+    let first = harness
+        .exchange(&credentials, &code, VERIFIER)
+        .await
+        .expect("token");
+    harness.reconfigure(false);
+    assert_eq!(
+        harness
+            .server
+            .reconcile_admin_grants()
+            .await
+            .expect("reconcile"),
+        1
+    );
+    harness.reconfigure(true);
+    assert!(harness.authenticate(&first.access_token).await.is_err());
+    assert!(matches!(
+        harness
+            .refresh(
+                &credentials,
+                first.refresh_token.as_deref().expect("rt"),
+                None
+            )
+            .await,
+        Err(OAuthError::InvalidGrant(_))
+    ));
+
+    // Demotion then re-promotion: the first rejected request revokes the grant.
+    let code = harness
+        .code_for(&client_id, "root@ops.test", "artifacts:read", Some("*"))
+        .await;
+    let second = harness
+        .exchange(&credentials, &code, VERIFIER)
+        .await
+        .expect("token");
+    harness.orgs.set("root@ops.test", "ops.test", false);
+    assert!(harness.authenticate(&second.access_token).await.is_err());
+    harness.orgs.set("root@ops.test", "admin", true);
+    assert!(
+        harness.authenticate(&second.access_token).await.is_err(),
+        "re-promotion does not revive a revoked grant"
+    );
+}
+
+#[tokio::test]
+async fn exchange_and_refresh_after_a_policy_change_write_nothing() {
+    let mut harness = Harness::with_admin_grants(true);
+    harness.add_org("acme");
+    let (client_id, secret) = harness.register("client_secret_post").await;
+    let credentials = post_credentials(&client_id, secret.as_deref());
+
+    // A code approved before the switch is turned off cannot be exchanged.
+    let code = harness
+        .code_for(&client_id, "root@ops.test", "artifacts:read", Some("*"))
+        .await;
+    harness.reconfigure(false);
+    assert!(matches!(
+        harness.exchange(&credentials, &code, VERIFIER).await,
+        Err(OAuthError::InvalidGrant(_))
+    ));
+    assert!(
+        harness
+            .server
+            .grants_for_viewer(&admin())
+            .await
+            .expect("grants")
+            .is_empty(),
+        "no grant was written"
+    );
+
+    // A refused refresh leaves the refresh token unspent, so turning the policy back on does
+    // not matter: the grant was revoked, not rotated.
+    harness.reconfigure(true);
+    let code = harness
+        .code_for(&client_id, "root@ops.test", "artifacts:read", Some("*"))
+        .await;
+    let issued = harness
+        .exchange(&credentials, &code, VERIFIER)
+        .await
+        .expect("token");
+    let grants = harness
+        .server
+        .grants_for_viewer(&admin())
+        .await
+        .expect("grants");
+    assert_eq!(grants.len(), 1);
+    assert_eq!(grants[0].last_used_at, None);
+    harness.reconfigure(false);
+    assert!(matches!(
+        harness
+            .refresh(
+                &credentials,
+                issued.refresh_token.as_deref().expect("rt"),
+                None
+            )
+            .await,
+        Err(OAuthError::InvalidGrant(_))
+    ));
+    harness.reconfigure(true);
+    assert!(
+        harness
+            .server
+            .grants_for_viewer(&admin())
+            .await
+            .expect("grants")
+            .is_empty(),
+        "the refused refresh revoked the grant instead of rotating it"
+    );
 }

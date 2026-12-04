@@ -92,6 +92,8 @@ pub struct ConsentRequestRecord {
     pub resource: String,
     /// The organization the page showed to a member; `None` when an administrator chooses.
     pub fixed_org: Option<OrgId>,
+    /// Scopes the "All organizations" choice showed; `None` when it was not offered.
+    pub all_orgs_scope: Option<String>,
     pub expires_at: i64,
 }
 
@@ -182,6 +184,9 @@ pub enum RevocationReason {
     RefreshReuse,
     /// An administrator removed the person's explicit organization membership.
     MembershipRemoved,
+    /// The grant no longer satisfies the current policy (organization, administrator status,
+    /// all-organizations switch or scope cap).
+    PolicyChanged,
 }
 
 impl RevocationReason {
@@ -194,6 +199,7 @@ impl RevocationReason {
             Self::CodeReplay => "code_replay",
             Self::RefreshReuse => "refresh_reuse",
             Self::MembershipRemoved => "membership_removed",
+            Self::PolicyChanged => "policy_changed",
         }
     }
 }
@@ -309,6 +315,13 @@ pub trait OAuthStore: Send + Sync + fmt::Debug {
         reason: RevocationReason,
         now: i64,
     ) -> BoxFuture<'a, Result<u64, AppError>>;
+
+    /// Live grants for `org`, oldest first.
+    fn live_grants_in_org<'a>(
+        &'a self,
+        org: &'a str,
+        now: i64,
+    ) -> BoxFuture<'a, Result<Vec<GrantRecord>, AppError>>;
 
     /// Live grants that belong to `email`, newest first.
     fn grants_for_email<'a>(

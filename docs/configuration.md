@@ -77,8 +77,8 @@ working while it is on.
 | `MCP_OAUTH_AS_REFRESH_TOKEN_TTL_S` | Idle lifetime of each refresh token. Defaults to `1209600` (14 days). |
 | `MCP_OAUTH_AS_GRANT_TTL_S` | Absolute lifetime of a grant, after which the person must approve again behind Access. Defaults to `2592000` (30 days). |
 | `MCP_OAUTH_AS_REDIRECT_ORIGINS` | Optional comma-separated origins, such as `https://agentshelf.example.com`. When set, dynamic registration accepts only redirect URIs on these origins. Set it in production. |
-| `MCP_OAUTH_AS_ALLOW_ADMIN_GRANTS` | `1` lets an administrator choose "All organizations" on the consent page. Defaults to `0`. Turning it off ends existing all-organizations grants at their next request. |
-| `MCP_OAUTH_AS_ADMIN_GRANT_SCOPES` | The most an all-organizations grant may hold, as a comma- or space-separated list of `artifacts:*` scopes. Defaults to `artifacts:read`. Narrowing it ends grants that exceed it. |
+| `MCP_OAUTH_AS_ALLOW_ADMIN_GRANTS` | `1` lets an administrator choose "All organizations" on the consent page. Defaults to `0`. Turning it off and restarting revokes every existing all-organizations grant permanently; turning it back on does not restore them. |
+| `MCP_OAUTH_AS_ADMIN_GRANT_SCOPES` | The most an all-organizations grant may hold, as a comma- or space-separated list of `artifacts:*` scopes. Defaults to `artifacts:read`. Narrowing it and restarting permanently revokes grants that exceed it. Write scopes here apply to every artifact in every organization, including other people's. |
 
 When the server is enabled:
 

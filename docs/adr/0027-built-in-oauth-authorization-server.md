@@ -86,8 +86,20 @@ Each can be added later without changing the stored format.
   scopes outside the cap are dropped, and the choice is hidden when nothing requested is inside
   it. The request-time check rejects the token as soon as the person stops being an
   administrator, the switch is turned off, or the cap no longer covers the grant's scopes.
-  `list_artifacts` for an OAuth `admin` identity lists every organization's artifacts; admin
-  API keys keep listing only the rows they published. Members cannot choose this option.
+  `list_artifacts` for a built-in all-organizations grant lists every organization's artifacts;
+  admin API keys and external-issuer `admin` tokens keep listing only the rows they published.
+  Members cannot choose this option. The consent ticket records the scopes the page showed for
+  this choice, and a cap change before submission needs fresh consent. When the cap includes a
+  write scope, the page states that it covers every artifact in every organization.
+
+### Policy changes revoke grants
+
+A grant that fails the request-time check because of policy (organization, administrator status,
+the all-organizations switch or cap) is revoked durably, so restoring the policy later never
+revives it. At startup the server also revokes every all-organizations grant that the current
+switch and cap no longer allow, before serving requests. The token endpoint applies the same
+check before it writes a grant at code exchange, and before it spends a refresh token, so a
+refused exchange or refresh writes nothing.
 - Scopes are the intersection of the requested scopes and `artifacts:read`, `artifacts:publish`,
   `artifacts:review`, `artifacts:visibility` and `artifacts:delete`. A missing `scope` means
   `artifacts:read`. If nothing remains after the intersection, the request fails with

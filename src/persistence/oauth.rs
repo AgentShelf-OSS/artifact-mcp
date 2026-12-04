@@ -468,8 +468,8 @@ impl OAuthStore for SqliteOAuthStore {
             purge_in(&tx, now)?;
             tx.execute(
                 "INSERT INTO oauth_consent_requests (ticket_hash, email, client_id, redirect_uri, \
-                 scope, state, code_challenge, resource, org, admin_mode, expires_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                 scope, state, code_challenge, resource, org, admin_mode, all_orgs_scope, \
+                 expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 params![
                     consent.ticket_hash,
                     consent.email,
@@ -481,6 +481,7 @@ impl OAuthStore for SqliteOAuthStore {
                     consent.resource,
                     consent.fixed_org.as_ref().map(|org| org.0.clone()),
                     consent.fixed_org.is_none(),
+                    consent.all_orgs_scope,
                     consent.expires_at,
                 ],
             )
@@ -501,7 +502,7 @@ impl OAuthStore for SqliteOAuthStore {
                 "DELETE FROM oauth_consent_requests \
                  WHERE ticket_hash = ?1 AND email = ?2 AND expires_at > ?3 \
                  RETURNING ticket_hash, email, client_id, redirect_uri, scope, state, \
-                 code_challenge, resource, org, expires_at",
+                 code_challenge, resource, org, all_orgs_scope, expires_at",
                 params![ticket_hash, email, now],
                 |row| {
                     Ok(ConsentRequestRecord {
@@ -514,7 +515,8 @@ impl OAuthStore for SqliteOAuthStore {
                         code_challenge: row.get(6)?,
                         resource: row.get(7)?,
                         fixed_org: row.get::<_, Option<String>>(8)?.map(OrgId),
-                        expires_at: row.get(9)?,
+                        all_orgs_scope: row.get(9)?,
+                        expires_at: row.get(10)?,
                     })
                 },
             )
@@ -694,6 +696,28 @@ impl OAuthStore for SqliteOAuthStore {
             }
             tx.commit().map_err(db_error("commit member revoke"))?;
             Ok(revoked)
+        }))
+    }
+
+    fn live_grants_in_org<'a>(
+        &'a self,
+        org: &'a str,
+        now: i64,
+    ) -> BoxFuture<'a, Result<Vec<GrantRecord>, AppError>> {
+        let org = org.to_owned();
+        Box::pin(interact(&self.pool, move |conn| {
+            let mut statement = conn
+                .prepare(&format!(
+                    "SELECT {GRANT_COLUMNS} FROM oauth_grants g \
+                     WHERE g.org = ?1 AND g.revoked_at IS NULL AND g.expires_at > ?2 \
+                     ORDER BY g.created_at, g.grant_id"
+                ))
+                .map_err(db_error("prepare org grants"))?;
+            let rows = statement
+                .query_map(params![org, now], grant_from_row)
+                .map_err(db_error("list org grants"))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(db_error("read org grants"))
         }))
     }
 

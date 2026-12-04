@@ -47,6 +47,8 @@ struct ConsentTemplate<'a> {
     /// Comma-joined scopes of the all-organizations choice; empty hides it.
     all_scopes: String,
     all_value: &'static str,
+    /// The all-organizations choice includes a write scope.
+    all_writes: bool,
     scopes: Vec<ScopeRow>,
     grant_days: i64,
 }
@@ -136,6 +138,11 @@ pub fn consent_page(config: &AppConfig, view: &ConsentView) -> Result<String, Ap
             all_organizations.as_ref().map(|scopes| scopes.join(", ")),
         ),
     };
+    let all_writes = matches!(
+        &view.org,
+        OrgChoice::Choose { all_organizations: Some(scopes), .. }
+            if scopes.iter().any(|scope| *scope != "artifacts:read")
+    );
     let grant_days = i64::try_from(config.oauth_server.grant_ttl_seconds / 86_400).unwrap_or(0);
     render(&ConsentTemplate {
         favicon: FAVICON,
@@ -154,6 +161,7 @@ pub fn consent_page(config: &AppConfig, view: &ConsentView) -> Result<String, Ap
         fixed_org,
         all_scopes: all_scopes.unwrap_or_default(),
         all_value: ALL_ORGANIZATIONS,
+        all_writes,
         scopes: view
             .scopes
             .iter()
@@ -231,6 +239,36 @@ pub fn message_page(config: &AppConfig, title: &str, message: &str) -> Result<St
 mod tests {
     use super::*;
     use crate::model::OrgId;
+
+    #[test]
+    fn the_all_organizations_choice_warns_about_write_scopes() {
+        let view = |scopes: Vec<&'static str>| ConsentView {
+            ticket: "oat_ticket".to_owned(),
+            client_name: "AgentShelf".to_owned(),
+            redirect_origin: "https://app.example".to_owned(),
+            scopes: vec!["artifacts:read", "artifacts:publish", "artifacts:delete"],
+            org: OrgChoice::Choose {
+                orgs: vec![OrgId("acme".to_owned())],
+                all_organizations: Some(scopes),
+            },
+            email: "root@ops.test".to_owned(),
+        };
+        let config = AppConfig::default();
+        let read_only = consent_page(&config, &view(vec!["artifacts:read"])).expect("page");
+        assert!(read_only.contains("All organizations (limited to artifacts:read)"));
+        assert!(!read_only.contains("including artifacts other people published"));
+        let writes = consent_page(
+            &config,
+            &view(vec![
+                "artifacts:read",
+                "artifacts:publish",
+                "artifacts:delete",
+            ]),
+        )
+        .expect("page");
+        assert!(writes.contains("including artifacts other people published"));
+        assert!(writes.contains("change and delete any of them"));
+    }
 
     #[test]
     fn consent_page_escapes_the_untrusted_client_name() {

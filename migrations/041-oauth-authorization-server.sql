@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS oauth_consent_requests (
   resource TEXT NOT NULL,
   org TEXT,
   admin_mode INTEGER NOT NULL CHECK (admin_mode IN (0, 1)),
+  all_orgs_scope TEXT,
   expires_at INTEGER NOT NULL,
   CHECK ((admin_mode = 1) = (org IS NULL))
 );

@@ -211,6 +211,13 @@ impl OAuthServer {
             last_used_at: None,
             revoked_at: None,
         };
+        // The approval may predate a policy change (administrator status, the all-organizations
+        // switch or cap, membership). Check before writing any grant or refresh token.
+        if !self.policy_allows(&grant).await? {
+            return Err(OAuthError::InvalidGrant(
+                "the grant is no longer authorized",
+            ));
+        }
         let refresh = if client.refresh_allowed {
             Some(OpaqueSecret::generate(self.random.as_ref(), "oar_")?)
         } else {
@@ -269,6 +276,20 @@ impl OAuthServer {
                     .collect::<Vec<_>>()
                     .join(" ")
             });
+        // Check the current policy before spending the token, so a refused refresh changes
+        // nothing; a grant that fails is revoked. A spent token whose grant still passes goes on
+        // to the rotation, which detects the reuse.
+        if let Some(grant_id) = self
+            .store
+            .grant_for_refresh(&old_hash, &client.client_id)
+            .await?
+            && let Some(current) = self.store.grant(&grant_id).await?
+            && !self.enforce_policy(&current).await?
+        {
+            return Err(OAuthError::InvalidGrant(
+                "the grant is no longer authorized",
+            ));
+        }
         let now = self.now();
         let next = OpaqueSecret::generate(self.random.as_ref(), "oar_")?;
         let grant = match self
@@ -293,11 +314,6 @@ impl OAuthServer {
             }
             RefreshRotation::InvalidScope => return Err(OAuthError::InvalidScope),
         };
-        if !self.grant_still_authorized(&grant).await? {
-            return Err(OAuthError::InvalidGrant(
-                "the grant is no longer authorized",
-            ));
-        }
         let scope = scope.unwrap_or_else(|| grant.party.scope.clone());
         self.issue(&grant, &client.client_name, &scope, Some(next), now)
     }
