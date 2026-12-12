@@ -3,7 +3,7 @@
 //! `categories`, from `playwright/tests/06-categories.spec.mjs`.
 
 use browser_tests::e2e::{Case, Ctx, encode_component, now_millis};
-use browser_tests::{Error, e2e_case, expect};
+use browser_tests::{Error, Role, e2e_case, expect};
 use serde_json::json;
 
 const SPEC: &str = "06-categories";
@@ -54,10 +54,19 @@ async fn assigned_category_in_settings(t: Ctx) -> Result<(), Error> {
     assert_eq!(response.status, 200, "{}", response.text());
 
     page.goto("/settings").await?;
-    page.locator(&format!(r#"[data-org-select="{}"]"#, t.org))
+    page.locator(".settings-header-scope").click().await?;
+    page.locator("#settings-org-dialog")
+        .locator(&format!(r#"[data-org-select="{}"]"#, t.org))
         .click()
         .await?;
-    expect(&page.get_by_text(&category)).to_be_visible().await
+    let organization = page.locator(&format!(r#"[data-org-detail="{}"]"#, t.org));
+    organization
+        .get_by_role(Role::new("button").exact_name("Manage categories"))
+        .click()
+        .await?;
+    expect(&organization.get_by_text(&category))
+        .to_be_visible()
+        .await
 }
 
 async fn create_and_delete_category(t: Ctx) -> Result<(), Error> {

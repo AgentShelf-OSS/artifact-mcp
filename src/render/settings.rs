@@ -48,7 +48,40 @@ struct SettingsTemplate<'a> {
     keys: Vec<KeyTemplate>,
     organizations: Vec<OrganizationTemplate>,
     org_options: Vec<String>,
+    color_presets: &'static [ColorPreset],
 }
+
+struct ColorPreset {
+    name: &'static str,
+    hex: &'static str,
+}
+
+const COLOR_PRESETS: &[ColorPreset] = &[
+    ColorPreset {
+        name: "Ocean",
+        hex: "#336985",
+    },
+    ColorPreset {
+        name: "Forest",
+        hex: "#326e55",
+    },
+    ColorPreset {
+        name: "Amber",
+        hex: "#96631d",
+    },
+    ColorPreset {
+        name: "Terracotta",
+        hex: "#ac503d",
+    },
+    ColorPreset {
+        name: "Violet",
+        hex: "#735599",
+    },
+    ColorPreset {
+        name: "Slate",
+        hex: "#46556b",
+    },
+];
 
 struct KeyTemplate {
     client_id: String,
@@ -71,12 +104,25 @@ struct OrganizationTemplate {
     has_label: bool,
     color: String,
     swatch: String,
+    accent: String,
+    automatic_accent: String,
+    key_count: u64,
     key_count_label: String,
     webhook_count_label: String,
     domains: Vec<String>,
     emails: Vec<String>,
     categories: Vec<String>,
     webhooks: Vec<WebhookTemplate>,
+}
+
+impl OrganizationTemplate {
+    fn display_name(&self) -> &str {
+        if self.has_label {
+            &self.label
+        } else {
+            &self.name
+        }
+    }
 }
 
 struct WebhookTemplate {
@@ -181,6 +227,9 @@ fn settings_organizations(view: &SettingsView) -> Vec<OrganizationTemplate> {
                 } else {
                     "#356b9f".to_owned()
                 },
+                accent: org_color(&organization.name.0, organization.color.as_deref()),
+                automatic_accent: org_color(&organization.name.0, None),
+                key_count: organization.key_count,
                 key_count_label: format!(
                     "{} {}",
                     organization.key_count,
@@ -257,6 +306,7 @@ fn settings_template<'a>(
         revoked_count,
         keys,
         organizations,
+        color_presets: COLOR_PRESETS,
         org_options: view
             .organizations
             .iter()

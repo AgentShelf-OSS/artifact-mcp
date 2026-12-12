@@ -2,8 +2,13 @@
 // Copyright 2026 Neil Blackman
 //! `settings administration`, from `playwright/tests/08-settings.spec.mjs`.
 
-use browser_tests::e2e::{CREDENTIAL_VARIABLE, Case, Ctx, Identity, encode_component};
-use browser_tests::{Error, Role, e2e_case, expect, regex};
+use std::path::{Path, PathBuf};
+
+use browser_tests::e2e::{
+    CREDENTIAL_VARIABLE, Case, Ctx, IDENTITY_HEADER, Identity, encode_component,
+};
+use browser_tests::server::{Server, ServerOptions, binary_from_env};
+use browser_tests::{Error, Page, Role, e2e_case, expect, regex};
 use serde_json::{Value, json};
 
 const SPEC: &str = "08-settings";
@@ -52,16 +57,31 @@ pub fn cases() -> Vec<Case> {
             "connection credentials are chosen from the server's managed variables",
             connection_credential_picker
         ),
+        e2e_case!(
+            SPEC,
+            "two organizations stay scoped across all four settings tabs",
+            organization_scope_and_evidence
+        ),
+        e2e_case!(
+            SPEC,
+            "bound connections show impact, protect deletion and recover from a stale version",
+            bound_connection
+        ),
+        e2e_case!(
+            SPEC,
+            "operator connections can be inspected without configuration write controls",
+            operator_connection
+        ),
     ]
 }
 
 async fn settings_renders(t: Ctx) -> Result<(), Error> {
     let page = t.page().await?;
     page.goto("/settings").await?;
-    expect(&page.get_by_role(Role::new("heading").name(regex("^Administration$", "i"))))
+    expect(&page.get_by_role(Role::new("heading").name(regex("^Settings$", "i"))))
         .to_be_visible()
         .await?;
-    expect(&page.get_by_role(Role::new("tab").name(regex("Organizations", "i"))))
+    expect(&page.get_by_role(Role::new("tab").name(regex("^Organization$", "i"))))
         .to_be_visible()
         .await
 }
@@ -76,7 +96,7 @@ async fn dark_phone_layout(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("html"))
         .to_have_attribute("data-theme", "dark")
         .await?;
-    expect(&page.get_by_role(Role::new("heading").name(regex("^Administration$", "i"))))
+    expect(&page.get_by_role(Role::new("heading").name(regex("^Settings$", "i"))))
         .to_be_visible()
         .await?;
     let dimensions = page
@@ -130,14 +150,24 @@ async fn dark_phone_layout(t: Ctx) -> Result<(), Error> {
 
 async fn org_lifecycle(t: Ctx) -> Result<(), Error> {
     let name = format!("pwtmp-{}", t.run_id);
-    let created = t
-        .api(
-            "POST",
-            "/settings/orgs",
-            Some(json!({"name": name, "label": "Temp"})),
-        )
+    let page = t.page().await?;
+    page.goto("/settings").await?;
+    page.locator(HEADER_SCOPE).click().await?;
+    page.locator("#new-org-trigger").click().await?;
+    expect(&page.locator("#o-name")).to_be_focused().await?;
+    page.locator("#o-name").fill(&name).await?;
+    page.locator("#o-label").fill("Temp").await?;
+    page.locator("#org-gen").click().await?;
+    expect(&page.locator("#settings-content"))
+        .to_have_attribute("data-settings-org", name.as_str())
         .await?;
-    assert_eq!(created.status, 200, "{}", created.text());
+    page.locator("#settings-tab-notifications").click().await?;
+    expect(&page.locator(".settings-copy"))
+        .to_contain_text("for Temp")
+        .await?;
+    expect(&page.locator(&format!(r#"[data-notification-org="{name}"]"#)))
+        .to_contain_text("No delivery destinations configured.")
+        .await?;
 
     let domain = t
         .api(
@@ -192,19 +222,34 @@ async fn org_lifecycle(t: Ctx) -> Result<(), Error> {
 
 async fn publisher_key_once(t: Ctx) -> Result<(), Error> {
     let client_id = format!("pwk-{}-2", t.run_id);
-    let created = t
-        .api(
-            "POST",
-            "/settings/keys",
-            Some(json!({"clientId": client_id, "org": t.org, "label": "pw"})),
-        )
+    let page = t.page().await?;
+    page.goto(&format!("/settings#tab=keys&org={}", t.org))
         .await?;
-    assert_eq!(created.status, 200, "{}", created.text());
-    let body = created.json();
-    let secret = body["secret"].as_str().or_else(|| body["key"].as_str());
-    assert!(
-        secret.is_some_and(|secret| !secret.is_empty()),
-        "secret must be returned once at creation"
+    page.locator("#open-key-issue").click().await?;
+    page.locator("#name").fill(&client_id).await?;
+    expect(&page.locator("#org"))
+        .to_have_value(t.org.as_str())
+        .await?;
+    page.locator("#gen").click().await?;
+    expect(&page.locator("#reveal"))
+        .to_have_class(regex("show", ""))
+        .await?;
+    assert_eq!(
+        page.evaluate("Boolean(document.querySelector('#secret').textContent)")
+            .await?,
+        true
+    );
+    page.locator("#settings-tab-organizations").click().await?;
+    assert_eq!(
+        page.evaluate("Boolean(document.querySelector('#secret').textContent)")
+            .await?,
+        false
+    );
+    page.reload().await?;
+    assert_eq!(
+        page.evaluate("Boolean(document.querySelector('#secret').textContent)")
+            .await?,
+        false
     );
 
     let revoked = t
@@ -240,13 +285,14 @@ async fn key_metadata_edit(t: Ctx) -> Result<(), Error> {
         .await?;
     assert_eq!(created.status, 200, "{}", created.text());
 
-    page.goto("/settings#tab=keys").await?;
+    page.goto(&format!("/settings#tab=keys&org={}", encode_component(org)))
+        .await?;
     let row = page.locator(&format!(r#"#keys tr[data-id="{client_id}"]"#));
     expect(&row).to_be_visible().await?;
     expect(&row.locator(".key-label"))
         .to_have_text("Not labeled")
         .await?;
-    row.get_by_role(Role::new("button").name("Edit"))
+    row.get_by_role(Role::new("button").exact_name("Manage"))
         .click()
         .await?;
 
@@ -310,7 +356,7 @@ async fn key_metadata_edit(t: Ctx) -> Result<(), Error> {
         .to_have_text("collaborator")
         .await?;
     persisted
-        .get_by_role(Role::new("button").name("Edit"))
+        .get_by_role(Role::new("button").exact_name("Manage"))
         .click()
         .await?;
     expect(&page.locator(r#".key-edit-row input[name="ownerEmail"]"#))
@@ -331,25 +377,34 @@ async fn owner_backfill_preview(t: Ctx) -> Result<(), Error> {
         )
         .await?;
     assert_eq!(member.status, 200, "{}", member.text());
-    page.goto("/settings").await?;
-    page.get_by_role(Role::new("tab").name(regex("Publisher keys", "")))
-        .click()
+    let issue = t
+        .api(
+            "POST",
+            "/settings/keys",
+            Some(json!({
+                "clientId": client_id, "org": org, "label": "Backfill fixture"
+            })),
+        )
         .await?;
-    page.locator("#name").fill(&client_id).await?;
-    page.locator("#label").fill("owner-ui").await?;
-    page.locator("#org").select_option(&[org]).await?;
-    page.locator("#owner-email").fill(&owner_email).await?;
-    page.get_by_role(Role::new("button").name("Generate key"))
-        .click()
+    assert_eq!(issue.status, 200);
+    let issued = issue.json();
+    let secret = issued["secret"].as_str().expect("one-time test key");
+    let artifact = t
+        .publish(secret, "Backfill fixture", "<p>Legacy example</p>", None)
         .await?;
-    expect(&page.locator("#reveal"))
-        .to_have_class(regex("show", ""))
+    let artifact = artifact["id"].as_str().expect("published artifact ID");
+
+    page.goto(&format!("/settings#tab=keys&org={}", encode_component(org)))
         .await?;
     let owner_card = page.locator(&format!(r#"[data-key-owner-id="{client_id}"]"#));
-    expect(&owner_card).to_be_visible().await?;
-    expect(&owner_card.locator(".owner-current"))
-        .to_have_text(format!("Human-owned author key: {owner_email}"))
+    expect(&owner_card).to_be_hidden().await?;
+    page.locator(&format!(r#"tr[data-id="{client_id}"] .key-edit"#))
+        .click()
         .await?;
+    page.locator(".key-ownership-disclosure summary")
+        .click()
+        .await?;
+    expect(&owner_card).to_be_visible().await?;
     owner_card
         .locator(r#"input[type="email"]"#)
         .fill(&owner_email)
@@ -361,45 +416,103 @@ async fn owner_backfill_preview(t: Ctx) -> Result<(), Error> {
     expect(&owner_card.locator(".owner-current"))
         .to_have_text(format!("Human-owned author key: {owner_email}"))
         .await?;
-    expect(&owner_card.locator(".inline-status"))
-        .to_contain_text("future publishes only")
+    let preview = owner_card.get_by_role(Role::new("button").name("Preview ownership update"));
+    let confirm = owner_card.get_by_role(Role::new("button").name("Confirm backfill"));
+    preview.click().await?;
+    expect(&owner_card.locator(".backfill-count"))
+        .to_contain_text("1 null-owner artifact")
         .await?;
-
     owner_card
-        .get_by_role(Role::new("button").name("Preview ownership update"))
+        .get_by_role(Role::new("button").name("Cancel preview"))
         .click()
         .await?;
-    expect(&owner_card.locator(".backfill-count"))
-        .to_contain_text("0 null-owner artifacts")
+    expect(&confirm).to_be_hidden().await?;
+
+    let path = format!("/settings/keys/{client_id}/owner/backfill");
+    let payload = json!({"ownerEmail":owner_email,"confirm":false});
+    let before = t.api("POST", &path, Some(payload.clone())).await?.json();
+    assert_eq!(before["matched"], 1);
+    assert_eq!(before["updated"], 0);
+    preview.click().await?;
+    confirm.click().await?;
+    let dialog = page.get_by_role(Role::new("dialog").exact_name("Confirm ownership backfill"));
+    dialog
+        .get_by_role(Role::new("button").exact_name("Cancel"))
+        .click()
         .await?;
-    expect(&owner_card.get_by_role(Role::new("button").name("Confirm backfill")))
-        .to_be_visible()
-        .await
+    let cancelled = t.api("POST", &path, Some(payload.clone())).await?.json();
+    assert_eq!(cancelled["matched"], 1);
+    confirm.click().await?;
+    dialog
+        .get_by_role(Role::new("button").exact_name("Confirm backfill"))
+        .click()
+        .await?;
+    expect(&owner_card.locator(".inline-status"))
+        .to_contain_text("Backfill complete: 1 artifact owner")
+        .await?;
+    let after = t.api("POST", &path, Some(payload)).await?.json();
+    assert_eq!(after["matched"], 0);
+    assert!(t.api("DELETE", &format!("/{artifact}"), None).await?.ok());
+    Ok(())
 }
 
 async fn webhook_add_delete(t: Ctx) -> Result<(), Error> {
+    const TOKEN: &str = "synthetic-settings-webhook-token";
     let path = format!("/settings/orgs/{}/webhooks", encode_component(&t.org));
-    let added = t
-        .api(
-            "POST",
-            &path,
-            Some(json!({"url": "https://discord.com/api/webhooks/1/pwtest-token", "label": "pw"})),
-        )
+    let page = t.page().await?;
+    page.goto(&format!(
+        "/settings#tab=notifications&org={}",
+        encode_component(&t.org)
+    ))
+    .await?;
+    let panel = page.locator(&format!(r#"[data-notification-org="{}"]"#, t.org));
+    page.locator("#open-webhook-add").click().await?;
+    panel
+        .locator(r#"[name="label"]"#)
+        .fill("Synthetic release rule")
         .await?;
-    assert_eq!(added.status, 200, "{}", added.text());
-    let hook = added.json();
-    let id = [&hook["id"], &hook["webhook"]["id"]]
-        .into_iter()
-        .find(|id| !id.is_null() && **id != json!("") && **id != json!(0))
-        .map(|id| match id {
-            Value::String(text) => text.clone(),
-            other => other.to_string(),
-        });
-    if let Some(id) = id {
-        let deleted = t.api("DELETE", &format!("{path}/{id}"), None).await?;
-        assert!([200, 204].contains(&deleted.status), "{}", deleted.status);
-    }
-    Ok(())
+    panel
+        .locator(r#"[name="url"]"#)
+        .fill(&format!("https://discord.com/api/webhooks/1/{TOKEN}"))
+        .await?;
+    let expected = path.clone();
+    let added = page.wait_for_response(move |response| {
+        response.url.ends_with(&expected) && response.status == 200
+    });
+    panel
+        .get_by_role(Role::new("button").name("Add webhook"))
+        .click()
+        .await?;
+    let added = page.response_text(&added.await?).await?;
+    assert!(!added.contains(TOKEN), "webhook response exposed the token");
+    let hook: Value = serde_json::from_str(&added).expect("webhook summary");
+    assert_eq!(hook["url"], "https://discord.com…oken");
+    let row = panel
+        .locator(".webhook")
+        .filter_has_text("https://discord.com…oken");
+    expect(&row).to_be_visible().await?;
+    page.reload().await?;
+    expect(&row).to_be_visible().await?;
+    let rendered = page.evaluate("document.documentElement.outerHTML").await?;
+    assert!(
+        !rendered.as_str().unwrap_or_default().contains(TOKEN),
+        "settings HTML exposed the webhook token"
+    );
+    expect(&page.locator(r#"[data-discussion-org]:not([hidden]) [name="botToken"]"#))
+        .to_have_value("")
+        .await?;
+    row.locator("summary").click().await?;
+    expect(&row.locator("[data-event]"))
+        .to_have_count(6)
+        .await?;
+    row.get_by_role(Role::new("button").name("Remove webhook"))
+        .click()
+        .await?;
+    page.get_by_role(Role::new("dialog").exact_name("Remove delivery rule"))
+        .get_by_role(Role::new("button").exact_name("Remove rule"))
+        .click()
+        .await?;
+    expect(&row).to_have_count(0).await
 }
 
 async fn discord_threading_settings(t: Ctx) -> Result<(), Error> {
@@ -441,6 +554,9 @@ async fn discord_threading_settings(t: Ctx) -> Result<(), Error> {
     let token = card.locator(r#"input[name="botToken"]"#);
     expect(&card.get_by_role(Role::new("heading").name("Discord notification threads")))
         .to_be_visible()
+        .await?;
+    card.locator(".discussion-disclosure summary")
+        .click()
         .await?;
     expect(&token).to_have_attribute("type", "password").await?;
     expect(&token).to_have_value("").await?;
@@ -509,7 +625,11 @@ async fn connection_credential_picker(t: Ctx) -> Result<(), Error> {
     );
 
     let page = t.page().await?;
-    page.goto("/settings").await?;
+    page.goto(&format!(
+        "/settings#tab=organizations&org={}",
+        encode_component(&t.org)
+    ))
+    .await?;
     page.locator(r#"[data-admin-tab="connections"]"#)
         .click()
         .await?;
@@ -588,5 +708,618 @@ async fn connection_credential_picker(t: Ctx) -> Result<(), Error> {
         )
         .await?;
     assert!([200, 204].contains(&deleted.status), "{}", deleted.text());
+    Ok(())
+}
+
+const TABS: [&str; 4] = ["organizations", "keys", "notifications", "connections"];
+const HEADER_SCOPE: &str = ".settings-header-scope";
+const ORG_PICKER: &str = "#settings-org-dialog";
+
+async fn choose_org(page: &Page, org: &str) -> Result<(), Error> {
+    page.locator(HEADER_SCOPE).click().await?;
+    let picker = page.locator(ORG_PICKER);
+    expect(&picker.locator("#org-search"))
+        .to_be_focused()
+        .await?;
+    picker
+        .locator(&format!(r#"[data-org-select="{org}"]"#))
+        .click()
+        .await?;
+    expect(&picker).to_be_hidden().await?;
+    expect(&page.locator(HEADER_SCOPE)).to_be_focused().await?;
+    expect(&page.locator("#settings-content"))
+        .to_have_attribute("data-settings-org", org)
+        .await
+}
+
+async fn new_source(t: &Ctx, id: &str, org: &str, enabled: bool) -> Result<Value, Error> {
+    let response = t
+        .api(
+            "POST",
+            "/settings/data-sources",
+            Some(json!({"enabled": enabled, "definition": {
+                "id": id, "org": org, "kind": "http", "base_url": "http://127.0.0.1:9",
+                "operations": {"summary": {"path": "/summary"}}
+            }})),
+        )
+        .await?;
+    assert_eq!(response.status, 201, "could not create connection fixture");
+    Ok(response.json())
+}
+
+async fn seed_scope(t: &Ctx, org: &str, name: &str) -> Result<String, Error> {
+    let value = t.api("POST", "/settings/keys", Some(json!({
+        "clientId": format!("{org}-publisher"), "org": org, "label": format!("{name} publisher")
+    }))).await?;
+    assert_eq!(value.status, 200, "could not create publisher fixture");
+    let value = t
+        .api(
+            "POST",
+            &format!("/settings/orgs/{org}/categories"),
+            Some(json!({
+                "name": format!("{name} notes")
+            })),
+        )
+        .await?;
+    assert_eq!(value.status, 200, "could not create category fixture");
+    let value = t
+        .api(
+            "POST",
+            &format!("/settings/orgs/{org}/webhooks"),
+            Some(json!({
+                "url": "https://discord.com/api/webhooks/12/synthetic-settings-destination",
+                "label": format!("{name} updates"), "events": ["feedback"]
+            })),
+        )
+        .await?;
+    assert_eq!(value.status, 200, "could not create webhook fixture");
+    let hook = value.json()["id"]
+        .as_str()
+        .expect("webhook fixture ID")
+        .to_owned();
+    new_source(t, &format!("{org}-metrics"), org, false).await?;
+    Ok(hook)
+}
+
+async fn organization_scope_and_evidence(t: Ctx) -> Result<(), Error> {
+    let primary = &t.org;
+    let secondary = format!("settings-peer-{}", t.run_id);
+    let response = t
+        .api(
+            "POST",
+            "/settings/orgs",
+            Some(json!({
+                "name": secondary, "label": "Design Studio", "domain": "studio.example"
+            })),
+        )
+        .await?;
+    assert_eq!(response.status, 200);
+    let primary_hook = seed_scope(&t, primary, "Operations").await?;
+    let secondary_hook = seed_scope(&t, &secondary, "Design").await?;
+
+    let page = t.page().await?;
+    page.set_viewport(390, 844, 1.0).await?;
+    page.goto(&format!(
+        "/settings/connections#tab=organizations&org={primary}"
+    ))
+    .await?;
+    page.locator(HEADER_SCOPE).click().await?;
+    page.locator("#org-search").fill("Design Studio").await?;
+    expect(&page.locator("#settings-content"))
+        .to_have_attribute("data-settings-org", primary.as_str())
+        .await?;
+    page.keyboard().press("Escape").await?;
+    expect(&page.locator(HEADER_SCOPE)).to_be_focused().await?;
+
+    for tab in TABS {
+        let tab_button = page.locator(&format!("#settings-tab-{tab}"));
+        tab_button.click().await?;
+        choose_org(&page, &secondary).await?;
+        expect(&tab_button)
+            .to_have_attribute("aria-selected", "true")
+            .await?;
+        expect(&page.locator(HEADER_SCOPE))
+            .to_contain_text("Design Studio")
+            .await?;
+        let panel = page.locator(&format!("#{tab}-workspace"));
+        match tab {
+            "organizations" => {
+                expect(&panel.locator(".org-profile:visible"))
+                    .to_contain_text("Design Studio")
+                    .await?;
+                let visible = panel.locator("[data-org-detail]:not([hidden])");
+                let forest = visible.get_by_role(Role::new("button").exact_name("Forest"));
+                expect(&forest)
+                    .to_have_attribute("aria-pressed", "false")
+                    .await?;
+                forest.click().await?;
+                expect(&forest)
+                    .to_have_attribute("aria-pressed", "true")
+                    .await?;
+                let manage_categories =
+                    visible.get_by_role(Role::new("button").exact_name("Manage categories"));
+                manage_categories.click().await?;
+                expect(&manage_categories)
+                    .to_have_attribute("aria-expanded", "true")
+                    .await?;
+                let category = panel
+                    .locator(r#"[data-org-detail]:not([hidden]) .chip-add[data-kind="category"]"#);
+                category.locator("input").fill("Studio handbook").await?;
+                category.locator("button").click().await?;
+                expect(&panel.locator("[data-org-detail]:not([hidden])"))
+                    .to_contain_text("Studio handbook")
+                    .await?;
+            }
+            "keys" => {
+                let row = panel.locator(&format!(r#"#keys [data-id="{secondary}-publisher"]"#));
+                expect(&row).to_be_visible().await?;
+                let other = panel.locator(&format!(r#"#keys [data-id="{primary}-publisher"]"#));
+                expect(&other).to_be_hidden().await?;
+                panel.locator("#key-all-organizations").click().await?;
+                expect(&other).to_be_visible().await?;
+                row.locator(".key-edit").click().await?;
+                expect(&panel.locator(".key-edit-row"))
+                    .to_be_visible()
+                    .await?;
+                panel.locator("#open-key-issue").click().await?;
+                expect(&panel.locator("#org"))
+                    .to_have_value(secondary.as_str())
+                    .await?;
+            }
+            "notifications" => {
+                let delivery = panel.locator("[data-notification-org]:not([hidden])");
+                expect(&delivery).to_contain_text("Design updates").await?;
+                panel.locator("#open-webhook-add").click().await?;
+                delivery
+                    .locator(r#"[name="url"]"#)
+                    .fill("https://example.invalid/draft")
+                    .await?;
+            }
+            "connections" => {
+                let peer = panel.locator(&format!(r#"[data-connection-id="{secondary}-metrics"]"#));
+                expect(&peer).to_be_visible().await?;
+                let other = panel.locator(&format!(r#"[data-connection-id="{primary}-metrics"]"#));
+                expect(&other).to_be_hidden().await?;
+                panel.locator("#conn-all-organizations").click().await?;
+                expect(&other).to_be_visible().await?;
+                peer.click().await?;
+                expect(&panel.locator("#conn-title"))
+                    .to_have_text(format!("{secondary}-metrics"))
+                    .await?;
+                panel.locator("#conn-new").click().await?;
+                expect(&panel.locator("#conn-org"))
+                    .to_have_value(secondary.as_str())
+                    .await?;
+            }
+            _ => unreachable!(),
+        }
+        choose_org(&page, primary).await?;
+        expect(&tab_button)
+            .to_have_attribute("aria-selected", "true")
+            .await?;
+        expect(&page.locator(HEADER_SCOPE))
+            .to_contain_text("Playwright Test")
+            .await?;
+        match tab {
+            "organizations" => {
+                let visible = panel.locator("[data-org-detail]:not([hidden])");
+                expect(&visible).to_contain_text("Operations notes").await?;
+                expect(&visible.get_by_role(Role::new("button").exact_name("Forest")))
+                    .to_have_attribute("aria-pressed", "false")
+                    .await?;
+                expect(&visible.get_by_text("Studio handbook"))
+                    .to_have_count(0)
+                    .await?;
+            }
+            "keys" => {
+                expect(&panel.locator(".key-edit-row"))
+                    .to_have_count(0)
+                    .await?;
+                expect(&panel.locator("#key-issue")).to_be_hidden().await?;
+            }
+            "notifications" => {
+                let delivery = panel.locator("[data-notification-org]:not([hidden])");
+                expect(&delivery)
+                    .to_contain_text("Operations updates")
+                    .await?;
+                expect(&delivery.locator(".webhook-add"))
+                    .to_be_hidden()
+                    .await?;
+                expect(&delivery.locator(r#"[name="url"]"#))
+                    .to_have_value("")
+                    .await?;
+            }
+            "connections" => {
+                expect(&panel.locator("#conn-detail"))
+                    .to_be_hidden()
+                    .await?;
+                expect(&panel.locator(&format!(r#"[data-connection-id="{primary}-metrics"]"#)))
+                    .to_be_visible()
+                    .await?;
+            }
+            _ => unreachable!(),
+        }
+    }
+    choose_org(&page, &secondary).await?;
+    page.reload().await?;
+    let hash = page.evaluate("location.pathname + location.hash").await?;
+    assert_eq!(
+        hash,
+        format!("/settings/connections#tab=connections&org={secondary}")
+    );
+    expect(&page.locator("#settings-tab-connections"))
+        .to_have_attribute("aria-selected", "true")
+        .await?;
+    page.locator("#settings-tab-connections")
+        .press("Home")
+        .await?;
+    expect(&page.locator("#settings-tab-organizations"))
+        .to_be_focused()
+        .await?;
+    page.keyboard().press("ArrowRight").await?;
+    expect(&page.locator("#settings-tab-keys"))
+        .to_be_focused()
+        .await?;
+    expect(&page.locator("#settings-tab-keys"))
+        .to_have_attribute("aria-selected", "true")
+        .await?;
+
+    check_views_and_capture(&page, &secondary).await?;
+
+    for (org, hook) in [
+        (primary.as_str(), primary_hook),
+        (secondary.as_str(), secondary_hook),
+    ] {
+        assert!(
+            t.api(
+                "DELETE",
+                &format!("/settings/orgs/{org}/webhooks/{hook}"),
+                None
+            )
+            .await?
+            .ok()
+        );
+        let source = format!("/settings/data-sources/{org}-metrics");
+        let current = t.api("GET", &source, None).await?;
+        assert!(current.ok());
+        assert!(
+            t.api(
+                "DELETE",
+                &source,
+                Some(json!({"expected_version":current.json()["version"]}))
+            )
+            .await?
+            .ok()
+        );
+    }
+    assert!(
+        t.api("DELETE", &format!("/settings/orgs/{secondary}"), None)
+            .await?
+            .ok()
+    );
+    page.goto(&format!(
+        "/settings/connections#tab=notifications&org={secondary}"
+    ))
+    .await?;
+    let directory = page.locator("#settings-org-dialog");
+    expect(&directory.locator(&format!(r#"[data-org-select="{secondary}"]"#)))
+        .to_have_count(0)
+        .await?;
+    let fallback = directory
+        .locator("[data-org-select]")
+        .first()
+        .get_attribute("data-org-select")
+        .await?
+        .expect("the directory still has an organization");
+    expect(&page.locator("#settings-content"))
+        .to_have_attribute("data-settings-org", fallback.as_str())
+        .await?;
+    expect(&page.locator("#settings-tab-notifications"))
+        .to_have_attribute("aria-selected", "true")
+        .await?;
+    Ok(())
+}
+
+async fn check_views_and_capture(page: &Page, org: &str) -> Result<(), Error> {
+    let evidence = std::env::var_os("ARTIFACT_UI_EVIDENCE")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from);
+    for theme in ["light", "dark"] {
+        page.evaluate(&format!(
+            "localStorage.setItem('artifact-theme', '{theme}')"
+        ))
+        .await?;
+        page.goto(&format!("/settings#tab=organizations&org={org}"))
+            .await?;
+        page.reload().await?;
+        expect(&page.locator("html"))
+            .to_have_attribute("data-theme", theme)
+            .await?;
+        for (index, tab) in TABS.into_iter().enumerate() {
+            let tab_button = page.locator(&format!("#settings-tab-{tab}"));
+            if index == 0 {
+                tab_button.press("Home").await?;
+            } else {
+                page.keyboard().press("ArrowRight").await?;
+            }
+            expect(&tab_button).to_be_focused().await?;
+            expect(&tab_button)
+                .to_have_attribute("tabindex", "0")
+                .await?;
+            if tab == "connections" {
+                expect(&page.locator(&format!(r#"[data-connection-id="{org}-metrics"]"#)))
+                    .to_be_visible()
+                    .await?;
+            }
+            if tab == "notifications" {
+                expect(
+                    &page.locator(
+                        "[data-discussion-org]:not([hidden]) [data-discussion-connection]",
+                    ),
+                )
+                .to_contain_text("No organization credential is configured")
+                .await?;
+            }
+            page.set_viewport(320, 844, 1.0).await?;
+            let layout = page.evaluate(r#"(() => {
+                const root = document.documentElement;
+                const unlabeled = [...document.querySelectorAll('#settings-content :is(input,select,textarea)')]
+                    .filter(control => control.getClientRects().length && !control.labels?.length &&
+                        !control.hasAttribute('aria-label') && !control.hasAttribute('aria-labelledby'))
+                    .map(control => control.id || control.name || control.type);
+                const profile = document.querySelector('[data-org-detail]:not([hidden]) .org-profile').getBoundingClientRect();
+                const forms = document.querySelector('[data-org-detail]:not([hidden]) .org-settings-forms').getBoundingClientRect();
+                return { width: root.clientWidth, scroll: root.scrollWidth, unlabeled, profileFirst: profile.bottom <= forms.top };
+            })()"#).await?;
+            assert_eq!(
+                layout["scroll"], layout["width"],
+                "{tab} in {theme} at 320px: {layout}"
+            );
+            assert_eq!(layout["unlabeled"], json!([]), "{tab} in {theme} at 320px");
+            if tab == "organizations" {
+                assert_eq!(layout["profileFirst"], true);
+                expect(
+                    &page.locator("[data-org-detail]:not([hidden]) .org-preset[aria-pressed=true]"),
+                )
+                .to_have_attribute("aria-label", "Forest")
+                .await?;
+            }
+            if tab == "keys" {
+                expect(&page.locator("#key-result-count"))
+                    .to_have_text("1 shown")
+                    .await?;
+                expect(&page.locator("#key-owner-records"))
+                    .to_be_hidden()
+                    .await?;
+            }
+            if tab == "connections" {
+                expect(&page.locator("#conn-result-count"))
+                    .to_have_text("1 shown")
+                    .await?;
+            }
+            if let Some(dir) = &evidence {
+                for (width, height) in [(1440, 920), (390, 844)] {
+                    page.set_viewport(width, height, 1.0).await?;
+                    page.evaluate("window.scrollTo(0,0)").await?;
+                    capture(page, dir, &format!("admin-{tab}-{width}-{theme}.png")).await?;
+                }
+            }
+        }
+    }
+    assert!(page.page_errors().is_empty(), "{:?}", page.page_errors());
+    Ok(())
+}
+
+async fn capture(page: &Page, dir: &Path, filename: &str) -> Result<(), Error> {
+    page.evaluate("document.fonts.ready.then(() => true)")
+        .await?;
+    let png = page.screenshot().await?;
+    std::fs::create_dir_all(dir)
+        .and_then(|()| std::fs::write(dir.join(filename), png))
+        .map_err(|error| Error::Protocol(format!("could not save {filename}: {error}")))
+}
+
+async fn bound_connection(t: Ctx) -> Result<(), Error> {
+    let id = format!("bound-metrics-{}", t.run_id);
+    let source = format!("/settings/data-sources/{id}");
+    let created = new_source(&t, &id, &t.org, true).await?;
+    let key = t.publisher_key().await?;
+    let artifact = t
+        .publish(&key, "Bound dashboard", "<p>Fixture</p>", None)
+        .await?;
+    let artifact_id = artifact["id"].as_str().expect("fixture artifact ID");
+    let bindings = format!("/settings/data-bindings/{artifact_id}");
+    let response = t
+        .api(
+            "PUT",
+            &bindings,
+            Some(json!({"bindings": {
+                "metrics": {"source": id, "operations": ["summary"]}
+            }})),
+        )
+        .await?;
+    assert!(
+        response.ok(),
+        "could not bind the fixture: {}",
+        response.status
+    );
+    let page = t.page().await?;
+    page.goto(&format!(
+        "/settings/connections#tab=connections&org={}",
+        t.org
+    ))
+    .await?;
+    page.locator(&format!(r#"[data-connection-id="{id}"]"#))
+        .click()
+        .await?;
+    expect(&page.locator("#conn-artifacts"))
+        .to_contain_text("Bound dashboard")
+        .await?;
+    expect(&page.locator("#conn-delete"))
+        .to_be_disabled()
+        .await?;
+    page.locator("#conn-toggle").click().await?;
+    let dialog = page.get_by_role(Role::new("dialog").exact_name("Disable connection"));
+    expect(&dialog)
+        .to_contain_text("1 artifact uses this connection")
+        .await?;
+    dialog
+        .get_by_role(Role::new("button").exact_name("Cancel"))
+        .click()
+        .await?;
+    let after_cancel = t.api("GET", &source, None).await?.json();
+    assert_eq!(after_cancel["version"], created["version"]);
+    assert_eq!(after_cancel["enabled"], true);
+    assert!(
+        !page
+            .requests()
+            .iter()
+            .any(|request| request.method == "POST" && request.url.ends_with("/disable"))
+    );
+
+    page.locator("#conn-enabled").click().await?;
+    page.locator("#conn-save").click().await?;
+    expect(&dialog)
+        .to_contain_text("1 artifact uses this connection")
+        .await?;
+    dialog
+        .get_by_role(Role::new("button").exact_name("Cancel"))
+        .click()
+        .await?;
+    let after_form_cancel = t.api("GET", &source, None).await?.json();
+    assert_eq!(after_form_cancel["version"], created["version"]);
+    assert_eq!(after_form_cancel["enabled"], true);
+    page.locator("#conn-enabled").click().await?;
+
+    let disabled = t
+        .api(
+            "POST",
+            &format!("{source}/disable"),
+            Some(json!({"expected_version":created["version"]})),
+        )
+        .await?;
+    assert!(disabled.ok());
+    page.locator("#conn-save").click().await?;
+    expect(&page.locator("#conn-stale")).to_be_visible().await?;
+    expect(&page.locator("#conn-save")).to_be_disabled().await?;
+    page.locator("#conn-reload").click().await?;
+    expect(&page.locator("#conn-toggle"))
+        .to_have_text("Enable connection")
+        .await?;
+    expect(&page.locator("#conn-stale")).to_be_hidden().await?;
+    expect(&page.locator("#conn-artifacts"))
+        .to_contain_text("Bound dashboard")
+        .await?;
+    expect(&page.locator("#conn-delete"))
+        .to_be_disabled()
+        .await?;
+
+    page.locator("#conn-toggle").click().await?;
+    expect(&page.locator("#conn-toggle"))
+        .to_have_text("Disable connection")
+        .await?;
+    page.locator("#conn-toggle").click().await?;
+    dialog
+        .get_by_role(Role::new("button").exact_name("Disable connection"))
+        .click()
+        .await?;
+    expect(&page.locator("#conn-toggle"))
+        .to_have_text("Enable connection")
+        .await?;
+    expect(&page.locator("#conn-delete"))
+        .to_be_disabled()
+        .await?;
+    let current = t.api("GET", &source, None).await?.json();
+    assert_eq!(current["enabled"], false);
+
+    assert!(
+        t.api("PUT", &bindings, Some(json!({"bindings":{}})))
+            .await?
+            .ok()
+    );
+    assert!(
+        t.api(
+            "DELETE",
+            &source,
+            Some(json!({"expected_version":current["version"]}))
+        )
+        .await?
+        .ok()
+    );
+    assert!(
+        t.api("DELETE", &format!("/{artifact_id}"), None)
+            .await?
+            .ok()
+    );
+    Ok(())
+}
+
+async fn operator_connection(t: Ctx) -> Result<(), Error> {
+    let binary = binary_from_env()
+        .map_err(Error::Protocol)?
+        .expect("e2e server binary");
+    let operator = t
+        .server()
+        .log_path()
+        .with_file_name("operator-sources-settings.json");
+    std::fs::write(
+        &operator,
+        json!({"sources":[{
+            "id":"operator-metrics", "org":"operator-fixture", "kind":"http",
+            "base_url":"http://127.0.0.1:9", "operations":{"summary":{"path":"/summary"}}
+        }]})
+        .to_string(),
+    )
+    .map_err(|error| Error::Protocol(error.to_string()))?;
+    let mut options = ServerOptions::new(binary);
+    options.admin_email.clone_from(&t.admin);
+    options.env.push((
+        "ARTIFACT_DATA_SOURCES_FILE".into(),
+        operator.display().to_string(),
+    ));
+    let server = Server::start(&options).await?;
+    let mut page = t.page().await?;
+    page.set_base_url(server.base_url());
+    let api = browser_tests::http::Client::new(server.base_url(), &[(IDENTITY_HEADER, &t.admin)]);
+    let org = api
+        .send(
+            "POST",
+            "/settings/orgs",
+            Some(browser_tests::http::Body::Json(
+                json!({"name":"operator-fixture","label":"Operator fixture"}),
+            )),
+            &[
+                ("x-artifact-mutation", "1"),
+                ("sec-fetch-site", "same-origin"),
+            ],
+        )
+        .await?;
+    assert_eq!(org.status, 200);
+    page.goto("/settings/connections#tab=connections&org=operator-fixture")
+        .await?;
+    page.locator(r#"[data-connection-id="operator-metrics"]"#)
+        .click()
+        .await?;
+    expect(&page.locator("#conn-notice"))
+        .to_contain_text("comes from the operator file")
+        .await?;
+    for id in [
+        "conn-save",
+        "conn-toggle",
+        "conn-delete",
+        "conn-add-header",
+        "conn-add-operation",
+        "conn-add-subscription",
+    ] {
+        expect(&page.locator(&format!("#{id}")))
+            .to_be_hidden()
+            .await?;
+    }
+    expect(&page.locator("#conn-url")).to_be_disabled().await?;
+    expect(&page.locator("#conn-test")).to_be_visible().await?;
+    expect(&page.locator("#conn-impact-section"))
+        .to_be_visible()
+        .await?;
+    server.stop().await;
     Ok(())
 }
