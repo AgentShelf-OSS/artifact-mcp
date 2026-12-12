@@ -199,7 +199,7 @@ mod portal_characterization_tests {
         };
         assert_eq!(
             digest(renderer.shell(&view).expect("bundle shell").as_bytes()),
-            "d10aac02d81310e032cd6379a457c3c118aea9126c2bad805ccd6e33eec9452d"
+            "2730226001efdaeadea935ff32847c3fdbfdc7fe18225108d3734a2f4127a6e8"
         );
     }
 }

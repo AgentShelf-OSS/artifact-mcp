@@ -444,49 +444,60 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
     uncategorized.revision = 1;
     uncategorized.category = String::new();
     uncategorized.body_sha256 = String::new();
-    let gallery = renderer
-        .gallery(&GalleryView {
-            viewer,
-            sections: vec![
-                OrgArtifacts {
-                    org: OrgId::from("empty"),
-                    items: Vec::new(),
-                },
-                OrgArtifacts {
-                    org: OrgId::from("acme🎉"),
-                    items: vec![meta, uncategorized],
-                },
-            ],
-            reactions: BTreeMap::new(),
-            sentiment: BTreeMap::new(),
-            view_counts: BTreeMap::new(),
-            top_viewed: BTreeMap::new(),
-            org_colors: BTreeMap::new(),
-            org_categories: BTreeMap::new(),
-            notifications: vec![ViewerNotification {
-                id: FeedbackId::from("feedback-1"),
-                artifact_id: ArtifactId::from("artifact1234"),
-                artifact_title: attack.to_owned(),
+    let gallery_view = GalleryView {
+        viewer,
+        sections: vec![
+            OrgArtifacts {
+                org: OrgId::from("empty"),
+                items: Vec::new(),
+            },
+            OrgArtifacts {
                 org: OrgId::from("acme🎉"),
-                body: attack.to_owned(),
-                author: FeedbackAuthor::Artifact {
-                    viewer_email: EmailAddress::from(attack),
-                },
-                created_at: Timestamp("1970-01-01 00:00:00".to_owned()),
-                parent_id: None,
-                resolved: false,
-                has_anchor: false,
-                unread: true,
-            }],
-            unread_notifications: 1,
-        })
+                items: vec![meta, uncategorized],
+            },
+        ],
+        reactions: BTreeMap::new(),
+        sentiment: BTreeMap::new(),
+        view_counts: BTreeMap::new(),
+        top_viewed: BTreeMap::new(),
+        org_colors: BTreeMap::new(),
+        org_categories: BTreeMap::new(),
+        notifications: vec![ViewerNotification {
+            id: FeedbackId::from("feedback-1"),
+            artifact_id: ArtifactId::from("artifact1234"),
+            artifact_title: attack.to_owned(),
+            org: OrgId::from("acme🎉"),
+            body: attack.to_owned(),
+            author: FeedbackAuthor::Artifact {
+                viewer_email: EmailAddress::from(attack),
+            },
+            created_at: Timestamp("1970-01-01 00:00:00".to_owned()),
+            parent_id: None,
+            resolved: false,
+            has_anchor: false,
+            unread: true,
+        }],
+        unread_notifications: 1,
+    };
+    let gallery = renderer
+        .gallery(&gallery_view)
         .expect("Rust gallery parity fixture");
+    let admin_gallery = renderer
+        .gallery(&GalleryView {
+            viewer: Viewer {
+                is_admin: true,
+                ..gallery_view.viewer.clone()
+            },
+            ..gallery_view
+        })
+        .expect("Rust admin gallery parity fixture");
     assert_eq!(html_attribute(&gallery, "src"), thumbnail_src);
-    assert!(gallery.contains("id=\"org-filter\""));
+    assert!(!gallery.contains("id=\"org-filter\""));
+    assert!(admin_gallery.contains("id=\"org-filter\""));
     assert!(gallery.contains("id=\"category-filter\""));
     assert!(gallery.contains("<option value=\"Reports\">Reports (1)</option>"));
     assert!(gallery.contains("<option value=\"\">Uncategorized (1)</option>"));
-    assert!(gallery.contains("<h1 id=\"page-title\">Artifacts</h1>"));
+    assert!(gallery.contains("<h1 id=\"page-title\" tabindex=\"-1\">All artifacts</h1>"));
     assert_eq!(
         html_attributes_after(
             gallery.split("</main>").next().expect("gallery markup"),
