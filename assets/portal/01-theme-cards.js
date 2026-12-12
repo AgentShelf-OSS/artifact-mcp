@@ -1,17 +1,3 @@
-  var theme = document.getElementById("theme");
-  if (theme) {
-    theme.addEventListener("click", function () {
-      var current = document.documentElement.dataset.theme;
-      var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-      var next = current === "dark" ? "light" : current === "light" ? "dark" : dark ? "light" : "dark";
-      document.documentElement.dataset.theme = next;
-      try {
-        localStorage.setItem("artifact-theme", next);
-      } catch (_error) {
-        // Theme persistence is optional.
-      }
-    });
-  }
 
   function revealCardPreview(card) {
     var image = card.querySelector(".pv");

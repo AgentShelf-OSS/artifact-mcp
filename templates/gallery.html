@@ -1,19 +1,15 @@
-<!doctype html><html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark"><link rel="icon" href="{{ favicon }}"><link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Artifacts"><title>{{ app_name }} &middot; {{ site_host }}</title>
-<script>{{ theme_boot }}</script>
-<style>{{ css }}</style><style>{{ collection_css }}</style><style>{{ collection_toolbar_css }}</style></head>
-<body>
-<div id="collection-config" hidden data-viewer-email="{{ viewer_email }}" data-viewer-org="{{ viewer_org }}" data-viewer-admin="{% if viewer_is_admin %}1{% else %}0{% endif %}"></div>
-<a class="skip-link" href="#stage">Skip to artifacts</a>
-<div class="wrap">
-  <header class="masthead" data-ui="app-frame">
-    <a class="brand" href="/" aria-label="{{ app_name }} home"><span class="brand-mark">{{ app_brand }}</span><span><strong>{{ app_name }}</strong><small>{{ site_host }}</small></span></a>
-    <nav class="primary-nav" aria-label="Primary">
-      <a class="nav-link active" href="/" aria-current="page" data-ui="nav-artifacts">Artifacts</a>
-      {% if viewer_is_admin %}<a class="nav-link" href="/settings" data-ui="nav-administration">Administration</a>{% endif %}
-    </nav>
-    <nav class="header-actions" aria-label="Account">
+{% extends "workspace-shell.html" %}
+{% block title %}{{ workspace.app_name }} &middot; {{ workspace.site_host }}{% endblock %}
+{% block page_head %}
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Artifacts">
+  <style>{{ collection_css }}</style><style>{{ collection_toolbar_css }}</style>
+{% endblock %}
+{% block header_content %}Library{% endblock %}
+{% block header_feedback %}
       <div class="notif-wrap">
         <button class="header-link notif-toggle" id="notif-toggle" type="button" aria-label="Notifications" aria-expanded="false" aria-controls="notif-panel">{{ icons.bell }}<b class="notif-count" {% if unread_notifications == 0 %}hidden{% endif %}>{{ unread_notifications }}</b></button>
         <section class="notif-panel" id="notif-panel" aria-label="Notifications" hidden>
@@ -25,13 +21,9 @@
         </a>{% endfor %}{% endif %}</div>
         </section>
       </div>
-      <button class="header-link theme-toggle" id="theme" type="button" aria-label="Change color theme">{{ icons.theme }}<span>Theme</span></button>
-      <span class="identity" style="--identity-k:{{ identity_color }};--identity-accent:color-mix(in oklab,var(--identity-k) 72%,var(--ink))"><span class="identity-dot"></span><span class="identity-email">{{ viewer_email }}</span><strong>{% if viewer_is_admin %}Admin{% else %}{{ role }}{% endif %}</strong></span>
-      <a class="header-link signout" href="/cdn-cgi/access/logout">{{ icons.signout }}<span>Sign out</span></a>
-    </nav>
-  </header>
-
-  <main id="stage">
+{% endblock %}
+{% block content %}
+<div id="collection-config" hidden data-viewer-email="{{ workspace.viewer_email }}" data-viewer-org="{{ viewer_org }}" data-viewer-admin="{% if viewer_is_admin %}1{% else %}0{% endif %}"></div>
     <section class="collection-head" aria-labelledby="page-title">
       <div>
         <h1 id="page-title">Artifacts</h1>
@@ -84,7 +76,7 @@
         </div>
 
         {% if total == 0 %}<div class="empty-all">
-          <div class="empty-mark" aria-hidden="true">{{ app_brand }}<span>00</span></div>
+          <div class="empty-mark" aria-hidden="true">{{ workspace.app_brand }}<span>00</span></div>
           <p class="empty-kicker">The index is ready</p>
           <h2>No artifacts have been published yet.</h2>
           <p>Use <code>publish_artifact</code> for a single HTML page or <code>publish_bundle</code> for a multi-file experience. The first publication will appear here automatically.</p>
@@ -158,8 +150,10 @@
         <div class="delete-actions"><button class="delete-cancel" value="cancel" type="submit">Cancel</button><button class="delete-confirm" id="delete-confirm" type="button">Delete artifact</button></div>
       </form>
     </dialog>{% endif %}
-  </main>
-  <footer class="footer"><span>{{ app_name }}</span><span>Private, organization-scoped HTML artifacts</span></footer>
-</div>
-<script>{{ script }}</script><script>{{ collection_toolbar_script }}</script><script>{{ collection_script }}</script>
-</body></html>
+{% endblock %}
+{% block footer %}
+  <footer class="footer"><span>{{ workspace.app_name }}</span><span>Private, organization-scoped HTML artifacts</span></footer>
+{% endblock %}
+{% block page_scripts %}
+  <script>{{ script }}</script><script>{{ collection_toolbar_script }}</script><script>{{ collection_script }}</script>
+{% endblock %}

@@ -1,6 +1,6 @@
 import { test, assert, readText, readParts } from "./harness.js";
 
-test("Rust gallery template places every collection control in the top toolbar", async () => {
+test("Rust gallery template keeps the collection adapter control hooks", async () => {
   const template = await readText("templates/gallery.html");
 
   assert.match(template, /<section class="collection-tools" aria-label="Artifact library controls">/);
@@ -12,8 +12,6 @@ test("Rust gallery template places every collection control in the top toolbar",
   assert.match(template, /data-layout="grid"/);
   assert.match(template, /data-layout="list"/);
   assert.match(template, /data-reset-filters/);
-  assert.doesNotMatch(template, /filter-rail/);
-  assert.doesNotMatch(template, /<aside/);
 });
 
 test("gallery foundation keeps three, two, then one responsive columns and stateful controls", async () => {
@@ -49,9 +47,19 @@ test("gallery keeps the approved brand block and organization-colored card strip
   assert.match(css, /@media\(forced-colors:active\)\{\.card::before,[^}]*background:CanvasText/);
 });
 
-test("active primary navigation paints one short accent indicator", async () => {
-  const css = await readText("assets/portal.css");
-
-  assert.doesNotMatch(css, /\.nav-link\.active\{[^}]*border-bottom-color:var\(--brass\)/);
-  assert.match(css, /\.nav-link\.active::after\{background:var\(--brass\)\}/);
+test("authenticated pages extend one workspace navigation with a clear current destination", async () => {
+  const [gallery, settings, shell, css] = await Promise.all([
+    readText("templates/gallery.html"),
+    readText("templates/settings.html"),
+    readText("templates/workspace-shell.html"),
+    readText("assets/workspace-shell.css"),
+  ]);
+  for (const template of [gallery, settings]) {
+    assert.match(template, /extends "workspace-shell.html"/);
+  }
+  assert.equal((shell.match(/<nav aria-label="Primary">/g) || []).length, 1);
+  assert.match(shell, /<a [^>]*href="\/starters\?catalog=1" data-ui="nav-starters"/);
+  assert.match(shell, /id="workspace-status"/);
+  assert.match(shell, /id="workspace-folders"/);
+  assert.match(css, /\.workspace-nav-item\[aria-current="page"\][^{]*\{[^}]*background: var\(--workspace-selected\)/);
 });

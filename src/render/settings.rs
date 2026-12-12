@@ -8,8 +8,9 @@ use crate::{
     error::AppError,
     model::{OrgId, WebhookEvent},
     render::{
-        portal::{FAVICON, PORTAL_CSS, THEME_BOOT, TrustedStatic, org_color},
+        portal::{TrustedStatic, org_color},
         view_models::SettingsView,
+        workspace::{WorkspaceSection, WorkspaceShell},
     },
 };
 
@@ -34,19 +35,12 @@ const CONNECTIONS_SCRIPT: TrustedStatic =
 #[derive(Template)]
 #[template(path = "settings.html")]
 struct SettingsTemplate<'a> {
-    favicon: TrustedStatic,
-    theme_boot: TrustedStatic,
-    portal_css: TrustedStatic,
+    workspace: WorkspaceShell<'a>,
     settings_css: TrustedStatic,
     connections_css: TrustedStatic,
     connections_html: TrustedStatic,
     connections_script: TrustedStatic,
     script: TrustedStatic,
-    site_host: &'a str,
-    app_name: &'a str,
-    app_brand: &'a str,
-    viewer_email: String,
-    admin_color: String,
     organization_count: usize,
     active_count: usize,
     webhook_count: usize,
@@ -231,7 +225,7 @@ fn settings_template<'a>(
     site_host: &'a str,
     app_name: &'a str,
     app_brand: &'a str,
-    view: &SettingsView,
+    view: &'a SettingsView,
     active_count: usize,
     keys: Vec<KeyTemplate>,
     organizations: Vec<OrganizationTemplate>,
@@ -244,23 +238,19 @@ fn settings_template<'a>(
         .sum();
     let revoked_count = view.keys.len().saturating_sub(active_count);
     SettingsTemplate {
-        favicon: FAVICON,
-        theme_boot: THEME_BOOT,
-        portal_css: PORTAL_CSS,
+        workspace: WorkspaceShell::new(
+            site_host,
+            app_name,
+            app_brand,
+            &view.viewer,
+            WorkspaceSection::Settings,
+            None,
+        ),
         settings_css: SETTINGS_CSS,
         connections_css: CONNECTIONS_CSS,
         connections_html: CONNECTIONS_HTML,
         connections_script: CONNECTIONS_SCRIPT,
         script: SETTINGS_SCRIPT,
-        site_host,
-        app_name,
-        app_brand,
-        viewer_email: view
-            .viewer
-            .email
-            .as_ref()
-            .map_or_else(String::new, |email| email.0.clone()),
-        admin_color: org_color("admin", None),
         organization_count,
         active_count,
         webhook_count,

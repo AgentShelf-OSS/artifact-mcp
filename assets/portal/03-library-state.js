@@ -100,6 +100,7 @@
       }
     }
     if (!search || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (document.querySelector("dialog[open]")) return;
     if (event.key === "/" && !event.target.closest("input,textarea,select,[contenteditable]")) {
       event.preventDefault();
       search.focus();

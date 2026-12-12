@@ -4,3 +4,4 @@ pub mod oauth;
 pub mod portal;
 pub mod settings;
 pub mod view_models;
+pub mod workspace;

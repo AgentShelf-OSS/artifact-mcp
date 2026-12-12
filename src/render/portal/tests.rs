@@ -37,7 +37,7 @@ mod portal_characterization_tests {
     }
 
     #[test]
-    fn gallery_html_bytes_match_original_member_and_admin_variants() {
+    fn gallery_html_bytes_match_workspace_member_and_admin_variants() {
         let renderer = AskamaPageRenderer::with_fixed_clock(&AppConfig::default(), 1_767_232_800);
         let artifact = meta("artifact1234", "acme", "Reports");
         let member = GalleryView {
@@ -83,18 +83,37 @@ mod portal_characterization_tests {
             },
         );
 
+        let member_html = renderer.gallery(&member).expect("member gallery");
+        let admin_html = renderer.gallery(&admin).expect("admin gallery");
+        for html in [&member_html, &admin_html] {
+            for hook in [
+                "data-ui=\"app-frame\"",
+                "data-ui=\"nav-artifacts\" aria-current=\"page\"",
+                "href=\"/starters?catalog=1\"",
+                "id=\"stage\"",
+                "id=\"workspace-status\"",
+                "id=\"workspace-folders\"",
+                "id=\"notif-toggle\"",
+                "id=\"notif-panel\"",
+                "id=\"notif-seen\"",
+                "id=\"theme\"",
+            ] {
+                assert_eq!(html.matches(hook).count(), 1, "{hook}");
+            }
+        }
+        assert!(!member_html.contains("data-ui=\"nav-administration\""));
+        assert!(!member_html.contains("data-filter-view=\"hidden\""));
+        assert!(admin_html.contains("data-ui=\"nav-administration\""));
+        assert!(admin_html.contains("data-filter-view=\"hidden\""));
         assert_eq!(
-            digest(
-                renderer
-                    .gallery(&member)
-                    .expect("member gallery")
-                    .as_bytes()
-            ),
-            "d350cce59a34df9868dbe3a1ae28d48f1dcf36fc2de693033aed09c60f341692"
-        );
-        assert_eq!(
-            digest(renderer.gallery(&admin).expect("admin gallery").as_bytes()),
-            "5978cbed43831c1633687b4bd69014cf73e947dc7c2fadfcd4dafe3da078c1a5"
+            [
+                digest(member_html.as_bytes()),
+                digest(admin_html.as_bytes())
+            ],
+            [
+                "3bc41d0a2cda3f31cf9650fef52be4719354809c647b8628f3d3fc08e414f2e8",
+                "cc3c76372f4882cb4360a158fc68613ab039331e414bc49222c4d4bef2f5c565",
+            ]
         );
     }
 

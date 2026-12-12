@@ -1,17 +1,9 @@
-<!doctype html><html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark"><link rel="icon" href="{{ favicon }}"><title>Administration · {{ app_name }}</title>
-<script>{{ theme_boot }}</script><style>{{ portal_css }}{{ settings_css }}{{ connections_css }}</style></head>
-<body>
-<a class="skip-link" href="#settings-content">Skip to administration</a>
-<div class="wrap">
-  <header class="masthead" data-ui="app-frame">
-    <a class="brand" href="/" aria-label="{{ app_name }} home"><span class="brand-mark">{{ app_brand }}</span><span><strong>{{ app_name }}</strong><small>{{ site_host }}</small></span></a>
-    <nav class="primary-nav" aria-label="Primary"><a class="nav-link" href="/" data-ui="nav-artifacts">Artifacts</a><a class="nav-link active" href="/settings" aria-current="page" data-ui="nav-administration">Administration</a></nav>
-    <nav class="header-actions" aria-label="Account"><button class="header-link theme-toggle" id="theme" type="button" aria-label="Change color theme"><span class="header-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15.2A8.5 8.5 0 0 1 8.8 3.5 8.5 8.5 0 1 0 20.5 15.2Z"></path></svg></span><span>Theme</span></button><span class="identity" style="--identity-k:{{ admin_color }};--identity-accent:color-mix(in oklab,var(--identity-k) 72%,var(--ink))"><span class="identity-dot"></span><span class="identity-email">{{ viewer_email }}</span><strong>Admin</strong></span><a class="header-link signout" href="/cdn-cgi/access/logout"><span class="header-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H5v14h5"></path><path d="m14 8 4 4-4 4M8 12h10"></path></svg></span><span>Sign out</span></a></nav>
-  </header>
-
-  <main class="settings-main" id="settings-content">
+{% extends "workspace-shell.html" %}
+{% block title %}Administration · {{ workspace.app_name }}{% endblock %}
+{% block page_head %}<style>{{ settings_css }}{{ connections_css }}</style>{% endblock %}
+{% block header_content %}Administration{% endblock %}
+{% block main_classes %} settings-main{% endblock %}
+{% block content %}
     <p class="sr-only">Specific emails override domain routing, but the user must also be permitted by the operator’s Cloudflare Access Allow policy.</p>
     <section class="settings-hero"><div><h1>Administration</h1><p class="settings-copy">Manage organizations, publisher keys, notifications, and connections.</p></div><div class="settings-stats" aria-label="Registry summary"><div class="settings-stat"><strong>{{ organization_count }}</strong><span>organization{% if organization_count != 1 %}s{% endif %}</span></div><div class="settings-stat"><strong>{{ active_count }}</strong><span>active key{% if active_count != 1 %}s{% endif %}</span></div><div class="settings-stat"><strong id="webhook-total">{{ webhook_count }}</strong><span>webhooks</span></div><div class="settings-stat"><strong>{{ revoked_count }}</strong><span>revoked</span></div></div></section>
 
@@ -84,5 +76,8 @@
       <section class="empty-detail" id="no-notification-detail"{% if !organizations.is_empty() %} hidden{% endif %}><p class="detail-kicker">Notifications</p><h2>No organization selected</h2><p>Create an organization before configuring delivery rules.</p><button class="primary-button" type="button" data-open-new-org>New organization</button></section>
     </section>
     {{ connections_html }}
-  </main><footer class="footer"><span>{{ app_name }} · Administration</span><span>Upload keys are stored hashed</span></footer>
-</div><script>{{ script }}</script><script>{{ connections_script }}</script></body></html>
+{% endblock %}
+{% block footer %}
+  <footer class="footer"><span>{{ workspace.app_name }} · Administration</span><span>Upload keys are stored hashed</span></footer>
+{% endblock %}
+{% block page_scripts %}<script>{{ script }}</script><script>{{ connections_script }}</script>{% endblock %}

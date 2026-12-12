@@ -1,11 +1,10 @@
 use super::*;
+use crate::render::workspace::WorkspaceShell;
 
 #[derive(Clone, Copy)]
 pub(super) struct Icons {
     pub(super) search: TrustedStatic,
     pub(super) bell: TrustedStatic,
-    pub(super) theme: TrustedStatic,
-    pub(super) signout: TrustedStatic,
     pub(super) download: TrustedStatic,
     pub(super) heart: TrustedStatic,
     pub(super) up: TrustedStatic,
@@ -25,12 +24,6 @@ pub(super) const ICONS: Icons = Icons {
     ),
     bell: TrustedStatic::new(
         r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path><path d="M10 21h4"></path></svg>"#,
-    ),
-    theme: TrustedStatic::new(
-        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15.2A8.5 8.5 0 0 1 8.8 3.5 8.5 8.5 0 1 0 20.5 15.2Z"></path></svg>"#,
-    ),
-    signout: TrustedStatic::new(
-        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H5v14h5"></path><path d="m14 8 4 4-4 4M8 12h10"></path></svg>"#,
     ),
     download: TrustedStatic::new(
         r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0 4-4m-4 4-4-4"></path><path d="M5 19h14"></path></svg>"#,
@@ -74,19 +67,11 @@ pub(super) struct GalleryTemplate<'a> {
     pub(super) collection_toolbar_script: TrustedStatic,
     pub(super) collection_css: TrustedStatic,
     pub(super) collection_script: TrustedStatic,
-    pub(super) favicon: TrustedStatic,
-    pub(super) theme_boot: TrustedStatic,
-    pub(super) css: TrustedStatic,
+    pub(super) workspace: WorkspaceShell<'a>,
     pub(super) script: TrustedStatic,
     pub(super) icons: Icons,
-    pub(super) app_name: &'a str,
-    pub(super) app_brand: &'a str,
-    pub(super) site_host: &'a str,
-    pub(super) viewer_email: String,
     pub(super) viewer_is_admin: bool,
-    pub(super) viewer_org: String,
-    pub(super) role: String,
-    pub(super) identity_color: String,
+    pub(super) viewer_org: &'a str,
     pub(super) total: usize,
     pub(super) organization_total: usize,
     pub(super) favorite_total: usize,

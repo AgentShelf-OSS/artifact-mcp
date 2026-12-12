@@ -210,8 +210,13 @@ fn settings_renders_management_surfaces_without_trusting_runtime_values() {
     assert!(html.contains("function saveColor"));
     assert!(html.contains("data-ui=\"app-frame\""));
     assert!(html.contains("data-ui=\"nav-artifacts\""));
-    assert!(html.contains("data-ui=\"nav-administration\""));
-    assert!(html.contains("aria-current=\"page\""));
+    assert!(html.contains("data-ui=\"nav-administration\" aria-current=\"page\""));
+    assert!(html.contains("href=\"/starters?catalog=1\""));
+    assert!(html.contains("href=\"#settings-content\""));
+    assert!(html.contains(
+        "id=\"settings-content\" class=\"workspace-content settings-main\" tabindex=\"-1\""
+    ));
+    assert_eq!(html.matches("id=\"theme\"").count(), 1);
     assert!(html.contains("class=\"key-edit\""));
     assert!(html.contains("data-owner=\"\""));
     assert!(html.contains("<span>webhooks</span>"));

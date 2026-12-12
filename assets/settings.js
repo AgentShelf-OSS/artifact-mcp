@@ -2,7 +2,6 @@
   // See `assets/portal.js`: portal mutations use a non-simple header as a stateless CSRF signal.
   var nativeFetch=window.fetch;
   window.fetch=function portalFetch(input,init){var options=init||{},method=String(options.method||(input&&input.method)||'GET').toUpperCase();if(method==='POST'||method==='PUT'||method==='PATCH'||method==='DELETE'){var headers=new Headers(options.headers||(input&&input.headers));headers.set('x-artifact-mutation','1');options=Object.assign({},options,{headers:headers});}return nativeFetch.call(window,input,options);};
-  var theme=document.getElementById('theme');if(theme)theme.addEventListener('click',function(){var c=document.documentElement.dataset.theme,d=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches,n=c==='dark'?'light':c==='light'?'dark':d?'light':'dark';document.documentElement.dataset.theme=n;try{localStorage.setItem('artifact-theme',n);}catch(e){}});
   function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
   function color(name){var h=2166136261,v=String(name||'');for(var i=0;i<v.length;i++){h^=v.charCodeAt(i);h=Math.imul(h,16777619);}return 'hsl('+((h>>>0)%360)+' 68% 52%)';}
   function json(res){return res.json().then(function(data){return {ok:res.ok,status:res.status,data:data};});}
