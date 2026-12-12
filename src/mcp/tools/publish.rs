@@ -15,6 +15,7 @@ use crate::{
         ArtifactContent, ArtifactMeta, ArtifactPublicView, ArtifactUpdate, OrgId, PublisherIdentity,
     },
     security::{access::AccessPolicy, audit::MutationAudit},
+    starters::parse_attribution,
 };
 
 use super::update::{discard_newer_argument, run_update, stale_base_guard, with_warning};
@@ -26,6 +27,7 @@ pub(crate) async fn publish_artifact(
 ) -> Result<Value, McpError> {
     let artifact_key = artifact_key_argument(arguments)?;
     discard_newer_argument(arguments)?;
+    let starter = starter_argument(arguments)?;
     ensure_can_publish(auth)?;
     let target_org = target_org(arguments, auth, deps).await?;
     if let Some(artifact_key) = artifact_key {
@@ -36,6 +38,7 @@ pub(crate) async fn publish_artifact(
             deps,
             target_org,
             artifact_key,
+            starter,
         )
         .await;
     }
@@ -52,6 +55,7 @@ pub(crate) async fn publish_artifact(
                     required_string(arguments, "html")?.to_owned(),
                 ),
                 artifact_key: None,
+                starter_slug: starter.map(str::to_owned),
             },
             MutationAudit::publisher(auth)?,
         )
@@ -74,6 +78,7 @@ pub(crate) async fn publish_bundle(
 ) -> Result<Value, McpError> {
     let artifact_key = artifact_key_argument(arguments)?;
     discard_newer_argument(arguments)?;
+    let starter = starter_argument(arguments)?;
     ensure_can_publish(auth)?;
     let target_org = target_org(arguments, auth, deps).await?;
     if let Some(artifact_key) = artifact_key {
@@ -84,6 +89,7 @@ pub(crate) async fn publish_bundle(
             deps,
             target_org,
             artifact_key,
+            starter,
         )
         .await;
     }
@@ -102,6 +108,7 @@ pub(crate) async fn publish_bundle(
                     entry: optional_string(arguments, "entry"),
                 },
                 artifact_key: None,
+                starter_slug: starter.map(str::to_owned),
             },
             MutationAudit::publisher(auth)?,
         )
@@ -150,6 +157,16 @@ fn artifact_key_argument(arguments: &OrderedJson) -> Result<Option<String>, McpE
     }
 }
 
+fn starter_argument(arguments: &OrderedJson) -> Result<Option<&str>, McpError> {
+    if arguments.get("starter").is_none() {
+        return Ok(None);
+    }
+    let value = required_string(arguments, "starter")?;
+    parse_attribution(value)
+        .map(Some)
+        .map_err(|error| JsonRpcError::InvalidParams(format!("Invalid arguments: {error}")).into())
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PublishKind {
     Single,
@@ -166,6 +183,7 @@ async fn keyed_publish(
     deps: &AppDeps,
     target_org: OrgId,
     artifact_key: String,
+    starter: Option<&str>,
 ) -> Result<Value, McpError> {
     for _attempt in 0..2 {
         let existing = deps
@@ -173,7 +191,17 @@ async fn keyed_publish(
             .find_meta_by_key(&target_org, &artifact_key)
             .await?;
         let Some(existing) = existing else {
-            match keyed_create(kind, arguments, auth, deps, &target_org, &artifact_key).await {
+            match keyed_create(
+                kind,
+                arguments,
+                auth,
+                deps,
+                &target_org,
+                &artifact_key,
+                starter,
+            )
+            .await
+            {
                 Err(McpError::Tool(AppError::Conflict(message)))
                     if message == ARTIFACT_KEY_TAKEN =>
                 {
@@ -182,7 +210,16 @@ async fn keyed_publish(
                 other => return other,
             }
         };
-        return keyed_update(kind, arguments, auth, deps, existing, &artifact_key).await;
+        return keyed_update(
+            kind,
+            arguments,
+            auth,
+            deps,
+            existing,
+            &artifact_key,
+            starter,
+        )
+        .await;
     }
     Err(
         AppError::Conflict("artifact_key is being published by another request; retry".to_owned())
@@ -197,6 +234,7 @@ async fn keyed_create(
     deps: &AppDeps,
     target_org: &OrgId,
     artifact_key: &str,
+    starter: Option<&str>,
 ) -> Result<Value, McpError> {
     let content = match kind {
         PublishKind::Single => {
@@ -218,6 +256,7 @@ async fn keyed_create(
                 category: optional_string(arguments, "category"),
                 content,
                 artifact_key: Some(artifact_key.to_owned()),
+                starter_slug: starter.map(str::to_owned),
             },
             MutationAudit::publisher(auth)?,
         )
@@ -257,6 +296,7 @@ async fn keyed_update(
     deps: &AppDeps,
     existing: ArtifactMeta,
     artifact_key: &str,
+    starter: Option<&str>,
 ) -> Result<Value, McpError> {
     let id = existing.id.0.clone();
     let owned = AccessPolicy::authorize_publisher_write(auth, Some(existing), &id, "")?;
@@ -303,6 +343,7 @@ async fn keyed_update(
         description: optional_string(arguments, "description"),
         category: optional_string(arguments, "category"),
         content: Some(content),
+        starter_slug: starter.map(str::to_owned),
     };
     let result = run_update(owned, update, auth, deps).await?;
     let meta = ArtifactPublicView::from(result.meta);

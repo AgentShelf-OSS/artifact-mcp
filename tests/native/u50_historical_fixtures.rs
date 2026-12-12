@@ -506,6 +506,10 @@ async fn every_frozen_historical_database_boots_recovers_and_serves_without_muta
             .await
             .expect("find fixture artifact")
             .expect("fixture artifact exists");
+        assert_eq!(
+            existing.starter_slug, None,
+            "{name}: old artifacts have no starter"
+        );
         // v0's pre-ledger rows legitimately acquire the historical `default` tenant during the
         // v2/v7 path, so an administrator is the stable authenticated reader across every
         // supported boundary (the authorization gate itself remains exercised).
@@ -568,6 +572,7 @@ async fn every_frozen_historical_database_boots_recovers_and_serves_without_muta
                     category: Some("fixtures".to_owned()),
                     content: ArtifactContent::SingleHtml("<main>new write</main>".to_owned()),
                     artifact_key: None,
+                    starter_slug: None,
                 },
                 audit,
             )

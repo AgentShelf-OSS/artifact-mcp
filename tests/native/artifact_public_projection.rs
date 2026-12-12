@@ -13,7 +13,9 @@ use artifact_mcp::{
 };
 use serde_json::{Value, json};
 
-async fn request(method: &str, mut params: Value, meta: ArtifactMeta) -> Value {
+async fn request(method: &str, mut params: Value, mut meta: ArtifactMeta) -> Value {
+    const PRIVATE_STARTER: &str = "community:private-starter";
+    meta.starter_slug = Some(PRIVATE_STARTER.into());
     let config = AppConfig {
         public_base_url: "https://artifacts.test".into(),
         ..AppConfig::defaults()
@@ -76,9 +78,13 @@ async fn request(method: &str, mut params: Value, meta: ArtifactMeta) -> Value {
         "jsonrpc":"2.0", "id":1, "method":method, "params":params
     }))
     .unwrap();
-    dispatch_for_era(&message, &auth, &deps, ProtocolEra::Modern)
+    let response = dispatch_for_era(&message, &auth, &deps, ProtocolEra::Modern)
         .await
-        .unwrap()
+        .unwrap();
+    let wire = response.to_string();
+    assert!(!wire.contains("starter_slug"));
+    assert!(!wire.contains(PRIVATE_STARTER));
+    response
 }
 
 #[tokio::test]

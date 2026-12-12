@@ -335,6 +335,7 @@ async fn apply_patch_update(
                 description: None,
                 category: None,
                 content: Some(content),
+                starter_slug: None,
             },
             MutationAudit::publisher(auth)?,
         )
@@ -428,6 +429,7 @@ pub(crate) async fn update_artifact(
         description: optional_string(arguments, "description"),
         category: optional_string(arguments, "category"),
         content,
+        starter_slug: None,
     };
     let result = run_update(owned, update, auth, deps).await?;
     let view = ArtifactPublicView::from_meta(&result.meta);

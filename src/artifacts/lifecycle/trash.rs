@@ -59,9 +59,9 @@ impl StoreContext {
             description: Some(row.description.clone()),
             category: Some(row.category.clone()),
             content: Some(content),
+            starter_slug: None,
         };
-        let result =
-            self.update_locked(conn, id, meta.revision, &update, &audit, "artifact.restore")?;
+        let result = self.update_locked(conn, &meta, &update, &audit, "artifact.restore")?;
         Ok(RestoreArtifactResult {
             meta: result.meta,
             restored_from: row.revision,

@@ -106,6 +106,16 @@ pub fn modern_tool_definitions_for_client(
         annotations: None,
     });
     for definition in &mut definitions {
+        if matches!(
+            definition.name.as_str(),
+            "publish_artifact" | "publish_bundle"
+        ) {
+            definition.input_schema["properties"]["starter"] = json!({
+                "type": "string",
+                "maxLength": crate::starters::MAX_SLUG_BYTES,
+                "description": "Optional private starter attribution. Use lowercase ASCII letters and digits separated by single hyphens. An optional org: or community: prefix counts toward the 64-byte limit. Omit to preserve existing attribution."
+            });
+        }
         definition.output_schema = schemas.get(&definition.name).cloned();
         if supports_apps {
             let app_callable = matches!(
@@ -183,6 +193,7 @@ fn output_schemas() -> Result<serde_json::Map<String, Value>, serde_json::Error>
 /// The frozen golden is canonicalized, so its object keys are sorted; validation instead walks
 /// the live JavaScript schema in declaration order. Keeping this small order table separate avoids
 /// retyping any description, type, required list, or `additionalProperties` contract.
+/// Modern-only properties are skipped when absent from the selected legacy schema.
 #[must_use]
 pub fn validation_property_order(tool_name: &str) -> &'static [&'static str] {
     match tool_name {
@@ -229,6 +240,7 @@ pub fn validation_property_order(tool_name: &str) -> &'static [&'static str] {
             "org",
             "artifact_key",
             "discard_newer",
+            "starter",
         ],
         "publish_bundle" => &[
             "files",
@@ -239,6 +251,7 @@ pub fn validation_property_order(tool_name: &str) -> &'static [&'static str] {
             "org",
             "artifact_key",
             "discard_newer",
+            "starter",
         ],
         "list_artifacts" => &[],
         "list_starters" => &["kind", "uses"],
@@ -328,6 +341,14 @@ mod tests {
                     validation_property_order(&definition.name)
                         .iter()
                         .copied()
+                        .filter(|property| {
+                            !(surface == "frozen"
+                                && *property == "starter"
+                                && matches!(
+                                    definition.name.as_str(),
+                                    "publish_artifact" | "publish_bundle"
+                                ))
+                        })
                         .collect();
                 assert_eq!(
                     ordered_properties, schema_properties,

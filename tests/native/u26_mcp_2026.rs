@@ -311,6 +311,17 @@ async fn modern_and_legacy_mcp_share_one_endpoint_without_contract_leakage() {
             assert_eq!(listed["result"]["resultType"], "complete");
             assert_eq!(listed["result"]["cacheScope"], "private");
             assert_eq!(listed["result"]["tools"].as_array().map(Vec::len), Some(37));
+            let tools = listed["result"]["tools"].as_array().expect("modern tools");
+            for tool in tools {
+                let input = &tool["inputSchema"];
+                if matches!(tool["name"].as_str(), Some("publish_artifact" | "publish_bundle")) {
+                    assert_eq!(input["properties"]["starter"]["type"], "string");
+                    assert_eq!(input["properties"]["starter"]["maxLength"], 64);
+                    assert!(!input["required"].as_array().expect("required fields").contains(&json!("starter")));
+                } else {
+                    assert!(input["properties"].get("starter").is_none());
+                }
+            }
             assert!(
                 listed["result"]["tools"]
                     .as_array()

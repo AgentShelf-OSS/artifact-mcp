@@ -338,6 +338,7 @@ struct MetaBefore {
     body_sha256: String,
     revision: u64,
     updated_at: String,
+    starter_slug: Option<String>,
 }
 
 /// Everything `publish_attempt` needs about the body it is installing.

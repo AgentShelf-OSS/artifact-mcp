@@ -27,12 +27,15 @@ pub struct ArtifactMeta {
     /// Optional publisher-chosen key, unique per organization (ADR-0015).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifact_key: Option<String>,
+    /// Private analytics attribution from the most recent publish that supplied a starter.
+    #[serde(skip)]
+    pub starter_slug: Option<String>,
 }
 
 #[cfg(any(test, feature = "test-util"))]
 impl ArtifactMeta {
     /// Test metadata for the given artifact and organization, with publisher `publisher`,
-    /// title `Artifact`, revision 1, empty content metadata, and no owner or artifact key.
+    /// title `Artifact`, revision 1, empty content metadata, and no owner, artifact key or starter.
     #[must_use]
     pub fn fixture(id: &str, org: &str) -> Self {
         Self {
@@ -53,6 +56,7 @@ impl ArtifactMeta {
             hidden: false,
             body_sha256: String::new(),
             artifact_key: None,
+            starter_slug: None,
         }
     }
 }
@@ -81,6 +85,7 @@ pub struct PublishArtifact {
     pub content: ArtifactContent,
     /// Optional `(org, artifact_key)` to record on the new artifact (ADR-0015).
     pub artifact_key: Option<String>,
+    pub starter_slug: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,6 +102,8 @@ pub struct ArtifactUpdate {
     pub description: Option<String>,
     pub category: Option<String>,
     pub content: Option<ArtifactContent>,
+    /// Explicit starter attribution on a keyed republish. Omission preserves the stored slug.
+    pub starter_slug: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

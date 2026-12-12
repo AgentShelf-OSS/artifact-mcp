@@ -44,13 +44,13 @@ pub struct RevisionArtifactPublicFields {
 impl ArtifactPublicView {
     /// `ArtifactMeta` fields this projection does not carry under their own name.
     ///
-    /// - `owner_email` and current `client_id` are withheld entirely. Metadata endpoints never
-    ///   emit them (the HTML templates have their own display contract).
+    /// - `owner_email`, current `client_id` and analytics-only `starter_slug` are withheld entirely.
     /// - `body_sha256` is renamed: it leaves only as the explicitly selected cache/preview
     ///   `content_digest`.
     ///
     /// Retained revisions have a separate, existing digest/client-ID contract (`from_revision`).
-    pub const WITHHELD_META_FIELDS: &[&str] = &["client_id", "owner_email", "body_sha256"];
+    pub const WITHHELD_META_FIELDS: &[&str] =
+        &["client_id", "owner_email", "body_sha256", "starter_slug"];
 
     /// Project borrowed current metadata. Prefer `From<ArtifactMeta>` when the caller owns it.
     #[must_use]
@@ -80,6 +80,7 @@ impl From<ArtifactMeta> for ArtifactPublicView {
             hidden,
             body_sha256,
             artifact_key,
+            starter_slug: _,
         } = meta;
         Self {
             id,
@@ -158,6 +159,7 @@ mod tests {
         // domain record. Adding a field also fails the exhaustive constructor above.
         let mut meta = ArtifactMeta::fixture("a", "acme");
         meta.artifact_key = Some("project/topic".into());
+        meta.starter_slug = Some("org:private-starter".into());
         let actual = serde_json::to_value(meta).unwrap();
         let mut expected = vec![
             "id",
@@ -175,7 +177,13 @@ mod tests {
             "hidden",
             "artifact_key",
         ];
-        expected.extend(ArtifactPublicView::WITHHELD_META_FIELDS);
+        assert!(ArtifactPublicView::WITHHELD_META_FIELDS.contains(&"starter_slug"));
+        expected.extend(
+            ArtifactPublicView::WITHHELD_META_FIELDS
+                .iter()
+                .copied()
+                .filter(|field| *field != "starter_slug"),
+        );
         expected.sort_unstable();
         assert_eq!(
             actual
@@ -189,12 +197,14 @@ mod tests {
     }
 
     #[test]
-    fn public_projection_withholds_owner_email_and_client_id() {
+    fn public_projection_withholds_owner_email_client_id_and_starter_slug() {
         let mut meta = ArtifactMeta::fixture("a", "acme");
         meta.owner_email = Some("Owner@example.test".into());
         meta.client_id = "publisher-key-id".into();
+        meta.starter_slug = Some("org:private-starter".into());
         let view = format!("{:?}", ArtifactPublicView::from(meta));
         assert!(!view.contains("Owner@example.test"));
         assert!(!view.contains("publisher-key-id"));
+        assert!(!view.contains("org:private-starter"));
     }
 }

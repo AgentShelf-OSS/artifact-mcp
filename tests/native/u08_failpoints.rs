@@ -33,7 +33,9 @@ use artifact_mcp::ports::{
 };
 use artifact_mcp::security::access::AccessPolicy;
 
-use crate::u08_support::{Fixture, TEST_ORG, html_update, mutation_audit, publisher, sha256_hex};
+use crate::u08_support::{
+    Fixture, TEST_ORG, html_update, mutation_audit, publish_request, publisher, sha256_hex,
+};
 
 const OLD: &str = "<p>OLD</p>";
 const NEW: &str = "<p>NEW-and-longer</p>";
@@ -546,11 +548,23 @@ async fn update_compensation_restores_the_previous_revision_exactly() {
     for point in points {
         let context = format!("update-error-{point:?}");
         let faults = Arc::new(ScriptedFaults::new().fail_once(point));
-        let (fixture, meta) = staged_update(&context, faults.clone()).await;
+        let fixture = Fixture::with_faults(&context, faults.clone());
+        let mut request = publish_request(ArtifactContent::SingleHtml(OLD.to_owned()));
+        request.artifact_key = Some("fault-proof".to_owned());
+        request.starter_slug = Some("original-starter".to_owned());
+        let meta = fixture
+            .try_publish_request(request)
+            .await
+            .expect("publish fixture")
+            .meta;
+        let update = ArtifactUpdate {
+            starter_slug: Some("replacement-starter".to_owned()),
+            ..html_update(1, NEW)
+        };
 
         let error = fixture
             .store
-            .update_for(&meta, html_update(1, NEW), mutation_audit())
+            .update_for(&meta, update, mutation_audit())
             .await
             .expect_err("the armed fault aborts the update");
         assert!(matches!(error, AppError::Unavailable(_)), "{context}");
@@ -563,6 +577,7 @@ async fn update_compensation_restores_the_previous_revision_exactly() {
         assert_eq!(row.revision, 1, "{context}: the revision is reverted");
         assert_eq!(row.body_sha256, sha256_hex(OLD), "{context}");
         assert_eq!(row.updated_at, meta.updated_at, "{context}");
+        assert_eq!(row.starter_slug, meta.starter_slug, "{context}");
         assert_eq!(
             fixture.body_on_disk(&meta).as_deref(),
             Some(OLD),

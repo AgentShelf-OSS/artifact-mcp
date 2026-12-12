@@ -167,7 +167,8 @@ impl Fixture {
         let conn = db::checkout(&self.pool).expect("checkout");
         conn.query_row(
             "SELECT id, client_id, org, title, description, bytes, created_at, updated_at, \
-             uploader_label, owner_email, is_bundle, entry, revision, category, hidden, body_sha256 \
+             uploader_label, owner_email, is_bundle, entry, revision, category, hidden, body_sha256, \
+             artifact_key, starter_slug \
              FROM artifacts WHERE id = ?1",
             params![meta.id.0],
             |row| {
@@ -188,7 +189,8 @@ impl Fixture {
                     category: row.get(13)?,
                     hidden: row.get::<_, i64>(14)? != 0,
                     body_sha256: row.get(15)?,
-                    ..ArtifactMeta::fixture("", "")
+                    artifact_key: row.get(16)?,
+                    starter_slug: row.get(17)?,
                 })
             },
         )
@@ -294,6 +296,7 @@ pub fn publish_request(content: ArtifactContent) -> PublishArtifact {
         category: Some("docs".to_owned()),
         content,
         artifact_key: None,
+        starter_slug: None,
     }
 }
 

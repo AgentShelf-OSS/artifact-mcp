@@ -47,8 +47,8 @@ for required claims and scopes.
 
 | Tool | Purpose |
 |---|---|
-| `publish_artifact(html, title, description, category, org, artifact_key?, discard_newer?)` | Publish one self-contained HTML page. With `artifact_key`, update the existing keyed artifact in place. |
-| `publish_bundle(files, entry, title, description, category, org, artifact_key?, discard_newer?)` | Publish a multi-file artifact. `files` maps paths to content. With `artifact_key`, replace the existing keyed bundle in place. |
+| `publish_artifact(html, title, description, category, org, artifact_key?, discard_newer?, starter?)` | Publish one self-contained HTML page. With `artifact_key`, update the existing keyed artifact in place. Modern MCP accepts `starter`. |
+| `publish_bundle(files, entry, title, description, category, org, artifact_key?, discard_newer?, starter?)` | Publish a multi-file artifact. `files` maps paths to content. With `artifact_key`, replace the existing keyed bundle in place. Modern MCP accepts `starter`. |
 | `list_artifacts()` | List artifacts published by the current key, including their URLs. |
 | `read_artifact(id, path?, revision?, offset?, limit?)` | Read an artifact, retained revision, or bundle file with bounded UTF-8 paging. |
 | `list_starters(kind?, uses?)` | List built-in starter manifests for documents and internal tools. Modern MCP only. |
@@ -120,6 +120,19 @@ limit, increase `limit`.
 `resources/list` appends built-in starters after authorized artifacts in the same cursor sequence.
 Read `starter://{slug}` for HTML or a JSON bundle inventory up to 1 MiB. Use `read_starter` for
 byte paging and access to individual bundle files.
+
+When publishing an artifact derived from a starter, modern MCP clients can pass its slug as
+`starter` to `publish_artifact` or `publish_bundle`. Use lowercase ASCII letters and digits in
+segments separated by single hyphens. The optional `org:` or `community:` prefix is part of
+the 64-byte limit. The server validates the format and stores valid slugs verbatim, including
+slugs outside the built-in catalog. Invalid values return a JSON-RPC invalid-params error.
+
+Each artifact stores the latest explicitly supplied slug from a successful publish. Omitting
+`starter` leaves a new artifact unattributed or preserves a keyed artifact's current attribution.
+A keyed retry with identical metadata, content, and attribution is a no-op. A different slug
+on otherwise identical content and metadata updates only attribution. The revision,
+timestamp, body, history, and notifications stay the same. Ordinary updates and restores
+preserve the current slug. Attribution is private analytics metadata and confers no access.
 
 ## Republishing by artifact key
 

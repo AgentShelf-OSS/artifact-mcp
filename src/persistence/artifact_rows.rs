@@ -5,7 +5,7 @@ use crate::model::{ArtifactId, ArtifactMeta, ClientId, OrgId, Timestamp};
 /// Artifact metadata columns shared by lifecycle and feedback queries.
 pub(crate) const META_COLUMNS: &str = "id, client_id, org, title, description, bytes, created_at, updated_at, \
      uploader_label, owner_email, is_bundle, entry, revision, category, hidden, body_sha256, \
-     artifact_key";
+     artifact_key, starter_slug";
 
 pub(crate) fn meta_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ArtifactMeta> {
     Ok(ArtifactMeta {
@@ -26,6 +26,7 @@ pub(crate) fn meta_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Artifac
         hidden: row.get::<_, i64>("hidden")? != 0,
         body_sha256: row.get("body_sha256")?,
         artifact_key: row.get("artifact_key")?,
+        starter_slug: row.get("starter_slug")?,
     })
 }
 
@@ -42,14 +43,14 @@ mod tests {
     use super::*;
 
     const REORDERED_COLUMNS: &str = "SELECT ?1 AS bytes, ?2 AS revision, \
-        'project/report' AS artifact_key, 'report0001' AS id, 'acme' AS org, \
+        'project/report' AS artifact_key, 'org:report' AS starter_slug, 'report0001' AS id, 'acme' AS org, \
         'publisher' AS client_id, 'Report' AS title, 'Description' AS description, \
         'created' AS created_at, 'updated' AS updated_at, 'Publisher' AS uploader_label, \
         'owner@example.test' AS owner_email, 1 AS is_bundle, 'report.html' AS entry, \
         'Reports' AS category, 1 AS hidden, 'digest' AS body_sha256";
 
     #[test]
-    fn artifact_metadata_uses_column_names_and_preserves_the_key() {
+    fn artifact_metadata_uses_column_names_and_preserves_the_key_and_starter() {
         let conn = Connection::open_in_memory().expect("database");
         let meta = conn
             .query_row(REORDERED_COLUMNS, params![42, 7], meta_from_row)
@@ -69,6 +70,7 @@ mod tests {
             hidden: true,
             body_sha256: "digest".to_owned(),
             artifact_key: Some("project/report".to_owned()),
+            starter_slug: Some("org:report".to_owned()),
             ..ArtifactMeta::fixture("report0001", "acme")
         };
         assert_eq!(meta, expected);
