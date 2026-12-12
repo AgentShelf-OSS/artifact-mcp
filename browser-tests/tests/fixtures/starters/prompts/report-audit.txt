@@ -1,0 +1,14 @@
+Build an Artifact MCP artifact using the report-audit starter for “Quarterly access audit”.
+
+Audience: Security leads
+Sources: Evidence register, findings and the previous report
+
+Evidence, findings by severity, and a comparison with a previous reporting period.
+Use this shape for a recurring report or a one-time audit. State the period, scope, evidence sources, findings, owners, and follow-up actions. Give each finding a stable ID and distinguish new, resolved, and ongoing findings. Republish with the same artifact_key for the next period. Label any illustrative previous report separately from the artifact's revision history.
+
+Features to preserve:
+- Revisions in place: Republish with the same artifact_key to retain the URL and create a revision when the body changes.
+- Anchored feedback: Keep stable section IDs for comments anchored in the signed-in viewer.
+- Share links: Use share links for read-only access to the published content.
+
+Use the modern publish tool with starter set to "report-audit" when publishing is approved. Check the result at phone widths and with a keyboard. Verify the supplied facts and identify missing inputs. Show me the result before publishing or creating any public link.

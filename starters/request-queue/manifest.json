@@ -11,7 +11,9 @@
   "uses": [
     "viewer-state-org",
     "viewer-identity",
-    "reminders"
+    "reminders",
+    "download-bridge",
+    "csv-export"
   ],
   "data": {
     "schema_version": 1,
@@ -20,7 +22,7 @@
     ],
     "migrate": "Wrap v0 requests as v1 items, retaining IDs and status. Add an empty decision history when a record lacks one."
   },
-  "guidance": "List request types, routing rules, approvers, and expected response times. Require signed-in access and use viewer handles in records. Store requests and decisions in one org key, requests. Recheck the current status and routing on every decision and conflict retry. The workflow checks run inside the artifact. Use optional Web Push within the shared reminder budget.",
+  "guidance": "List request types, routing rules, approvers, and expected response times. Require signed-in access and use viewer handles in records. Store requests and decisions in one org key, requests. Recheck the current status and routing on every decision and conflict retry. The workflow checks run inside the artifact. Use optional Web Push within the shared reminder budget. Keep CSV exports to user-facing columns and require confirmation in the viewer. The standalone sample is licensed under Apache-2.0.",
   "source": "builtin",
   "license": {
     "spdx": "Apache-2.0",
@@ -39,7 +41,30 @@
     "state": [
       {
         "scope": "org",
-        "key": "requests"
+        "key": "requests",
+        "initial": {
+          "v": 1,
+          "items": [
+            {
+              "id": "access",
+              "title": "Read-only analytics access",
+              "category": "Access",
+              "route": "IT",
+              "status": "Pending",
+              "due": "",
+              "history": []
+            },
+            {
+              "id": "equipment",
+              "title": "Replace meeting room display",
+              "category": "Equipment",
+              "route": "Operations",
+              "status": "Approved",
+              "due": "",
+              "history": []
+            }
+          ]
+        }
       }
     ]
   }

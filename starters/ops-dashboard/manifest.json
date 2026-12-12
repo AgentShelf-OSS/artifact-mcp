@@ -10,7 +10,9 @@
   "uses": [
     "data-bindings",
     "viewer-state-org",
-    "viewer-identity"
+    "viewer-identity",
+    "download-bridge",
+    "csv-export"
   ],
   "data": {
     "schema_version": 1,
@@ -19,7 +21,7 @@
     ],
     "migrate": "Convert v0 notes keyed by service into v1 items with stable service IDs. Preserve note text and acknowledgement when present."
   },
-  "guidance": "Use the named service-status binding and status operation. Map the approved source fields and show a disconnected state when the source is unavailable. Use stable service IDs for filters and drill-down. Store only notes and acknowledgements in one org key, notes. Merge viewer edits by item ID and keep source data read-only.",
+  "guidance": "Use the named service-status binding and status operation. Map the approved source fields and show a disconnected state when the source is unavailable. Use stable service IDs for filters and drill-down. Store only notes and acknowledgements in one org key, notes. Merge viewer edits by item ID and keep source data read-only. Keep CSV exports to user-facing columns and require confirmation in the viewer. The standalone sample is licensed under Apache-2.0.",
   "source": "builtin",
   "license": {
     "spdx": "Apache-2.0",
@@ -38,7 +40,17 @@
     "state": [
       {
         "scope": "org",
-        "key": "notes"
+        "key": "notes",
+        "initial": {
+          "v": 1,
+          "items": [
+            {
+              "id": "worker",
+              "note": "Review the morning backlog after the next deploy.",
+              "acknowledged": false
+            }
+          ]
+        }
       }
     ],
     "queries": [

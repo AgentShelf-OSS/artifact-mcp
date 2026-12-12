@@ -1,0 +1,60 @@
+{% extends "starters-workspace.html" %}
+{% block title %}Starters · {{ workspace.app_name }}{% endblock %}
+{% block header_content %}
+<div class="starter-search">
+  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15 15 5 5" stroke="currentColor" stroke-width="1.8"/></svg>
+  <input id="starter-search" type="search" aria-label="Search starters" placeholder="Search starters…">
+  <kbd aria-hidden="true">/</kbd>
+</div>
+{% endblock %}
+{% block content %}
+<header class="starter-catalog-controls">
+  <h1>Starters <span class="starter-count" id="starter-count" aria-live="polite">{{ total }}</span></h1>
+  <details class="starter-help">
+    <summary class="starter-button"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 6c-3-2-6-2-10-1v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1Zm0 0v14"/></svg>How it works</summary>
+    <p>Preview a sample, then select Use starter to prepare an editable prompt for your agent.</p>
+  </details>
+  <p class="starter-intro">Try a working example, then tailor a prompt for your agent.</p>
+  <label class="starter-feature"><span>Feature</span>
+    <select id="starter-feature" aria-label="Feature">
+      <option value="">Any feature</option>
+      {% for feature in features %}<option value="{{ feature.as_str() }}">{{ feature.label() }}</option>{% endfor %}
+    </select>
+  </label>
+  <div class="starter-tabs" role="group" aria-label="Starter type">
+    <button type="button" data-kind="all" aria-pressed="true">All starters <small>{{ total }}</small></button>
+    <button type="button" data-kind="document" aria-pressed="false">Documents <small>{{ documents }}</small></button>
+    <button type="button" data-kind="tool" aria-pressed="false">Internal tools <small>{{ tools }}</small></button>
+  </div>
+</header>
+<div class="artifact-grid starter-grid" id="starter-grid">
+  {% for entry in cards %}
+  <article class="card settled starter-card" data-starter="{{ entry.card.slug }}" data-starter-kind="{{ entry.card.kind.as_str() }}"
+    data-starter-uses="{% for feature in entry.card.uses %}{{ feature.as_str() }} {% endfor %}"
+    data-starter-name="{{ entry.card.name }}" data-starter-summary="{{ entry.card.summary }}" data-starter-template="{{ entry.prompt }}"
+    {% if let Some(example) = entry.card.example %}data-example-topic="{{ example.topic }}" data-example-audience="{{ example.audience }}" data-example-sources="{{ example.sources }}"{% endif %}>
+    {% if let Some(cover) = entry.cover %}{% include "starters-cover.html" %}{% endif %}
+    <div class="starter-card-body">
+      <h2>{{ entry.card.name }}</h2>
+      <p>{{ entry.card.caption }}</p>
+      {% if !entry.card.replaces.is_empty() %}<p class="starter-replaces"><strong>What it replaces</strong> {{ entry.card.replaces.join(", ") }}</p>{% endif %}
+      <div class="starter-card-actions">
+        <span class="starter-kind">{{ entry.card.kind.label() }}</span>
+        <a href="{{ entry.card.preview_href }}" aria-label="Preview {{ entry.card.name }}">Preview</a>
+        <button type="button" data-use-starter aria-label="Use starter for {{ entry.card.name }}">Use starter <span aria-hidden="true">→</span></button>
+      </div>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+<section class="starter-empty" id="starter-empty" hidden>
+  <h2>No starters match</h2>
+  <p>Try a different search or clear your filters.</p>
+  <button type="button" class="starter-button" id="clear-starter-filters">Show all starters</button>
+</section>
+{% include "starters-prompt.html" %}
+{% endblock %}
+{% block page_scripts %}
+<script>{{ crate::render::portal::starters::PROMPT_SCRIPT }}</script>
+<script>{{ crate::render::portal::starters::CATALOG_SCRIPT }}</script>
+{% endblock %}

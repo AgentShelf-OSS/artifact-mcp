@@ -3,5 +3,6 @@
 pub mod oauth;
 pub mod portal;
 pub mod settings;
+pub(crate) mod starter_card;
 pub mod view_models;
 pub mod workspace;

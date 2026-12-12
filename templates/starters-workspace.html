@@ -1,0 +1,15 @@
+{% extends "workspace-shell.html" %}
+{% block page_head %}<style>{{ crate::render::portal::starters::STYLE }}</style>{% endblock %}
+{% block main_classes %} starter-workspace{% endblock %}
+{% block nav_status %}
+<a class="workspace-nav-item" href="/?view=favorites"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 8a4 4 0 0 0-8-1 4 4 0 0 0-8 1c0 4 8 9 8 9s8-5 8-9Z"></path></svg><span>Favorites</span></a>
+<a class="workspace-nav-item" href="/?view=review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v13H9l-5 3Zm8 3v4m0 3h.01"></path></svg><span>{% if workspace.viewer_is_admin %}Needs review{% else %}My needs-work votes{% endif %}</span></a>
+{% if workspace.viewer_is_admin %}<a class="workspace-nav-item" href="/?view=hidden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10 6c6-2 10 6 10 6a13 13 0 0 1-3 4M7 7a15 15 0 0 0-4 5s4 8 11 6"></path></svg><span>Hidden</span></a>{% endif %}
+{% endblock %}
+{% block nav_folders %}
+<p class="workspace-nav-heading">Folders</p>
+{% for folder in folders %}
+<a class="workspace-nav-item" href="{{ folder.href }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h7l2 3h9v11H3Z"></path></svg><span>{{ folder.name }}</span>{% if workspace.viewer_is_admin %}<small>{{ folder.org }}</small>{% endif %}</a>
+{% endfor %}
+<a class="workspace-nav-item" href="/?collectionStatus=uncollected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h7l2 3h9v11H3Z"></path></svg><span>Unfiled</span></a>
+{% endblock %}

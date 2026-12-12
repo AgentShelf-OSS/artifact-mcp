@@ -43,7 +43,7 @@ capabilities! {
     Bundle => ("bundle", "Bundle", "Publish explicitly listed files with an HTML entry."),
     ViewerStateOrg => ("viewer-state-org", "Shared viewer state", "Store shared records through the viewer shell for signed-in viewers who can open the artifact."),
     ViewerStateViewer => ("viewer-state-viewer", "Personal viewer state", "Keep private progress or preferences in viewer-scope state through the viewer shell."),
-    DownloadBridge => ("download-bridge", "Download bridge", "Reserved vocabulary for a sandbox download bridge."),
+    DownloadBridge => ("download-bridge", "Download bridge", "Request a local CSV download through the viewer. The viewer asks for confirmation before saving."),
     FeedbackAnchors => ("feedback-anchors", "Anchored feedback", "Keep stable section IDs for comments anchored in the signed-in viewer."),
     Listen => ("listen", "Listen", "Use semantic headings and text blocks that the viewer can read aloud."),
     Shares => ("shares", "Share links", "Use share links for read-only access to the published content."),
@@ -57,5 +57,5 @@ capabilities! {
     Reminders => ("reminders", "Web Push reminders", "Schedule Web Push for opted-in viewers through the viewer shell. An artifact can have up to 16 armed reminders."),
     Events => ("events", "Data events", "Subscribe to named event streams in the viewer. Appending events requires a publisher."),
     ViewerIdentity => ("viewer-identity", "Viewer identity", "Use the opaque viewer handle for attribution. The handle grants no extra access."),
-    CsvExport => ("csv-export", "CSV export", "Reserved vocabulary for CSV export from a sandboxed artifact."),
+    CsvExport => ("csv-export", "CSV export", "Export user-facing columns as CSV and omit private viewer handles and credentials."),
 }

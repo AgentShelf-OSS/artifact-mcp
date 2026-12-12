@@ -15,5 +15,6 @@ pub mod public_share;
 pub mod push;
 pub mod raw;
 pub mod speech;
+pub mod starters;
 pub mod state;
 pub mod thumbnails;

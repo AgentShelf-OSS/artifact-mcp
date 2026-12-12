@@ -11,7 +11,9 @@
   ],
   "uses": [
     "viewer-state-org",
-    "viewer-identity"
+    "viewer-identity",
+    "download-bridge",
+    "csv-export"
   ],
   "data": {
     "schema_version": 1,
@@ -20,7 +22,7 @@
     ],
     "migrate": "Wrap v0 notes as v1 items, preserving IDs and lane. Normalize votes to unique viewer handles and use an empty vote list when one is missing."
   },
-  "guidance": "Choose lanes, a voting budget, and a process for assigning actions. Store notes, votes, and actions in one org key, retro. Use viewer handles for votes and owners. Recheck the budget against the latest board on retry and merge individual votes into their note. Keep activity with its item.",
+  "guidance": "Choose lanes, a voting budget, and a process for assigning actions. Store notes, votes, and actions in one org key, retro. Use viewer handles for votes and owners. Recheck the budget against the latest board on retry and merge individual votes into their note. Keep activity with its item. Keep CSV exports to user-facing columns and require confirmation in the viewer. The standalone sample is licensed under Apache-2.0.",
   "source": "builtin",
   "license": {
     "spdx": "Apache-2.0",
@@ -39,7 +41,32 @@
     "state": [
       {
         "scope": "org",
-        "key": "retro"
+        "key": "retro",
+        "initial": {
+          "v": 1,
+          "items": [
+            {
+              "id": "handoff",
+              "title": "Handoffs went smoothly",
+              "lane": "Went well",
+              "votes": [
+                "sample-teammate"
+              ]
+            },
+            {
+              "id": "alerts",
+              "title": "Too many duplicate alerts",
+              "lane": "Improve",
+              "votes": []
+            },
+            {
+              "id": "checklist",
+              "title": "Write a release checklist",
+              "lane": "Action",
+              "votes": []
+            }
+          ]
+        }
       }
     ]
   }

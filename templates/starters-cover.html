@@ -1,0 +1,64 @@
+{# Miniatures use excerpts from the built-in documents and the registered tool fixtures. #}
+<a class="starter-cover" data-cover="{{ cover.variant.as_str() }}" href="{{ entry.card.preview_href }}" tabindex="-1" aria-hidden="true">
+  <div class="starter-cover-paper">
+  {% match cover.variant %}
+  {% when StarterCover::Brief %}
+    <strong class="cover-heading">Choosing a job queue</strong>
+    <div class="cover-recommendation">Recommended · Postgres queue</div>
+    <div class="cover-scores">
+      <div><span>Postgres</span><meter min="0" max="5" value="4.45" aria-label="Postgres score"></meter><span>4.45</span></div>
+      <div><span>Redis</span><meter min="0" max="5" value="3.80" aria-label="Redis score"></meter><span>3.80</span></div>
+      <div><span>Broker</span><meter min="0" max="5" value="3.85" aria-label="Broker score"></meter><span>3.85</span></div>
+    </div>
+  {% when StarterCover::Report %}
+    <div class="cover-heading"><strong>Access and data review</strong><span class="cover-badge">December</span></div>
+    <ul class="cover-rows">
+      <li><span>Service keys</span><span class="cover-status" data-status="high">High</span></li>
+      <li><span>Backup alerts</span><span class="cover-status" data-status="medium">Medium</span></li>
+      <li><span>Retired feature flags</span><span class="cover-status" data-status="low">Low</span></li>
+      <li><span>Offboarding checklist</span><span class="cover-status" data-status="resolved">Resolved</span></li>
+    </ul>
+  {% when StarterCover::Snapshot %}
+    <strong class="cover-heading">Service desk, 2026</strong>
+    <div class="cover-metric"><strong>520</strong><span>Tickets closed in Dec · +38</span></div>
+    <svg class="cover-chart" viewBox="0 0 240 62" preserveAspectRatio="none" aria-hidden="true">
+      <path class="cover-chart-grid" d="M0 15h240M0 36h240M0 59h240"/>
+      <path class="cover-chart-bars" d="M10 46V56M30 41V56M50 37V56M70 33V56M90 29V56M110 23V56M130 19V56M150 17V56M170 15V56M190 14V56M210 13V56M230 5V56"/>
+      <path class="cover-chart-line" d="M10 43 30 39 50 33 70 34 90 32 110 21 130 23 150 19 170 15 190 13 210 10 230 9"/>
+    </svg>
+  {% when StarterCover::Proposal %}
+    <strong class="cover-heading">Facilities rollout proposal</strong>
+    <ul class="cover-rows">
+      <li><span>Discovery workshop</span><span>$2,400</span></li>
+      <li><span>Inspection log</span><span>$4,200</span></li>
+      <li><span>Asset check-out</span><span>$3,600</span></li>
+      <li class="cover-total"><strong>Base quote with tax</strong><strong>$15,390</strong></li>
+    </ul>
+  {% when StarterCover::Runbook %}
+    <div class="cover-heading"><strong>Release checklist</strong><span class="cover-badge">04:18</span></div>
+    <ul class="cover-checklist">
+      <li data-done>Announce the maintenance window</li>
+      <li data-done>Pause incoming changes</li>
+      <li>Take a database snapshot</li>
+      <li>Verify the snapshot</li>
+    </ul>
+  {% when StarterCover::Kanban | StarterCover::Retro %}
+    <strong class="cover-heading">{% if cover.variant == StarterCover::Kanban %}Launch board{% else %}Team retrospective{% endif %}</strong>
+    <div class="cover-lanes">
+      {% for lane in cover.lanes %}
+      <div class="cover-lane">
+        <strong>{{ lane.label }}</strong>
+        {% for title in lane.titles %}<span>{{ title }}</span>{% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+  {% when StarterCover::Queue | StarterCover::Ops %}
+    <strong class="cover-heading">{% if cover.variant == StarterCover::Queue %}Equipment requests{% else %}Service health{% endif %}</strong>
+    <ul class="cover-rows">
+      {% for row in cover.rows %}
+      <li><span>{{ row.name }}</span><span class="cover-status" data-status="{{ row.status }}">{{ row.status }}</span>{% if let Some(uptime) = row.uptime %}<span>{{ uptime }}%</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+  {% endmatch %}
+  </div>
+</a>

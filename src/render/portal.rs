@@ -30,6 +30,7 @@ mod gallery;
 mod helpers;
 mod renderer;
 mod shell;
+pub(crate) mod starters;
 mod templates;
 
 #[cfg(test)]

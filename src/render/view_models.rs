@@ -59,3 +59,17 @@ pub struct SettingsView {
     pub keys: Vec<PublisherKeySummary>,
     pub organizations: Vec<SettingsOrganization>,
 }
+
+/// Navigation data scoped to the verified viewer. Preview runtime data comes
+/// directly from the registered starter, independently of this workspace.
+pub(crate) struct StarterNavigation {
+    pub viewer: Viewer,
+    pub organization_color: Option<String>,
+    pub folders: Vec<crate::ports::collections::Collection>,
+}
+
+pub(crate) struct StarterSampleView<'a> {
+    pub navigation: StarterNavigation,
+    pub entry: &'a crate::starters::StarterEntry,
+    pub frame_src: String,
+}

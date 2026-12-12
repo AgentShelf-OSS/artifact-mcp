@@ -323,6 +323,36 @@ fn find_ascii_case_insensitive(haystack: &[u8], needle: &[u8], from: usize) -> O
         .map(|offset| from + offset)
 }
 
+/// Delivery for checked-in starter files. The sandbox grants script execution
+/// and keeps an opaque origin. The source expression admits only this starter's
+/// own registered files as subresources.
+pub(crate) fn starter_preview_response(
+    file: crate::starters::StarterFile,
+    source: &str,
+    inject_data: bool,
+) -> Result<Response<Body>, AppError> {
+    let mut headers = raw_artifact_headers(file.content_type, None)?;
+    let policy = format!(
+        "sandbox allow-scripts; default-src 'none'; connect-src 'none'; \
+         script-src 'unsafe-inline' {source}; style-src 'unsafe-inline' {source}; \
+         img-src data: {source}; media-src {source}; font-src {source}; \
+         form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+    );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_str(&policy)
+            .map_err(|err| crate::error::internal("starter preview policy", err))?,
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    let mut response = Response::new(if inject_data && is_html_content_type(file.content_type) {
+        Body::from(inject_data_client(file.content.as_bytes()))
+    } else {
+        Body::from(file.content)
+    });
+    *response.headers_mut() = headers;
+    Ok(response)
+}
+
 #[cfg(test)]
 mod anchor_asset_bytes_test {
     #[test]

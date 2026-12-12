@@ -78,3 +78,23 @@ Use separate throwaway data directories and disposable test keys. Never point th
 ## Screenshot refresh
 
 The canonical visual evidence is in [`docs/screenshots/`](screenshots/). Refresh screenshots when a layout, breakpoint, theme, access state, settings surface, viewer shell, or comment interaction changes—not for copy-only or test-only edits. Capture the same named states and viewport/theme combinations used by the browser journeys in `browser-tests/tests/e2e/`, review desktop/tablet/phone and light/dark output, then replace only the affected images. Keep screenshots free of credentials, real artifact content, and production identifiers. Record the validating command and affected state in the change description.
+
+## Starters
+
+The Starters pages extend the shared workspace template. Registered bodies supply
+the card data, available capability filters, examples, and prompt guidance. The catalog
+stores its search and filters in the URL so browser Back restores them. Use
+`/starters?catalog=1` for links to the catalog because `/starters` may be the URL
+of a readable legacy artifact.
+
+The sample uses a separate page and an opaque-origin iframe. The preview CSP permits
+scripts and style from that sample's registered files, plus inline sample code.
+The parent runs only the local preview adapter. Fixture state, named queries,
+reminders, and the inspector live in memory. Reset and page exit discard the frame
+and its state. CSV uses the same request shape as the published viewer. It validates
+the rows and asks for confirmation in the parent for each file.
+
+Run the browser-tests `starters` target against the server binary. Set
+`ARTIFACT_UI_EVIDENCE` to a writable directory to capture the catalog and sample
+at 1440 and 390 pixels in both themes. The integrated cases exercise the five
+document bodies and the published viewer's CSV confirmation.

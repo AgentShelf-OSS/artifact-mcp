@@ -2,8 +2,10 @@ use serde_json::{Value, json};
 
 use super::*;
 
-#[path = "../render/starter_card.rs"]
-mod starter_card;
+use crate::render::starter_card;
+
+#[path = "tool_tests.rs"]
+mod tool_tests;
 
 const DOCUMENT: &str = r#"{
   "schema":1,"slug":"z-document","name":"Fixture document","kind":"document",
@@ -61,8 +63,16 @@ fn validates_all_builtin_metadata_even_before_bodies_arrive() {
             serde_json::from_value(raw["presentation"].clone()).expect(slug);
         assert!(!presentation.caption.is_empty());
         assert!(!presentation.example.topic.is_empty());
-        assert!(!manifest.uses.contains(&StarterCapability::DownloadBridge));
-        assert!(!manifest.uses.contains(&StarterCapability::CsvExport));
+        assert_eq!(
+            manifest.kind == StarterKind::Tool,
+            manifest.uses.contains(&StarterCapability::DownloadBridge),
+            "{slug}"
+        );
+        assert_eq!(
+            manifest.kind == StarterKind::Tool,
+            manifest.uses.contains(&StarterCapability::CsvExport),
+            "{slug}"
+        );
     }
     // This also validates any body registrations supplied by separate sample legs.
     let _catalog = builtin_catalog();
@@ -391,4 +401,51 @@ fn attribution_validates_only_format_and_counts_prefix_bytes() {
         assert!(parse_attribution(&(at_limit + "a")).is_err());
     }
     assert!(!valid_slug("org:unknown-9"));
+}
+
+#[test]
+fn starters_prompt_snapshots_cover_all_nine_manifests() {
+    let sample = |slug| BodyRegistration {
+        slug,
+        body: StarterBody::Single(SINGLE),
+    };
+    let bodies: Vec<_> = index::MANIFESTS
+        .iter()
+        .map(|(slug, _)| sample(slug))
+        .collect();
+    let catalog =
+        StarterCatalog::from_embedded(index::MANIFESTS, &bodies).expect("prompt fixtures");
+    macro_rules! snapshot {
+        ($slug:literal) => {
+            (
+                $slug,
+                include_str!(concat!(
+                    "../../browser-tests/tests/fixtures/starters/prompts/",
+                    $slug,
+                    ".txt"
+                )),
+            )
+        };
+    }
+    let expected = [
+        snapshot!("decision-brief"),
+        snapshot!("report-audit"),
+        snapshot!("dashboard-snapshot"),
+        snapshot!("quote-proposal"),
+        snapshot!("guide-runbook"),
+        snapshot!("kanban-tracker"),
+        snapshot!("request-queue"),
+        snapshot!("retro-board"),
+        snapshot!("ops-dashboard"),
+    ];
+    assert_eq!(catalog.entries(None, None).count(), expected.len());
+    for (slug, expected) in expected {
+        let entry = catalog.get(slug).expect("indexed metadata");
+        let example = &entry.presentation().expect("prompt example").example;
+        let prompt = crate::render::portal::starters::prompt_template(entry.manifest())
+            .replace("{{topic}}", &example.topic)
+            .replace("{{audience}}", &example.audience)
+            .replace("{{sources}}", &example.sources);
+        assert_eq!(prompt, expected.trim_end(), "{slug}");
+    }
 }

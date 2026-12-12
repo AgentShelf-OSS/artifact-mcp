@@ -11,7 +11,9 @@
   "uses": [
     "viewer-state-org",
     "viewer-identity",
-    "reminders"
+    "reminders",
+    "download-bridge",
+    "csv-export"
   ],
   "data": {
     "schema_version": 2,
@@ -20,7 +22,7 @@
     ],
     "migrate": "Upgrade v0 card records into the items envelope and retain IDs. Upgrade v1 items to v2 by adding defaults for card labels and item-local activity when absent."
   },
-  "guidance": "Set columns, work limits, and labels before importing cards. Keep all cards and their activity in one org key, board. Preserve stable card IDs and merge only the fields touched by each edit. Attribute changes with viewer handles. Use optional Web Push for due dates within the artifact's 16-reminder budget.",
+  "guidance": "Set columns, work limits, and labels before importing cards. Keep all cards and their activity in one org key, board. Preserve stable card IDs and merge only the fields touched by each edit. Attribute changes with viewer handles. Use optional Web Push for due dates within the artifact's 16-reminder budget. Keep CSV exports to user-facing columns and require confirmation in the viewer. The standalone sample is licensed under Apache-2.0.",
   "source": "builtin",
   "license": {
     "spdx": "Apache-2.0",
@@ -39,8 +41,108 @@
     "state": [
       {
         "scope": "org",
-        "key": "board"
+        "key": "board",
+        "initial": {
+          "v": 2,
+          "items": [
+            {
+              "id": "draft",
+              "title": "Draft launch copy",
+              "stage": "To do",
+              "owner": "Launch team",
+              "labels": [
+                "Content"
+              ],
+              "due": "",
+              "activity": []
+            },
+            {
+              "id": "prototype",
+              "title": "Review prototype",
+              "stage": "Doing",
+              "owner": "Design",
+              "labels": [
+                "Design"
+              ],
+              "due": "",
+              "activity": []
+            },
+            {
+              "id": "kickoff",
+              "title": "Run kickoff",
+              "stage": "Done",
+              "owner": "Product",
+              "labels": [
+                "Planning"
+              ],
+              "due": "",
+              "activity": []
+            },
+            {
+              "id": "badge",
+              "title": "Review badge access",
+              "stage": "Backlog",
+              "owner": "Facilities",
+              "labels": [
+                "IT"
+              ],
+              "due": "",
+              "activity": []
+            },
+            {
+              "id": "snags",
+              "title": "Triage preview feedback",
+              "stage": "Backlog",
+              "owner": "Launch team",
+              "labels": [
+                "Feedback"
+              ],
+              "due": "",
+              "activity": []
+            },
+            {
+              "id": "brief",
+              "title": "Send the partner brief",
+              "stage": "To do",
+              "owner": "Communications",
+              "labels": [
+                "Content"
+              ],
+              "due": "",
+              "activity": []
+            },
+            {
+              "id": "checks",
+              "title": "Run release checks",
+              "stage": "Doing",
+              "owner": "Engineering",
+              "labels": [
+                "Release"
+              ],
+              "due": "",
+              "activity": []
+            },
+            {
+              "id": "scope",
+              "title": "Agree scope",
+              "stage": "Done",
+              "owner": "Product",
+              "labels": [
+                "Planning"
+              ],
+              "due": "",
+              "activity": []
+            }
+          ]
+        }
       }
-    ]
+    ],
+    "teammate": {
+      "key": "board",
+      "item_id": "prototype",
+      "patch": {
+        "owner": "Release engineering"
+      }
+    }
   }
 }

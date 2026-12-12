@@ -1,0 +1,13 @@
+Build an Artifact MCP artifact using the guide-runbook starter for “Release checklist”.
+
+Audience: On-call engineers
+Sources: Prerequisites, ordered steps and verification commands
+
+Ordered steps with commands, section links, a timer, and private progress.
+Use this shape for a repeatable procedure. Include prerequisites, ordered steps, expected results, and recovery instructions. Keep step IDs stable when reordering. Store private progress under the single viewer-scope key progress. Use revision-checked updates. Allow in-memory progress when the viewer bridge is unavailable.
+
+Features to preserve:
+- Personal viewer state: Keep private progress or preferences in viewer-scope state through the viewer shell.
+- Section links: Use fragment links to navigate stable sections of the same HTML document.
+
+Use the modern publish tool with starter set to "guide-runbook" when publishing is approved. Check the result at phone widths and with a keyboard. Verify the supplied facts and identify missing inputs. Show me the result before publishing or creating any public link.

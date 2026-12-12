@@ -136,3 +136,27 @@ and `key`. An omitted `initial` starts with an absent key at revision zero.
 and uptime. An optional `teammate` fixture patches an existing item in a declared org key
 by `item_id`. Enable that action only when the fixture is present and its item exists.
 Keep preview state per frame session, using synthetic viewer handles and fixtures in memory.
+
+### Tool samples and CSV
+
+All four tool bodies are original, standalone Apache-2.0 HTML. Their shared client
+is inlined byte-for-byte from `starters/state-client.js`. Opening a previously
+unused key shows an empty workspace. The first edit writes against revision zero.
+
+| Starter | Org key | Current version | Legacy upgrade |
+| --- | --- | ---: | --- |
+| Kanban tracker | `board` | 2 | Wrap v0 cards in `items`. Add missing labels and item activity to v1. |
+| Request and approval queue | `requests` | 1 | Wrap v0 requests and preserve their decision history. |
+| Retro board | `retro` | 1 | Wrap v0 notes and deduplicate viewer votes. |
+| Live ops dashboard | `notes` | 1 | Convert v0 notes keyed by service to items with stable service IDs. |
+
+Kanban and the request queue can schedule a due-date reminder for opted-in
+viewers. The request queue assigns a teammate as reviewer when they take a request.
+Only that reviewer can decide it. The dashboard queries the configured
+`service-status` binding and `status` operation and keeps only team notes and
+acknowledgements in viewer state.
+
+Each tool requests CSV export with `download:csv`, an ASCII `.csv` basename and
+rectangular rows of string cells including the header. The trusted viewer
+confirms each export and creates the local file. The tools omit private viewer
+handles, activity attribution, and connection credentials.
