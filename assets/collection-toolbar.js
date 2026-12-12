@@ -40,14 +40,6 @@
     placeOrganization();
   }
 
-  // The collection owner reads libraryView before applying the viewer's saved presentation.
-  // Start in the library when the URL has no explicit presentation.
-  const url = new URL(location.href);
-  if (!url.searchParams.has('libraryView')) {
-    url.searchParams.set('libraryView', 'all');
-    history.replaceState(history.state, '', url);
-  }
-
   function el(tag, props, text) {
     const node = document.createElement(tag);
     Object.assign(node, props || {});
@@ -97,17 +89,15 @@
   sizeRow.append(size);
   menu.append(folderGroup, sizeRow);
 
-  const create = el('button', { type: 'button', id: 'new-folder', className: 'library-view-choice', disabled: true }, 'New folder');
-  create.addEventListener('click', () => {
-    const trigger = surface.querySelector('[data-collection-create]');
-    if (trigger) {
-      trigger.click();
-      document.querySelector('dialog[open]')?.addEventListener('close', () => create.focus(), { once: true });
-    }
-  });
+  const create = el('button', { type: 'button', id: 'new-folder', className: 'library-view-choice', disabled: true, hidden: true }, 'New folder');
+  create.addEventListener('click', () => window.ArtifactCollections?.launchCreate(create));
 
   menu.append(create);
   tools.append(view);
+  const phone = matchMedia('(max-width: 910px)');
+  const placeCreateShortcut = () => { create.hidden = !phone.matches; };
+  phone.addEventListener('change', placeCreateShortcut);
+  placeCreateShortcut();
 
   const filters = document.getElementById('library-filters-toggle');
   const filterPanel = document.getElementById('library-filter-panel');
@@ -192,6 +182,7 @@
         const [control, value, eventName] = controls[field];
         control.value = value;
         control.dispatchEvent(new Event(eventName, { bubbles: true }));
+        if (field === 'q') window.ArtifactPortal.saveLibraryState();
         (chips.querySelector('[data-filter-chip]') || search)?.focus();
       });
       reset.before(button);
@@ -201,7 +192,6 @@
     chips.hidden = entries.length === 0;
   }
 
-  let enhancementWrites = 0;
   function sync() {
     const collections = window.ArtifactCollections;
     const c = collections?.getState();
@@ -212,7 +202,7 @@
       button.setAttribute('aria-pressed', String(button.dataset.libraryView === activeView));
     });
     if (unfiledCount) {
-      const ready = c && (!org || c.org === p.org) && !surface.hasAttribute('aria-busy') && !surface.querySelector('.collection-retry');
+      const ready = c?.projectionReady && (!org || c.org === p.org);
       const next = ready ? String(c.uncollectedCount) : '';
       if (unfiledCount.textContent !== next) unfiledCount.textContent = next;
     }
@@ -220,17 +210,8 @@
       button.setAttribute('aria-pressed', String(button.dataset.previewSize === (prefs.previewSize || 'compact')));
     });
     sizeRow.hidden = Boolean(c?.selected) || !['reel', 'ribbons'].includes(activeView);
-    const shelf = surface.querySelector('.collection-grid');
-    create.hidden = activeView === 'reel' && !c?.selected && !!shelf?.querySelector('[data-collection-create]') && shelf.scrollWidth <= shelf.clientWidth + 1;
-    create.disabled = !surface.querySelector('[data-collection-create]');
+    create.disabled = !c?.projectionReady;
     renderChips(p);
-
-    // Bookmarked searches can arrive before collection names are loaded onto the canonical cards.
-    const writes = collections?.getPerformanceStats()?.canonicalEnhancementWrites || 0;
-    if (writes !== enhancementWrites) {
-      enhancementWrites = writes;
-      if (p.q) window.ArtifactPortal.applyFilters();
-    }
   }
 
   document.addEventListener('collections:rendered', sync);

@@ -3,6 +3,11 @@
 
   var surface = document.getElementById("collection-surface");
   if (!surface) return;
+  var statusLine = surface.querySelector(".collection-status");
+  var rail = document.getElementById("workspace-folders");
+  var railRows = rail.querySelector("#collection-rail-rows");
+  var railCreate = rail.querySelector("#collection-rail-create");
+  var titleEdit = document.getElementById("collection-title-edit");
   var config = document.getElementById("collection-config");
   var configData = config && config.dataset ? config.dataset : {};
   var viewerOrg = configData.viewerOrg || "";
@@ -10,7 +15,10 @@
   var isAdmin = configData.viewerAdmin === "1";
   var defaultOrg = isAdmin ? "all" : viewerOrg;
   var state = { collections: [], uncollectedCount: 0, preferences: {}, org: defaultOrg, selected: null };
-  var view = "reel";
+  var view = "all";
+  var projectionReady = false;
+  var projectionFailed = false;
+  var railMarkup = "";
   var collectionStatus = new URL(location.href).searchParams.get("collectionStatus") || "all";
   var suppressPreviewFocus = false;
   var saveTimer = 0;
@@ -25,6 +33,7 @@
   var selectedArtifacts = new Set();
   var ribbonPages = {};
   var savedPreferences = null;
+  var presentationBeforeSave;
   var preferenceVersion = 0;
   var canonicalCardIndex = null;
   var canonicalCardIndexKey = "";
@@ -51,11 +60,13 @@
     return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' + (paths[name] || "") + "</svg>";
   }
   function status(message, kind) {
-    var node = surface.querySelector(".collection-status");
-    if (!node) return;
     if(message && window.ArtifactPortal?.toast)window.ArtifactPortal.toast(message);
-    node.textContent = message || "";
-    node.dataset.kind = kind || "";
+    statusLine.textContent = message || "";
+    statusLine.dataset.kind = kind || "";
+  }
+  function renderSurface(markup) {
+    while (statusLine.nextSibling) statusLine.nextSibling.remove();
+    surface.insertAdjacentHTML("beforeend", markup);
   }
   function showCollectionDialog(dialog, restoreFocus, onClose) {
     dialog.setAttribute("aria-label", dialog.querySelector("h2").textContent);
@@ -65,7 +76,8 @@
     dialog.addEventListener("close", function () {
       dialog.remove();
       if (onClose) onClose(dialog.returnValue);
-      if (restoreFocus && restoreFocus.isConnected) restoreFocus.focus();
+      var target = typeof restoreFocus === "function" ? restoreFocus(dialog.returnValue) : restoreFocus;
+      if (target?.isConnected) target.focus();
     });
     document.body.appendChild(dialog);
     dialog.showModal();
@@ -106,7 +118,19 @@
   }
   function normalizeProjection(body) {
     var rows = Array.isArray(body.collections) ? body.collections : [];
-    state.collections = rows.map(normalizeCollection);
+    setCollectionRows(rows.map(normalizeCollection), Number(body.uncollectedCount || 0));
+    if(!saveTimer) { state.preferences = body.preferences || state.preferences || {}; savedPreferences=JSON.parse(JSON.stringify(state.preferences)); }
+    var scope = preferenceOrg();
+    ["collectionOrderByOrg", "collapsedCollectionIdsByOrg"].forEach(function (key) {
+      var values = state.preferences[key] || {};
+      if (values[""] && !values[scope]) values[scope] = values[""];
+      delete values[""];
+      state.preferences[key] = values;
+    });
+  }
+  function setCollectionRows(rows, uncollectedCount) {
+    state.collections = rows;
+    state.uncollectedCount = uncollectedCount;
     membershipRevision += 1;
     membershipNamesByArtifact = new Map();
     state.collections.forEach(function (collection) {
@@ -116,18 +140,6 @@
         membershipNamesByArtifact.set(artifactId, names);
       });
     });
-    state.uncollectedCount = Number(body.uncollectedCount || 0);
-    if(!saveTimer) { state.preferences = body.preferences || state.preferences || {}; savedPreferences=JSON.parse(JSON.stringify(state.preferences)); }
-    state.org = body.org || state.org || defaultOrg || "all";
-    var scope = preferenceOrg();
-    ["collectionOrderByOrg", "collapsedCollectionIdsByOrg"].forEach(function (key) {
-      var values = state.preferences[key] || {};
-      if (values[""] && !values[scope]) values[scope] = values[""];
-      delete values[""];
-      state.preferences[key] = values;
-    });
-    view = new URL(location.href).searchParams.get("libraryView") || state.preferences.view || view;
-    if (["reel", "sheets", "ribbons", "all"].indexOf(view) < 0) view = "reel";
   }
   function preferenceOrg() {
     return isAdmin ? (state.org || "all") : viewerOrg;
@@ -326,9 +338,8 @@
     var pageCount = Math.ceil(currentArtifacts.length / reelPageSize());
     if (current && reelPage > Math.max(0, pageCount - 1)) reelPage = 0;
     var reelItems = currentArtifacts.slice(reelPage * reelPageSize(), (reelPage + 1) * reelPageSize());
-    var createTile = '<button type="button" class="collection-new-tile" data-collection-create>' + icon("plus") + '<strong>New folder</strong><small>A home for another idea</small></button>';
     var shelf = '<header class="collection-shelf-heading"><h2>Your folders</h2><div class="collection-shelf-tools"><p>Hover to preview. Click to pin. Drag artifacts into folders.</p><button type="button" class="shelf-arrow" data-shelf-scroll="-1" aria-label="Previous folders">‹</button><button type="button" class="shelf-arrow" data-shelf-scroll="1" aria-label="Next folders">›</button></div></header>' +
-      '<div class="collection-shelf-nav"><div class="collection-grid">' + rows.map(faceMarkup).join("") + createTile + '</div></div>';
+      '<div class="collection-shelf-nav"><div class="collection-grid">' + rows.map(faceMarkup).join("") + '</div></div>';
     if (!current) return shelf + '<section class="collection-reel" hidden></section>';
     var empty = '<div class="collection-empty">' + (current.artifactCount ? 'No artifacts match the current filters.' : 'This folder is ready for its first artifact.') + '</div>';
     var paging = '<div class="collection-reel-paging"><button class="pager" type="button" data-reel-prev aria-label="Previous reel page"' + (reelPage ? '' : ' disabled') + '>‹</button><small>' + (currentArtifacts.length ? (reelPage + 1) + ' / ' + pageCount : '0 / 0') + '</small><button class="pager" type="button" data-reel-next aria-label="Next reel page"' + (reelPage + 1 < pageCount ? '' : ' disabled') + '>›</button></div>';
@@ -358,7 +369,34 @@
       return '<article class="collection-ribbon ' + (isCollapsed ? "is-collapsed" : "") + '" draggable="true" data-match="' + (collection.artifactCount > 0 && rows.length === 0 ? "0" : "1") + '" data-collection-id="' + escapeHtml(collection.id) + '" data-ribbon-id="' + escapeHtml(collection.id) + '" style="--collection-color:' + escapeHtml(collection.color) + '"><header class="collection-ribbon-head"><button class="collection-ribbon-grip" type="button" draggable="true" data-ribbon-drag aria-label="Reorder ' + escapeHtml(collection.name) + '">' + icon("grip") + '</button><div class="collection-ribbon-title"><button type="button" data-collection-open="' + escapeHtml(collection.id) + '">' + escapeHtml(collection.name) + '</button><small>' + escapeHtml(collectionCountLabel(collection)) + ' · ' + escapeHtml(collection.org) + '</small></div><div class="collection-ribbon-tools">' + (!isCollapsed ? '<button type="button" data-ribbon-page="-1" aria-label="Previous artifacts in '+escapeHtml(collection.name)+'" '+(page===0?'disabled':'')+'>‹</button><button type="button" data-ribbon-page="1" aria-label="Next artifacts in '+escapeHtml(collection.name)+'" '+((page+1)*pageSize>=rows.length?'disabled':'')+'>›</button>':'') + (collection.editable ? '<button type="button" data-collection-edit="'+escapeHtml(collection.id)+'" aria-label="Edit '+escapeHtml(collection.name)+'">Edit</button>' : '') + '<button type="button" data-ribbon-move="up" aria-label="Move ' + escapeHtml(collection.name) + ' up">' + icon("up") + '</button><button type="button" data-ribbon-move="down" aria-label="Move ' + escapeHtml(collection.name) + ' down">' + icon("down") + '</button><button type="button" data-ribbon-collapse aria-expanded="' + (!isCollapsed) + '">' + (isCollapsed ? "Expand" : "Collapse") + '</button></div></header><div class="collection-ribbon-body">' + body + '</div></article>';
     }).join("") + '</div>';
   }
+  function renderFolderRail() {
+    railCreate.hidden = !projectionReady;
+    var nameCounts = new Map();
+    state.collections.forEach(function (row) {
+      var name = row.name.toLowerCase();
+      nameCounts.set(name, (nameCounts.get(name) || 0) + 1);
+    });
+    var markup = state.collections.map(function (row) {
+      var color = /^#[0-9a-f]{6}$/i.test(row.color) ? row.color : "#e4d3b4";
+      var org = nameCounts.get(row.name.toLowerCase()) > 1 ? '<span class="collection-rail-org">' + escapeHtml(row.org) + '</span>' : '';
+      return '<a class="workspace-nav-item collection-rail-folder" data-rail-folder="' + escapeHtml(row.id) + '" style="--collection-color:' + color + '" href="/?collection=' + encodeURIComponent(row.id) + '">' + icon("folder") + '<span>' + escapeHtml(row.name) + org + '</span><small>' + row.artifactCount + '</small></a>';
+    }).join("");
+    if (markup !== railMarkup) {
+      var focused = document.activeElement?.dataset.railFolder;
+      railRows.innerHTML = markup;
+      railMarkup = markup;
+      if (focused) {
+        var next = railRows.querySelector('[data-rail-folder="' + CSS.escape(focused) + '"]');
+        (next || document.querySelector('[data-ui="nav-artifacts"]'))?.focus({ preventScroll: true });
+      }
+    }
+    railRows.querySelectorAll("[data-rail-folder]").forEach(function (link) {
+      if (link.dataset.railFolder === state.selected) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
+  }
   function render() {
+    if (!projectionReady || projectionFailed) return;
     collectionPerformance.renders += 1;
     var shelf=surface.querySelector(".collection-grid"),shelfScroll=shelf?shelf.scrollLeft:0;
     var active=document.activeElement,focusSelector=null;
@@ -367,23 +405,27 @@
       if(row){var attr=["data-ribbon-collapse","data-ribbon-move","data-ribbon-drag","data-ribbon-page"].find(function(name){return active.hasAttribute(name);});if(attr)focusSelector='[data-ribbon-id="'+CSS.escape(row.dataset.ribbonId)+'"] ['+attr+(active.getAttribute(attr)?'="'+CSS.escape(active.getAttribute(attr))+'"':'')+']';}
       else {var name=["data-collection-peek","data-reel-pin","data-reel-close","data-reel-prev","data-reel-next"].find(function(attr){return active.hasAttribute(attr);});if(name)focusSelector='['+name+(active.getAttribute(name)?'="'+CSS.escape(active.getAttribute(name))+'"':'')+']';}
     }
-    var tabs = '<div class="collection-viewbar"><div class="collection-viewtabs" role="tablist" aria-label="Collection view"><button type="button" data-collection-view="reel" aria-pressed="' + (view === "reel") + '">Reel shelf</button><button type="button" data-collection-view="sheets" aria-pressed="' + (view === "sheets") + '">Contact sheets</button><button type="button" data-collection-view="ribbons" aria-pressed="' + (view === "ribbons") + '">Gallery ribbons</button></div><div class="collection-viewmeta"><span><strong>' + state.collections.length + '</strong> folders</span><span><strong>' + state.uncollectedCount + '</strong> uncollected</span><button class="collection-new" type="button" data-collection-create>' + icon("plus") + ' New folder</button></div></div><p class="collection-status" role="status" aria-live="polite"></p>';
     var selected=state.collections.find(function(row){return row.id===state.selected;});
-    var body=selected?'<div class="collection-folder-heading"><button type="button" data-collection-back>← Collections</button><div><h2>'+escapeHtml(selected.name)+'</h2><p>'+escapeHtml(selected.org)+' · '+collectionArtifacts(selected).length+' matching artifacts</p></div>'+(selected.editable?'<button type="button" data-collection-edit="'+escapeHtml(selected.id)+'">Edit folder</button>':'')+'</div>':view === "sheets" ? renderSheets() : view === "ribbons" ? renderRibbons() : view === "all" ? "" : renderReel();
-    if(!selected && !state.collections.length && view !== "reel")body='<div class="collection-empty">No folders yet. Create a folder to give your artifacts another home.</div>';
-    surface.innerHTML = tabs + body;
-    surface.hidden = view === "all" && !selected;
+    var body=selected ? '<div class="collection-folder-heading"><button type="button" data-collection-back>← Collections</button></div>' : view === "sheets" ? renderSheets() : view === "ribbons" ? renderRibbons() : view === "all" ? "" : renderReel();
+    if(!selected && !state.collections.length && view !== "all")body='<div class="collection-empty">No folders yet.</div>';
+    renderSurface(view === "all" ? "" : body);
+    surface.hidden = view === "all";
     surface.dataset.view = view;
     surface.querySelectorAll(".collection-artifact-card").forEach(function (card) {
       window.ArtifactPortal.revealCardPreview(card);
     });
     var nextShelf=surface.querySelector(".collection-grid");if(nextShelf)nextShelf.scrollLeft=shelfScroll;
     bindViewEvents();
-    enhanceCanonicalCards();
     updateSelection();
     document.dispatchEvent(new CustomEvent("collections:rendered"));
     placeReel();
-    if(focusSelector){var target=surface.querySelector(focusSelector);if(target&&!target.disabled){suppressPreviewFocus=true;target.focus({preventScroll:true});suppressPreviewFocus=false;}}
+    if (focusSelector) restoreSurfaceFocus(surface.querySelector(focusSelector));
+  }
+  function restoreSurfaceFocus(target) {
+    if (!target || target.disabled) return;
+    suppressPreviewFocus = true;
+    target.focus({ preventScroll: true });
+    suppressPreviewFocus = false;
   }
   function enhanceCanonicalCards() {
     var grid = document.getElementById("artifact-grid");
@@ -441,38 +483,108 @@
     var desiredTop=placement==="below"?rect.bottom+gap:rect.top-gap-reel.offsetHeight;var fitTop=Math.min(Math.max(top+8,desiredTop),Math.max(top+8,bottom-reel.offsetHeight-8));reel.style.top=(fitTop-surfaceRect.top)+"px";
   }
   function savePreferences(patch) {
+    if (!projectionFailed) status("");
     state.preferences=Object.assign({},state.preferences,patch);
     var version=++preferenceVersion; clearTimeout(saveTimer);
     saveTimer=setTimeout(function(){
       var payload={view:state.preferences.view,previewSize:state.preferences.previewSize,artifactLayout:state.preferences.artifactLayout,collectionOrderByOrg:state.preferences.collectionOrderByOrg||{},collapsedCollectionIdsByOrg:state.preferences.collapsedCollectionIdsByOrg||{}};
       endpoint("/gallery/preferences",{method:"PUT",body:JSON.stringify(payload)}).then(function(body){
-        if(version!==preferenceVersion)return;saveTimer=0;state.preferences=body.preferences||body;savedPreferences=JSON.parse(JSON.stringify(state.preferences));
+        if (version !== preferenceVersion) return;
+        saveTimer = 0;
+        state.preferences = body.preferences || body;
+        savedPreferences = JSON.parse(JSON.stringify(state.preferences));
+        presentationBeforeSave = undefined;
       }).catch(function(error){
-        if(version!==preferenceVersion)return;saveTimer=0;state.preferences=savedPreferences||{};view=state.preferences.view||"reel";var url=new URL(location.href);url.searchParams.set("libraryView",view);history.replaceState(history.state,"",url);document.documentElement.dataset.collectionDensity=state.preferences.previewSize||"compact";document.querySelector('.layout-toggle [data-layout="'+(state.preferences.artifactLayout||"grid")+'"]')?.click();render();status(error.message,"error");
+        if (version !== preferenceVersion) return;
+        saveTimer = 0;
+        state.preferences = savedPreferences || {};
+        if (presentationBeforeSave !== undefined) {
+          replacePresentation(presentationBeforeSave);
+          presentationBeforeSave = undefined;
+        }
+        document.documentElement.dataset.collectionDensity = state.preferences.previewSize || "compact";
+        window.ArtifactPortal?.setArtifactLayout(state.preferences.artifactLayout || "grid");
+        render();
+        status(error.message, "error");
       });
     },180);
+  }
+  function libraryOrg() {
+    return isAdmin ? (window.ArtifactPortal?.getLibraryState().org || "all") : viewerOrg;
+  }
+  function applyProjectionScope() {
+    var url = new URL(location.href);
+    var selected = url.searchParams.get("collection");
+    collectionStatus = url.searchParams.get("collectionStatus") || "all";
+    var scoped = state.collections.find(function (row) { return row.id === selected; });
+    if (projectionReady && url.searchParams.has("collection") && !scoped) {
+      url.searchParams.delete("collection");
+      history.replaceState(history.state, "", url);
+    }
+    var unfiled = collectionStatus === "uncollected";
+    state.selected = unfiled ? null : scoped?.id || null;
+    titleEdit.hidden = !state.selected || !scoped.editable;
+    renderFolderRail();
+    var predicate = null;
+    if (!projectionReady && (selected || unfiled)) predicate = function () { return false; };
+    else if (unfiled) predicate = function (id) { return !membershipNamesByArtifact.has(String(id)); };
+    else if (scoped) predicate = function (id) { return scoped.artifactIds.includes(String(id)); };
+    window.ArtifactPortal?.setCollectionScope(predicate);
+  }
+  function usePresentation(presentation) {
+    view = ["reel", "sheets", "ribbons"].includes(presentation) ? presentation : "all";
+    reelId = null;
+    reelPinned = false;
+  }
+  function replacePresentation(presentation) {
+    var url = new URL(location.href);
+    if (presentation === null) url.searchParams.delete("libraryView");
+    else url.searchParams.set("libraryView", presentation);
+    history.replaceState(history.state, "", url);
+    usePresentation(presentation);
+  }
+  function syncLocation() {
+    presentationBeforeSave = undefined;
+    usePresentation(new URL(location.href).searchParams.get("libraryView"));
+    if (libraryOrg() !== state.org || !projectionReady) refresh();
+    else applyProjectionScope();
   }
   function refresh() {
     var sequence = ++requestSequence;
     surface.setAttribute("aria-busy", "true");
-    if (!surface.children.length) surface.innerHTML = '<p class="collection-status" role="status">Loading folders…</p>';
-    var library=window.ArtifactPortal?.getLibraryState();if(library)state.org=isAdmin?(library.org||"all"):viewerOrg;collectionStatus=new URL(location.href).searchParams.get("collectionStatus")||"all";
+    var nextOrg = libraryOrg();
+    if (nextOrg !== state.org) {
+      state.org = nextOrg;
+      projectionReady = false;
+      reelId = null;
+      reelPinned = false;
+      setCollectionRows([], 0);
+      enhanceCanonicalCards();
+    }
+    if (!projectionReady) {
+      surface.hidden = view === "all";
+      statusLine.textContent = "Loading folders…";
+      delete statusLine.dataset.kind;
+      renderSurface("");
+      applyProjectionScope();
+    }
     return endpoint(projectionUrl()).then(function (body) {
       if (sequence !== requestSequence) return;
       surface.removeAttribute("aria-busy");
       normalizeProjection(body);
-      var selected = new URL(location.href).searchParams.get("collection");
-      var scoped = state.collections.find(function (row) { return row.id === selected; });
-      state.selected = scoped ? scoped.id : null;
-      if (window.ArtifactPortal && window.ArtifactPortal.setCollectionScope) window.ArtifactPortal.setCollectionScope(collectionStatus === "uncollected" ? function(id){return !state.collections.some(function(row){return row.artifactIds.indexOf(String(id))>=0;});} : scoped ? function (artifactId) { return scoped.artifactIds.indexOf(String(artifactId)) >= 0; } : null);
+      if (!projectionReady || projectionFailed) status("");
+      projectionReady = true;
+      projectionFailed = false;
+      enhanceCanonicalCards();
       document.documentElement.dataset.collectionDensity = state.preferences.previewSize || "compact";
       window.ArtifactPortal?.setArtifactLayout(state.preferences.artifactLayout || "grid");
-      render();
+      applyProjectionScope();
     }).catch(function (error) {
       if (sequence !== requestSequence) return;
+      projectionFailed = true;
       surface.removeAttribute("aria-busy");
       surface.hidden = false;
-      surface.innerHTML = '<p class="collection-status" role="alert"></p><button type="button" class="collection-retry">Retry loading folders</button>';
+      renderSurface('<button type="button" class="collection-retry">Retry loading folders</button>');
       surface.querySelector(".collection-retry").addEventListener("click", refresh);
       status(error.message, "error");
     });
@@ -551,9 +663,22 @@
     if(orgs.size > 1 || orgs.has(undefined)){status("Select artifacts from one organization to create a folder.","error");return;}
     folderEditor(null,initialArtifactIds,restoreTarget,onClose);
   }
-  function editCollection(id) {
+  function launchCreate(launcher) {
+    if (!projectionReady) return;
+    createCollection(undefined, function () {
+      if (launcher.getClientRects().length) return launcher;
+      return railCreate.getClientRects().length ? railCreate : document.getElementById("workspace-nav-toggle");
+    });
+  }
+  railCreate.addEventListener("click", function () { launchCreate(railCreate); });
+  titleEdit.addEventListener("click", function () {
+    editCollection(state.selected, function (result) {
+      return result === "deleted" || titleEdit.hidden ? document.getElementById("page-title") : titleEdit;
+    });
+  });
+  function editCollection(id, restoreFocus) {
     var collection = state.collections.find(function(row){return row.id === id;});
-    if(collection?.editable) folderEditor(collection,collection.artifactIds);
+    if (collection?.editable) folderEditor(collection, collection.artifactIds, restoreFocus);
   }
   function deleteCollection(id, onDeleted) {
     var collection = state.collections.find(function(row){return row.id === id;});
@@ -575,12 +700,12 @@
   function openFolder(collectionId) {
     var collection = state.collections.find(function (row) { return row.id === collectionId; });
     if (!collection) return;
-    var url = new URL(location.href); url.searchParams.set("collection", collectionId); history.pushState({ collection: collectionId }, "", url.pathname + url.search + url.hash);
-    state.selected = collectionId; collectionStatus="all";url.searchParams.delete("collectionStatus");history.replaceState(history.state,"",url);
-    if (window.ArtifactPortal && window.ArtifactPortal.setCollectionScope) {
-      window.ArtifactPortal.setCollectionScope(function (artifactId) { return collection.artifactIds.indexOf(String(artifactId)) >= 0; });
-    }
-    render();
+    window.ArtifactPortal?.saveLibraryState();
+    var url = new URL(location.href);
+    url.searchParams.set("collection", collectionId);
+    url.searchParams.delete("collectionStatus");
+    history.pushState(null, "", url);
+    applyProjectionScope();
   }
   function folderPicker(target) {
     var artifactId = target.indexOf("collection:") === 0 ? "" : target;
@@ -612,22 +737,26 @@
   function bindViewEvents() {
     surface.querySelector("[data-collection-back]")?.addEventListener("click",function(){window.ArtifactCollections.setScope(null);});
     surface.querySelectorAll("[data-shelf-scroll]").forEach(function (button) { button.addEventListener("click", function () { var rail = surface.querySelector(".collection-grid"); if (rail) rail.scrollBy({ left: Number(button.dataset.shelfScroll) * Math.max(240, rail.clientWidth * .72), behavior: "smooth" }); }); });
-    surface.querySelectorAll("[data-collection-view]").forEach(function (button) { button.addEventListener("click", function () { view = button.dataset.collectionView; savePreferences({ view: view }); reelId = null; render(); }); });
     surface.querySelectorAll("[data-collection-open]").forEach(function (button) { button.addEventListener("click", function () { openFolder(button.dataset.collectionOpen); }); });
     surface.querySelectorAll(".collection-face[data-collection-id]").forEach(function (face) {
       face.addEventListener("mouseenter", function () { if (artifactDragging || reelPinned || reelId === face.dataset.collectionId || dismissedPreviewId === face.dataset.collectionId) return;dismissedPreviewId=null; reelId = face.dataset.collectionId; reelPage = 0; render(); });
     });
     surface.querySelectorAll("[data-collection-peek]").forEach(function (button) {
       button.addEventListener("mouseenter", function () { if (artifactDragging || reelPinned || reelId === button.dataset.collectionPeek || dismissedPreviewId === button.dataset.collectionPeek) return;dismissedPreviewId=null; reelId = button.dataset.collectionPeek; reelPage = 0; render(); });
-      button.addEventListener("focus", function () { if (suppressPreviewFocus || reelPinned || reelId === button.dataset.collectionPeek || dismissedPreviewId === button.dataset.collectionPeek) return; reelId = button.dataset.collectionPeek; reelPage = 0; reelPinned = false; render(); requestAnimationFrame(function () { var next = surface.querySelector('[data-collection-peek="' + CSS.escape(reelId) + '"]'); if (next) next.focus({ preventScroll: true }); }); });
-      button.addEventListener("click", function () { var id=button.dataset.collectionPeek;var dismiss=reelId===id&&reelPinned;dismissedPreviewId=dismiss?id:null;reelId=dismiss?null:id;reelPage=0;reelPinned=!dismiss;render();requestAnimationFrame(function(){var next=surface.querySelector('[data-collection-peek="'+CSS.escape(id)+'"]');suppressPreviewFocus=true;if(next)next.focus({preventScroll:true});suppressPreviewFocus=false;}); });
+      button.addEventListener("focus", function () {
+        if (suppressPreviewFocus || reelPinned || reelId === button.dataset.collectionPeek || dismissedPreviewId === button.dataset.collectionPeek) return;
+        reelId = button.dataset.collectionPeek;
+        reelPage = 0;
+        // render() restores focus to the replacement button using its folder ID.
+        render();
+      });
+      button.addEventListener("click", function () { var id=button.dataset.collectionPeek;var dismiss=reelId===id&&reelPinned;dismissedPreviewId=dismiss?id:null;reelId=dismiss?null:id;reelPage=0;reelPinned=!dismiss;render(); });
       button.addEventListener("keydown", function (event) { if (event.key === "ArrowUp") { event.preventDefault(); reelId = button.dataset.collectionPeek; reelPinned = true; render(); var close = surface.querySelector("[data-reel-close]"); if (close) close.focus(); } });
     });
     var close = surface.querySelector("[data-reel-close]"); if (close) close.addEventListener("click", function () { dismissedPreviewId=reelId;reelId = null; reelPinned = false; render(); });
     var pin = surface.querySelector("[data-reel-pin]"); if (pin) pin.addEventListener("click", function () { reelPinned = !reelPinned; render(); });
     var previous = surface.querySelector("[data-reel-prev]"); if (previous) previous.addEventListener("click", function () { if (reelPage > 0) { reelPage -= 1; render(); } });
     var next = surface.querySelector("[data-reel-next]"); if (next) next.addEventListener("click", function () { var current = state.collections.find(function (row) { return row.id === reelId; }); var total = current ? collectionArtifacts(current).length : 0; if (current && reelPage + 1 < Math.ceil(total / reelPageSize())) { reelPage += 1; render(); } });
-    surface.querySelectorAll("[data-collection-create]").forEach(function (create) { create.addEventListener("click", createCollection); });
     surface.querySelectorAll("[data-collection-edit]").forEach(function (button) { button.addEventListener("click", function () { editCollection(button.dataset.collectionEdit); }); });
     surface.querySelectorAll("[data-collection-delete]").forEach(function (button) { button.addEventListener("click", function () { deleteCollection(button.dataset.collectionDelete); }); });
     surface.querySelectorAll("[data-ribbon-page]").forEach(function(button){button.addEventListener("click",function(){var id=button.closest("[data-ribbon-id]").dataset.ribbonId;ribbonPages[id]=Math.max(0,(ribbonPages[id]||0)+Number(button.dataset.ribbonPage));render();});});
@@ -663,13 +792,12 @@
   document.addEventListener("keydown", function (event) {
     if (event.defaultPrevented || event.key !== "Escape" || !reelId || document.querySelector("dialog[open]")) return;
     var id = reelId; dismissedPreviewId=id;reelId = null; reelPinned = false; render();
-    requestAnimationFrame(function () { var face = surface.querySelector('[data-collection-peek="' + CSS.escape(id) + '"]'); suppressPreviewFocus = true; if (face) face.focus({ preventScroll: true }); suppressPreviewFocus = false; });
+    restoreSurfaceFocus(surface.querySelector('[data-collection-peek="' + CSS.escape(id) + '"]'));
   });
   document.addEventListener("pointermove",function(event){if(!dismissedPreviewId)return;var face=surface.querySelector('[data-collection-peek="'+CSS.escape(dismissedPreviewId)+'"]');var rect=face?.getBoundingClientRect();if(!rect||event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)dismissedPreviewId=null;});
   window.addEventListener("scroll", placeReel, { passive: true });
   var narrowViewport=matchMedia("(max-width:760px)");narrowViewport.addEventListener("change",function(){reelPage=0;ribbonPages={};render();});
   window.addEventListener("resize", placeReel);
-  window.addEventListener("popstate", refresh);
   function previewHasInteraction(){return artifactDragging || !!document.querySelector("dialog[open]") || !!surface.querySelector(".card-menu:not([hidden])") || !!surface.querySelector(".collection-reel:focus-within");}
   var leaveTimer = 0;
   surface.addEventListener("pointerleave", function () {
@@ -688,35 +816,38 @@
     leaveTimer = setTimeout(function () { if (reelId && !surface.querySelector(".collection-reel:hover") && !previewHasInteraction()) { reelId = null; reelPage = 0; render(); } }, 140);
   });
   document.addEventListener("collections:filters-changed", function () {
-    var library = window.ArtifactPortal && window.ArtifactPortal.getLibraryState ? window.ArtifactPortal.getLibraryState() : {};
-    var nextOrg = isAdmin ? (library.org || "all") : viewerOrg;
-    if (nextOrg !== state.org) { state.org = nextOrg; reelId = null; reelPinned = false; refresh(); }
+    if (libraryOrg() !== state.org) refresh();
     else render();
   });
   document.addEventListener("artifact:updated", function () { refresh(); });
   window.ArtifactCollections = Object.freeze({
     refresh: refresh,
-    getState: function () { var library = window.ArtifactPortal && window.ArtifactPortal.getLibraryState ? window.ArtifactPortal.getLibraryState() : {}; return { preferences: state.preferences, selected: state.selected, org: state.org, view: view, status: collectionStatus === "uncollected" ? "uncollected" : library.status || "all", query: library.q || "", category: library.category || "all", sort: library.sort || "recent", collections: state.collections.slice(), uncollectedCount: state.uncollectedCount }; },
+    syncLocation: syncLocation,
+    launchCreate: launchCreate,
+    getState: function () { var library = window.ArtifactPortal && window.ArtifactPortal.getLibraryState ? window.ArtifactPortal.getLibraryState() : {}; return { preferences: state.preferences, selected: state.selected, org: state.org, view: view, status: collectionStatus === "uncollected" ? "uncollected" : library.status || "all", query: library.q || "", category: library.category || "all", sort: library.sort || "recent", collections: state.collections.slice(), uncollectedCount: state.uncollectedCount, projectionReady: projectionReady }; },
     getPerformanceStats: function () { return Object.assign({}, collectionPerformance); },
-    setView: function (next) { if (["reel", "sheets", "ribbons", "all"].indexOf(next) < 0) return; view = next; var url = new URL(location.href); url.searchParams.set("libraryView",next); history.replaceState(history.state,"",url); savePreferences({ view: next }); reelId=null; reelPinned=false; render(); },
-    setStatus: function (next) {
-      collectionStatus=next;
-      var url=new URL(location.href); if(next==="uncollected"){url.searchParams.set("collectionStatus",next);url.searchParams.delete("collection");}else url.searchParams.delete("collectionStatus");history.replaceState(history.state,"",url);
-      var control = document.getElementById("library-status"); if (control) control.value = next;
-      if (next === "uncollected") {
-        if (window.ArtifactPortal && window.ArtifactPortal.setCollectionScope) window.ArtifactPortal.setCollectionScope(function (artifactId) { return !state.collections.some(function (row) { return row.artifactIds.indexOf(String(artifactId)) >= 0; }); });
-        state.selected = null; render(); return;
+    setView: function (next) {
+      if (!["reel", "sheets", "ribbons", "all"].includes(next)) return;
+      if (presentationBeforeSave === undefined) {
+        presentationBeforeSave = new URL(location.href).searchParams.get("libraryView");
       }
-      var scoped=state.collections.find(function(row){return row.id===state.selected;});
-      if(window.ArtifactPortal?.setCollectionScope)window.ArtifactPortal.setCollectionScope(scoped?function(id){return scoped.artifactIds.indexOf(String(id))>=0;}:null);
-      var button = document.querySelector('[data-filter-view="' + CSS.escape(next) + '"]'); if (button) button.click();
+      replacePresentation(next);
+      savePreferences({ view: next });
+      render();
     },
+    setStatus: function (next) { document.querySelector('[data-filter-view="' + CSS.escape(next) + '"]')?.click(); },
     setDensity: function (next) { if (next !== "compact" && next !== "large") return; savePreferences({ previewSize: next }); document.documentElement.dataset.collectionDensity = next; render(); },
     setLayout: function (next) { var button = document.querySelector('.layout-toggle [data-layout="' + CSS.escape(next) + '"]'); if (button) button.click(); savePreferences({ artifactLayout: next }); },
-    setScope: function (id) { if (id) openFolder(id); else { state.selected = null; var url=new URL(location.href);url.searchParams.delete("collection");history.replaceState(history.state,"",url); if (window.ArtifactPortal && window.ArtifactPortal.clearCollectionScope) window.ArtifactPortal.clearCollectionScope(); render(); } },
-    clearFilters: function () { collectionStatus="all"; state.selected=null; var url=new URL(location.href);url.searchParams.delete("collection");url.searchParams.delete("collectionStatus");history.replaceState(history.state,"",url); if (window.ArtifactPortal && window.ArtifactPortal.clearCollectionScope)window.ArtifactPortal.clearCollectionScope(); if (window.ArtifactPortal && window.ArtifactPortal.clearFilters) window.ArtifactPortal.clearFilters(); }
+    setScope: function (id) { if (id) openFolder(id); else { var url = new URL(location.href); url.searchParams.delete("collection"); history.replaceState(history.state, "", url); applyProjectionScope(); } },
+    clearFilters: function () {
+      var url = new URL(location.href);
+      url.searchParams.delete("collection");
+      url.searchParams.delete("collectionStatus");
+      history.replaceState(history.state, "", url);
+      window.ArtifactPortal?.clearFilters();
+      applyProjectionScope();
+    }
   });
-  var initial = window.ArtifactPortal && window.ArtifactPortal.getLibraryState ? window.ArtifactPortal.getLibraryState() : {};
-  state.org = isAdmin ? (initial.org || "all") : viewerOrg;
-  refresh();
+  state.org = libraryOrg();
+  syncLocation();
 }());

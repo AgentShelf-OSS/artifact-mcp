@@ -11,7 +11,6 @@
   var allArtifacts = document.querySelector('[data-ui="nav-artifacts"]');
   if (allArtifacts) allArtifacts.dataset.filterView = "all";
   var statusLinks = Array.from(document.querySelectorAll("[data-filter-view]"));
-  var changingDestination = false;
   var categoryDataNode = document.getElementById("org-category-data");
   var createCategoryValue = "__create_category__";
   var canCreateCategories = categoryDataNode && categoryDataNode.dataset.canCreate === "1";
@@ -163,6 +162,31 @@
     if (node && node.textContent !== value) node.textContent = value;
   }
 
+  function destinationHref(view, folder) {
+    var url = new URL(location.href);
+    var target = new URL(url.pathname, url);
+    writeFilters(target, {
+      q: search && search.value || "", view: view === "uncollected" ? "all" : view,
+      org: activeOrg, category: activeCategory, sort: sort && sort.value || "recent"
+    });
+    var presentation = url.searchParams.get("libraryView");
+    if (presentation) target.searchParams.set("libraryView", presentation);
+    if (folder) target.searchParams.set("collection", folder);
+    if (view === "uncollected") target.searchParams.set("collectionStatus", "uncollected");
+    return target.pathname + target.search;
+  }
+
+  document.addEventListener("collections:rendered", function () {
+    var folders = document.querySelectorAll("[data-rail-folder]");
+    if (!folders.length) return;
+    var base = destinationHref("all");
+    var prefix = base + (base.includes("?") ? "&" : "?") + "collection=";
+    folders.forEach(function (link) {
+      var href = prefix + encodeURIComponent(link.dataset.railFolder);
+      if (link.getAttribute("href") !== href) link.setAttribute("href", href);
+    });
+  });
+
   function applyFilters() {
     performanceStats.filterRuns += 1;
     var term = (search && search.value || "").trim().toLowerCase();
@@ -200,8 +224,10 @@
       if (visible) shown += 1;
     });
     var url = new URL(location.href);
-    var folder = url.searchParams.get("collection");
-    var folderRow = folder && window.ArtifactCollections?.getState().collections.find(function (row) { return row.id === folder; });
+    var collections = window.ArtifactCollections?.getState();
+    var folderRow = collections && (!orgFilter || collections.org === activeOrg)
+      ? collections.collections.find(function (row) { return row.id === collections.selected; })
+      : null;
     var unfiled = url.searchParams.get("collectionStatus") === "uncollected";
     var destination = unfiled ? "uncollected" : activeView;
     statusLinks.forEach(function (link) {
@@ -210,13 +236,7 @@
       if (current) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
       if (value !== "uncollected") setText(link.querySelector("small"), String(totals[value]));
-      var target = new URL(url.pathname, url);
-      writeFilters(target, {
-        q: search && search.value || "", view: value === "uncollected" ? "all" : value,
-        org: activeOrg, category: activeCategory, sort: sort && sort.value || "recent"
-      });
-      if (value === "uncollected") target.searchParams.set("collectionStatus", "uncollected");
-      link.setAttribute("href", target.pathname + target.search);
+      link.setAttribute("href", destinationHref(value));
     });
     var currentLink = statusLinks.find(function (link) { return link.dataset.filterView === destination; });
     var title = currentLink?.querySelector("span")?.textContent || "All artifacts";
@@ -229,8 +249,9 @@
     var emptyMessage = "No artifacts in this organization";
     if (activeOrg === "all" && orgFilter) emptyMessage = "No artifacts in the library";
     if (folderRow || destination !== "all") emptyMessage = "No artifacts in this view";
-    setText(emptyTitle, filtered ? "No matching artifacts" : emptyMessage);
-    setText(emptyCopy, filtered ? "Try a different search or remove a filter." : "");
+    var emptyFolder = folderRow?.artifactCount === 0;
+    setText(emptyTitle, emptyFolder ? "This folder is empty" : filtered ? "No matching artifacts" : emptyMessage);
+    setText(emptyCopy, filtered && !emptyFolder ? "Try a different search or remove a filter." : "");
     queueLibraryStateSave();
     document.dispatchEvent(new CustomEvent("collections:filters-changed"));
   }
@@ -240,40 +261,28 @@
     if (sort) sort.value = "recent";
     rebuildCategoryFilter("all");
     applyFilters();
-  }
-
-  function navigateLibrary(destination) {
-    if (changingDestination) return;
-    changingDestination = true;
-    try {
-      activeView = destination === "uncollected" ? "all" : destination;
-      var collections = window.ArtifactCollections;
-      if (collections) {
-        collections.setScope(null);
-        collections.setStatus(destination);
-      }
-      applyFilters();
-      saveLibraryState();
-    } finally {
-      changingDestination = false;
-    }
+    saveLibraryState();
   }
 
   document.addEventListener("click", function (event) {
-    var link = event.target.closest("[data-filter-view]");
+    var link = event.target.closest("[data-filter-view], [data-rail-folder]");
     if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {
       event.preventDefault();
-      navigateLibrary(link.dataset.filterView);
+      saveLibraryState();
+      var href = destinationHref(link.dataset.filterView || "all", link.dataset.railFolder);
+      if (new URL(href, location.href).href !== location.href) history.pushState(null, "", href);
+      restoreLibraryDestination();
     }
     if (event.target.closest("[data-reset-filters]")) clearResultFilters();
   });
 
   if (search) search.addEventListener("input", applyFilters);
-  if (sort) sort.addEventListener("change", function () { sortDirty = true; applyFilters(); });
+  if (sort) sort.addEventListener("change", function () { sortDirty = true; applyFilters(); saveLibraryState(); });
   if (orgFilter) orgFilter.addEventListener("change", function () {
     activeOrg = orgFilter.value;
     rebuildCategoryFilter(activeCategory);
     applyFilters();
+    saveLibraryState();
   });
   if (categoryFilter) categoryFilter.addEventListener("change", function () {
     if (categoryFilter.value === createCategoryValue) {
@@ -283,5 +292,6 @@
     }
     activeCategory = categoryFilter.value;
     applyFilters();
+    saveLibraryState();
   });
 

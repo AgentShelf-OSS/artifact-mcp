@@ -1,5 +1,4 @@
 /* Existing folder presentations and selection controls. */
-#collection-surface .collection-viewbar{display:none}
 #collection-surface{margin:18px 0 20px;gap:12px}
 .collection-status:empty{display:none}
 #collection-surface{margin:24px 0 20px}
@@ -15,11 +14,6 @@
 .collection-face-meta{font:13px var(--font-ui);color:var(--ink-2)}
 .collection-face-meta .org{color:var(--ink-2)}
 .collection-face:hover,.collection-face:focus-within{border-color:color-mix(in srgb,var(--collection-color,var(--ink)) 60%,var(--line))}
-.collection-new-tile{border:1px dashed var(--line);border-radius:var(--radius,12px);background:transparent;color:var(--ink-2)}
-.collection-new-tile:hover{border-color:var(--ink-3);background:var(--card);color:var(--ink)}
-.collection-new-tile strong{font:600 15px var(--font-ui)}
-.collection-new-tile small{font:13px var(--font-ui);color:var(--ink-3)}
-.collection-new-tile svg{color:var(--brass)}
 .collection-artifact-select{top:10px;left:10px;width:18px;height:18px;accent-color:var(--ink);cursor:pointer}
 @media(hover:hover){
   .card:not(:hover):not(:focus-within) .collection-artifact-select:not(:checked){opacity:0}
@@ -83,8 +77,6 @@
 }
 @media(max-width:760px){
   .collection-surface[data-view=reel] .collection-grid{align-items:flex-start}
-  .collection-surface[data-view=reel] .collection-new-tile{height:72px;min-height:0;margin-top:.6rem;padding:8px;gap:2px}
-  .collection-surface[data-view=reel] .collection-new-tile small{display:none}
 }
 .shelf-arrow{display:inline-grid;place-items:center;font-size:0}
 .shelf-arrow::before{content:"";width:16px;height:16px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m10 4-4 4 4 4' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m10 4-4 4 4 4' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat}

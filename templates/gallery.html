@@ -35,6 +35,15 @@
   <a class="workspace-nav-item" href="/?view=favorites" data-filter-view="favorites">{{ icons.heart }}<span>Favorites</span><small data-library-total="favorites">{{ favorite_total }}</small></a>
   <a class="workspace-nav-item" href="/?view=review" data-filter-view="review">{{ icons.comment }}<span>{% if viewer_is_admin %}Needs review{% else %}My needs-work votes{% endif %}</span><small data-library-total="review">{{ needs_review_total }}</small></a>
   {% if viewer_is_admin %}<a class="workspace-nav-item" href="/?view=hidden" data-filter-view="hidden">{{ icons.eye_off }}<span>Hidden</span><small data-library-total="hidden">{{ hidden_total }}</small></a>{% endif %}
+{% endblock %}
+{% block nav_folders %}
+  <div class="collection-rail-heading">
+    <p class="workspace-nav-heading">Folders</p>
+    <button id="collection-rail-create" class="header-link workspace-icon" type="button" aria-label="New folder" title="New folder" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+    </button>
+  </div>
+  <div id="collection-rail-rows"></div>
   <a class="workspace-nav-item" href="/?collectionStatus=uncollected" data-filter-view="uncollected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5h6l2 2h10v13H3Z"></path></svg><span>Unfiled</span><small data-library-total="uncollected"></small></a>
 {% endblock %}
 {% block main_classes %} library-main{% endblock %}
@@ -56,8 +65,11 @@
     <div class="library-heading">
       <section class="collection-head" aria-labelledby="page-title">
         <div class="library-title">
-          <h1 id="page-title">All artifacts</h1>
+          <h1 id="page-title" tabindex="-1">All artifacts</h1>
           <span class="count" id="count" role="status" aria-live="polite" aria-atomic="true"><span aria-hidden="true">{{ total }}</span><span class="sr-only">{{ total }} of {{ total }} shown</span></span>
+          <button id="collection-title-edit" class="header-link collection-title-edit" type="button" aria-label="Edit folder" title="Edit folder" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5M4 20l5-1 11-11a2 2 0 0 0-4-4L5 15l-1 5Z"></path></svg>
+          </button>
         </div>
       </section>
       <section class="collection-tools" aria-label="Artifact library controls">
@@ -85,7 +97,7 @@
       </section>
     </div>
 
-    <section id="collection-surface" class="collection-surface" aria-label="Collections"></section>
+    <section id="collection-surface" class="collection-surface" aria-label="Collections" hidden><p class="collection-status" role="status"></p></section>
     <section class="collection-results" aria-label="Artifact results">
       <span id="org-category-data" hidden data-json="{{ org_category_json }}" data-can-create="{% if viewer_is_admin %}1{% else %}0{% endif %}"></span>
         <div class="artifact-grid" id="artifact-grid" data-layout="grid"{% if !viewer_is_admin %} data-org-scoped{% endif %}>

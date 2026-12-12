@@ -59,18 +59,37 @@
       }
     } catch (_error) {}
     if (!state) return null;
-    if (search && state.q) search.value = state.q;
-    if (sort && state.sort && Array.prototype.some.call(sort.options, function (option) { return option.value === state.sort; })) sort.value = state.sort;
+    readLibraryFilters(state);
+    if (!restoreScroll || !Number.isFinite(Number(state.scrollY))) return null;
+    var scrollY = Math.max(0, Number(state.scrollY));
+    if (!state.collection && state.collectionStatus !== "uncollected") return scrollY;
+    // The results can shrink while the selected folder's membership loads.
+    document.addEventListener("collections:rendered", function () {
+      var scope = window.ArtifactCollections?.getState();
+      if (scope?.selected === state.collection || (state.collectionStatus === "uncollected" && scope?.status === "uncollected")) {
+        requestAnimationFrame(function () { window.scrollTo(0, scrollY); });
+      }
+    }, { once: true });
+    return null;
+  }
+
+  function readLibraryFilters(state) {
+    if (search) search.value = state.q || "";
+    if (sort) sort.value = Array.from(sort.options).some(function (option) { return option.value === state.sort; }) ? state.sort : "recent";
     var viewValue = state.view || "all";
     var viewButton = document.querySelector('[data-filter-view="' + CSS.escape(viewValue) + '"]');
-    if (viewButton && viewValue !== "uncollected") activeView = viewValue;
-    if (orgFilter && state.org && Array.prototype.some.call(orgFilter.options, function (option) { return option.value === state.org; })) {
-      activeOrg = state.org;
-      orgFilter.value = state.org;
-    }
+    activeView = viewButton && viewValue !== "uncollected" ? viewValue : "all";
+    activeOrg = orgFilter && Array.from(orgFilter.options).some(function (option) { return option.value === state.org; }) ? state.org : "all";
+    if (orgFilter) orgFilter.value = activeOrg;
     rebuildCategoryFilter(state.category ?? "all");
-    return restoreScroll && Number.isFinite(Number(state.scrollY)) ? Math.max(0, Number(state.scrollY)) : null;
   }
+
+  function restoreLibraryDestination() {
+    readLibraryFilters(Object.fromEntries(new URL(location.href).searchParams));
+    if (window.ArtifactCollections) window.ArtifactCollections.syncLocation();
+    else applyFilters();
+  }
+  window.addEventListener("popstate", restoreLibraryDestination);
 
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape") {

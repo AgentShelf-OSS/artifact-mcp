@@ -100,6 +100,9 @@ mod portal_characterization_tests {
                 "id=\"stage\"",
                 "id=\"workspace-status\"",
                 "id=\"workspace-folders\"",
+                "id=\"collection-rail-create\"",
+                "id=\"collection-title-edit\"",
+                "data-filter-view=\"uncollected\"",
                 "id=\"notif-toggle\"",
                 "id=\"notif-panel\"",
                 "id=\"notif-seen\"",
@@ -123,8 +126,8 @@ mod portal_characterization_tests {
                 digest(admin_html.as_bytes())
             ],
             [
-                "81fb348b19b5b850cbe686faefcb380f3476a4192e6dfabb4a4b8be2d8097ccb",
-                "bd8e63fb57bd5e25e7cd3fefd549f385f1bb7d0798d024a34a72f9d2fd31a448",
+                "9ca2e7a1d4c40218cf1fcfc06db4138a30fc227f2ff95dc51bcadabe24dcb5d4",
+                "7911f1581d44d5cc2c54d0d7322b259ce17c421775716cd70ed0e213d2179752",
             ]
         );
     }
