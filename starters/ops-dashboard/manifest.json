@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "slug": "ops-dashboard",
+  "name": "Live ops dashboard",
+  "kind": "tool",
+  "summary": "Live service health, latency, uptime, and team notes from a shared dashboard.",
+  "replaces": [
+    "Retool or Softr read-only status views"
+  ],
+  "uses": [
+    "data-bindings",
+    "viewer-state-org",
+    "viewer-identity"
+  ],
+  "data": {
+    "schema_version": 1,
+    "keys": [
+      "notes"
+    ],
+    "migrate": "Convert v0 notes keyed by service into v1 items with stable service IDs. Preserve note text and acknowledgement when present."
+  },
+  "guidance": "Use the named service-status binding and status operation. Map the approved source fields and show a disconnected state when the source is unavailable. Use stable service IDs for filters and drill-down. Store only notes and acknowledgements in one org key, notes. Merge viewer edits by item ID and keep source data read-only.",
+  "source": "builtin",
+  "license": {
+    "spdx": "Apache-2.0",
+    "notice": null
+  },
+  "presentation": {
+    "caption": "Monitor service health and add team notes as incidents unfold.",
+    "cover": "ops",
+    "example": {
+      "topic": "Service health",
+      "audience": "Operations team",
+      "sources": "Connection name, service field mapping and status thresholds"
+    }
+  },
+  "preview": {
+    "state": [
+      {
+        "scope": "org",
+        "key": "notes"
+      }
+    ],
+    "queries": [
+      {
+        "binding": "service-status",
+        "operation": "status",
+        "data": {
+          "rows": [
+            {
+              "id": "web-api",
+              "name": "Web API",
+              "region": "us-west",
+              "version": "1.33.0",
+              "status": "healthy",
+              "latency_ms": [
+                32,
+                35,
+                34,
+                36,
+                40,
+                43
+              ],
+              "p95_ms": 43,
+              "error_rate_percent": 0.1,
+              "uptime_percent": 99.98
+            },
+            {
+              "id": "worker",
+              "name": "Worker",
+              "region": "us-west",
+              "version": "1.32.1",
+              "status": "degraded",
+              "latency_ms": [
+                55,
+                60,
+                70,
+                90,
+                120,
+                135
+              ],
+              "p95_ms": 135,
+              "error_rate_percent": 1.8,
+              "uptime_percent": 97.12
+            },
+            {
+              "id": "database",
+              "name": "Database",
+              "region": "us-east",
+              "version": "16.6",
+              "status": "healthy",
+              "latency_ms": [
+                10,
+                12,
+                11,
+                15,
+                18,
+                16
+              ],
+              "p95_ms": 18,
+              "error_rate_percent": 0,
+              "uptime_percent": 100
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

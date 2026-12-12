@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "slug": "quote-proposal",
+  "name": "Quote or proposal",
+  "kind": "document",
+  "summary": "Scope, priced line items, selectable add-ons, a timeline, and assumptions.",
+  "replaces": [],
+  "uses": [
+    "shares",
+    "feedback-anchors",
+    "client-side-only"
+  ],
+  "guidance": "Set the currency, units, rates, tax basis, deliverables, exclusions, and timeline. Recompute totals from line items and selected add-ons. Keep the calculator local. Use an expiring share link for external review and stable sections for comments from signed-in viewers. Record agreement through the team's existing approval channel.",
+  "source": "builtin",
+  "license": {
+    "spdx": "Apache-2.0",
+    "notice": null
+  },
+  "presentation": {
+    "caption": "Price a project with optional add-ons and a running total.",
+    "cover": "proposal",
+    "example": {
+      "topic": "Website redesign",
+      "audience": "Client stakeholders",
+      "sources": "Scope, rates, tax rules and target dates"
+    }
+  }
+}

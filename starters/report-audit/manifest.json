@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "slug": "report-audit",
+  "name": "Report or audit",
+  "kind": "document",
+  "summary": "Evidence, findings by severity, and a comparison with a previous reporting period.",
+  "replaces": [],
+  "uses": [
+    "revisions-in-place",
+    "feedback-anchors",
+    "shares"
+  ],
+  "guidance": "Use this shape for a recurring report or a one-time audit. State the period, scope, evidence sources, findings, owners, and follow-up actions. Give each finding a stable ID and distinguish new, resolved, and ongoing findings. Republish with the same artifact_key for the next period. Label any illustrative previous report separately from the artifact's revision history.",
+  "source": "builtin",
+  "license": {
+    "spdx": "Apache-2.0",
+    "notice": null
+  },
+  "presentation": {
+    "caption": "Track findings by severity and compare changes across periods.",
+    "cover": "report",
+    "example": {
+      "topic": "Quarterly access audit",
+      "audience": "Security leads",
+      "sources": "Evidence register, findings and the previous report"
+    }
+  }
+}

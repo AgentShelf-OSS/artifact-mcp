@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "slug": "guide-runbook",
+  "name": "Guide or runbook",
+  "kind": "document",
+  "summary": "Ordered steps with commands, section links, a timer, and private progress.",
+  "replaces": [],
+  "uses": [
+    "viewer-state-viewer",
+    "same-document-links"
+  ],
+  "guidance": "Use this shape for a repeatable procedure. Include prerequisites, ordered steps, expected results, and recovery instructions. Keep step IDs stable when reordering. Store private progress under the single viewer-scope key progress. Use revision-checked updates. Allow in-memory progress when the viewer bridge is unavailable.",
+  "source": "builtin",
+  "license": {
+    "spdx": "Apache-2.0",
+    "notice": null
+  },
+  "presentation": {
+    "caption": "Walk through a procedure with a timer and personal progress.",
+    "cover": "runbook",
+    "example": {
+      "topic": "Release checklist",
+      "audience": "On-call engineers",
+      "sources": "Prerequisites, ordered steps and verification commands"
+    }
+  },
+  "preview": {
+    "state": [
+      {
+        "scope": "viewer",
+        "key": "progress"
+      }
+    ]
+  }
+}

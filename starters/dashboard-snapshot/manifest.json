@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "slug": "dashboard-snapshot",
+  "name": "Dashboard snapshot",
+  "kind": "document",
+  "summary": "Key metrics, a multi-series trend, a weekly heatmap, and a category breakdown.",
+  "replaces": [],
+  "uses": [
+    "revisions-in-place",
+    "client-side-only",
+    "listen"
+  ],
+  "guidance": "Choose a snapshot when a fixed dataset can answer the question. Declare the reporting period, units, source, and refresh date. Replace the dataset in one place. Use inline SVG and provide text or tables for the important values. Retain the artifact_key for periodic refreshes.",
+  "source": "builtin",
+  "license": {
+    "spdx": "Apache-2.0",
+    "notice": null
+  },
+  "presentation": {
+    "caption": "Turn a dataset into charts, key metrics, and a weekly heatmap.",
+    "cover": "snapshot",
+    "example": {
+      "topic": "Monthly usage trends",
+      "audience": "Product team",
+      "sources": "Metric definitions and the monthly usage extract"
+    }
+  }
+}

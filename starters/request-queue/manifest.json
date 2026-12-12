@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "slug": "request-queue",
+  "name": "Request and approval queue",
+  "kind": "tool",
+  "summary": "Internal requests with routing rules, due dates, and an item-level decision log.",
+  "replaces": [
+    "Jotform",
+    "Typeform and a spreadsheet"
+  ],
+  "uses": [
+    "viewer-state-org",
+    "viewer-identity",
+    "reminders"
+  ],
+  "data": {
+    "schema_version": 1,
+    "keys": [
+      "requests"
+    ],
+    "migrate": "Wrap v0 requests as v1 items, retaining IDs and status. Add an empty decision history when a record lacks one."
+  },
+  "guidance": "List request types, routing rules, approvers, and expected response times. Require signed-in access and use viewer handles in records. Store requests and decisions in one org key, requests. Recheck the current status and routing on every decision and conflict retry. The workflow checks run inside the artifact. Use optional Web Push within the shared reminder budget.",
+  "source": "builtin",
+  "license": {
+    "spdx": "Apache-2.0",
+    "notice": null
+  },
+  "presentation": {
+    "caption": "Route staff requests to approvers and record decisions.",
+    "cover": "queue",
+    "example": {
+      "topic": "Equipment requests",
+      "audience": "Staff and managers",
+      "sources": "Request types, thresholds, approvers and response targets"
+    }
+  },
+  "preview": {
+    "state": [
+      {
+        "scope": "org",
+        "key": "requests"
+      }
+    ]
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "slug": "kanban-tracker",
+  "name": "Kanban tracker",
+  "kind": "tool",
+  "summary": "Shared cards with owners, labels, due dates, work limits, and activity.",
+  "replaces": [
+    "Trello",
+    "Asana for small teams"
+  ],
+  "uses": [
+    "viewer-state-org",
+    "viewer-identity",
+    "reminders"
+  ],
+  "data": {
+    "schema_version": 2,
+    "keys": [
+      "board"
+    ],
+    "migrate": "Upgrade v0 card records into the items envelope and retain IDs. Upgrade v1 items to v2 by adding defaults for card labels and item-local activity when absent."
+  },
+  "guidance": "Set columns, work limits, and labels before importing cards. Keep all cards and their activity in one org key, board. Preserve stable card IDs and merge only the fields touched by each edit. Attribute changes with viewer handles. Use optional Web Push for due dates within the artifact's 16-reminder budget.",
+  "source": "builtin",
+  "license": {
+    "spdx": "Apache-2.0",
+    "notice": null
+  },
+  "presentation": {
+    "caption": "Assign tasks, limit work in progress, and track due dates.",
+    "cover": "kanban",
+    "example": {
+      "topic": "Product launch board",
+      "audience": "Launch team",
+      "sources": "Columns, owners, work limits and milestones"
+    }
+  },
+  "preview": {
+    "state": [
+      {
+        "scope": "org",
+        "key": "board"
+      }
+    ]
+  }
+}
