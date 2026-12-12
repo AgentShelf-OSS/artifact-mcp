@@ -13,7 +13,7 @@
   "source": "builtin",
   "license": {
     "spdx": "Apache-2.0",
-    "notice": null
+    "notice": "Copyright 2026 Neil Blackman. See NOTICE for attribution."
   },
   "presentation": {
     "caption": "Walk through a procedure with a timer and personal progress.",

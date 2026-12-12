@@ -1,0 +1,219 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0
+     Copyright 2026 Neil Blackman -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Report or audit</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --ui: system-ui, sans-serif;
+      --display: var(--ui);
+      --measure: 71rem;
+      --high: light-dark(#8e2d37, #ffadb5);
+      --medium: light-dark(#75460c, #efc286);
+      --low: light-dark(#245c76, #addffa);
+      --page: light-dark(#f1f5f5, #142023);
+      --surface: light-dark(#ffffff, #1d2c30);
+      --ink: light-dark(#172c31, #e8f5f4);
+      --muted: light-dark(#44585e, #bbcecd);
+      --accent: light-dark(#17605d, #91dfce);
+      --soft: light-dark(#e4efee, #243e3e);
+      --line: light-dark(#cadbdb, #3d5c5d);
+      --edge: light-dark(#789997, #779a96);
+    }
+    :root[data-theme="light"] { color-scheme: light; }
+    :root[data-theme="dark"] { color-scheme: dark; }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--page); color: var(--ink); font: 1rem/1.55 var(--ui); }
+    main { width: min(100%, var(--measure)); margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+    header { padding-block: .5rem 1.5rem; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font: 700 clamp(2rem, 5.2vw, 3.5rem)/1.08 var(--display); letter-spacing: -.035em; }
+    h2 { font: 700 1.28rem/1.3 var(--ui); }
+    h3 { font-size: 1rem; }
+    p + p { margin-top: .65rem; }
+    section + section { margin-top: 1.6rem; }
+    .eyebrow { color: var(--accent); font: 700 .76rem/1.4 var(--ui); letter-spacing: .09em; text-transform: uppercase; margin-bottom: .7rem; }
+    .lede { margin-top: .75rem; max-width: 66ch; color: var(--muted); }
+    .muted { color: var(--muted); }
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: .75rem; padding: clamp(.8rem, 2vw, 1.35rem); min-width: 0; }
+    .scroll { overflow-x: auto; min-width: 0; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button, input { font: inherit; accent-color: var(--accent); }
+    button { min-height: 2.65rem; background: var(--surface); color: var(--ink); border: 1px solid var(--edge); border-radius: .5rem; padding: .45rem .75rem; cursor: pointer; }
+    button:hover, button[aria-pressed="true"] { background: var(--soft); }
+    button[aria-pressed="true"] { box-shadow: inset 0 -3px var(--accent); }
+    button:disabled { cursor: default; }
+    a { color: var(--accent); text-underline-offset: .16em; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th, td { padding: .65rem .75rem; text-align: left; border-bottom: 1px solid var(--line); }
+    thead, tfoot { background: var(--soft); }
+    thead th { font-size: .83rem; }
+    caption { text-align: left; color: var(--muted); padding: .35rem 0; }
+    .num { text-align: right; white-space: nowrap; }
+    [hidden] { display: none !important; }
+
+    .masthead { border-bottom: 3px solid var(--accent); }
+    .periods { display: flex; flex-wrap: wrap; gap: .45rem; margin: .65rem 0; }
+    .periods button { flex: 0 1 auto; }
+    #sample-periods { margin-top: 1.3rem; }
+    .summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin: .8rem 0 1rem; }
+    .summary div { padding: .7rem; background: var(--surface); border: 1px solid var(--line); border-radius: .55rem; }
+    .summary small { display: block; color: var(--muted); }
+    .summary strong { display: block; font: 700 1.8rem/1.15 var(--ui); }
+    [data-severity="High"] { color: var(--high); }
+    [data-severity="Medium"] { color: var(--medium); }
+    [data-severity="Low"] { color: var(--low); }
+    [data-severity="Resolved"], .change { color: var(--accent); }
+    .change { display: block; font-size: .84rem; }
+    .finding-id { display: block; font-size: .77rem; color: var(--muted); }
+    #findings table { min-width: 40rem; }
+    #evidence table { min-width: 31rem; }
+    #sample-periods > p, #follow-up > p { margin-top: .4rem; }
+    @media (max-width: 35rem) { .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  </style>
+</head>
+<body>
+<main>
+  <header class="masthead">
+    <p class="eyebrow">Sample recurring audit · Security operations</p>
+    <h1>Access and data review</h1>
+    <p class="lede">An example monthly review of service accounts, backups and data handling. All findings, evidence and reporting periods below are fictional.</p>
+  </header>
+  <section id="sample-periods" data-artifact-node="sample-periods" aria-labelledby="periods-heading">
+    <h2 id="periods-heading">Sample reporting periods</h2>
+    <p class="muted">Compare each sample period with the preceding one. The viewer’s History panel holds the published artifact’s revision history.</p>
+    <div class="periods" role="group" aria-label="Sample reporting period">
+      <button type="button" data-period="0" aria-pressed="false">September</button>
+      <button type="button" data-period="1" aria-pressed="false">October</button>
+      <button type="button" data-period="2" aria-pressed="false">November</button>
+      <button type="button" data-period="3" aria-pressed="true">December</button>
+    </div>
+    <p id="period-status" role="status"></p>
+    <div class="summary" id="severity-summary" aria-label="Sample findings by severity"></div>
+  </section>
+  <section id="findings" class="panel" data-artifact-node="findings" aria-labelledby="findings-heading">
+    <h2 id="findings-heading">Sample findings</h2>
+    <div class="scroll" role="region" aria-label="Findings ledger" tabindex="0">
+      <table>
+        <caption id="findings-period"></caption>
+        <thead><tr><th scope="col">Severity</th><th scope="col">Finding</th><th scope="col">Owner</th><th scope="col">Evidence</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+  <section id="evidence" class="panel" data-artifact-node="evidence" aria-labelledby="evidence-heading">
+    <h2 id="evidence-heading">Sample evidence register</h2>
+    <div class="scroll" role="region" aria-label="Evidence register table" tabindex="0">
+      <table>
+        <caption>Illustrative sources used during the four monthly reviews.</caption>
+        <thead><tr><th scope="col">ID</th><th scope="col">Source</th><th scope="col">Coverage</th></tr></thead>
+        <tbody>
+          <tr id="e-01"><th scope="row">E-01</th><td>Service account inventory</td><td>Owner, rotation date and least-privilege checks</td></tr>
+          <tr id="e-02"><th scope="row">E-02</th><td>Recovery drill and alert log</td><td>Last successful test restore and backup alert delivery</td></tr>
+          <tr id="e-03"><th scope="row">E-03</th><td>Logging configuration review</td><td>Payload sampling and retention across three services</td></tr>
+          <tr id="e-04"><th scope="row">E-04</th><td>Release and access checklists</td><td>Outstanding flags, image pins and offboarding evidence</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section id="follow-up" data-artifact-node="follow-up" aria-labelledby="follow-up-heading">
+    <h2 id="follow-up-heading">Sample follow-up</h2>
+    <p>In the December example, Identity owns the key expiry plan and Platform schedules a restore drill. Review progress before the January reporting period closes.</p>
+  </section>
+</main>
+<script>
+  // Stable finding IDs let each report carry the same issue across periods.
+  const findings = {
+    'F-01': ['Service keys have no expiry', 'Identity', 'E-01'],
+    'F-02': ['Backups lack a recent restore test', 'Platform', 'E-02'],
+    'F-03': ['Application logs retain request bodies', 'Data', 'E-03'],
+    'F-04': ['Retired feature flags remain in production', 'Release', 'E-04'],
+    'F-05': ['Shared account has no assigned owner', 'Identity', 'E-01'],
+    'F-06': ['Failed backups do not page the operator', 'Platform', 'E-02'],
+    'F-07': ['Offboarding checklist misses two services', 'Identity', 'E-04'],
+    'F-08': ['Two base images lack version pins', 'Release', 'E-04'],
+    'F-09': ['Temporary access grants lack expiry', 'Identity', 'E-01'],
+  };
+  const periods = [
+    { name: 'September', severity: { 'F-01': 'High', 'F-02': 'High', 'F-04': 'Low', 'F-05': 'High' } },
+    { name: 'October', severity: { 'F-01': 'High', 'F-02': 'High', 'F-04': 'Low', 'F-07': 'Medium', 'F-08': 'Low' } },
+    { name: 'November', severity: { 'F-01': 'High', 'F-02': 'High', 'F-03': 'Medium', 'F-04': 'Low', 'F-07': 'Medium', 'F-08': 'Low', 'F-09': 'High' } },
+    { name: 'December', severity: { 'F-01': 'High', 'F-02': 'High', 'F-03': 'High', 'F-04': 'Low', 'F-06': 'Medium', 'F-08': 'Low', 'F-09': 'Medium' } },
+  ];
+  const rank = { High: 3, Medium: 2, Low: 1 };
+  const buttons = [...document.querySelectorAll('[data-period]')];
+  const summary = document.querySelector('#severity-summary');
+  const body = document.querySelector('#findings tbody');
+
+  function row(id, severity, change) {
+    const [finding, owner, evidence] = findings[id];
+    const tr = document.createElement('tr');
+    tr.id = tr.dataset.artifactNode = `finding-${id.toLowerCase()}`;
+    const status = tr.insertCell();
+    status.dataset.severity = severity;
+    status.textContent = severity;
+    const name = document.createElement('th');
+    name.scope = 'row';
+    name.textContent = finding;
+    const identifier = document.createElement('span');
+    identifier.className = 'finding-id';
+    identifier.textContent = id;
+    name.prepend(identifier);
+    if (change) {
+      const label = document.createElement('span');
+      label.className = 'change';
+      label.textContent = change;
+      name.append(label);
+    }
+    tr.append(name);
+    tr.insertCell().textContent = owner;
+    tr.insertCell().textContent = evidence;
+    return tr;
+  }
+
+  function showPeriod(index) {
+    const { name, severity } = periods[index];
+    const previous = periods[index - 1];
+    const open = Object.entries(severity).sort((a, b) => rank[b[1]] - rank[a[1]]);
+    const resolved = Object.keys(previous?.severity ?? {}).filter(id => !Object.hasOwn(severity, id));
+    const counts = Object.keys(rank).map(label => [label, open.filter(([, level]) => level === label).length]);
+    counts.push(['Resolved', previous ? resolved.length : '—']);
+    summary.replaceChildren(...counts.map(([label, count]) => {
+      const tile = document.createElement('div');
+      const number = document.createElement('strong');
+      number.dataset.severity = label;
+      number.textContent = count;
+      const title = document.createElement('small');
+      title.textContent = label;
+      tile.append(number, title);
+      return tile;
+    }));
+    const rows = open.map(([id, level]) => {
+      const prior = previous?.severity[id];
+      let change = '';
+      if (previous) {
+        if (!prior) change = 'New';
+        else if (rank[level] > rank[prior]) change = `Raised from ${prior.toLowerCase()}`;
+        else if (rank[level] < rank[prior]) change = `Lowered from ${prior.toLowerCase()}`;
+        else change = 'Ongoing';
+      }
+      return row(id, level, change);
+    });
+    body.replaceChildren(...rows, ...resolved.map(id => row(id, 'Resolved', `Open in ${previous.name}`)));
+    buttons.forEach((button, at) => button.setAttribute('aria-pressed', String(at === index)));
+    document.querySelector('#findings-period').textContent = `${name} 2026 · sample ledger`;
+    document.querySelector('#period-status').textContent = previous ?
+      `${name} sample · ${open.length} open · ${resolved.length} resolved since ${previous.name}` :
+      `${name} sample · ${open.length} open · first reporting period`;
+  }
+
+  buttons.forEach(button => button.addEventListener('click', () => showPeriod(Number(button.dataset.period))));
+  showPeriod(periods.length - 1);
+</script>
+</body>
+</html>

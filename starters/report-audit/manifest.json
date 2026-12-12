@@ -14,7 +14,7 @@
   "source": "builtin",
   "license": {
     "spdx": "Apache-2.0",
-    "notice": null
+    "notice": "Copyright 2026 Neil Blackman. See NOTICE for attribution."
   },
   "presentation": {
     "caption": "Track findings by severity and compare changes across periods.",

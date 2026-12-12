@@ -1,0 +1,206 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0
+     Copyright 2026 Neil Blackman -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quote or proposal</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --ui: system-ui, sans-serif;
+      --display: Georgia, serif;
+      --measure: 68rem;
+      --page: light-dark(#f2f4eb, #18231c);
+      --surface: light-dark(#fdfef8, #223026);
+      --ink: light-dark(#203128, #eff7ed);
+      --muted: light-dark(#4b5c50, #c1d5c4);
+      --accent: light-dark(#215c46, #a3dfbf);
+      --soft: light-dark(#e5eee0, #2d4336);
+      --line: light-dark(#ccd8c9, #435b4d);
+      --edge: light-dark(#829984, #82a18c);
+    }
+    :root[data-theme="light"] { color-scheme: light; }
+    :root[data-theme="dark"] { color-scheme: dark; }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--page); color: var(--ink); font: 1rem/1.55 var(--ui); }
+    main { width: min(100%, var(--measure)); margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+    header { padding-block: .5rem 1.5rem; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font: 700 clamp(2rem, 5.2vw, 3.5rem)/1.08 var(--display); letter-spacing: -.035em; }
+    h2 { font: 700 1.28rem/1.3 var(--ui); }
+    h3 { font-size: 1rem; }
+    p + p { margin-top: .65rem; }
+    section + section { margin-top: 1.6rem; }
+    .eyebrow { color: var(--accent); font: 700 .76rem/1.4 var(--ui); letter-spacing: .09em; text-transform: uppercase; margin-bottom: .7rem; }
+    .lede { margin-top: .75rem; max-width: 66ch; color: var(--muted); }
+    .muted { color: var(--muted); }
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: .75rem; padding: clamp(.8rem, 2vw, 1.35rem); min-width: 0; }
+    .scroll { overflow-x: auto; min-width: 0; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button, input { font: inherit; accent-color: var(--accent); }
+    button { min-height: 2.65rem; background: var(--surface); color: var(--ink); border: 1px solid var(--edge); border-radius: .5rem; padding: .45rem .75rem; cursor: pointer; }
+    button:hover, button[aria-pressed="true"] { background: var(--soft); }
+    button[aria-pressed="true"] { box-shadow: inset 0 -3px var(--accent); }
+    button:disabled { cursor: default; }
+    a { color: var(--accent); text-underline-offset: .16em; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th, td { padding: .65rem .75rem; text-align: left; border-bottom: 1px solid var(--line); }
+    thead, tfoot { background: var(--soft); }
+    thead th { font-size: .83rem; }
+    caption { text-align: left; color: var(--muted); padding: .35rem 0; }
+    .num { text-align: right; white-space: nowrap; }
+    [hidden] { display: none !important; }
+    .proposal-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 1rem; border-top: 4px solid var(--accent); padding: 1.35rem 0; }
+    .total { background: var(--soft); border-radius: .75rem; padding: .85rem 1.1rem; }
+    .total strong { display: block; color: var(--accent); font: 700 clamp(1.65rem, 3.5vw, 2.4rem)/1.2 var(--display); font-variant-numeric: tabular-nums; }
+    .total small { display: block; color: var(--muted); }
+    .quote-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); align-items: start; gap: .85rem; }
+    .quote-grid > section { margin-top: 0; }
+    #pricing table { min-width: 29rem; }
+    #pricing table small { display: block; color: var(--muted); }
+    .addons { display: grid; gap: .45rem; margin-top: .6rem; }
+    .addon { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .55rem; align-items: start; padding: .65rem; border: 1px solid var(--line); border-radius: .55rem; cursor: pointer; }
+    .addon:has(:checked) { background: var(--soft); }
+    input[type="checkbox"] { width: 1.45rem; height: 1.45rem; margin: .05rem 0 0; }
+    .addon small { display: block; color: var(--muted); }
+    .addon .price { display: block; font-size: .85rem; font-weight: 650; color: var(--accent); }
+    .schedule { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .4rem; list-style: none; padding: 0; margin: .65rem 0 0; }
+    .schedule li { border-top: 3px solid var(--accent); background: var(--soft); padding: .55rem; border-radius: .22rem; min-width: 0; }
+    .schedule small { display: block; color: var(--muted); }
+    .scope { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem 1.25rem; margin-top: .5rem; }
+    .scope p { margin-top: .25rem; }
+    #next-steps p, #add-ons p { margin-top: .4rem; }
+    @media (max-width: 48rem) { .quote-grid, .proposal-head { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 39rem) { .schedule, .scope { grid-template-columns: minmax(0, 1fr); } }
+  </style>
+</head>
+<body>
+<main>
+  <header class="proposal-head">
+    <div>
+      <p class="eyebrow">Sample proposal · Q-2026-118</p>
+      <h1>Internal tools rollout for Riverside Facilities</h1>
+      <p class="lede">Prepared by Studio Ten for the facilities team. All names, rates and terms are illustrative.</p>
+    </div>
+    <div class="total" role="status" aria-atomic="true">
+      <small>One-time total · USD</small>
+      <strong id="quote-total">$15,390.00</strong>
+      <small id="recurring-total"></small>
+    </div>
+  </header>
+  <div class="quote-grid">
+    <section id="pricing" class="panel" data-artifact-node="pricing" aria-labelledby="pricing-heading">
+      <h2 id="pricing-heading">Sample pricing</h2>
+      <div class="scroll" role="region" aria-label="Proposal pricing table" tabindex="0">
+        <table>
+          <caption>One-time charges in USD. Monthly services appear separately.</caption>
+          <thead><tr><th scope="col">Item</th><th scope="col" class="num">Qty</th><th scope="col" class="num">Unit price</th><th scope="col" class="num">Amount</th></tr></thead>
+          <tbody id="line-items">
+            <tr data-rate="240000"><th scope="row">Discovery workshop<small>Two days with the operations team</small></th><td class="num">1</td><td class="num">$2,400.00</td><td class="num">$2,400.00</td></tr>
+            <tr data-rate="180000"><th scope="row">Setup and branding<small>Organization settings and theme</small></th><td class="num">1</td><td class="num">$1,800.00</td><td class="num">$1,800.00</td></tr>
+            <tr data-rate="420000"><th scope="row">Inspection log<small>Standard inspections and issue handoff</small></th><td class="num">1</td><td class="num">$4,200.00</td><td class="num">$4,200.00</td></tr>
+            <tr data-rate="360000"><th scope="row">Asset check-out<small>One inventory and custody log</small></th><td class="num">1</td><td class="num">$3,600.00</td><td class="num">$3,600.00</td></tr>
+            <tr data-rate="45000"><th scope="row">Training<small>90-minute sessions</small></th><td class="num">3</td><td class="num">$450.00</td><td class="num">$1,350.00</td></tr>
+          </tbody>
+          <tbody id="one-time-add-ons"></tbody>
+          <tfoot>
+            <tr><th scope="row" colspan="3">Subtotal</th><td class="num" id="subtotal">$14,250.00</td></tr>
+            <tr><th scope="row" colspan="3">Sample tax (8%)</th><td class="num" id="tax">$1,140.00</td></tr>
+            <tr><th scope="row" colspan="3">One-time total</th><td class="num" id="total">$15,390.00</td></tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+    <section id="add-ons" class="panel" data-artifact-node="add-ons" aria-labelledby="add-ons-heading">
+      <h2 id="add-ons-heading">Optional add-ons</h2>
+      <p class="muted">Try combinations to estimate a price. Choices apply to this view.</p>
+      <div class="addons">
+        <label class="addon"><input id="data-import" type="checkbox" data-cents="90000" checked><span><strong>Spreadsheet import</strong><small>Up to five supplied sheets</small><span class="price">$900.00 one time</span></span></label>
+        <label class="addon"><input id="monthly-review" type="checkbox" data-cents="35000" data-monthly><span><strong>Monthly review report</strong><small>One recurring report</small><span class="price">$350.00 per month</span></span></label>
+        <label class="addon"><input id="priority-support" type="checkbox" data-cents="60000" data-monthly><span><strong>Priority support</strong><small>Four-hour business-hours response</small><span class="price">$600.00 per month</span></span></label>
+      </div>
+    </section>
+  </div>
+  <section id="delivery" class="panel" data-artifact-node="delivery" aria-labelledby="delivery-heading">
+    <h2 id="delivery-heading">Delivery timeline · seven weeks</h2>
+    <ol class="schedule">
+      <li><small>Week 1</small>Discovery</li>
+      <li><small>Week 2</small>Setup</li>
+      <li><small>Weeks 3–4</small>Inspection log</li>
+      <li><small>Weeks 5–6</small>Asset check-out</li>
+      <li><small>Week 7</small>Training</li>
+    </ol>
+  </section>
+  <section id="scope" class="panel" data-artifact-node="scope" aria-labelledby="scope-heading">
+    <h2 id="scope-heading">Scope and assumptions</h2>
+    <div class="scope">
+      <div><h3>Included</h3><p>One organization, two configured workflows, documented handoff and three training sessions.</p></div>
+      <div><h3>Excluded</h3><p>Third-party licenses, site travel and integrations with external inventory systems.</p></div>
+      <div><h3>Client inputs</h3><p>Provide a process owner, sample forms and inventory columns before kickoff.</p></div>
+      <div><h3>Price basis</h3><p>The 8% sample tax applies to one-time charges. Monthly estimates exclude any applicable tax.</p></div>
+    </div>
+  </section>
+  <section id="next-steps" data-artifact-node="next-steps" aria-labelledby="next-steps-heading">
+    <h2 id="next-steps-heading">Review and approval</h2>
+    <p>Confirm the scope and selected add-ons with your project contact. Use your team's approval process to record agreement.</p>
+  </section>
+</main>
+<script>
+  const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+  const format = cents => money.format(cents / 100);
+  const display = (id, value) => { document.getElementById(id).textContent = value; };
+  const taxBasisPoints = 800;
+  const addOns = [...document.querySelectorAll('#add-ons input')];
+  const base = [...document.querySelectorAll('#line-items tr')].reduce((sum, row) => {
+    const rate = Number(row.dataset.rate);
+    const amount = rate * Number(row.cells[1].textContent);
+    row.cells[2].textContent = format(rate);
+    row.cells[3].textContent = format(amount);
+    return sum + amount;
+  }, 0);
+
+  function updateTotal() {
+    const oneTime = document.querySelector('#one-time-add-ons');
+    oneTime.replaceChildren();
+    let subtotal = base;
+    let recurring = 0;
+    for (const addOn of addOns) {
+      if (!addOn.checked) continue;
+      const price = Number(addOn.dataset.cents);
+      if (addOn.hasAttribute('data-monthly')) {
+        recurring += price;
+        continue;
+      }
+      subtotal += price;
+      const row = oneTime.insertRow();
+      const name = document.createElement('th');
+      name.scope = 'row';
+      name.textContent = addOn.labels[0].querySelector('strong').textContent;
+      row.append(name);
+      for (const value of ['1', format(price), format(price)]) {
+        const cell = row.insertCell();
+        cell.className = 'num';
+        cell.textContent = value;
+      }
+    }
+    const tax = Math.round(subtotal * taxBasisPoints / 10000);
+    display('subtotal', format(subtotal));
+    display('tax', format(tax));
+    display('total', format(subtotal + tax));
+    display('quote-total', format(subtotal + tax));
+    display('recurring-total', recurring ? `+ ${format(recurring)} per month before tax` : '');
+  }
+
+  addOns.forEach(addOn => {
+    const price = format(Number(addOn.dataset.cents));
+    const term = addOn.hasAttribute('data-monthly') ? 'per month' : 'one time';
+    addOn.labels[0].querySelector('.price').textContent = `${price} ${term}`;
+    addOn.addEventListener('change', updateTotal);
+  });
+  updateTotal();
+</script>
+</body>
+</html>
