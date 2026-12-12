@@ -492,8 +492,14 @@ async fn keyboard_reel(t: Ctx) -> Result<(), Error> {
     .await?;
     assert!(created.ok(), "{} {}", created.status, created.text());
     page.goto(&library("reel", &t.org)).await?;
-    select_org(&page, &t.org).await?;
-    view_button(&page, "reel").await?;
+    // The URL already selects the organization and reel. Closing the View menu
+    // over the shelf can trigger a hover preview during keyboard setup.
+    expect(&page.locator("#org-filter"))
+        .to_have_value(t.org.as_str())
+        .await?;
+    expect(&page.locator("[data-library-view='reel']"))
+        .to_have_attribute("aria-pressed", "true")
+        .await?;
     let folder_id = id_of(&created.json());
     let folder = page.locator(&format!("[data-collection-peek='{folder_id}']"));
     folder.focus().await?;
