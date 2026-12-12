@@ -58,6 +58,11 @@ pub fn cases() -> Vec<Case> {
         ),
         e2e_case!(
             SPEC,
+            "panel-only feedback links preserve named feedback precedence",
+            feedback_panel_links
+        ),
+        e2e_case!(
+            SPEC,
             "discussion details expose guarded policy controls without an untrusted thread link",
             discussion_details
         ),
@@ -371,7 +376,7 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
         .await?;
     let id = id_of(&artifact);
 
-    for (width, height) in [(1440, 900), (768, 1024), (390, 844)] {
+    for (width, height) in [(1440, 900), (768, 1024), (390, 844), (320, 844)] {
         page.set_viewport(width, height, 1.0).await?;
         page.goto(&format!("/{id}")).await?;
 
@@ -380,6 +385,7 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
         let more = page.get_by_role(Role::new("button").name("More artifact actions"));
         let more_menu = page.get_by_role(Role::new("menu").name("More artifact actions"));
         let comment = page.get_by_role(Role::new("button").name("Comment on a place"));
+        let revision = page.get_by_role(Role::new("button").exact_name("Version v1 history"));
         let inspector = page.locator("#vinspector");
         let focus = "(button) => button.focus()";
         let contains_focus = "(panel) => panel.contains(document.activeElement)";
@@ -405,6 +411,19 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
             .await?;
         page.keyboard().press("Escape").await?;
         expect(&title).to_be_focused().await?;
+
+        revision.press("Space").await?;
+        expect(&page.get_by_role(Role::new("tab").exact_name("History")))
+            .to_be_focused()
+            .await?;
+        expect(&inspector.locator(".vhist-item.current"))
+            .to_contain_text("v1")
+            .await?;
+        expect(&revision)
+            .to_have_attribute("aria-expanded", "true")
+            .await?;
+        page.keyboard().press("Escape").await?;
+        expect(&revision).to_be_focused().await?;
 
         more.press("Enter").await?;
         expect(&more_menu).to_be_visible().await?;
@@ -463,6 +482,7 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
                 page.get_by_role(Role::new("link").name("Back to artifact library")),
                 page.get_by_role(Role::new("button").name("Save to favorites")),
                 comment.clone(),
+                revision.clone(),
                 page.get_by_role(Role::new("button").name("Share")),
                 more.clone(),
             ] {
@@ -696,6 +716,64 @@ async fn history_after_update(t: Ctx) -> Result<(), Error> {
     assert!(updated.ok(), "{}", updated.status);
     let history = t.request().get(&format!("/{id}/history")).await?;
     assert_eq!(history.status, 200);
+    let page = t.page().await?;
+    page.goto(&format!("/{id}?panel=history&revision=1"))
+        .await?;
+    expect(&page.locator(".vhist-item.current"))
+        .to_contain_text("v2")
+        .await?;
+    expect(&page.frame_locator("#vframe").locator("h1"))
+        .to_have_text("v2")
+        .await?;
+    let retained = format!("/raw/{id}/rev/1");
+    expect(&page.get_by_role(Role::new("link").exact_name("View")))
+        .to_have_attribute("href", retained.as_str())
+        .await?;
+    let raw = t.request().get(&retained).await?;
+    assert_eq!(raw.status, 200);
+    assert!(raw.text().contains("<h1>v1</h1>"));
+    Ok(())
+}
+
+async fn feedback_panel_links(t: Ctx) -> Result<(), Error> {
+    let key = t.publisher_key().await?;
+    let artifact = t
+        .publish(
+            &key,
+            "Feedback links",
+            "<!doctype html><h1>Guide</h1>",
+            None,
+        )
+        .await?;
+    let id = id_of(&artifact);
+    let page = t.page().await?;
+    page.goto(&format!("/{id}?panel=feedback")).await?;
+    expect(&page.locator("#inspector-feedback"))
+        .to_contain_text("No feedback yet")
+        .await?;
+    expect(&page.locator("#tab-feedback"))
+        .to_have_attribute("aria-selected", "true")
+        .await?;
+    let feedback = t
+        .api(
+            "POST",
+            &format!("/{id}/feedback"),
+            Some(json!({"body": "Open this thread from the notification."})),
+        )
+        .await?;
+    assert_eq!(feedback.status, 201);
+    let feedback = feedback.json();
+    let feedback_id = feedback["id"].as_str().expect("feedback ID");
+    page.goto(&format!(
+        "/{id}?panel=history&feedback={}",
+        encode_component(feedback_id)
+    ))
+    .await?;
+    let item = page.locator(&format!(".vfb-item[data-id=\"{feedback_id}\"]"));
+    expect(&item).to_have_class(regex("pin-focus", "")).await?;
+    expect(&page.locator("#tab-feedback"))
+        .to_have_attribute("aria-selected", "true")
+        .await?;
     Ok(())
 }
 

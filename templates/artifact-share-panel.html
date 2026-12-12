@@ -1,0 +1,30 @@
+<div class="artifact-share-panel" data-artifact-share-panel>
+  <section class="artifact-share-section">
+    <h3>Internal link</h3>
+    <p>Requires sign-in and access to this artifact.</p>
+    <div class="artifact-share-url">
+      <input type="text" aria-label="Internal link" data-share-internal readonly>
+      <button type="button" data-share-copy aria-label="Copy internal link">Copy</button>
+    </div>
+  </section>
+  <section class="artifact-share-section">
+    <h3>Public links</h3>
+    <p>Anyone with a public link can open this artifact. Hiding the artifact leaves its public links active.</p>
+    <ul class="artifact-share-links" data-share-list role="list" aria-label="Active public links"></ul>
+    <p data-share-list-state role="status"></p>
+    <form class="artifact-share-form" data-share-form>
+      <label>Link expiry
+        <select name="expiry">
+          <option value="1h">1 hour</option>
+          <option value="24h" selected>24 hours</option>
+          <option value="7d">7 days</option>
+          <option value="date">Until a date</option>
+          <option value="never">No expiration</option>
+        </select>
+      </label>
+      <label data-share-date hidden>Share expiration date <input name="date" type="date"></label>
+      <button type="submit" class="artifact-share-create" disabled>Create public link</button>
+    </form>
+    <p class="artifact-share-status" data-share-status role="status"></p>
+  </section>
+</div>

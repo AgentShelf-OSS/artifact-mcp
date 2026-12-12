@@ -159,6 +159,11 @@ pub(super) const SHELL_CSS: TrustedStatic = TrustedStatic::new(concat!(
     "\n",
     include_str!("../../../assets/shell.css")
 ));
+pub(super) const SHARE_PANEL_CSS: TrustedStatic =
+    TrustedStatic::new(include_str!("../../../assets/artifact-share-panel.css"));
+pub(super) const SHARE_PANEL_SCRIPT: TrustedStatic =
+    TrustedStatic::new(include_str!("../../../assets/artifact-share-panel.js"));
+
 /// The viewer shell script: `assets/dialogs.js`, a newline, then the `assets/shell/` parts in the
 /// order `assets/shell/parts.txt` lists. The parts are one closure split across files, so each
 /// part alone is not valid JavaScript. A test keeps this list and `parts.txt` in step.
@@ -200,6 +205,9 @@ pub(super) struct ShellTemplate<'a> {
     pub(super) script: TrustedStatic,
     pub(super) cast_script: TrustedStatic,
     pub(super) action_script: TrustedStatic,
+    pub(super) share_panel_css: TrustedStatic,
+    pub(super) share_panel_script: TrustedStatic,
+    pub(super) public_base_url: &'a str,
     pub(super) cast_enabled: bool,
     pub(super) icons: Icons,
     pub(super) app_name: &'a str,

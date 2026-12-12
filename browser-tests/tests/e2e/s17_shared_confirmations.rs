@@ -145,7 +145,7 @@ async fn restore_revision(t: Ctx) -> Result<(), Error> {
     .await?;
     page.goto(&format!("/{id}")).await?;
     page.locator("#vtitle-toggle").click().await?;
-    page.locator("[data-inspector-open=\"history\"]")
+    page.get_by_role(Role::new("menuitem").exact_name("Version history"))
         .click()
         .await?;
     page.locator(".vh-restore[data-rev=\"1\"]").click().await?;
