@@ -25,7 +25,7 @@ Use string IDs for values outside JavaScript's safe integer range (`±9007199254
 preserve the identifier exactly.
 
 Clients without the newer capabilities receive the ordinary text and structured result fallback.
-Artifact resources use private-cache-aware responses through `resources/list`, `resources/read`,
+Artifact and starter resources use private-cache-aware responses through `resources/list`, `resources/read`,
 and `resources/templates/list`. Configured servers also support `server/discover`.
 
 ## Authentication and authorization
@@ -51,6 +51,8 @@ for required claims and scopes.
 | `publish_bundle(files, entry, title, description, category, org, artifact_key?, discard_newer?)` | Publish a multi-file artifact. `files` maps paths to content. With `artifact_key`, replace the existing keyed bundle in place. |
 | `list_artifacts()` | List artifacts published by the current key, including their URLs. |
 | `read_artifact(id, path?, revision?, offset?, limit?)` | Read an artifact, retained revision, or bundle file with bounded UTF-8 paging. |
+| `list_starters(kind?, uses?)` | List built-in starter manifests for documents and internal tools. Modern MCP only. |
+| `read_starter(slug, path?, offset?, limit?)` | Read starter HTML, a bundle inventory, or one bundle file. Modern MCP only. |
 | `update_artifact(id, html\|files, entry, title, description, category, expected_revision?, discard_newer?)` | Replace content or metadata at the same URL and create a revision. |
 | `patch_artifact(id, expected_revision, edits, path?)` | Apply an atomic, revision-guarded batch of UTF-8-safe partial edits. |
 | `set_visibility(id, hidden)` | Unlist or relist an artifact. |
@@ -83,8 +85,9 @@ for required claims and scopes.
 | `append_artifact_events(id, binding, subscription, events)` | Append an idempotent producer event batch for subscribed viewers. |
 | `set_artifact_reminder(id, key, fire_at?, delay_seconds?, title?, body?, clear?)` | Arm, replace, or clear a named `org` reminder. Opted-in viewers of the artifact's organization get a Web Push notification when it fires. |
 
-The legacy catalog contains 34 tools. MCP 2026 adds `regenerate_artifact_preview` for 35. A client
-that negotiates MCP Apps also receives the app-only `submit_feedback` action.
+The legacy catalog contains 34 tools. MCP 2026 adds `regenerate_artifact_preview`, `list_starters`,
+and `read_starter` for 37. A client that negotiates MCP Apps also receives the app-only
+`submit_feedback` action.
 
 Live-data discovery and binding reads require `artifacts:read`; binding and producer writes require
 `artifacts:publish` plus the existing artifact write policy.
@@ -97,6 +100,26 @@ key and ignores the other fields. The result is `{id, key, scope: "org", fire_at
 `{id, key, cleared: true}`. When the server has no Web Push configuration, the tool returns the error
 `Web Push reminders are not configured on this server.` See [scheduled reminders](web-push-reminders.md). See [live data and PR Watch](live-data.md)
 for source configuration, client examples, limits, and publication.
+
+## Built-in starters
+
+Authenticate as usual. OAuth clients need `artifacts:read` for both starter tools and
+starter resources. `list_starters` returns `count` and `starters`. Omit filters to list all
+available manifests. Pass `kind: "document"` or `kind: "tool"` for one kind. Pass one capability
+name as `uses` to match that capability in the manifest. When both filters are present, a
+starter must match both. See the catalog format and sample guide. [Built-in starters](starters.md)
+
+Pass the unprefixed manifest slug to `read_starter`. A single-page starter returns `content`.
+A bundle root returns `entry` and `files` with each file's path, byte count, and entry flag.
+Pass a listed `path` to read a bundle file. Source reads use the same UTF-8 byte paging as
+`read_artifact`. The default `limit` is 65,536 bytes. An offset within a code point advances
+to the next character boundary. A page ends at a complete character. Continue at
+`offset + bytes_returned` when `truncated` is true. If the next character exceeds the page
+limit, increase `limit`.
+
+`resources/list` appends built-in starters after authorized artifacts in the same cursor sequence.
+Read `starter://{slug}` for HTML or a JSON bundle inventory up to 1 MiB. Use `read_starter` for
+byte paging and access to individual bundle files.
 
 ## Republishing by artifact key
 

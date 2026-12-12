@@ -1,4 +1,4 @@
-//! Authorized artifact resources for the modern stateless MCP surface.
+//! Authorized artifact and built-in starter resources for the modern stateless MCP surface.
 
 use base64::{
     Engine as _,
@@ -12,6 +12,7 @@ use crate::{
     error::{AppError, JsonRpcError, McpError},
     model::{ArtifactFile, ArtifactId, ArtifactMeta, ArtifactPublicView, PublisherIdentity},
     security::access::{AccessPolicy, ListScope},
+    starters::{StarterCatalog, StarterEntry, StarterRead, builtin_catalog, valid_slug},
 };
 
 use super::{
@@ -19,6 +20,8 @@ use super::{
     protocol::OrderedJson,
 };
 
+const BUNDLE_RESOURCE_MIME: &str = "application/vnd.artifact-mcp.bundle+json";
+const STARTER_SCHEME: &str = "starter://";
 const RESOURCE_PAGE_SIZE: usize = 50;
 const RESOURCE_MAX_BYTES: usize = 1_048_576;
 const RESOURCE_LIST_TTL_MS: u64 = 60_000;
@@ -84,15 +87,35 @@ async fn list_resources(
             .await
             .map_err(resource_app_error)?,
     };
-    if offset > rows.len() {
+    resource_page(
+        &rows,
+        builtin_catalog(),
+        offset,
+        client_supports_apps(message),
+    )
+}
+
+fn resource_page(
+    rows: &[ArtifactMeta],
+    catalog: &StarterCatalog,
+    offset: usize,
+    supports_apps: bool,
+) -> Result<Value, McpError> {
+    // Append the catalog so the offsets of authorized artifacts stay the same.
+    let entries = catalog.entries(None, None);
+    let total = rows.len() + catalog.entries(None, None).count();
+    if offset > total {
         return Err(JsonRpcError::InvalidParams("Invalid resource cursor".to_owned()).into());
     }
-    let end = offset.saturating_add(RESOURCE_PAGE_SIZE).min(rows.len());
-    let mut resources = rows[offset..end]
+    let mut resources = rows
         .iter()
         .map(resource_metadata)
+        .chain(entries.map(starter_resource_metadata))
+        .skip(offset)
+        .take(RESOURCE_PAGE_SIZE)
         .collect::<Vec<_>>();
-    if offset == 0 && client_supports_apps(message) {
+    let end = offset + resources.len();
+    if offset == 0 && supports_apps {
         resources.insert(0, resource_descriptor());
     }
     let mut result = json!({
@@ -100,7 +123,7 @@ async fn list_resources(
         "ttlMs": RESOURCE_LIST_TTL_MS,
         "cacheScope": "private"
     });
-    if end < rows.len() {
+    if end < total {
         result["nextCursor"] = Value::String(encode_cursor(end));
     }
     Ok(result)
@@ -133,6 +156,11 @@ pub fn list_templates() -> Value {
                 "uriTemplate": "artifact://{id}/thumbnail",
                 "name": "Artifact thumbnail",
                 "description": "Authorized server-owned thumbnail or safe placeholder for an artifact."
+            },
+            {
+                "uriTemplate": "starter://{slug}",
+                "name": "Built-in starter",
+                "description": "Source HTML or bundle inventory for a built-in document or internal tool. Use read_starter for paged access and bundle files."
             }
         ],
         "ttlMs": RESOURCE_TEMPLATES_TTL_MS,
@@ -158,6 +186,9 @@ async fn read_resource(
             .into());
         }
         return Ok(resource_result());
+    }
+    if let Some(slug) = uri.strip_prefix(STARTER_SCHEME) {
+        return read_starter_resource(builtin_catalog(), uri, slug);
     }
     let target = parse_resource_uri(uri)?;
     let id = ArtifactId::from(target.id.as_str());
@@ -203,6 +234,76 @@ async fn read_resource(
                 "com.agentshelf.artifact-mcp/revision": revision,
                 "com.agentshelf.artifact-mcp/bytes": content_bytes
             }
+        }],
+        "ttlMs": RESOURCE_READ_TTL_MS,
+        "cacheScope": "private"
+    }))
+}
+
+fn starter_resource_metadata(entry: &StarterEntry) -> Value {
+    let manifest = entry.manifest();
+    let mut description = manifest.summary.clone();
+    if !manifest.uses.is_empty() {
+        let capabilities = manifest
+            .uses
+            .iter()
+            .map(|capability| capability.label())
+            .collect::<Vec<_>>()
+            .join(", ");
+        description.push_str(&format!(" Uses {capabilities}."));
+    }
+    json!({
+        "uri": format!("{STARTER_SCHEME}{}", manifest.slug),
+        "name": manifest.slug,
+        "title": manifest.name,
+        "description": description,
+        "mimeType": if entry.is_bundle() {
+            BUNDLE_RESOURCE_MIME
+        } else {
+            entry.entry_file().content_type
+        }
+    })
+}
+
+fn read_starter_resource(
+    catalog: &StarterCatalog,
+    uri: &str,
+    slug: &str,
+) -> Result<Value, McpError> {
+    if !valid_slug(slug) {
+        return Err(JsonRpcError::InvalidParams("Invalid starter resource URI".to_owned()).into());
+    }
+    let read = catalog
+        .read(slug, None)
+        .ok_or_else(|| JsonRpcError::InvalidParams(format!("Unknown starter: {slug}")))?;
+    let (mime_type, text) = match read {
+        StarterRead::Body(file) | StarterRead::File(file) => {
+            (file.content_type, std::borrow::Cow::Borrowed(file.content))
+        }
+        StarterRead::Bundle {
+            entry,
+            files,
+            bytes_total,
+        } => {
+            let listing = json!({
+                "slug": slug,
+                "entry": entry,
+                "bytes_total": bytes_total,
+                "files": files
+            });
+            let text = serde_json::to_string(&listing).map_err(|error| {
+                JsonRpcError::Internal(format!("failed to serialize starter inventory: {error}"))
+            })?;
+            (BUNDLE_RESOURCE_MIME, std::borrow::Cow::Owned(text))
+        }
+    };
+    check_resource_size(text.len(), "read_starter")?;
+    Ok(json!({
+        "contents": [{
+            "uri": uri,
+            "mimeType": mime_type,
+            "text": text,
+            "_meta": { "com.agentshelf.artifact-mcp/bytes": text.len() }
         }],
         "ttlMs": RESOURCE_READ_TTL_MS,
         "cacheScope": "private"
@@ -344,11 +445,7 @@ async fn read_resource_content(
             let text = serde_json::to_string(&listing).map_err(|error| {
                 JsonRpcError::Internal(format!("failed to serialize bundle resource: {error}"))
             })?;
-            Ok((
-                "application/vnd.artifact-mcp.bundle+json".to_owned(),
-                text.clone(),
-                text.len(),
-            ))
+            Ok((BUNDLE_RESOURCE_MIME.to_owned(), text.clone(), text.len()))
         }
     } else {
         if target.path.is_some() {
@@ -390,7 +487,7 @@ fn resource_metadata(meta: &ArtifactMeta) -> Value {
         "title": meta.title,
         "description": meta.description,
         "mimeType": if meta.is_bundle {
-            "application/vnd.artifact-mcp.bundle+json"
+            BUNDLE_RESOURCE_MIME
         } else {
             "text/html"
         },
@@ -404,18 +501,23 @@ fn resource_metadata(meta: &ArtifactMeta) -> Value {
 }
 
 fn bounded_text(file: ArtifactFile) -> Result<(String, String, usize), McpError> {
-    if file.content.len() > RESOURCE_MAX_BYTES {
-        return Err(JsonRpcError::InvalidParams(format!(
-            "Resource exceeds the {RESOURCE_MAX_BYTES}-byte read limit; use the read_artifact tool for byte-paged access"
-        ))
-        .into());
-    }
     let bytes = file.content.len();
+    check_resource_size(bytes, "read_artifact")?;
     Ok((
         file.content_type,
         String::from_utf8_lossy(&file.content).into_owned(),
         bytes,
     ))
+}
+
+fn check_resource_size(bytes: usize, tool: &str) -> Result<(), McpError> {
+    if bytes > RESOURCE_MAX_BYTES {
+        return Err(JsonRpcError::InvalidParams(format!(
+            "Resource exceeds the {RESOURCE_MAX_BYTES}-byte read limit; use the {tool} tool for byte-paged access"
+        ))
+        .into());
+    }
+    Ok(())
 }
 
 fn parse_resource_uri(uri: &str) -> Result<ResourceTarget, McpError> {
@@ -532,6 +634,66 @@ fn resource_app_error(error: AppError) -> McpError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn starter_resources_follow_artifact_offsets_and_the_negotiated_app() {
+        let catalog = crate::mcp::tools::fixture_catalog();
+        let rows = (0..49)
+            .map(|index| ArtifactMeta::fixture(&format!("artifact{index}"), "acme"))
+            .collect::<Vec<_>>();
+        let first = resource_page(&rows, &catalog, 0, true).expect("first page");
+        let resources = first["resources"].as_array().expect("resources");
+        assert_eq!(resources.len(), 51);
+        assert_eq!(resources[0]["uri"], REVIEW_APP_URI);
+        assert_eq!(resources[1]["uri"], "artifact://artifact0");
+        assert_eq!(resources[49]["uri"], "artifact://artifact48");
+        assert_eq!(resources[50]["uri"], "starter://fixture-document");
+        assert_eq!(resources[50]["description"], "Test document. Uses Listen.");
+        let cursor = first["nextCursor"].as_str().expect("next page");
+        assert_eq!(cursor, encode_cursor(RESOURCE_PAGE_SIZE));
+        let offset = parse_cursor(&OrderedJson::string(cursor)).expect("valid cursor");
+        let second = resource_page(&rows, &catalog, offset, true).expect("second page");
+        assert_eq!(second["resources"].as_array().expect("resources").len(), 1);
+        assert_eq!(second["resources"][0]["uri"], "starter://fixture-tool");
+        assert_eq!(second["resources"][0]["mimeType"], BUNDLE_RESOURCE_MIME);
+        assert!(second.get("nextCursor").is_none());
+        assert!(resource_page(&rows, &catalog, 52, false).is_err());
+    }
+
+    #[test]
+    fn starter_resource_content_is_typed_and_bounded() {
+        let catalog = crate::mcp::tools::fixture_catalog();
+        let doc = read_starter_resource(&catalog, "starter://fixture-document", "fixture-document")
+            .expect("document resource");
+        assert_eq!(doc["cacheScope"], "private");
+        assert_eq!(doc["ttlMs"], RESOURCE_READ_TTL_MS);
+        assert_eq!(doc["contents"][0]["mimeType"], "text/html; charset=utf-8");
+        assert_eq!(doc["contents"][0]["text"], "A🎉B");
+        assert_eq!(
+            doc["contents"][0]["_meta"]["com.agentshelf.artifact-mcp/bytes"],
+            6
+        );
+
+        let bundle = read_starter_resource(&catalog, "starter://fixture-tool", "fixture-tool")
+            .expect("bundle resource");
+        assert_eq!(bundle["contents"][0]["mimeType"], BUNDLE_RESOURCE_MIME);
+        let text = bundle["contents"][0]["text"]
+            .as_str()
+            .expect("inventory text");
+        let inventory: Value = serde_json::from_str(text).expect("inventory JSON");
+        assert_eq!(inventory["entry"], "index.html");
+        assert_eq!(inventory["bytes_total"], 12);
+        assert_eq!(inventory["files"][0]["path"], "assets/demo.css");
+        assert_eq!(
+            bundle["contents"][0]["_meta"]["com.agentshelf.artifact-mcp/bytes"],
+            text.len()
+        );
+
+        check_resource_size(RESOURCE_MAX_BYTES, "read_starter").expect("exact limit");
+        let error = check_resource_size(RESOURCE_MAX_BYTES + 1, "read_starter")
+            .expect_err("oversize starter");
+        assert!(error.to_string().contains("use the read_starter tool"));
+    }
 
     #[test]
     fn resource_uri_parser_accepts_the_four_stable_shapes() {

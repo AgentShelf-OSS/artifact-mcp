@@ -242,6 +242,229 @@
     },
     "required": ["feedback_id", "reopened"]
   },
+  "list_starters": {
+    "type": "object",
+    "properties": {
+      "count": {
+        "type": "integer"
+      },
+      "starters": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "schema": {
+              "type": "integer",
+              "const": 1
+            },
+            "slug": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "replaces": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "uses": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "schema_version": {
+                  "type": "integer"
+                },
+                "keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "migrate": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "schema_version",
+                "keys",
+                "migrate"
+              ],
+              "additionalProperties": false
+            },
+            "guidance": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string",
+              "const": "builtin"
+            },
+            "license": {
+              "type": "object",
+              "properties": {
+                "spdx": {
+                  "type": "string"
+                },
+                "notice": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "spdx",
+                "notice"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "schema",
+            "slug",
+            "name",
+            "kind",
+            "summary",
+            "replaces",
+            "uses",
+            "guidance",
+            "source",
+            "license"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "count",
+      "starters"
+    ],
+    "additionalProperties": false
+  },
+  "read_starter": {
+    "type": "object",
+    "properties": {
+      "slug": {
+        "type": "string"
+      },
+      "is_bundle": {
+        "type": "boolean"
+      },
+      "entry": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      },
+      "content_type": {
+        "type": "string"
+      },
+      "bytes_total": {
+        "type": "integer"
+      },
+      "offset": {
+        "type": "integer"
+      },
+      "bytes_returned": {
+        "type": "integer"
+      },
+      "truncated": {
+        "type": "boolean"
+      },
+      "content": {
+        "type": "string"
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "bytes": {
+              "type": "integer"
+            },
+            "entry": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "path",
+            "bytes",
+            "entry"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "slug",
+      "is_bundle",
+      "content_type",
+      "bytes_total",
+      "offset",
+      "bytes_returned",
+      "truncated"
+    ],
+    "additionalProperties": false,
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "is_bundle": {
+            "const": false
+          },
+          "entry": false,
+          "path": false,
+          "files": false
+        },
+        "required": [
+          "content"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "is_bundle": {
+            "const": true
+          },
+          "path": false,
+          "content": false
+        },
+        "required": [
+          "entry",
+          "files"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "is_bundle": {
+            "const": true
+          },
+          "files": false
+        },
+        "required": [
+          "entry",
+          "path",
+          "content"
+        ]
+      }
+    ]
+  },
   "read_artifact": {
     "type": "object",
     "properties": {

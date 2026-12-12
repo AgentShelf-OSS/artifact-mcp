@@ -202,6 +202,13 @@ async fn modern_and_legacy_mcp_share_one_endpoint_without_contract_leakage() {
                 json!(["2026-07-28", "2025-06-18"])
             );
             assert_eq!(discover["result"]["cacheScope"], "private");
+            let instructions = discover["result"]["instructions"]
+                .as_str()
+                .expect("instructions");
+            assert!(instructions.chars().count() < 600);
+            for keyword in ["documents", "internal tools", "list_starters"] {
+                assert!(instructions.contains(keyword));
+            }
             assert_eq!(
                 discover["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
                 "artifact-mcp"
@@ -303,7 +310,7 @@ async fn modern_and_legacy_mcp_share_one_endpoint_without_contract_leakage() {
             assert_eq!(status, StatusCode::OK);
             assert_eq!(listed["result"]["resultType"], "complete");
             assert_eq!(listed["result"]["cacheScope"], "private");
-            assert_eq!(listed["result"]["tools"].as_array().map(Vec::len), Some(35));
+            assert_eq!(listed["result"]["tools"].as_array().map(Vec::len), Some(37));
             assert!(
                 listed["result"]["tools"]
                     .as_array()
@@ -336,7 +343,7 @@ async fn modern_and_legacy_mcp_share_one_endpoint_without_contract_leakage() {
             assert_eq!(status, StatusCode::OK);
             assert_eq!(
                 app_tools["result"]["tools"].as_array().map(Vec::len),
-                Some(36)
+                Some(38)
             );
             let linked_tools = app_tools["result"]["tools"]
                 .as_array()
@@ -1735,4 +1742,380 @@ async fn durable_preview_tasks_recover_after_restart_and_enforce_ownership() {
     )
     .await
     .expect("recover durable preview task after restart");
+}
+
+async fn modern_starter_http(
+    router: &Router,
+    key: &str,
+    method: &str,
+    mut params: Value,
+) -> (StatusCode, Value) {
+    let mut headers = vec![
+        ("mcp-protocol-version", MODERN_VERSION),
+        ("mcp-method", method),
+    ];
+    let name = if method == "resources/read" {
+        params["uri"].as_str()
+    } else {
+        params["name"].as_str()
+    }
+    .map(ToOwned::to_owned);
+    if let Some(name) = name.as_deref() {
+        headers.push(("mcp-name", name));
+    }
+    params["_meta"] = meta(MODERN_VERSION);
+    post_as(
+        router,
+        key,
+        json!({"jsonrpc": "2.0", "id": "starter", "method": method, "params": params}),
+        &headers,
+    )
+    .await
+}
+
+async fn modern_starter_request(router: &Router, key: &str, method: &str, params: Value) -> Value {
+    let (status, response) = modern_starter_http(router, key, method, params).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    response
+}
+
+async fn starter_tool(router: &Router, name: &str, arguments: Value) -> Value {
+    modern_starter_request(
+        router,
+        "owner-secret",
+        "tools/call",
+        json!({"name": name, "arguments": arguments}),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn modern_starters_validate_authenticated_requests_and_preserve_legacy_rejection() {
+    let temp = TempDir::new();
+    runtime::run_with_bind(
+        config_for(temp.path()),
+        Arc::new(Observer),
+        |_host, _port, router| async move {
+            let (status, _) = modern_starter_http(
+                &router,
+                "invalid-test-token",
+                "tools/call",
+                json!({"name": "list_starters"}),
+            )
+            .await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED);
+            for (name, args, expected) in [
+                (
+                    "list_starters",
+                    json!({"kind": "documents"}),
+                    "kind must be document or tool",
+                ),
+                (
+                    "list_starters",
+                    json!({"uses": ["bundle"]}),
+                    "uses must be a string",
+                ),
+                (
+                    "list_starters",
+                    json!({"uses": "unknown-feature"}),
+                    "uses must be a known starter capability",
+                ),
+                (
+                    "list_starters",
+                    json!({"org": "other"}),
+                    "org is not allowed",
+                ),
+                ("read_starter", json!({}), "slug is required"),
+                (
+                    "read_starter",
+                    json!({"slug": "org:decision-brief"}),
+                    "Invalid built-in starter slug",
+                ),
+                (
+                    "read_starter",
+                    json!({"slug": "decision-brief", "path": "../manifest.json"}),
+                    "Invalid starter bundle path",
+                ),
+                (
+                    "read_starter",
+                    json!({"slug": "decision-brief", "offset": -1}),
+                    "offset must be a non-negative integer",
+                ),
+                (
+                    "read_starter",
+                    json!({"slug": "decision-brief", "limit": 0}),
+                    "limit must be a positive integer",
+                ),
+                (
+                    "read_starter",
+                    json!({"slug": "decision-brief", "limit": 9_007_199_254_740_992_u64}),
+                    "limit must be a positive integer",
+                ),
+            ] {
+                let response = starter_tool(&router, name, args).await;
+                assert_eq!(response["error"]["code"], -32602, "{response}");
+                assert!(
+                    response["error"]["message"]
+                        .as_str()
+                        .expect("message")
+                        .contains(expected)
+                );
+            }
+            let response =
+                starter_tool(&router, "read_starter", json!({"slug": "no-such-starter"})).await;
+            assert_eq!(response["result"]["isError"], true);
+            assert_eq!(
+                response["result"]["content"][0]["text"],
+                "Unknown starter: no-such-starter"
+            );
+            for (uri, expected) in [
+                (
+                    "starter://org:decision-brief",
+                    "Invalid starter resource URI",
+                ),
+                (
+                    "starter://decision-brief/../index.html",
+                    "Invalid starter resource URI",
+                ),
+                (
+                    "starter://no-such-starter",
+                    "Unknown starter: no-such-starter",
+                ),
+            ] {
+                let response = modern_starter_request(
+                    &router,
+                    "owner-secret",
+                    "resources/read",
+                    json!({"uri": uri}),
+                )
+                .await;
+                assert_eq!(response["error"]["code"], -32602);
+                assert!(
+                    response["error"]["message"]
+                        .as_str()
+                        .expect("message")
+                        .contains(expected)
+                );
+            }
+
+            let (status, legacy_call) = post_as(
+                &router,
+                "foreign-secret",
+                json!({
+                    "jsonrpc": "2.0", "id": "legacy-tool", "method": "tools/call",
+                    "params": {"name": "list_starters"}
+                }),
+                &[],
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(legacy_call["error"]["code"], -32602);
+            assert!(
+                legacy_call["error"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Unknown tool: list_starters")
+            );
+            let (status, legacy_batch) = post(
+                &router,
+                json!([{
+                    "jsonrpc": "2.0", "id": "legacy-batch", "method": "tools/call",
+                    "params": {"name": "read_starter", "arguments": {"slug": "decision-brief"}}
+                }]),
+                &[],
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert_eq!(
+                legacy_batch["error"]["message"],
+                "Legacy batches may contain read-only requests only"
+            );
+            let (_, legacy_resource) = post(
+                &router,
+                json!({
+                    "jsonrpc": "2.0", "id": "legacy-resource", "method": "resources/read",
+                    "params": {"uri": "starter://decision-brief"}
+                }),
+                &[],
+            )
+            .await;
+            assert_eq!(legacy_resource["error"]["code"], -32601);
+            Ok(())
+        },
+    )
+    .await
+    .expect("run starter admission tests");
+}
+
+#[tokio::test]
+async fn modern_starters_serve_packaged_manifests_and_sources_in_catalog_order() {
+    use artifact_mcp::starters::builtin_catalog;
+
+    let temp = TempDir::new();
+    let mut config = config_for(temp.path());
+    config.ingress.mutations_per_window = 64;
+    runtime::run_with_bind(
+        config, Arc::new(Observer), |_host, _port, router| async move {
+            let (_, published) = post(
+                &router, json!({
+                    "jsonrpc": "2.0", "id": "resource-order", "method": "tools/call",
+                    "params": {"name": "publish_artifact", "arguments": {"html": "<p>Private artifact</p>"}}
+                }), &[],
+            ).await;
+            let id = published["result"]["structuredContent"]["id"].as_str().expect("artifact ID");
+            let artifact_uri = format!("artifact://{id}");
+            let catalog = builtin_catalog();
+            let expected = catalog.list(None, None).collect::<Vec<_>>();
+            let list = starter_tool(&router, "list_starters", json!({})).await;
+            let payload = &list["result"]["structuredContent"];
+            assert_eq!(payload["count"], expected.len());
+            assert_eq!(payload["starters"], json!(expected));
+            let text = list["result"]["content"][0]["text"].as_str().expect("manifest JSON text");
+            assert_eq!(serde_json::from_str::<Value>(text).unwrap(), *payload);
+
+            let uris = expected.iter().map(|manifest| format!("starter://{}", manifest.slug))
+                .collect::<Vec<_>>();
+            for (key, first) in [("owner-secret", Some(&artifact_uri)), ("foreign-secret", None)] {
+                let response = modern_starter_request(&router, key, "resources/list", json!({})).await;
+                assert_eq!(response["result"]["cacheScope"], "private");
+                let resources = response["result"]["resources"].as_array().expect("resources");
+                let actual = resources.iter().map(|resource| resource["uri"].as_str().unwrap())
+                    .collect::<Vec<_>>();
+                let expected = first.into_iter().chain(&uris).map(String::as_str).collect::<Vec<_>>();
+                assert_eq!(actual, expected);
+            }
+            let resources = modern_starter_request(
+                &router, "owner-secret", "resources/templates/list", json!({}),
+            ).await;
+            assert!(resources["result"]["resourceTemplates"].as_array().expect("templates")
+                .iter().any(|template| template["uriTemplate"] == "starter://{slug}"));
+
+            for entry in catalog.entries(None, None) {
+                let manifest = entry.manifest();
+                let slug = &manifest.slug;
+                let response = starter_tool(&router, "read_starter", json!({"slug": slug})).await;
+                let read = &response["result"]["structuredContent"];
+                let response = modern_starter_request(
+                    &router, "owner-secret", "resources/read",
+                    json!({"uri": format!("starter://{slug}")}),
+                ).await;
+                let resource = &response["result"]["contents"][0];
+                assert_eq!(read["slug"], *slug);
+                assert_eq!(read["is_bundle"], entry.is_bundle());
+                let file = entry.entry_file();
+                if entry.is_bundle() {
+                    let inventory: Value = serde_json::from_str(resource["text"].as_str().unwrap())
+                        .expect("bundle resource inventory");
+                    assert_eq!(inventory["files"], read["files"]);
+                    assert_eq!(inventory["entry"], file.path);
+                    let response = starter_tool(&router, "read_starter", json!({
+                        "slug": slug, "path": file.path, "limit": 16
+                    })).await;
+                    let read = &response["result"]["structuredContent"];
+                    assert_eq!(read["path"], file.path);
+                    assert_eq!(read["bytes_total"], file.content.len());
+                    assert!(read["bytes_returned"].as_u64().is_some_and(|bytes| bytes <= 16));
+                } else {
+                    assert_eq!(resource["text"], file.content);
+                    assert_eq!(read["bytes_total"], file.content.len());
+                    assert!(file.content.starts_with(read["content"].as_str().unwrap()));
+                }
+            }
+            for (kind, uses) in [
+                ("document", "listen"),
+                ("tool", "viewer-state-org"),
+                ("tool", "csv-export"),
+                ("tool", "download-bridge"),
+            ] {
+                let response = starter_tool(&router, "list_starters", json!({"kind": kind, "uses": uses})).await;
+                let matching = expected.iter().filter(|manifest| {
+                    manifest.kind.as_str() == kind
+                        && manifest.uses.iter().any(|capability| capability.as_str() == uses)
+                }).collect::<Vec<_>>();
+                let payload = &response["result"]["structuredContent"];
+                assert_eq!(payload["count"], matching.len(), "{kind} with {uses}");
+                assert_eq!(payload["starters"], json!(matching), "{kind} with {uses}");
+            }
+            Ok(())
+        },
+    ).await.expect("run starter catalog route");
+}
+
+#[tokio::test]
+async fn starter_tools_and_resources_require_oauth_read_scope() {
+    use super::u05_support::{KID_CURRENT, jwks, signed};
+    use artifact_mcp::security::oauth::{SCOPE_PUBLISH, SCOPE_READ};
+
+    let temp = TempDir::new();
+    let mut config = config_for(temp.path());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind fixture JWKS");
+    config.oauth.jwks_url = format!("http://{}/jwks", listener.local_addr().unwrap());
+    config.oauth.allow_loopback_http = true;
+    let router = Router::new().route(
+        "/jwks",
+        axum::routing::get(|| async { axum::Json(jwks(&[KID_CURRENT])) }),
+    );
+    let jwks_server = tokio::spawn(async { axum::serve(listener, router).await });
+    let now = std::time::UNIX_EPOCH
+        .elapsed()
+        .expect("current Unix time")
+        .as_secs();
+    let issue_token = |scope| {
+        signed(
+            json!({"alg": "RS256", "kid": KID_CURRENT, "typ": "at+jwt"}),
+            json!({
+                "iss": config.oauth.issuer, "aud": config.oauth.audience,
+                "client_id": "starter-test-client", "org": "acme", "role": "author",
+                "scope": scope, "iat": now, "exp": now + 600
+            }),
+            KID_CURRENT,
+        )
+    };
+    let read_token = issue_token(SCOPE_READ);
+    let publish_token = issue_token(SCOPE_PUBLISH);
+    let result = runtime::run_with_bind(
+        config,
+        Arc::new(Observer),
+        |_host, _port, router| async move {
+            for (method, params) in [
+                ("tools/call", json!({"name": "list_starters"})),
+                (
+                    "tools/call",
+                    json!({"name": "read_starter", "arguments": {"slug": "no-such-starter"}}),
+                ),
+                ("resources/list", json!({})),
+                (
+                    "resources/read",
+                    json!({"uri": "starter://no-such-starter"}),
+                ),
+                ("resources/templates/list", json!({})),
+            ] {
+                let (status, denied) =
+                    modern_starter_http(&router, &publish_token, method, params.clone()).await;
+                assert_eq!(status, StatusCode::FORBIDDEN, "{denied}");
+                assert_eq!(denied["error"]["data"]["requiredScope"], SCOPE_READ);
+
+                let (status, accepted) =
+                    modern_starter_http(&router, &read_token, method, params).await;
+                assert_eq!(status, StatusCode::OK, "{accepted}");
+                if method == "resources/read" {
+                    assert!(
+                        accepted["error"]["message"]
+                            .as_str()
+                            .unwrap()
+                            .contains("Unknown starter")
+                    );
+                } else {
+                    assert_eq!(accepted["result"]["resultType"], "complete", "{accepted}");
+                }
+            }
+            Ok(())
+        },
+    )
+    .await;
+    jwks_server.abort();
+    assert!(jwks_server.await.unwrap_err().is_cancelled());
+    result.expect("run scoped starter requests");
 }

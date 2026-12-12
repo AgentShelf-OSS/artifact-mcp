@@ -22,10 +22,10 @@ use super::{
     tools::{
         append_artifact_events, artifact_stats, create_category, create_share, data_bindings,
         delete_artifact, delete_category, list_artifacts, list_categories, list_data_sources,
-        list_feedback, list_revisions, list_shares, patch_artifact, publish_artifact,
-        publish_bundle, read_artifact, reopen_feedback, resolve_feedback, restore_artifact,
-        revoke_share, set_artifact_data, set_artifact_reminder, set_category, set_visibility,
-        submit_feedback, update_artifact,
+        list_feedback, list_revisions, list_shares, list_starters, patch_artifact,
+        publish_artifact, publish_bundle, read_artifact, read_starter, reopen_feedback,
+        resolve_feedback, restore_artifact, revoke_share, set_artifact_data, set_artifact_reminder,
+        set_category, set_visibility, submit_feedback, update_artifact,
     },
     validation::validate_schema_input,
 };
@@ -157,7 +157,7 @@ pub fn dispatch_protocol_for_era(
                         TASKS_EXTENSION: {}
                     }
                 },
-                "instructions": "Publish, organize, review, and manage authorized HTML artifacts.",
+                "instructions": "Publish, organize, review, and manage authorized HTML artifacts. Use list_starters to find built-in starting points for documents and internal tools. Use read_starter to read their source.",
                 "ttlMs": 3_600_000,
                 "cacheScope": "private"
             })),
@@ -293,6 +293,8 @@ async fn call_tool(
         "delete_collection" => collection_call(name, arguments, auth, deps).await,
         "add_artifacts_to_collection" => collection_call(name, arguments, auth, deps).await,
         "remove_artifacts_from_collection" => collection_call(name, arguments, auth, deps).await,
+        "list_starters" if modern => list_starters(arguments),
+        "read_starter" if modern => read_starter(arguments),
         "read_artifact" => read_artifact(arguments, auth, deps).await,
         "patch_artifact" => patch_artifact(arguments, auth, deps).await,
         "delete_artifact" => delete_artifact(arguments, auth, deps).await,

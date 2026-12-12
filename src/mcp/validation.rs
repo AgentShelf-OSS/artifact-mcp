@@ -32,6 +32,29 @@ fn validate_node(
     property_order: &[&str],
     errors: &mut Vec<String>,
 ) {
+    if schema == &Value::Bool(false) {
+        errors.push(format!("{path} is not allowed"));
+        return;
+    }
+    if let Some(expected) = schema.get("const")
+        && value.clone().into_value() != *expected
+    {
+        errors.push(format!("{path} must equal {expected}"));
+        return;
+    }
+    if let Some(choices) = schema.get("oneOf").and_then(Value::as_array) {
+        let matching = choices
+            .iter()
+            .filter(|choice| {
+                let mut choice_errors = Vec::new();
+                validate_node(choice, value, path, property_order, &mut choice_errors);
+                choice_errors.is_empty()
+            })
+            .count();
+        if matching != 1 {
+            errors.push(format!("{path} must match exactly one allowed shape"));
+        }
+    }
     let schema_type = match schema.get("type") {
         Some(Value::Array(types)) => {
             let types = types.iter().filter_map(Value::as_str).collect::<Vec<_>>();
@@ -360,9 +383,15 @@ mod tests {
     // Descriptions annotate schemas; they impose no validation constraint.
     const ANNOTATIONS: &[&str] = &["description"];
     // Advertised client constraints are intentionally not enforced by the schema validator.
-    // src/mcp/collections.rs and src/persistence/collections.rs normalize inputs first and
-    // own the existing error contract, so enforcing these here would change accepted inputs.
-    const HANDLER_ENFORCED: &[&str] = &["maxItems", "minLength", "maxLength", "minimum", "maximum"];
+    // Collection and starter handlers own limits, normalization, and filter parsing.
+    const HANDLER_ENFORCED: &[&str] = &[
+        "maxItems",
+        "minLength",
+        "maxLength",
+        "minimum",
+        "maximum",
+        "enum",
+    ];
 
     fn schema_errors(schema: &Value, value: Value) -> Vec<String> {
         let value = serde_json::from_value(value).expect("valid ordered JSON");
@@ -375,11 +404,26 @@ mod tests {
         seen: &mut BTreeSet<String>,
         errors: &mut Vec<String>,
     ) {
+        if schema.is_boolean() {
+            return;
+        }
         for (keyword, value) in schema.as_object().expect("schema object") {
             let child_path = format!("{path}[{keyword:?}]");
             seen.insert(keyword.clone());
             match keyword.as_str() {
-                "type" | "required" | "minItems" => {}
+                "type" | "required" | "minItems" | "const" => {}
+                "oneOf" => {
+                    for (index, choice) in
+                        value.as_array().expect("schema choices").iter().enumerate()
+                    {
+                        unsupported_schema_keywords(
+                            choice,
+                            &format!("{child_path}[{index}]"),
+                            seen,
+                            errors,
+                        );
+                    }
+                }
                 keyword
                     if ANNOTATIONS.contains(&keyword) || HANDLER_ENFORCED.contains(&keyword) => {}
                 "properties" => {
@@ -420,8 +464,8 @@ mod tests {
                 &mut errors,
             );
         }
-        for definition in
-            super::super::tool_defs::frozen_tool_definitions().expect("frozen tool definitions")
+        for definition in super::super::tool_defs::modern_tool_definitions_for_client(true)
+            .expect("modern tool definitions")
         {
             unsupported_schema_keywords(
                 &definition.input_schema,
@@ -449,7 +493,7 @@ mod tests {
             "properties": {
                 "enum": {
                     "type": "array",
-                    "items": { "enum": ["allowed"] }
+                    "items": { "pattern": "allowed" }
                 },
                 "values": {
                     "type": "object",
@@ -468,7 +512,7 @@ mod tests {
         for path in [
             "$[\"requird\"]",
             "$[\"propertes\"]",
-            "$[\"properties\"][\"enum\"][\"items\"][\"enum\"]",
+            "$[\"properties\"][\"enum\"][\"items\"][\"pattern\"]",
             "$[\"properties\"][\"values\"][\"additionalProperties\"][\"format\"]",
         ] {
             assert!(

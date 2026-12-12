@@ -385,7 +385,7 @@ pub fn required_scope(method: &str, name: Option<&str>) -> Option<&'static str> 
             Some(
                 "list_artifacts" | "read_artifact" | "list_categories" | "list_revisions"
                 | "list_collections" | "get_collection" | "artifact_stats" | "list_data_sources"
-                | "get_data_bindings",
+                | "get_data_bindings" | "list_starters" | "read_starter",
             ) => Some(SCOPE_READ),
             Some(
                 "set_data_bindings"

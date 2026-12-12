@@ -68,6 +68,43 @@ pub fn modern_tool_definitions_for_client(
         meta: None,
         annotations: None,
     });
+    definitions.push(ToolDefinition {
+        name: "list_starters".to_owned(),
+        description: "List built-in starter manifests for documents and internal tools. Each manifest describes the starter and the capabilities it uses.".to_owned(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "kind": { "type": "string", "enum": ["document", "tool"] },
+                "uses": {
+                    "type": "string",
+                    "description": "One capability name from a starter manifest."
+                }
+            },
+            "additionalProperties": false
+        }),
+        output_schema: None,
+        meta: None,
+        annotations: None,
+    });
+    definitions.push(ToolDefinition {
+        name: "read_starter".to_owned(),
+        description: "Read a built-in starter body, a bundle inventory, or a bundle file. Use the unprefixed slug from list_starters. Source is paged in UTF-8 bytes.".to_owned(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "slug": { "type": "string", "description": "Unprefixed built-in slug." },
+                "path": { "type": "string", "description": "Exact relative file path from the bundle inventory." },
+                "offset": { "type": "integer", "minimum": 0, "maximum": 9_007_199_254_740_991_u64 },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 9_007_199_254_740_991_u64,
+                    "description": "Maximum source bytes for this page. Defaults to 65536." }
+            },
+            "required": ["slug"],
+            "additionalProperties": false
+        }),
+        output_schema: None,
+        meta: None,
+        annotations: None,
+    });
     for definition in &mut definitions {
         definition.output_schema = schemas.get(&definition.name).cloned();
         if supports_apps {
@@ -204,6 +241,8 @@ pub fn validation_property_order(tool_name: &str) -> &'static [&'static str] {
             "discard_newer",
         ],
         "list_artifacts" => &[],
+        "list_starters" => &["kind", "uses"],
+        "read_starter" => &["slug", "path", "offset", "limit"],
         "read_artifact" => &["id", "path", "revision", "offset", "limit"],
         "patch_artifact" => &["id", "expected_revision", "path", "edits"],
         "delete_artifact"
@@ -317,7 +356,7 @@ mod tests {
     #[test]
     fn every_modern_tool_has_one_typed_output_schema() {
         let tools = modern_tool_definitions().expect("modern definitions");
-        assert_eq!(tools.len(), 35);
+        assert_eq!(tools.len(), 37);
         assert!(tools.iter().all(|tool| {
             tool.output_schema
                 .as_ref()
@@ -350,7 +389,7 @@ mod tests {
                 "read_artifact"
             ]
         );
-        assert_eq!(apps.len(), 36);
+        assert_eq!(apps.len(), 38);
         assert_eq!(
             apps.last()
                 .and_then(|tool| tool.meta.as_ref())

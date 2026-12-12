@@ -370,6 +370,7 @@ fn safe_name(method: &str, name: Option<&str>) -> &'static str {
                 "artifact_thumbnail"
             }
             Some(uri) if uri.starts_with("artifact://") => "artifact_content",
+            Some(uri) if uri.starts_with("starter://") => "starter_content",
             _ => "unknown",
         };
     }
@@ -406,6 +407,8 @@ fn safe_name(method: &str, name: Option<&str>) -> &'static str {
         Some("resolve_feedback") => "resolve_feedback",
         Some("reopen_feedback") => "reopen_feedback",
         Some("read_artifact") => "read_artifact",
+        Some("list_starters") => "list_starters",
+        Some("read_starter") => "read_starter",
         Some("patch_artifact") => "patch_artifact",
         Some("regenerate_artifact_preview") => "regenerate_artifact_preview",
         _ => "unknown",
