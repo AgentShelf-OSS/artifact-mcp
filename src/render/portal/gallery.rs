@@ -24,6 +24,11 @@ pub(super) fn gallery_template<'a>(
     let org_category_json =
         serde_json::to_string(&org_category_index).unwrap_or_else(|_| "{}".to_owned());
     GalleryTemplate {
+        dialogs_css: TrustedStatic::new(include_str!("../../../assets/dialogs.css")),
+        dialogs_script: TrustedStatic::new(include_str!("../../../assets/dialogs.js")),
+        share_panel_css: SHARE_PANEL_CSS,
+        share_panel_script: SHARE_PANEL_SCRIPT,
+        public_base_url: &renderer.public_base_url,
         collection_toolbar_css: COLLECTION_TOOLBAR_CSS,
         collection_toolbar_script: COLLECTION_TOOLBAR_SCRIPT,
         collection_css: COLLECTION_CSS,
@@ -45,7 +50,6 @@ pub(super) fn gallery_template<'a>(
             viewer_org
         },
         total: collection.artifacts.len(),
-        organization_total: collection.organization_total,
         favorite_total: collection.favorite_total,
         needs_review_total: collection.needs_review_total,
         hidden_total: collection.hidden_total,
@@ -63,7 +67,6 @@ pub(super) struct GalleryCollection<'a> {
     is_admin: bool,
     org_names: Vec<String>,
     artifacts: Vec<&'a ArtifactMeta>,
-    organization_total: usize,
     favorite_total: usize,
     needs_review_total: usize,
     hidden_total: usize,
@@ -116,14 +119,12 @@ pub(super) fn gallery_collection(view: &GalleryView) -> GalleryCollection<'_> {
         .iter()
         .map(|section| GalleryChipTemplate {
             org: section.org.0.clone(),
-            count: section.items.len(),
         })
         .collect();
     GalleryCollection {
         is_admin,
         org_names,
         artifacts,
-        organization_total: view.sections.len(),
         favorite_total,
         needs_review_total,
         hidden_total,
@@ -325,6 +326,7 @@ pub(super) fn card_template(
         sentiment_favorites: sentiment.favorites,
         sentiment_up: sentiment.up,
         sentiment_down: sentiment.down,
+        revision: artifact.revision,
         has_views: views.is_some(),
         views: views.map_or(0, |counts| counts.views),
         unique_viewers: views.map_or(0, |counts| counts.unique_viewers),

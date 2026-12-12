@@ -58,7 +58,14 @@ mod portal_characterization_tests {
                 },
             )]),
             sentiment: BTreeMap::new(),
-            view_counts: BTreeMap::new(),
+            view_counts: BTreeMap::from([(
+                artifact.id.clone(),
+                crate::model::ViewCounts {
+                    views: 12,
+                    unique_viewers: 4,
+                    last_viewed_at: None,
+                },
+            )]),
             top_viewed: BTreeMap::new(),
             org_colors: BTreeMap::from([(OrgId::from("acme"), Some("#123456".to_owned()))]),
             org_categories: BTreeMap::from([(
@@ -97,12 +104,17 @@ mod portal_characterization_tests {
                 "id=\"notif-panel\"",
                 "id=\"notif-seen\"",
                 "id=\"theme\"",
+                "data-views=\"12\"",
+                "href=\"/artifact1234?panel=feedback\"",
+                "v3 version history for Title artifact1234",
             ] {
                 assert_eq!(html.matches(hook).count(), 1, "{hook}");
             }
         }
         assert!(!member_html.contains("data-ui=\"nav-administration\""));
         assert!(!member_html.contains("data-filter-view=\"hidden\""));
+        assert!(member_html.contains("My needs-work votes"));
+        assert!(!member_html.contains("<select id=\"org-filter\""));
         assert!(admin_html.contains("data-ui=\"nav-administration\""));
         assert!(admin_html.contains("data-filter-view=\"hidden\""));
         assert_eq!(
@@ -111,8 +123,8 @@ mod portal_characterization_tests {
                 digest(admin_html.as_bytes())
             ],
             [
-                "3bc41d0a2cda3f31cf9650fef52be4719354809c647b8628f3d3fc08e414f2e8",
-                "cc3c76372f4882cb4360a158fc68613ab039331e414bc49222c4d4bef2f5c565",
+                "81fb348b19b5b850cbe686faefcb380f3476a4192e6dfabb4a4b8be2d8097ccb",
+                "bd8e63fb57bd5e25e7cd3fefd549f385f1bb7d0798d024a34a72f9d2fd31a448",
             ]
         );
     }

@@ -5,8 +5,13 @@
   var sort = document.getElementById("sort");
   var orgFilter = document.getElementById("org-filter");
   var categoryFilter = document.getElementById("category-filter");
-  var resetFilters = document.querySelector("[data-reset-filters]");
-  var sortLabel = document.getElementById("sort-label");
+  var pageTitle = document.getElementById("page-title");
+  var emptyTitle = document.getElementById("empty-title");
+  var emptyCopy = document.getElementById("empty-copy");
+  var allArtifacts = document.querySelector('[data-ui="nav-artifacts"]');
+  if (allArtifacts) allArtifacts.dataset.filterView = "all";
+  var statusLinks = Array.from(document.querySelectorAll("[data-filter-view]"));
+  var changingDestination = false;
   var categoryDataNode = document.getElementById("org-category-data");
   var createCategoryValue = "__create_category__";
   var canCreateCategories = categoryDataNode && categoryDataNode.dataset.canCreate === "1";
@@ -18,8 +23,6 @@
   }
   var activeView = "all";
   var activeOrg = "all";
-  var organizationLabel = document.getElementById("organization-label");
-  var defaultOrganizationLabel = organizationLabel?.textContent || "All organizations";
   var activeCategory = "all";
   var collectionScope = null;
   var libraryStateTimer = 0;
@@ -64,7 +67,7 @@
       appendOption(categoryFilter, row.name, (row.name || "Uncategorized") + " (" + Number(row.count || 0) + ")", preferred === row.name);
     });
     if (canCreateCategories) appendOption(categoryFilter, createCategoryValue, "+ Category", false);
-    var valid = preferred && preferred !== createCategoryValue && Array.prototype.some.call(categoryFilter.options, function (option) { return option.value === preferred; });
+    var valid = preferred !== createCategoryValue && Array.prototype.some.call(categoryFilter.options, function (option) { return option.value === preferred; });
     activeCategory = valid ? preferred : "all";
     categoryFilter.value = activeCategory;
   }
@@ -77,10 +80,9 @@
     var meta = cardSortMeta.get(card);
     if (meta) return meta;
     var title = card.querySelector(".card-title");
-    var badge = card.querySelector(".view-badge");
     meta = {
       title: title ? title.textContent || "" : "",
-      views: badge ? Number(String(badge.textContent || "").replace(/[^0-9]/g, "")) || 0 : 0,
+      views: Number(card.dataset.views) || 0,
       updated: String(card.dataset.updated || "")
     };
     cardSortMeta.set(card, meta);
@@ -110,7 +112,16 @@
     }
     lastSortMode = mode;
     sortDirty = false;
-    if (sortLabel && sort.selectedOptions[0]) sortLabel.textContent = sort.selectedOptions[0].textContent;
+  }
+
+  var filterDefaults = { q: "", view: "all", org: "all", category: "all", sort: "recent" };
+  var collectionParams = ["collection", "collectionStatus", "libraryView"];
+
+  function writeFilters(url, state) {
+    Object.keys(filterDefaults).forEach(function (key) {
+      if (state[key] !== filterDefaults[key]) url.searchParams.set(key, state[key]);
+      else url.searchParams.delete(key);
+    });
   }
 
   function queueLibraryStateSave() {
@@ -133,15 +144,13 @@
       sort: sort && sort.value || "recent",
       scrollY: Math.max(0, window.scrollY || window.pageYOffset || 0)
     };
-    try { sessionStorage.setItem("artifact-library-state", JSON.stringify(state)); } catch (_error) {}
     try {
       var url = new URL(location.href);
-      ["q", "view", "org", "category", "sort"].forEach(function (key) {
-        if (state[key] && state[key] !== "all" && state[key] !== "recent") url.searchParams.set(key, state[key]);
-        else url.searchParams.delete(key);
-      });
-      history.replaceState(null, "", url.pathname + url.search + url.hash);
+      collectionParams.forEach(function (key) { state[key] = url.searchParams.get(key); });
+      writeFilters(url, state);
+      history.replaceState(history.state, "", url);
     } catch (_error) {}
+    try { sessionStorage.setItem("artifact-library-state", JSON.stringify(state)); } catch (_error) {}
   }
 
   function pressOnly(selector, active) {
@@ -150,62 +159,113 @@
     });
   }
 
+  function setText(node, value) {
+    if (node && node.textContent !== value) node.textContent = value;
+  }
+
   function applyFilters() {
     performanceStats.filterRuns += 1;
     var term = (search && search.value || "").trim().toLowerCase();
+    var totals = { all: 0, favorites: 0, review: 0, hidden: 0 };
     var shown = 0;
+    var inScope = 0;
     applySort();
     visibleCards().forEach(function (card) {
-      if (!card.isConnected) return;
       card.classList.add("settled");
+      var favorite = card.dataset.fav === "1";
+      var review = card.dataset.needsReview === "1";
+      var hidden = card.dataset.hidden === "1";
+      var orgMatch = activeOrg === "all" || card.dataset.org === activeOrg;
+      if (orgMatch) {
+        totals.all += 1;
+        if (favorite) totals.favorites += 1;
+        if (review) totals.review += 1;
+        if (hidden) totals.hidden += 1;
+      }
       var viewMatch =
         activeView === "all" ||
-        (activeView === "favorites" && card.dataset.fav === "1") ||
-        (activeView === "review" && card.dataset.needsReview === "1") ||
-        (activeView === "hidden" && card.dataset.hidden === "1");
-      var orgMatch = activeOrg === "all" || card.dataset.org === activeOrg;
+        (activeView === "favorites" && favorite) ||
+        (activeView === "review" && review) ||
+        (activeView === "hidden" && hidden);
       var categoryMatch = activeCategory === "all" || card.dataset.category === activeCategory;
       var termMatch = !term || (card.dataset.q + " " + (card.dataset.collectionNames || "")).indexOf(term) !== -1;
       var scopeMatch = !collectionScope || collectionScope(card.dataset.id);
-      var visible = viewMatch && orgMatch && categoryMatch && termMatch && scopeMatch;
-      var nextHidden = !visible;
-      if (card.hidden !== nextHidden) {
-        card.hidden = nextHidden;
+      var inDestination = viewMatch && orgMatch && scopeMatch;
+      if (inDestination) inScope += 1;
+      var visible = inDestination && categoryMatch && termMatch;
+      if (card.hidden === visible) {
+        card.hidden = !visible;
         performanceStats.cardVisibilityWrites += 1;
       }
       if (visible) shown += 1;
     });
+    var url = new URL(location.href);
+    var folder = url.searchParams.get("collection");
+    var folderRow = folder && window.ArtifactCollections?.getState().collections.find(function (row) { return row.id === folder; });
+    var unfiled = url.searchParams.get("collectionStatus") === "uncollected";
+    var destination = unfiled ? "uncollected" : activeView;
+    statusLinks.forEach(function (link) {
+      var value = link.dataset.filterView;
+      var current = !folderRow && value === destination;
+      if (current) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+      if (value !== "uncollected") setText(link.querySelector("small"), String(totals[value]));
+      var target = new URL(url.pathname, url);
+      writeFilters(target, {
+        q: search && search.value || "", view: value === "uncollected" ? "all" : value,
+        org: activeOrg, category: activeCategory, sort: sort && sort.value || "recent"
+      });
+      if (value === "uncollected") target.searchParams.set("collectionStatus", "uncollected");
+      link.setAttribute("href", target.pathname + target.search);
+    });
+    var currentLink = statusLinks.find(function (link) { return link.dataset.filterView === destination; });
+    var title = currentLink?.querySelector("span")?.textContent || "All artifacts";
+    setText(pageTitle, folderRow?.name || title);
+    if (grid) grid.toggleAttribute("data-org-scoped", !orgFilter || activeOrg !== "all");
+    setText(count?.firstElementChild, shown === inScope ? String(shown) : shown + " / " + inScope);
+    setText(count?.lastElementChild, shown + " of " + inScope + " shown");
     if (empty) empty.hidden = shown !== 0;
-    if (organizationLabel) organizationLabel.textContent = activeOrg === "all" ? defaultOrganizationLabel : activeOrg;
-    if (count) count.textContent = shown + " of " + visibleCards().length + " shown";
-    if (resetFilters) {
-      resetFilters.hidden = !term && activeView === "all" && activeOrg === "all" && activeCategory === "all" && (!sort || sort.value === "recent");
-    }
+    var filtered = !!term || activeCategory !== "all";
+    var emptyMessage = "No artifacts in this organization";
+    if (activeOrg === "all" && orgFilter) emptyMessage = "No artifacts in the library";
+    if (folderRow || destination !== "all") emptyMessage = "No artifacts in this view";
+    setText(emptyTitle, filtered ? "No matching artifacts" : emptyMessage);
+    setText(emptyCopy, filtered ? "Try a different search or remove a filter." : "");
     queueLibraryStateSave();
     document.dispatchEvent(new CustomEvent("collections:filters-changed"));
   }
 
+  function clearResultFilters() {
+    if (search) search.value = "";
+    if (sort) sort.value = "recent";
+    rebuildCategoryFilter("all");
+    applyFilters();
+  }
+
+  function navigateLibrary(destination) {
+    if (changingDestination) return;
+    changingDestination = true;
+    try {
+      activeView = destination === "uncollected" ? "all" : destination;
+      var collections = window.ArtifactCollections;
+      if (collections) {
+        collections.setScope(null);
+        collections.setStatus(destination);
+      }
+      applyFilters();
+      saveLibraryState();
+    } finally {
+      changingDestination = false;
+    }
+  }
+
   document.addEventListener("click", function (event) {
-    var viewFilter = event.target.closest("[data-filter-view]");
-    if (viewFilter) {
-      activeView = viewFilter.dataset.filterView;
-      pressOnly("[data-filter-view]", viewFilter);
-      applyFilters();
-      return;
+    var link = event.target.closest("[data-filter-view]");
+    if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {
+      event.preventDefault();
+      navigateLibrary(link.dataset.filterView);
     }
-    var resetButton = event.target.closest("[data-reset-filters]");
-    if (resetButton) {
-      activeView = "all";
-      activeOrg = "all";
-      activeCategory = "all";
-      if (search) search.value = "";
-      if (sort) sort.value = "recent";
-      if (orgFilter) orgFilter.value = "all";
-      rebuildCategoryFilter("all");
-      var all = document.querySelector('[data-filter-view="all"]');
-      if (all) pressOnly("[data-filter-view]", all);
-      applyFilters();
-    }
+    if (event.target.closest("[data-reset-filters]")) clearResultFilters();
   });
 
   if (search) search.addEventListener("input", applyFilters);

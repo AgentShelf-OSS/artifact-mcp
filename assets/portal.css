@@ -683,3 +683,138 @@ input::placeholder,textarea::placeholder{color:var(--ink-3);opacity:1}
 .card-overline{min-height:20px;align-items:center}
 .card.is-hidden .hidden-tag{line-height:18px;padding-block:1px}
 @media(max-width:760px){.card-menu .menu-action.del{min-height:44px;margin-top:21px;padding:0}}
+
+.workspace-shell .workspace-content.library-main {
+  width: min(calc(100% - 2 * var(--workspace-gutter)), 1320px);
+  margin-inline: auto;
+}
+.workspace-shell .workspace-header .library-search input { font: 14px var(--font-ui); }
+.workspace-shell .workspace-organization .library-org-control { gap: 7px; padding-block: 0; }
+.workspace-shell .workspace-drawer .library-org-control { margin: 0 0 6px; }
+.library-org-control select {
+  min-width: 0;
+  min-height: 44px;
+  flex: 1;
+  padding-inline: 3px 0;
+  border: 0;
+  background: var(--workspace-panel);
+  color: var(--workspace-ink);
+  font: 550 13px var(--font-ui);
+}
+.library-main .library-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 16px;
+  padding: 33px 0 8px;
+}
+.library-main .collection-head { display: block; padding: 0; }
+.library-main .library-heading > :is(.library-active-filters, .collection-selection) { grid-column: 1 / -1; }
+.workspace-shell .library-main .library-controls { top: auto; min-width: 0; }
+.library-main .collection-head h1 {
+  overflow-wrap: anywhere;
+  color: var(--workspace-ink);
+  font: 600 clamp(28px, 3vw, 36px)/1.15 var(--font-title);
+  letter-spacing: -.035em;
+}
+.library-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; }
+.library-title .count {
+  width: auto;
+  margin: 0;
+  padding: 4px 7px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 7px;
+  background: var(--workspace-side);
+  color: var(--workspace-muted);
+  font: 500 12px var(--font-ui);
+  white-space: nowrap;
+}
+.library-main .empty { margin: 24px 0; padding: 24px; border: 1px solid var(--workspace-line); border-radius: 12px; text-align: start; }
+.library-main .empty p:empty { display: none; }
+
+.library-main .artifact-grid { gap: clamp(12px, 1.5vw, 22px); grid-auto-rows: auto; }
+.library-main .artifact-grid[data-layout] > .card { min-height: 0; }
+.library-main .artifact-grid[data-layout="grid"] > .card .preview {
+  height: auto;
+  aspect-ratio: 15 / 8;
+  background: var(--workspace-hover);
+}
+.library-main .artifact-grid[data-layout="grid"] > .card .label {
+  grid-template-rows: auto minmax(28px, auto);
+  min-height: 92px;
+  row-gap: 2px;
+  padding: 10px 14px 8px;
+}
+.library-main .artifact-grid[data-layout="grid"] > .card :is(.desc, .facts),
+.library-main .artifact-grid[data-layout="grid"][data-org-scoped] .card-organization { display: none; }
+.library-main .artifact-grid[data-layout="grid"] > .card .card-title { grid-column: 1; grid-row: 1; align-self: center; }
+.library-main .artifact-grid[data-layout="grid"] > .card .card-overline { grid-column: 1 / -1; grid-row: 2; justify-content: start; gap: 4px 8px; }
+.library-main .artifact-grid[data-layout="grid"] > .card .card-overline time::before { content: "·"; margin-inline-end: 8px; }
+.library-main .artifact-grid[data-layout="grid"] > .card:has(.card-review) .card-overline { grid-column: 1; }
+.library-main .artifact-grid[data-layout="grid"] > .card .card-review-slot { grid-column: 2; grid-row: 2; justify-self: end; align-self: center; }
+.library-main .artifact-grid[data-layout="grid"] > .card .actions { grid-column: 2; grid-row: 1; margin: 0; }
+.library-main .artifact-grid[data-layout="grid"] > .card .actions > .act:not(.open) {
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  flex: none;
+  padding: 0;
+  background: transparent;
+}
+.library-main .artifact-grid[data-layout="grid"] > .card .label .actions > .act.more:not(:hover):not([aria-expanded="true"]) { background: transparent; }
+.library-main .artifact-grid[data-layout="grid"] > .card .actions > .act:hover { background: var(--workspace-hover); }
+.library-main .artifact-grid[data-layout="grid"] > .card .actions > .act > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.library-main .card-overline { gap: 8px; font: 500 12px/1.35 var(--font-ui); }
+.library-main .card-overline :is(.org-tag,time) { color: var(--workspace-muted); }
+.library-main .card-title a { color: var(--workspace-ink); text-decoration: none; }
+.library-main .card-title a:hover { text-decoration: underline; }
+.library-main .card-title a:focus-visible { outline: 0; }
+.library-main .card:has(.card-title a:focus-visible) { outline: 2px solid var(--workspace-focus); outline-offset: 2px; }
+.card-review-slot { position: relative; z-index: 2; }
+.card-review-slot:empty { display: none; }
+.card-review, .card-history {
+  color: var(--workspace-accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+.card-review {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  font: 550 12px var(--font-ui);
+  text-decoration: none;
+}
+.card-review span {
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: light-dark(#f8ebd7, #392d25);
+  color: light-dark(#8b4118, #f0be91);
+}
+.card-review:hover span { text-decoration: underline; }
+.view-badge svg { flex: none; width: 14px; height: 14px; }
+.card-history { position: relative; z-index: 2; }
+.library-main .artifact-grid[data-layout="list"] .card-review-slot { grid-column: 1; }
+.library-main .facts { width: auto; }
+.library-main .facts .view-badge { margin-left: 0 !important; }
+.library-main .facts .view-badge svg { stroke-width: 1.6; }
+
+.share-dialog .dialog-head { align-items: center; }
+.share-dialog .artifact-share-panel { padding: 0 16px 16px; }
+
+@media (max-width: 1120px) {
+  .library-main .library-heading { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 760px) {
+  .workspace-shell .workspace-header-content .library-search { min-height: 44px; }
+  .library-main .library-heading { row-gap: 17px; padding-block: 22px 0; }
+  .library-main .org-tag { min-width: 0; overflow-wrap: anywhere; }
+  .library-main .org-dot { flex: none; }
+  .library-main .artifact-grid[data-layout="grid"] > .card .actions > .act:not(.open) { width: 44px; height: 44px; min-height: 44px; }
+  .card-review { min-height: 44px; }
+  .library-main .artifact-grid[data-layout="grid"] > .card .card-overline { flex-wrap: wrap; }
+}
+
+@media (max-width: 365px) {
+  .workspace-shell .workspace-content.library-main { --workspace-gutter: 10px; }
+}

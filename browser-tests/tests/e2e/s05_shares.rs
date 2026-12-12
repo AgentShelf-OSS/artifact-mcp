@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use browser_tests::e2e::{Case, Ctx, Identity};
-use browser_tests::{Error, Page, Role, e2e_case, expect};
+use browser_tests::{Error, Page, Response, Role, e2e_case, expect};
 use serde_json::{Value, json};
 
 const SPEC: &str = "05-shares";
@@ -18,6 +18,11 @@ pub fn cases() -> Vec<Case> {
             share_lifecycle
         ),
         e2e_case!(SPEC, "rejects an invalid expiry", invalid_expiry),
+        e2e_case!(
+            SPEC,
+            "gallery creates, copies and confirms public link revocation",
+            gallery_share_controls
+        ),
         e2e_case!(
             SPEC,
             "viewer creates public links and confirms revocation with keyboard focus",
@@ -34,6 +39,139 @@ pub fn cases() -> Vec<Case> {
             public_share_html
         ),
     ]
+}
+
+async fn gallery_share_controls(t: Ctx) -> Result<(), Error> {
+    let key = t.publisher_key().await?;
+    let title = "Gallery link fixture";
+    let artifact = t
+        .publish(&key, title, "<h1>Gallery guide</h1>", None)
+        .await?;
+    let id = artifact["id"].as_str().expect("artifact ID");
+    let page = t.page().await?;
+    page.set_viewport(390, 844, 1.0).await?;
+    page.goto("/").await?;
+    page.evaluate(
+        r#"Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async value => { window.copiedFixtureLink = value; } }
+    })"#,
+    )
+    .await?;
+    let trigger = page.locator(&format!(
+        r#"#artifact-grid [data-id="{id}"] [data-action="share"]"#
+    ));
+    let panel = page.locator("#share-dialog");
+    let list = panel.locator("[data-share-list]");
+    let list_path = format!("/{id}/shares");
+    let loaded = page.wait_for_request(move |request| {
+        request.method == "GET" && request.url.ends_with(&list_path)
+    });
+    trigger.click().await?;
+    loaded.await?;
+    expect(&panel).to_be_visible().await?;
+    expect(&panel.locator("select"))
+        .to_have_value("24h")
+        .await?;
+    panel
+        .get_by_role(Role::new("button").exact_name("Copy internal link"))
+        .click()
+        .await?;
+    expect(&panel.locator("[data-share-status]"))
+        .to_have_text("Link copied.")
+        .await?;
+    assert_eq!(
+        page.evaluate("window.copiedFixtureLink").await?,
+        format!("{}/{id}", t.base_url())
+    );
+
+    let create = panel.get_by_role(Role::new("button").exact_name("Create public link"));
+    let create_path = format!("/{id}/share");
+    let creating = page.wait_for_request(move |request| {
+        request.method == "POST" && request.url.ends_with(&create_path)
+    });
+    create.click().await?;
+    assert_eq!(creating.await?.header("x-artifact-mutation"), Some("1"));
+    let grant = list.locator("[data-share-token]");
+    expect(&grant).to_have_count(1).await?;
+    expect(&grant.locator("strong time"))
+        .to_have_attribute_present("datetime")
+        .await?;
+    let token = grant
+        .get_attribute("data-share-token")
+        .await?
+        .expect("share token");
+    let canonical_url = format!("{}/s/{token}", t.base_url());
+    expect(&grant.locator("input"))
+        .to_have_value(canonical_url.as_str())
+        .await?;
+    grant
+        .get_by_role(Role::new("button").name("Copy"))
+        .click()
+        .await?;
+    expect(&panel.locator("[data-share-status]"))
+        .to_have_text("Link copied.")
+        .await?;
+    assert_eq!(
+        page.evaluate("window.copiedFixtureLink").await?,
+        canonical_url
+    );
+
+    page.route_glob(&format!("**/{id}/share"), |route| async move {
+        route
+            .fulfill(Response::json(
+                503,
+                &json!({"error": "Fixture share creation failed"}),
+            ))
+            .await
+    })
+    .await?;
+    create.click().await?;
+    expect(&panel.locator("[data-share-status]"))
+        .to_have_text("Fixture share creation failed")
+        .await?;
+    expect(&grant).to_have_count(1).await?;
+    let route = format!("/{id}/shares/{token}");
+    let confirm = page.get_by_role(Role::new("dialog").exact_name("Revoke public link?"));
+    let cancel = confirm.get_by_role(Role::new("button").exact_name("Cancel"));
+    let revoke = grant.locator(".artifact-share-revoke");
+    let deletion_count = || {
+        page.requests()
+            .iter()
+            .filter(|request| request.method == "DELETE" && request.url.ends_with(&route))
+            .count()
+    };
+    for escape in [false, true] {
+        revoke.click().await?;
+        expect(&confirm)
+            .to_contain_text(canonical_url.as_str())
+            .await?;
+        expect(&confirm).to_contain_text("Expires").await?;
+        expect(&cancel).to_be_focused().await?;
+        if escape {
+            page.keyboard().press("Escape").await?;
+        } else {
+            cancel.click().await?;
+        }
+        expect(&confirm).to_have_count(0).await?;
+        expect(&panel).to_be_visible().await?;
+        expect(&revoke).to_be_focused().await?;
+        assert_eq!(deletion_count(), 0);
+    }
+    revoke.click().await?;
+    let request_path = route.clone();
+    let deleting = page.wait_for_request(move |request| {
+        request.method == "DELETE" && request.url.ends_with(&request_path)
+    });
+    confirm
+        .get_by_role(Role::new("button").exact_name("Revoke link"))
+        .click()
+        .await?;
+    assert_eq!(deleting.await?.header("x-artifact-mutation"), Some("1"));
+    expect(&grant).to_have_count(0).await?;
+    assert_eq!(deletion_count(), 1);
+    page.keyboard().press("Escape").await?;
+    expect(&panel).to_be_hidden().await?;
+    expect(&trigger).to_be_focused().await
 }
 
 async fn viewer_share_controls(t: Ctx) -> Result<(), Error> {

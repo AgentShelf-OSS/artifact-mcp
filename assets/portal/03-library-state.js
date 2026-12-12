@@ -44,32 +44,31 @@
     var restoreScroll = false;
     try {
       var url = new URL(location.href);
-      if (["q", "view", "org", "category", "sort"].some(function (key) { return url.searchParams.has(key); })) {
-        state = Object.fromEntries(url.searchParams.entries());
-      } else if (sessionStorage.getItem("artifact-library-return") === "1") {
-        state = JSON.parse(sessionStorage.getItem("artifact-library-state") || "null");
-      }
-      restoreScroll = sessionStorage.getItem("artifact-library-return") === "1";
+      var returning = sessionStorage.getItem("artifact-library-return") === "1";
+      var saved = returning && JSON.parse(sessionStorage.getItem("artifact-library-state") || "null");
       sessionStorage.removeItem("artifact-library-return");
+      if ([...Object.keys(filterDefaults), ...collectionParams].some(function (key) { return url.searchParams.has(key); })) {
+        state = Object.fromEntries(url.searchParams.entries());
+      } else if (saved) {
+        state = saved;
+        collectionParams.forEach(function (key) {
+          if (state[key]) url.searchParams.set(key, state[key]);
+        });
+        history.replaceState(history.state, "", url);
+        restoreScroll = true;
+      }
     } catch (_error) {}
     if (!state) return null;
     if (search && state.q) search.value = state.q;
     if (sort && state.sort && Array.prototype.some.call(sort.options, function (option) { return option.value === state.sort; })) sort.value = state.sort;
     var viewValue = state.view || "all";
     var viewButton = document.querySelector('[data-filter-view="' + CSS.escape(viewValue) + '"]');
-    if (viewButton) {
-      activeView = viewValue;
-      pressOnly("[data-filter-view]", viewButton);
-    }
+    if (viewButton && viewValue !== "uncollected") activeView = viewValue;
     if (orgFilter && state.org && Array.prototype.some.call(orgFilter.options, function (option) { return option.value === state.org; })) {
       activeOrg = state.org;
       orgFilter.value = state.org;
     }
-    rebuildCategoryFilter(state.category || "all");
-    if (categoryFilter && state.category && Array.prototype.some.call(categoryFilter.options, function (option) { return option.value === state.category; })) {
-      activeCategory = state.category;
-      categoryFilter.value = state.category;
-    }
+    rebuildCategoryFilter(state.category ?? "all");
     return restoreScroll && Number.isFinite(Number(state.scrollY)) ? Math.max(0, Number(state.scrollY)) : null;
   }
 

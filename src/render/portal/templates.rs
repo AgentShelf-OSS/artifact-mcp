@@ -63,6 +63,11 @@ pub(super) const ICONS: Icons = Icons {
 #[derive(Template)]
 #[template(path = "gallery.html")]
 pub(super) struct GalleryTemplate<'a> {
+    pub(super) dialogs_css: TrustedStatic,
+    pub(super) dialogs_script: TrustedStatic,
+    pub(super) share_panel_css: TrustedStatic,
+    pub(super) share_panel_script: TrustedStatic,
+    pub(super) public_base_url: &'a str,
     pub(super) collection_toolbar_css: TrustedStatic,
     pub(super) collection_toolbar_script: TrustedStatic,
     pub(super) collection_css: TrustedStatic,
@@ -73,7 +78,6 @@ pub(super) struct GalleryTemplate<'a> {
     pub(super) viewer_is_admin: bool,
     pub(super) viewer_org: &'a str,
     pub(super) total: usize,
-    pub(super) organization_total: usize,
     pub(super) favorite_total: usize,
     pub(super) needs_review_total: usize,
     pub(super) hidden_total: usize,
@@ -88,7 +92,6 @@ pub(super) struct GalleryTemplate<'a> {
 
 pub(super) struct GalleryChipTemplate {
     pub(super) org: String,
-    pub(super) count: usize,
 }
 
 pub(super) struct NotificationTemplate {
@@ -140,6 +143,7 @@ pub(super) struct CardTemplate {
     pub(super) sentiment_favorites: u64,
     pub(super) sentiment_up: u64,
     pub(super) sentiment_down: u64,
+    pub(super) revision: u64,
     pub(super) has_views: bool,
     pub(super) views: u64,
     pub(super) unique_viewers: u64,
