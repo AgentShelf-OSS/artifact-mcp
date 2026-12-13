@@ -20,7 +20,6 @@ use crate::{
 };
 
 const HTML_CONTENT_TYPE: &str = "text/html; charset=utf-8";
-const GALLERY_TOP_LIMIT: usize = 10;
 const NOTIFICATION_LIMIT: usize = 30;
 /// Most recent artifacts listed per organization in the native media library (ADR-0019).
 const LIBRARY_LIMIT: usize = 200;
@@ -111,7 +110,7 @@ async fn gallery(State(deps): State<AppDeps>, headers: HeaderMap) -> Response {
     {
         return AppError::RateLimited.into_response();
     }
-    match gallery_result(&deps, viewer).await {
+    match gallery_result(&deps, viewer, &headers).await {
         Ok(response) => response,
         Err(error) => {
             let mut response = error.into_response();
@@ -123,42 +122,38 @@ async fn gallery(State(deps): State<AppDeps>, headers: HeaderMap) -> Response {
     }
 }
 
-async fn gallery_result(deps: &AppDeps, viewer: Viewer) -> Result<Response, AppError> {
+async fn gallery_result(
+    deps: &AppDeps,
+    viewer: Viewer,
+    headers: &HeaderMap,
+) -> Result<Response, AppError> {
     if !AccessPolicy::is_signed_in(&viewer) {
         let body = deps.pages.not_signed_in()?;
         return Ok(html_response(StatusCode::FORBIDDEN, body, true));
     }
 
     let sections = gallery_sections(deps, &viewer).await?;
+    let orgs = sections
+        .iter()
+        .map(|section| section.org.clone())
+        .collect::<Vec<_>>();
     let mut view_counts = std::collections::BTreeMap::new();
-    let mut top_viewed = std::collections::BTreeMap::new();
-    for section in &sections {
-        let counts = match deps.engagement.view_counts_for_org(&section.org).await {
-            Ok(counts) => counts,
-            Err(error) => {
-                tracing::warn!(
-                    org = %section.org,
-                    error = %error,
-                    "view analytics gallery read failed (ignored)"
-                );
-                continue;
+    match deps.engagement.view_counts_for_orgs(&orgs).await {
+        Ok(counts_by_org) => {
+            for counts in counts_by_org.into_values() {
+                view_counts.extend(counts);
             }
-        };
-        view_counts.extend(counts);
-        if viewer.is_admin {
-            match deps
-                .engagement
-                .top_for_org(&section.org, GALLERY_TOP_LIMIT)
-                .await
-            {
-                Ok(top) => {
-                    top_viewed.insert(section.org.clone(), top);
+        }
+        Err(error) => {
+            tracing::warn!(error = %error, "grouped gallery analytics unavailable");
+            // Preserve best-effort badges for unaffected organizations if one
+            // organization's data prevents a grouped read.
+            if orgs.len() > 1 {
+                for org in &orgs {
+                    if let Ok(counts) = deps.engagement.view_counts_for_org(org).await {
+                        view_counts.extend(counts);
+                    }
                 }
-                Err(error) => tracing::warn!(
-                    org = %section.org,
-                    error = %error,
-                    "view analytics gallery read failed (ignored)"
-                ),
             }
         }
     }
@@ -176,13 +171,7 @@ async fn gallery_result(deps: &AppDeps, viewer: Viewer) -> Result<Response, AppE
         std::collections::BTreeMap::new()
     };
     let org_colors = deps.admin.color_map().await?;
-    let mut org_categories = std::collections::BTreeMap::new();
-    for section in &sections {
-        org_categories.insert(
-            section.org.clone(),
-            deps.admin.categories(&section.org).await?,
-        );
-    }
+    let org_categories = deps.admin.categories_for_orgs(&orgs).await?;
 
     let body = deps.pages.gallery(&GalleryView {
         viewer,
@@ -190,13 +179,12 @@ async fn gallery_result(deps: &AppDeps, viewer: Viewer) -> Result<Response, AppE
         reactions,
         sentiment,
         view_counts,
-        top_viewed,
         org_colors,
         org_categories,
         notifications,
         unread_notifications,
     })?;
-    Ok(html_response(StatusCode::OK, body, true))
+    Ok(super::workspace::gallery_html(headers, body).await)
 }
 
 /// ADR-0019: the artifacts this viewer may open, grouped by organization, for native media

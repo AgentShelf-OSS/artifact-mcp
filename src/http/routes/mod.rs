@@ -18,3 +18,4 @@ pub mod speech;
 pub mod starters;
 pub mod state;
 pub mod thumbnails;
+pub(crate) mod workspace;

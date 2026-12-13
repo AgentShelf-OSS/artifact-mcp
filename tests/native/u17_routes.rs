@@ -56,6 +56,7 @@ struct FakeState {
     unread: u64,
     share: Option<ShareGrant>,
     thumbnail: Option<Vec<u8>>,
+    gallery_thumbnail: Option<Vec<u8>>,
     placeholder: Vec<u8>,
     failures: BTreeSet<String>,
     calls: Vec<String>,
@@ -403,6 +404,25 @@ impl AdminService for Fake {
         })
     }
 
+    fn categories_for_orgs<'a>(
+        &'a self,
+        orgs: &'a [OrgId],
+    ) -> BoxFuture<'a, Result<BTreeMap<OrgId, Vec<String>>, AppError>> {
+        Box::pin(async move {
+            let categories = {
+                let state = self.lock();
+                orgs.iter()
+                    .cloned()
+                    .map(|org| {
+                        let values = state.categories.get(&org).cloned().unwrap_or_default();
+                        (org, values)
+                    })
+                    .collect()
+            };
+            self.operation("admin.categories_for_orgs", categories)
+        })
+    }
+
     fn add_category<'a>(
         &'a self,
         _org: &'a OrgId,
@@ -542,6 +562,21 @@ impl EngagementService for Fake {
         Box::pin(async move {
             let counts = self.lock().counts_by_org.clone();
             self.operation("engagement.view_counts_for_org", counts)
+        })
+    }
+
+    fn view_counts_for_orgs<'a>(
+        &'a self,
+        orgs: &'a [OrgId],
+    ) -> BoxFuture<'a, Result<ViewCountsByOrg, AppError>> {
+        Box::pin(async move {
+            let counts = self.lock().counts_by_org.clone();
+            let grouped = orgs
+                .iter()
+                .cloned()
+                .map(|org| (org, counts.clone()))
+                .collect();
+            self.operation("engagement.view_counts_for_orgs", grouped)
         })
     }
 
@@ -754,8 +789,13 @@ impl PreviewService for Fake {
         &self,
         _meta: &ArtifactMeta,
         _digest: &str,
+        variant: artifact_mcp::ports::integrations::ThumbnailVariant,
     ) -> Result<Option<Vec<u8>>, AppError> {
-        let png = self.lock().thumbnail.clone();
+        use artifact_mcp::ports::integrations::ThumbnailVariant;
+        let png = match variant {
+            ThumbnailVariant::Standard => self.lock().thumbnail.clone(),
+            ThumbnailVariant::Gallery => self.lock().gallery_thumbnail.clone(),
+        };
         self.operation("previews.read_thumbnail", png)
     }
 
@@ -1483,9 +1523,40 @@ async fn thumbnails_are_identity_gated_and_bound_to_one_current_digest_string() 
 }
 
 #[tokio::test]
+async fn gallery_uses_a_separate_image_and_never_caches_a_temporary_fallback() {
+    let current = Fake::standard();
+    current.lock().thumbnail = Some(b"desktop".to_vec());
+    let url = format!("/thumbnails/{ID}?v={DIGEST}&view=gallery720");
+    let fallback = snapshot(&current, Method::GET, &url).await;
+    assert_eq!(fallback.1[header::CACHE_CONTROL], "no-store");
+    assert_eq!(fallback.2, b"desktop");
+
+    current.lock().gallery_thumbnail = Some(b"gallery".to_vec());
+    let card = snapshot(&current, Method::GET, &url).await;
+    assert_eq!(
+        card.1[header::CACHE_CONTROL],
+        "private, max-age=31536000, immutable"
+    );
+    assert_eq!(card.2, b"gallery");
+    let standard = snapshot(
+        &current,
+        Method::GET,
+        &format!("/thumbnails/{ID}?v={DIGEST}"),
+    )
+    .await;
+    assert_eq!(standard.2, b"desktop");
+
+    for invalid in [url.replace(DIGEST, "stale"), format!("{url}&v={DIGEST}")] {
+        let stale = snapshot(&current, Method::GET, &invalid).await;
+        assert_eq!(stale.1[header::CACHE_CONTROL], "no-store");
+        assert_eq!(stale.2, b"placeholder");
+    }
+}
+
+#[tokio::test]
 async fn analytics_failures_are_best_effort_but_notification_failures_are_not() {
     let gallery = Fake::standard();
-    gallery.fail("engagement.view_counts_for_org");
+    gallery.fail("engagement.view_counts_for_orgs");
     let response = snapshot(&gallery, Method::GET, "/").await;
     assert_eq!(response.0, StatusCode::OK);
     assert_eq!(response.2, b"gallery");
@@ -1579,13 +1650,44 @@ async fn gallery_preserves_admin_registry_union_order_and_unsigned_cache_policy(
     );
     assert!(view.sections[0].items.is_empty());
     assert_eq!(view.view_counts[&ArtifactId::from(ID)].views, 7);
-    assert_eq!(view.top_viewed.keys().count(), 3);
+    assert!(
+        !admin
+            .calls()
+            .iter()
+            .any(|call| call == "engagement.top_for_org")
+    );
     assert_eq!(view.sentiment.len(), 1);
     assert_eq!(
         view.org_categories[&OrgId::from("acme")],
         ["Reports".to_owned()]
     );
     assert_eq!(view.unread_notifications, 4);
+    let calls = admin.calls();
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|call| *call == "engagement.view_counts_for_orgs")
+            .count(),
+        1
+    );
+    assert!(
+        !calls
+            .iter()
+            .any(|call| call == "engagement.view_counts_for_org")
+    );
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|call| *call == "admin.categories_for_orgs")
+            .count(),
+        1
+    );
+    assert!(!calls.iter().any(|call| call == "admin.categories"));
+
+    admin.fail("engagement.view_counts_for_orgs");
+    assert_eq!(snapshot(&admin, Method::GET, "/").await.0, StatusCode::OK);
+    let recovered = admin.lock().gallery_view.clone().expect("gallery view");
+    assert_eq!(recovered.view_counts, view.view_counts);
 
     let unsigned = Fake::standard();
     unsigned.lock().viewer = Viewer::default();

@@ -105,7 +105,6 @@ fn gallery_renders_fixed_clock_state_and_escapes_hostile_metadata() {
         reactions: BTreeMap::new(),
         sentiment: BTreeMap::new(),
         view_counts: BTreeMap::new(),
-        top_viewed: BTreeMap::new(),
         org_colors: BTreeMap::new(),
         org_categories: BTreeMap::from([(
             OrgId::from("acme🎉"),
@@ -121,9 +120,15 @@ fn gallery_renders_fixed_clock_state_and_escapes_hostile_metadata() {
     assert!(html.contains("1.3 MB"));
     assert!(html.contains("Just now"));
     assert!(html.contains("/thumbnails/artifact1234?v=deadbeefcafebabe"));
-    assert!(html.contains("markNotificationsSeen"));
+    assert!(html.contains("/gallery.js\"></script>"));
+    assert!(!html.contains("markNotificationsSeen"));
     assert!(html.contains("<option value=\"Runbooks\">Runbooks (0)</option>"));
-    assert!(html.contains("<option value=\"Reports\" selected>Reports</option>"));
+    assert!(html.contains("data-category=\"Reports\""));
+    assert_eq!(
+        html.matches("<template id=\"card-menu-template\"").count(),
+        1
+    );
+    assert!(!html.contains("<option value=\"Reports\" selected>Reports</option>"));
     // The library installs as the general app.
     assert!(html.contains(
         "<link rel=\"manifest\" href=\"/manifest.webmanifest\" crossorigin=\"use-credentials\">"
@@ -383,7 +388,7 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
         r#"\"anchor_page_stale\":false,\"anchor_kind\":null,\"anchor_node_id\":null,"#,
         r#"\"anchor_quote\":null,\"anchor_version\":1,\"artifact_revision\":3}]""#,
     );
-    let thumbnail_src = "/thumbnails/artifact1234?v=deadbeefcafebabe";
+    let thumbnail_src = "/thumbnails/artifact1234?v=deadbeefcafebabe&view=gallery720";
     let org_color = "hsl(321 68% 52%)";
     let notification_href = "/artifact1234?feedback=feedback-1";
     assert_eq!(js_literal(attack), viewer_literal);
@@ -467,7 +472,6 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
         reactions: BTreeMap::new(),
         sentiment: BTreeMap::new(),
         view_counts: BTreeMap::new(),
-        top_viewed: BTreeMap::new(),
         org_colors: BTreeMap::new(),
         org_categories: BTreeMap::new(),
         notifications: vec![ViewerNotification {
@@ -499,7 +503,10 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
             ..gallery_view
         })
         .expect("Rust admin gallery parity fixture");
-    assert_eq!(html_attribute(&gallery, "src"), thumbnail_src);
+    assert_eq!(
+        decode_html_attribute(&html_attribute(&gallery, "src")),
+        thumbnail_src
+    );
     assert!(!gallery.contains("id=\"org-filter\""));
     assert!(admin_gallery.contains("id=\"org-filter\""));
     assert!(gallery.contains("id=\"category-filter\""));

@@ -523,6 +523,47 @@ fn org_counts_only_cover_the_requested_tenant() {
     );
 }
 
+#[tokio::test]
+async fn grouped_org_counts_are_tenant_scoped_and_keep_empty_orgs() {
+    let fixture = Fixture::new("views-orgs-grouped");
+    {
+        let conn = fixture.conn();
+        insert_artifact(&conn, "acme-one", "acme", "One");
+        insert_artifact(&conn, "acme-two", "acme", "Two");
+        insert_artifact(&conn, "globex-one", "globex", "Three");
+        insert_artifact(&conn, "other-one", "other", "Four");
+        insert_view(&conn, "acme-one", "acme", "a@x.test", 2, PAST, PAST);
+        insert_view(&conn, "acme-one", "acme", "b@x.test", 3, PAST, FUTURE);
+        insert_view(&conn, "acme-two", "acme", "a@x.test", 4, PAST, PAST);
+        insert_view(&conn, "globex-one", "globex", "c@x.test", 7, PAST, PAST);
+        insert_view(&conn, "other-one", "other", "d@x.test", 99, PAST, PAST);
+    }
+    let grouped = views::counts_for_orgs_pooled(
+        fixture.pool(),
+        vec![org("acme"), org("globex"), org("empty")],
+    )
+    .await
+    .expect("group counts");
+
+    assert_eq!(grouped[&org("acme")][&id("acme-one")].views, 5);
+    assert_eq!(grouped[&org("acme")][&id("acme-one")].unique_viewers, 2);
+    assert_eq!(
+        grouped[&org("acme")][&id("acme-one")].last_viewed_at,
+        None,
+        "the grouped org projection omits timestamps"
+    );
+    assert_eq!(grouped[&org("acme")][&id("acme-two")].views, 4);
+    assert_eq!(grouped[&org("globex")][&id("globex-one")].views, 7);
+    assert!(grouped[&org("empty")].is_empty());
+    assert!(!grouped.contains_key(&org("other")));
+    assert!(
+        views::counts_for_orgs_pooled(fixture.pool(), Vec::new())
+            .await
+            .expect("empty organization set")
+            .is_empty()
+    );
+}
+
 #[test]
 fn top_artifacts_order_by_views_then_recency_and_honour_the_limit() {
     let fixture = Fixture::new("views-top");

@@ -5,7 +5,7 @@
 
 use crate::model::Viewer;
 
-use super::portal::{FAVICON, PORTAL_CSS, THEME_BOOT, TrustedStatic, org_color};
+use super::portal::{FAVICON, THEME_BOOT, TrustedStatic, org_color};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum WorkspaceSection {
@@ -102,8 +102,3 @@ impl<'a> WorkspaceShell<'a> {
 
 pub(super) const WORKSPACE_FAVICON: TrustedStatic = FAVICON;
 pub(super) const WORKSPACE_THEME_BOOT: TrustedStatic = THEME_BOOT;
-pub(super) const WORKSPACE_PORTAL_CSS: TrustedStatic = PORTAL_CSS;
-pub(super) const WORKSPACE_CSS: TrustedStatic =
-    TrustedStatic::new(include_str!("../../assets/workspace-shell.css"));
-pub(super) const WORKSPACE_SCRIPT: TrustedStatic =
-    TrustedStatic::new(include_str!("../../assets/workspace-shell.js"));

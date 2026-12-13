@@ -5,9 +5,10 @@ use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior};
 use super::mutations::{create_org_in_transaction_from_request, delete_org_in_transaction};
 use super::semantics::{database_failure, norm_category, norm_org};
 use super::{
-    add_category, add_domain, add_email_member, add_email_member_with_name, categories, color_map,
-    create_org, delete_org, email_display_name, list_orgs, org_exists, org_for_domain,
-    org_for_email, org_names, remove_category, remove_domain, remove_email_member, set_color,
+    add_category, add_domain, add_email_member, add_email_member_with_name, categories,
+    categories_for_orgs, color_map, create_org, delete_org, email_display_name, list_orgs,
+    org_exists, org_for_domain, org_for_email, org_names, remove_category, remove_domain,
+    remove_email_member, set_color,
 };
 use crate::error::AppError;
 use crate::model::{CreateOrganization, EmailAddress, OrgId, Organization};
@@ -336,6 +337,13 @@ impl OrgStore {
     pub async fn categories(&self, org: &OrgId) -> Result<Vec<String>, AppError> {
         let org = org.0.clone();
         db::interact(&self.pool, move |conn| categories(conn, &org)).await
+    }
+
+    pub async fn categories_for_orgs(
+        &self,
+        orgs: Vec<OrgId>,
+    ) -> Result<BTreeMap<OrgId, Vec<String>>, AppError> {
+        db::interact(&self.pool, move |conn| categories_for_orgs(conn, &orgs)).await
     }
 
     /// See [`add_category`].

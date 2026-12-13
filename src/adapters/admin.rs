@@ -258,6 +258,13 @@ impl AdminService for ProductionAdmin {
         Box::pin(self.orgs.categories(org))
     }
 
+    fn categories_for_orgs<'a>(
+        &'a self,
+        orgs: &'a [OrgId],
+    ) -> BoxFuture<'a, Result<BTreeMap<OrgId, Vec<String>>, AppError>> {
+        Box::pin(self.orgs.categories_for_orgs(orgs.to_vec()))
+    }
+
     fn add_category<'a>(
         &'a self,
         org: &'a OrgId,

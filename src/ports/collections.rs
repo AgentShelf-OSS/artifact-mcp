@@ -146,6 +146,17 @@ pub trait CollectionService: Send + Sync {
         actor: &'a CollectionActor,
         collection_id: String,
     ) -> BoxFuture<'a, Result<Vec<String>, AppError>>;
+    /// Memberships grouped by collection for one organization, with the same per-collection
+    /// bound and ordering as repeated calls to `members`.
+    fn members_for_org<'a>(
+        &'a self,
+        actor: &'a CollectionActor,
+    ) -> BoxFuture<'a, Result<BTreeMap<String, Vec<String>>, AppError>>;
+    /// IDs and thumbnail digests for the artifacts visible to this actor in the scoped org.
+    fn artifact_previews<'a>(
+        &'a self,
+        actor: &'a CollectionActor,
+    ) -> BoxFuture<'a, Result<BTreeMap<String, String>, AppError>>;
     fn readable_members<'a>(
         &'a self,
         actor: &'a CollectionActor,
@@ -223,6 +234,18 @@ impl CollectionService for InertCollections {
         _: &'a CollectionActor,
         _: String,
     ) -> BoxFuture<'a, Result<Vec<String>, AppError>> {
+        Box::pin(async { Err(AppError::Unavailable("database unavailable".into())) })
+    }
+    fn members_for_org<'a>(
+        &'a self,
+        _: &'a CollectionActor,
+    ) -> BoxFuture<'a, Result<BTreeMap<String, Vec<String>>, AppError>> {
+        Box::pin(async { Err(AppError::Unavailable("database unavailable".into())) })
+    }
+    fn artifact_previews<'a>(
+        &'a self,
+        _: &'a CollectionActor,
+    ) -> BoxFuture<'a, Result<BTreeMap<String, String>, AppError>> {
         Box::pin(async { Err(AppError::Unavailable("database unavailable".into())) })
     }
     fn readable_members<'a>(

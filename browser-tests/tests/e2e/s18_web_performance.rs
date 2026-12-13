@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Neil Blackman
-//! Web performance guards, from `playwright/tests/18-web-performance.spec.mjs`: no separate
-//! application asset requests, no needless re-sorting or re-rendering, deferred and single
+//! Web performance guards, from `playwright/tests/18-web-performance.spec.mjs`: cached workspace
+//! assets, no needless re-sorting or re-rendering, deferred and single
 //! fetches, and a late inline shell that still works.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,13 +19,18 @@ pub fn cases() -> Vec<Case> {
     vec![
         e2e_case!(
             SPEC,
-            "gallery and viewer start without separate application asset requests",
-            no_asset_requests
+            "gallery assets are reused while the viewer starts inline",
+            workspace_asset_cache
         ),
         e2e_case!(
             SPEC,
             "search preserves sort and skips inactive collection cards",
             search_preserves_sort
+        ),
+        e2e_case!(
+            SPEC,
+            "card menus load once on keyboard open and retain the selected category",
+            lazy_card_menu
         ),
         e2e_case!(
             SPEC,
@@ -56,7 +61,7 @@ fn id_of(row: &Value) -> String {
     row["id"].as_str().unwrap_or("").to_owned()
 }
 
-async fn no_asset_requests(t: Ctx) -> Result<(), Error> {
+async fn workspace_asset_cache(t: Ctx) -> Result<(), Error> {
     let key = t.publisher_key().await?;
     let page = t.page().await?;
     let row = t
@@ -80,6 +85,40 @@ async fn no_asset_requests(t: Ctx) -> Result<(), Error> {
         |ready| *ready == json!(true),
     )
     .await?;
+    // A second navigation reuses the content-addressed scripts and styles even
+    // though the personalized document itself is never cached.
+    page.goto("/?view=favorites").await?;
+    expect(&page.get_by_role(Role::new("searchbox").name("Search artifacts")))
+        .to_be_visible()
+        .await?;
+    let cached = page
+        .evaluate(
+            r#"performance.getEntriesByType('resource')
+        .filter(entry => new URL(entry.name).pathname.startsWith('/assets/'))
+        .map(entry => [new URL(entry.name).pathname, entry.transferSize, entry.decodedBodySize])"#,
+        )
+        .await?;
+    let entries = cached.as_array().expect("asset timing entries");
+    assert_eq!(entries.len(), 5, "{entries:?}");
+    for name in [
+        "portal.css",
+        "workspace.css",
+        "gallery.css",
+        "workspace.js",
+        "gallery.js",
+    ] {
+        assert!(
+            entries.iter().any(|entry| {
+                entry[0]
+                    .as_str()
+                    .is_some_and(|path| path.ends_with(&format!("/{name}")))
+                    && entry[1] == 0
+                    && entry[2].as_u64().is_some_and(|size| size > 0)
+            }),
+            "uncached {name}: {entries:?}"
+        );
+    }
+    let previous_requests = page.requests().len();
     page.goto(&format!("/{}", id_of(&row))).await?;
     expect(&page.locator("#vtitle-toggle"))
         .to_be_visible()
@@ -87,14 +126,60 @@ async fn no_asset_requests(t: Ctx) -> Result<(), Error> {
     expect(&page.frame_locator("#vframe").locator("main"))
         .to_have_text("Inline fixture.")
         .await?;
-    // `page.on("request")` from the start: every request of the page and its frames.
+    // The viewer and its frames still need no application asset requests.
     let asset_requests: Vec<String> = page
         .requests()
         .into_iter()
+        .skip(previous_requests)
         .filter(|request| path_of(&request.url).starts_with("/assets/"))
         .map(|request| request.url)
         .collect();
     assert_eq!(asset_requests, Vec::<String>::new());
+    Ok(())
+}
+
+async fn lazy_card_menu(t: Ctx) -> Result<(), Error> {
+    let key = t.publisher_key().await?;
+    let page = t.page().await?;
+    let title = "Quarterly <report> & forecast";
+    let row = t
+        .publish(&key, title, "<!doctype html><p>Report</p>", Some("Reports"))
+        .await?;
+    let id = id_of(&row);
+    page.goto(&format!("/?org={}", encode_component(&t.org)))
+        .await?;
+    let grid = page.locator("#artifact-grid");
+    let card = grid.locator(&format!(".card[data-id='{id}']"));
+    expect(&card.locator("[data-collection-select]"))
+        .to_be_attached()
+        .await?;
+    expect(&grid.locator(".card-menu > *"))
+        .to_have_count(0)
+        .await?;
+    let more = card.locator("[data-action=more]");
+    for _ in 0..2 {
+        more.press("Enter").await?;
+        expect(&card.locator(".menu-details"))
+            .to_be_focused()
+            .await?;
+        expect(&grid.locator(".category-menu"))
+            .to_have_count(1)
+            .await?;
+        expect(&card.get_by_label(format!("Change category for {title}")))
+            .to_have_value("Reports")
+            .await?;
+        expect(&card.locator(".menu-history"))
+            .to_have_attribute("href", format!("/{id}?panel=history"))
+            .await?;
+        expect(&card.locator(".card-download"))
+            .to_have_attribute("href", format!("/raw/{id}?download"))
+            .await?;
+        expect(&card.locator("[data-collection-folder-picker]"))
+            .to_have_count(1)
+            .await?;
+        page.keyboard().press("Escape").await?;
+        expect(&more).to_be_focused().await?;
+    }
     Ok(())
 }
 

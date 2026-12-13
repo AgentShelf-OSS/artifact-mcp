@@ -108,9 +108,12 @@ async fn fixture<'p>(t: &Ctx, page: &'p Page) -> Result<Opened<'p>, Error> {
     .await?;
     let artifact_id = id_of(&artifact);
     let card = page.locator(&format!("#artifact-grid .card[data-id=\"{artifact_id}\"]"));
-    // Folder controls are added after the initial collection projection loads.
-    expect(&card.locator("[data-collection-folder-picker]"))
+    // Wait for membership data. Only open menus need a folder picker.
+    expect(&card.locator("[data-collection-select]"))
         .to_be_attached()
+        .await?;
+    expect(&card.locator("[data-collection-folder-picker]"))
+        .to_have_count(0)
         .await?;
     card.locator("[data-action=\"more\"]").click().await?;
     card.locator("[data-collection-folder-picker]")

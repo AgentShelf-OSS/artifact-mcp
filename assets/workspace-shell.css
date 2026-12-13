@@ -41,7 +41,7 @@
 .workspace-shell .workspace-brand {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 8px;
   min-height: 44px;
   min-width: 0;
   color: var(--workspace-ink);
@@ -49,15 +49,12 @@
 }
 
 .workspace-shell .workspace-brand strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: 600 20px/1.2 var(--font-title, var(--font-display));
+  overflow-wrap: anywhere;
+  font: 600 18px/1.2 var(--font-title, var(--font-display));
 }
 
 .workspace-shell .workspace-rail-brand .workspace-brand {
   min-height: var(--workspace-header-height);
-  padding-inline: 8px;
 }
 
 .workspace-shell .workspace-brand .brand-mark {
@@ -288,6 +285,8 @@
 
 @media (max-width: 1260px) {
   .workspace-shell { --workspace-rail-width: 212px; --workspace-gutter: 26px; }
+  .workspace-shell .workspace-rail-brand .workspace-brand { gap: 6px; }
+  .workspace-shell .workspace-rail-brand strong { font-size: 17px; }
 }
 
 @media (max-width: 910px) {
@@ -302,7 +301,12 @@
   .workspace-shell .workspace-header-content:not(:empty) { padding-block-end: 12px; }
   .workspace-shell .workspace-mobile-brand { display: flex; min-width: 0; }
   .workspace-shell .workspace-mobile-brand .brand-mark { display: none; }
-  .workspace-shell .workspace-mobile-brand .workspace-brand strong { font-size: 19px; }
+  .workspace-shell .workspace-mobile-brand .workspace-brand strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 19px;
+  }
   .workspace-shell .workspace-nav-item { min-height: 44px; }
 }
 

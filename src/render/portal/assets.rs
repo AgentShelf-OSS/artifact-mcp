@@ -1,0 +1,85 @@
+//! Only checked-in workspace assets may enter the shared HTTP cache.
+//! Keep the theme bootstrap and the viewer's early frame brokers inline.
+use std::sync::LazyLock;
+
+use super::*;
+use crate::artifacts::digest::sha256_hex;
+
+pub(crate) struct Asset {
+    pub(crate) path: String,
+    pub(crate) content: String,
+    pub(crate) mime: &'static str,
+}
+
+impl Asset {
+    fn bundle(name: &str, sources: &[TrustedStatic]) -> Self {
+        let script = name.ends_with(".js");
+        let separator = if script { "\n;\n" } else { "\n" };
+        let content = sources
+            .iter()
+            .map(|source| source.0)
+            .collect::<Vec<_>>()
+            .join(separator);
+        Self {
+            path: format!("/assets/{}/{name}", sha256_hex(content.as_bytes())),
+            content,
+            mime: if script {
+                "text/javascript; charset=utf-8"
+            } else {
+                "text/css; charset=utf-8"
+            },
+        }
+    }
+}
+
+pub(crate) static PORTAL_STYLE: LazyLock<Asset> =
+    LazyLock::new(|| Asset::bundle("portal.css", &[PORTAL_CSS]));
+pub(crate) static WORKSPACE_STYLE: LazyLock<Asset> = LazyLock::new(|| {
+    Asset::bundle(
+        "workspace.css",
+        &[TrustedStatic::new(include_str!(
+            "../../../assets/workspace-shell.css"
+        ))],
+    )
+});
+pub(crate) static WORKSPACE_JS: LazyLock<Asset> = LazyLock::new(|| {
+    Asset::bundle(
+        "workspace.js",
+        &[TrustedStatic::new(include_str!(
+            "../../../assets/workspace-shell.js"
+        ))],
+    )
+});
+pub(crate) static GALLERY_STYLE: LazyLock<Asset> = LazyLock::new(|| {
+    Asset::bundle(
+        "gallery.css",
+        &[
+            COLLECTION_CSS,
+            COLLECTION_TOOLBAR_CSS,
+            TrustedStatic::new(include_str!("../../../assets/dialogs.css")),
+            SHARE_PANEL_CSS,
+        ],
+    )
+});
+pub(crate) static GALLERY_JS: LazyLock<Asset> = LazyLock::new(|| {
+    Asset::bundle(
+        "gallery.js",
+        &[
+            TrustedStatic::new(include_str!("../../../assets/dialogs.js")),
+            SHARE_PANEL_SCRIPT,
+            PORTAL_SCRIPT,
+            COLLECTION_TOOLBAR_SCRIPT,
+            COLLECTION_SCRIPT,
+        ],
+    )
+});
+
+pub(crate) fn all() -> [&'static Asset; 5] {
+    [
+        &PORTAL_STYLE,
+        &WORKSPACE_STYLE,
+        &WORKSPACE_JS,
+        &GALLERY_STYLE,
+        &GALLERY_JS,
+    ]
+}

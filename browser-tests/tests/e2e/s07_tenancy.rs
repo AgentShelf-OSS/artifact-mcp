@@ -202,7 +202,7 @@ async fn owner_controls(t: Ctx) -> Result<(), Error> {
         .await?;
     // Hide and Show live in the card's More menu.
     expect(&owner_card.locator(r#"[data-action="visibility"]"#))
-        .to_have_count(1)
+        .to_have_count(0)
         .await?;
     owner_card
         .locator(r#"[data-action="more"]"#)
@@ -234,6 +234,10 @@ async fn owner_controls(t: Ctx) -> Result<(), Error> {
         .to_have_text("Artifact hidden from Gallery")
         .await?;
     owner.reload().await?;
+    owner_card
+        .locator(r#"[data-action="more"]"#)
+        .click()
+        .await?;
     expect(&owner_card).to_be_visible().await?;
     expect(&owner_card.locator(r#"[data-action="visibility"]"#))
         .to_have_attribute("aria-label", regex("^Show in gallery: ", ""))
@@ -241,10 +245,6 @@ async fn owner_controls(t: Ctx) -> Result<(), Error> {
     let hidden_member = member_page(&t, &member_email).await?;
     expect(&card(&hidden_member, &id)).to_have_count(0).await?;
     hidden_member.close().await;
-    owner_card
-        .locator(r#"[data-action="more"]"#)
-        .click()
-        .await?;
     let show_eye = owner_card.locator(r#"[data-action="visibility"]"#);
     let path = visibility_path.clone();
     let shown_request = owner.wait_for_response(move |response| {
@@ -262,6 +262,10 @@ async fn owner_controls(t: Ctx) -> Result<(), Error> {
         .to_have_text("Artifact shown in Gallery")
         .await?;
     owner.reload().await?;
+    owner_card
+        .locator(r#"[data-action="more"]"#)
+        .click()
+        .await?;
     expect(&owner_card.locator(r#"[data-action="visibility"]"#))
         .to_have_attribute("aria-label", regex("^Hide from gallery: ", ""))
         .await?;
@@ -271,12 +275,12 @@ async fn owner_controls(t: Ctx) -> Result<(), Error> {
     expect(&non_owner_card)
         .to_have_attribute("data-owned", "0")
         .await?;
-    expect(&non_owner_card.locator(r#"[data-action="visibility"]"#))
-        .to_have_count(0)
-        .await?;
     non_owner_card
         .locator(r#"[data-action="more"]"#)
         .click()
+        .await?;
+    expect(&non_owner_card.locator(r#"[data-action="visibility"]"#))
+        .to_have_count(0)
         .await?;
     expect(&non_owner_card.get_by_role(Role::new("button").name("Delete artifact")))
         .to_have_count(0)
@@ -298,8 +302,9 @@ async fn owner_controls(t: Ctx) -> Result<(), Error> {
     non_owner.close().await;
     owner.close().await;
 
-    let admin_headers = t.admin_headers();
-    let admin = t.page_as(Identity::Headers(admin_headers)).await?;
+    // Let Chrome generate Sec-Fetch-Site for each request. Forcing it through
+    // extra headers makes Chrome reject subresources before they reach the server.
+    let admin = t.page().await?;
     admin.goto(&format!("{}/", t.base_url())).await?;
     let admin_card = card(&admin, &id);
     admin_card

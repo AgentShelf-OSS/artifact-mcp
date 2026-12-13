@@ -121,6 +121,18 @@ pub trait AdminService: Send + Sync {
     ) -> BoxFuture<'a, Result<bool, AppError>>;
 
     fn categories<'a>(&'a self, org: &'a OrgId) -> BoxFuture<'a, Result<Vec<String>, AppError>>;
+    fn categories_for_orgs<'a>(
+        &'a self,
+        orgs: &'a [OrgId],
+    ) -> BoxFuture<'a, Result<BTreeMap<OrgId, Vec<String>>, AppError>> {
+        Box::pin(async move {
+            let mut result = BTreeMap::new();
+            for org in orgs {
+                result.insert(org.clone(), self.categories(org).await?);
+            }
+            Ok(result)
+        })
+    }
     fn add_category<'a>(
         &'a self,
         org: &'a OrgId,

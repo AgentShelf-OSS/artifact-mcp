@@ -16,7 +16,8 @@ use rusqlite::Connection;
 
 use crate::error::AppError;
 use crate::model::{
-    ArtifactId, EmailAddress, OrgId, Timestamp, TopViewedArtifact, ViewCounts, Viewer, ViewerView,
+    ArtifactId, EmailAddress, OrgId, Timestamp, TopViewedArtifact, ViewCounts, ViewCountsByOrg,
+    Viewer, ViewerView,
 };
 use crate::persistence::db::{self, DbPool};
 
@@ -347,6 +348,59 @@ pub async fn counts_for_org_pooled(
     org: OrgId,
 ) -> Result<BTreeMap<ArtifactId, ViewCounts>, AppError> {
     db::interact(pool, move |conn| counts_for_org(conn, &org)).await
+}
+
+/// Pooled grouped counts for the gallery's organization set.
+pub async fn counts_for_orgs_pooled(
+    pool: &DbPool,
+    orgs: Vec<OrgId>,
+) -> Result<ViewCountsByOrg, AppError> {
+    db::interact(pool, move |conn| {
+        let mut result = orgs
+            .iter()
+            .cloned()
+            .map(|org| (org, BTreeMap::new()))
+            .collect::<BTreeMap<_, _>>();
+        if orgs.is_empty() {
+            return Ok(result);
+        }
+        let placeholders = (1..=orgs.len())
+            .map(|index| format!("?{index}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let sql = format!(
+            "SELECT org, artifact_id, SUM(count), COUNT(*) FROM artifact_views \
+             WHERE org IN ({placeholders}) GROUP BY org, artifact_id"
+        );
+        let mut statement = conn
+            .prepare(&sql)
+            .map_err(|error| crate::error::internal("prepare org view counts", error))?;
+        let rows = statement
+            .query_map(
+                rusqlite::params_from_iter(orgs.iter().map(|org| org.0.as_str())),
+                |row| {
+                    Ok((
+                        OrgId(row.get(0)?),
+                        ArtifactId(row.get(1)?),
+                        ViewCounts {
+                            views: counter(row.get(2)?),
+                            unique_viewers: counter(row.get(3)?),
+                            last_viewed_at: None,
+                        },
+                    ))
+                },
+            )
+            .map_err(|error| crate::error::internal("query org view counts", error))?;
+        for row in rows {
+            let (org, id, counts) =
+                row.map_err(|error| crate::error::internal("read org view counts", error))?;
+            if let Some(org_counts) = result.get_mut(&org) {
+                org_counts.insert(id, counts);
+            }
+        }
+        Ok(result)
+    })
+    .await
 }
 
 /// Pooled [`viewers_for`].

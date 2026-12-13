@@ -6,9 +6,11 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Artifacts">
-  <style>{{ collection_css }}</style><style>{{ collection_toolbar_css }}</style>
-  <style>{{ dialogs_css }}{{ share_panel_css }}</style>
+  <link rel="stylesheet" href="{{ crate::render::portal::assets::GALLERY_STYLE.path }}">
+  <link rel="preload" as="script" href="{{ crate::render::portal::assets::GALLERY_JS.path }}">
   <noscript><style>
+    .library-main .card .actions > button { display: none; }
+    .library-main .card .actions noscript { display: grid; gap: 4px; font-size: 12px; }
     @media (max-width: 910px) {
       .workspace-shell .workspace-layout > .workspace-rail { display: block; position: static; height: auto; border: 0; }
       .workspace-shell .workspace-rail-brand { display: none; }
@@ -105,7 +107,7 @@
              data-q="{{ card.search_text }}" data-updated="{{ card.updated_datetime }}" data-views="{{ card.views }}"
              style="--org-k:{{ card.color }};--k:color-mix(in oklab,var(--org-k) 72%,var(--ink))">
             <div class="preview">
-              <img class="pv" src="{{ card.thumbnail_src }}" loading="lazy" decoding="async" width="1200" height="750" alt="" aria-hidden="true">
+              <img class="pv" src="{{ card.thumbnail_src }}" loading="lazy" decoding="async" width="720" height="384" alt="" aria-hidden="true">
               <div class="preview-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
               <div class="glass" aria-hidden="true"></div>
               <a class="preview-hit" href="/{{ card.id }}" aria-label="Open {{ card.title }}"></a>
@@ -129,17 +131,8 @@
                 <button class="act save{% if card.favorite %} active{% endif %}" data-action="favorite" type="button" title="{% if card.favorite %}Remove from favorites{% else %}Save to favorites{% endif %}" aria-pressed="{% if card.favorite %}true{% else %}false{% endif %}" aria-label="{% if card.favorite %}Remove{% else %}Save{% endif %} {{ card.title }} {% if card.favorite %}from{% else %}to{% endif %} favorites">{{ icons.heart }}<span>{% if card.favorite %}Favorited{% else %}Favorite{% endif %}</span></button>
                 <button class="act share" data-action="share" type="button" aria-label="Share {{ card.title }}" title="Share">{{ icons.share }}<span>Share</span></button>
                 <button class="act icon-act more" data-action="more" type="button" aria-label="More actions for {{ card.title }}" title="More actions" aria-expanded="false" aria-controls="card-menu-{{ card.id }}">{{ icons.more }}</button>
-                <div class="card-menu" id="card-menu-{{ card.id }}" data-ui="card-menu" hidden>
-                  <p class="menu-heading" aria-hidden="true" data-title="{{ card.title }}"></p>
-                  <a class="menu-action menu-item" href="/{{ card.id }}">{{ icons.eye }}<span>Details</span></a>
-                  <a class="menu-action menu-item" href="/{{ card.id }}?panel=history"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg><span>History · v{{ card.revision }}</span></a>
-                  {% if card.show_visibility %}<button class="menu-action menu-item visibility" data-action="visibility" type="button" aria-label="{% if card.hidden %}Show in gallery{% else %}Hide from gallery{% endif %}: {{ card.title }}" title="{% if card.hidden %}Show in gallery{% else %}Hide from gallery{% endif %}">{% if card.hidden %}{{ icons.eye }}<span>Show in gallery</span>{% else %}{{ icons.eye_off }}<span>Hide from gallery</span>{% endif %}</button>{% endif %}
-                  {% if card.is_bundle %}<p class="menu-note">{{ icons.download }}<span>Bundles open in the viewer and have no single-file download.</span></p>{% else %}<a class="menu-action menu-item card-download dl" href="/raw/{{ card.id }}?download" download aria-label="Download HTML: {{ card.title }}">{{ icons.download }}<span>Download HTML</span></a>{% endif %}
-                  <label>Category<select class="category-menu" data-action="category" data-can-create="{% if card.show_visibility %}1{% else %}0{% endif %}" aria-label="Change category for {{ card.title }}"><option value=""{% if !card.has_category %} selected{% endif %}>Uncategorized</option>{% for option in card.category_options %}<option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}{% if card.show_visibility %}<option value="__create_category__">+ Category</option>{% endif %}</select></label>
-                  {% if viewer_is_admin && !card.org_options.is_empty() %}<label>Organization<select class="org-menu" data-action="move-org" aria-label="Move {{ card.title }} to another organization"><option value="">{{ card.org }}</option>{% for option in card.org_options %}<option value="{{ option.value }}">{{ option.label }}</option>{% endfor %}</select></label>{% endif %}
-                  {% if card.show_delete %}<button class="menu-action del" data-action="delete" type="button">Delete artifact</button>{% endif %}
-                  <div class="move-confirm" role="group" aria-label="Confirm organization move" hidden><span class="move-question"></span><button class="move-yes" type="button">Move</button><button class="move-no" type="button">Cancel</button></div>
-                </div>
+                <div class="card-menu" id="card-menu-{{ card.id }}" data-ui="card-menu"{% if card.can_manage %} data-can-manage{% endif %} hidden></div>
+                <noscript><a href="/{{ card.id }}?panel=history">History</a>{% if !card.is_bundle %} <a href="/raw/{{ card.id }}?download" download>Download HTML</a>{% endif %}</noscript>
               </div>
             </div>
           </article>{% endfor %}
@@ -150,6 +143,18 @@
         </div>
     </section>
 
+    <template id="card-menu-template">
+      <p class="menu-heading" aria-hidden="true"></p>
+      <a class="menu-action menu-item menu-details">{{ icons.eye }}<span>Details</span></a>
+      <a class="menu-action menu-item menu-history"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg><span></span></a>
+      {% if has_delete_actions %}<button class="menu-action menu-item visibility" data-action="visibility" type="button"></button>{% endif %}
+      <p class="menu-note">{{ icons.download }}<span>Bundles open in the viewer and have no single-file download.</span></p>
+      <a class="menu-action menu-item card-download dl" download>{{ icons.download }}<span>Download HTML</span></a>
+      <label>Category<select class="category-menu" data-action="category"></select></label>
+      {% if viewer_is_admin && chips.len() > 1 %}<label>Organization<select class="org-menu" data-action="move-org"></select></label>{% endif %}
+      {% if has_delete_actions %}<button class="menu-action del" data-action="delete" type="button">Delete artifact</button>{% endif %}
+      <div class="move-confirm" role="group" aria-label="Confirm organization move" hidden><span class="move-question"></span><button class="move-yes" type="button">Move</button><button class="move-no" type="button">Cancel</button></div>
+    </template>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <dialog class="category-dialog" id="category-dialog" aria-labelledby="category-dialog-title">
       <form class="category-panel" id="category-form">
@@ -178,6 +183,5 @@
   <footer class="footer"><span>{{ workspace.app_name }}</span><span>Private, organization-scoped HTML artifacts</span></footer>
 {% endblock %}
 {% block page_scripts %}
-  <script>{{ dialogs_script }}</script><script>{{ share_panel_script }}</script>
-  <script>{{ script }}</script><script>{{ collection_toolbar_script }}</script><script>{{ collection_script }}</script>
+  <script src="{{ crate::render::portal::assets::GALLERY_JS.path }}"></script>
 {% endblock %}

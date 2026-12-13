@@ -8,8 +8,12 @@ pub(super) fn gallery_template<'a>(
     let collection = gallery_collection(view);
     let (org_category_index, categories) = gallery_categories(view);
     let now = (renderer.clock)();
-    let cards = gallery_cards(&collection, view, &org_category_index, now);
-    let has_delete_actions = cards.iter().any(|card| card.show_delete);
+    let cards: Vec<_> = collection
+        .artifacts
+        .iter()
+        .map(|artifact| card_template(artifact, view, collection.is_admin, now))
+        .collect();
+    let has_delete_actions = cards.iter().any(|card| card.can_manage);
     let notifications = gallery_notifications(view, now);
     let viewer_org = view.viewer.org.as_ref().map_or("", |org| org.0.as_str());
     let identity_org = if collection.is_admin {
@@ -24,15 +28,7 @@ pub(super) fn gallery_template<'a>(
     let org_category_json =
         serde_json::to_string(&org_category_index).unwrap_or_else(|_| "{}".to_owned());
     GalleryTemplate {
-        dialogs_css: TrustedStatic::new(include_str!("../../../assets/dialogs.css")),
-        dialogs_script: TrustedStatic::new(include_str!("../../../assets/dialogs.js")),
-        share_panel_css: SHARE_PANEL_CSS,
-        share_panel_script: SHARE_PANEL_SCRIPT,
         public_base_url: &renderer.public_base_url,
-        collection_toolbar_css: COLLECTION_TOOLBAR_CSS,
-        collection_toolbar_script: COLLECTION_TOOLBAR_SCRIPT,
-        collection_css: COLLECTION_CSS,
-        collection_script: COLLECTION_SCRIPT,
         workspace: WorkspaceShell::new(
             &renderer.site_host,
             &renderer.app_name,
@@ -41,7 +37,6 @@ pub(super) fn gallery_template<'a>(
             WorkspaceSection::Artifacts,
             identity_color,
         ),
-        script: PORTAL_SCRIPT,
         icons: ICONS,
         viewer_is_admin: collection.is_admin,
         viewer_org: if viewer_org.is_empty() {
@@ -65,7 +60,6 @@ pub(super) fn gallery_template<'a>(
 
 pub(super) struct GalleryCollection<'a> {
     is_admin: bool,
-    org_names: Vec<String>,
     artifacts: Vec<&'a ArtifactMeta>,
     favorite_total: usize,
     needs_review_total: usize,
@@ -75,11 +69,6 @@ pub(super) struct GalleryCollection<'a> {
 
 pub(super) fn gallery_collection(view: &GalleryView) -> GalleryCollection<'_> {
     let is_admin = view.viewer.is_admin;
-    let org_names = view
-        .sections
-        .iter()
-        .map(|section| section.org.0.clone())
-        .collect();
     let mut artifacts: Vec<&ArtifactMeta> = view
         .sections
         .iter()
@@ -123,7 +112,6 @@ pub(super) fn gallery_collection(view: &GalleryView) -> GalleryCollection<'_> {
         .collect();
     GalleryCollection {
         is_admin,
-        org_names,
         artifacts,
         favorite_total,
         needs_review_total,
@@ -193,37 +181,6 @@ pub(super) fn gallery_categories(
     (index, categories)
 }
 
-pub(super) fn gallery_cards(
-    collection: &GalleryCollection<'_>,
-    view: &GalleryView,
-    index: &BTreeMap<String, Vec<OrgCategoryTemplate>>,
-    now: i64,
-) -> Vec<CardTemplate> {
-    collection
-        .artifacts
-        .iter()
-        .map(|artifact| {
-            let category_names = index
-                .get(&artifact.org.0)
-                .map(|categories| {
-                    categories
-                        .iter()
-                        .map(|category| category.name.clone())
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
-            card_template(
-                artifact,
-                view,
-                &collection.org_names,
-                &category_names,
-                collection.is_admin,
-                now,
-            )
-        })
-        .collect()
-}
-
 pub(super) fn gallery_notifications(view: &GalleryView, now: i64) -> Vec<NotificationTemplate> {
     view.notifications
         .iter()
@@ -254,8 +211,6 @@ pub(super) fn gallery_notifications(view: &GalleryView, now: i64) -> Vec<Notific
 pub(super) fn card_template(
     artifact: &ArtifactMeta,
     view: &GalleryView,
-    org_names: &[String],
-    category_names: &[String],
     is_admin: bool,
     now: i64,
 ) -> CardTemplate {
@@ -280,7 +235,10 @@ pub(super) fn card_template(
     let thumbnail_src = if artifact.body_sha256.is_empty() {
         format!("/thumbnails/{}", artifact.id.0)
     } else {
-        format!("/thumbnails/{}?v={}", artifact.id.0, artifact.body_sha256)
+        format!(
+            "/thumbnails/{}?v={}&view=gallery720",
+            artifact.id.0, artifact.body_sha256
+        )
     };
     let category = js_trim(&artifact.category).to_owned();
     let category_label = if category.is_empty() {
@@ -311,10 +269,8 @@ pub(super) fn card_template(
             reaction.vote < 0
         },
         is_owned_by_viewer,
-        show_visibility: can_manage,
-        show_delete: can_manage,
-        category: category.clone(),
-        has_category: !category.is_empty(),
+        can_manage,
+        category,
         category_label,
         color: color_for(&artifact.org, &view.org_colors),
         thumbnail_src,
@@ -331,23 +287,5 @@ pub(super) fn card_template(
         views: views.map_or(0, |counts| counts.views),
         unique_viewers: views.map_or(0, |counts| counts.unique_viewers),
         unique_viewers_plural: views.is_none_or(|counts| counts.unique_viewers != 1),
-        category_options: category_names
-            .iter()
-            .filter(|candidate| !candidate.is_empty())
-            .map(|candidate| MoveOptionTemplate {
-                value: candidate.clone(),
-                label: candidate.clone(),
-                selected: candidate.as_str() == category.as_str(),
-            })
-            .collect(),
-        org_options: org_names
-            .iter()
-            .filter(|org| org.as_str() != artifact.org.0)
-            .map(|org| MoveOptionTemplate {
-                value: org.clone(),
-                label: org.clone(),
-                selected: false,
-            })
-            .collect(),
     }
 }

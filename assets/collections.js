@@ -183,7 +183,7 @@
         if (canonical) return Object.assign({}, known, { title: (canonical.querySelector(".card-title") || {}).textContent || known.title, org: canonical.dataset.org || known.org, category: canonical.dataset.category || known.category, description: (canonical.querySelector(".desc") || {}).textContent || known.description, favorite: canonical.dataset.fav === "1", hidden: canonical.dataset.hidden === "1" });
         return known;
       }
-      if (canonical) return { id: id, title: (canonical.querySelector(".card-title") || {}).textContent || "Artifact", org: canonical.dataset.org, category: canonical.dataset.category, description: (canonical.querySelector(".desc") || {}).textContent || "", thumbnailSrc: (canonical.querySelector(".pv") || {}).src || "", favorite: canonical.dataset.fav === "1", hidden: canonical.dataset.hidden === "1", showDelete: !!canonical.querySelector('[data-action="delete"]') };
+      if (canonical) return { id: id, title: (canonical.querySelector(".card-title") || {}).textContent || "Artifact", org: canonical.dataset.org, category: canonical.dataset.category, description: (canonical.querySelector(".desc") || {}).textContent || "", thumbnailSrc: (canonical.querySelector(".pv") || {}).src || "", favorite: canonical.dataset.fav === "1", hidden: canonical.dataset.hidden === "1", showDelete: !!canonical.querySelector(".card-menu[data-can-manage]") };
       var knownArtifact = artifactById(id);
       return knownArtifact || { id: id, title: "Artifact " + id };
     });
@@ -207,6 +207,11 @@
     var summary = names.length ? names.join(", ") : "Choose folders";
     return '<div class="collection-folder-field"><span>Folders</span><button type="button" class="collection-folder-select" data-collection-folder-picker="' + escapeHtml(artifactId) + '" aria-label="Choose folders" aria-expanded="false"><span>' + escapeHtml(summary) + '</span></button><div class="collection-folder-panel" data-collection-folder-panel hidden></div></div>';
   }
+  document.addEventListener("artifact-menu:created", function (event) {
+    var menu = event.target;
+    var anchor = menu.querySelector('[data-action="delete"]') || menu.querySelector(".move-confirm");
+    anchor.insertAdjacentHTML("beforebegin", folderFieldMarkup(menu.closest(".card").dataset.id));
+  });
   function folderPopoverContext(trigger) {
     var card = trigger.closest(".card");
     var ribbon = card.closest("[data-ribbon-id]");
@@ -275,14 +280,14 @@
       clone.classList.add("collection-artifact-card");
       clone.querySelectorAll("[id]").forEach(function (node) { node.removeAttribute("id"); });
       var canonicalMenu = clone.querySelector(".card-menu");
-      if (canonicalMenu && !canonicalMenu.querySelector("[data-collection-folder-picker]")) {
-        var folders = document.createElement("div"); folders.innerHTML = folderFieldMarkup(a.id); canonicalMenu.insertBefore(folders.firstElementChild, canonicalMenu.querySelector('[data-action="delete"]') || canonicalMenu.querySelector(".move-confirm"));
-      }
       if (canonicalMenu) {
+        // A clone gets its own controls and folder state on first open.
+        canonicalMenu.replaceChildren();
         canonicalMenu.hidden = true;
         clone.classList.remove("menu-open");
-        clone.querySelector('[data-action="more"]').setAttribute("aria-expanded", "false");
-        canonicalMenu.querySelector(".collection-folder-field").outerHTML = folderFieldMarkup(a.id);
+        var more = clone.querySelector('[data-action="more"]');
+        more.removeAttribute("aria-controls");
+        more.setAttribute("aria-expanded", "false");
       }
       if (!clone.querySelector("[data-collection-select]")) {
         var select = document.createElement("input"); select.type = "checkbox"; select.dataset.collectionSelect = a.id; select.className = "collection-artifact-select"; select.setAttribute("aria-label", "Select " + a.title); var preview = clone.querySelector(".preview"); if (preview) preview.prepend(select);
@@ -445,11 +450,7 @@
       if (!card.querySelector("[data-collection-select]")) {
         var checkbox = document.createElement("input"); checkbox.type = "checkbox"; checkbox.className = "collection-artifact-select"; checkbox.dataset.collectionSelect = card.dataset.id; checkbox.setAttribute("aria-label", "Select " + ((card.querySelector(".card-title") || {}).textContent || card.dataset.id)); var preview = card.querySelector(".preview"); if (preview) preview.prepend(checkbox);
       }
-      var menu = card.querySelector(".card-menu");
-      if (menu && !menu.querySelector("[data-collection-folder-picker]")) {
-        var folders = document.createElement("div"); folders.innerHTML = folderFieldMarkup(card.dataset.id); menu.insertBefore(folders.firstElementChild, menu.querySelector('[data-action="delete"]') || menu.querySelector(".move-confirm"));
-      }
-      var folderTrigger = menu && menu.querySelector("[data-collection-folder-picker]");
+      var folderTrigger = card.querySelector("[data-collection-folder-picker]");
       if (folderTrigger) {
         var label = names.length ? names.join(", ") : "Choose folders";
         if (folderTrigger.firstElementChild.textContent !== label) {

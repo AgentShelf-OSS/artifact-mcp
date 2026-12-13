@@ -33,6 +33,8 @@ impl From<String> for PreviewHtml {
 struct QueuedJob {
     meta: ArtifactMeta,
     html: PreviewHtml,
+    priority: PreviewPriority,
+    include_gallery: bool,
     respond: oneshot::Sender<Option<Vec<u8>>>,
     reserved_bytes: u64,
 }
@@ -169,8 +171,32 @@ impl ThumbnailQueue {
         html: PreviewHtml,
         priority: PreviewPriority,
     ) -> Option<BoxFuture<'static, Option<Vec<u8>>>> {
+        self.try_enqueue_job(meta, html, priority, false)
+    }
+
+    /// A gallery refresh shares the same admission, deferred body load and serial renderer
+    /// lane as its standard preview. Only the missing sizes are rendered.
+    pub fn enqueue_gallery(
+        self: &Arc<Self>,
+        meta: ArtifactMeta,
+        html: PreviewHtml,
+        priority: PreviewPriority,
+    ) -> BoxFuture<'static, Option<Vec<u8>>> {
+        self.try_enqueue_job(meta, html, priority, true)
+            .unwrap_or_else(|| Box::pin(async { None }))
+    }
+
+    fn try_enqueue_job(
+        self: &Arc<Self>,
+        meta: ArtifactMeta,
+        html: PreviewHtml,
+        priority: PreviewPriority,
+        include_gallery: bool,
+    ) -> Option<BoxFuture<'static, Option<Vec<u8>>>> {
         let (respond, receive) = oneshot::channel();
         let job = QueuedJob {
+            include_gallery,
+            priority,
             reserved_bytes: meta.bytes,
             meta,
             html,
@@ -241,6 +267,8 @@ impl ThumbnailQueue {
             let job = QueuedJob {
                 meta,
                 html: PreviewHtml::Ready(html.to_owned()),
+                priority,
+                include_gallery: false,
                 respond,
                 reserved_bytes,
             };
@@ -279,21 +307,47 @@ impl ThumbnailQueue {
                 }
             };
             self.update_pressure();
-            let html = match job.html {
-                PreviewHtml::Ready(html) => Some(html),
-                PreviewHtml::Deferred(load) => load().await,
-            };
-            let png = self
-                .store
-                .ensure_thumbnail(&job.meta, html.as_deref())
-                .await;
-            {
-                let mut state = self.lock_state();
-                state.reserved_bytes = state.reserved_bytes.saturating_sub(job.reserved_bytes);
-            }
-            self.update_pressure();
-            let _ = job.respond.send(png);
+            self.process_job(job).await;
         }
+    }
+
+    async fn process_job(&self, job: QueuedJob) {
+        let html = match job.html {
+            PreviewHtml::Ready(html) => Some(html),
+            PreviewHtml::Deferred(load) => load().await,
+        };
+        let png = self
+            .store
+            .ensure_thumbnail(&job.meta, html.as_deref())
+            .await;
+        if job.include_gallery
+            && png.is_some()
+            && let Some(html) = html.as_deref()
+        {
+            let mut superseded = false;
+            if job.priority == PreviewPriority::Low {
+                // Keep the suspended job's byte reservation. Only low-priority work
+                // yields, so there can be at most one suspended job in this lane.
+                loop {
+                    let Some(high) = self.lock_state().high.pop_front() else {
+                        break;
+                    };
+                    self.update_pressure();
+                    superseded |= high.meta.id == job.meta.id
+                        && high.meta.body_sha256 != job.meta.body_sha256;
+                    Box::pin(self.process_job(high)).await;
+                }
+            }
+            if !superseded {
+                self.store.ensure_gallery(&job.meta, html).await;
+            }
+        }
+        {
+            let mut state = self.lock_state();
+            state.reserved_bytes = state.reserved_bytes.saturating_sub(job.reserved_bytes);
+        }
+        self.update_pressure();
+        let _ = job.respond.send(png);
     }
 
     fn lock_state(&self) -> std::sync::MutexGuard<'_, QueueState> {

@@ -299,7 +299,7 @@ URLs back to SQLite. A no-outage rotation would require a future dual-key migrat
 |---|---|
 | `PREVIEW_RENDERER_URL` | Internal renderer base URL. Leave it unset for gallery placeholders and Discord text-only notifications. |
 | `PREVIEW_RENDER_TIMEOUT_MS` | Renderer timeout. Defaults to `8000`. |
-| `PREVIEW_VIEWPORT` | Social-card crop. Defaults to `1200x630`. |
+| `PREVIEW_VIEWPORT` | Standard preview size for notifications and MCP. Defaults to `1200x630`. Gallery cards use a separate `720x384` viewport. |
 | `PREVIEW_MAX_PNG_BYTES` | Largest accepted and persisted renderer response. Defaults to `7500000`. |
 | `PREVIEW_RENDERER_TOKEN` | Optional shared bearer token, sent as `authorization: Bearer <token>` with every render request. 32 to 4096 printable ASCII characters without spaces. Unset sends no header. |
 | `PREVIEW_RENDERER_TOKEN_FILE` | Path of a file that holds the token instead, read once at startup; one trailing newline is removed. Setting both is a startup error. |
@@ -354,9 +354,12 @@ on Ubuntu hosts. The supplied `seccomp_profile.json` itself allows them, but the
 been tested in the container. A native host that allows user namespaces can set
 `CHROME_SANDBOX=1`; see [`preview-renderer/README.md`](../preview-renderer/README.md#chromium-sandbox-chrome_sandbox).
 
-Valid PNGs live under `DATA_DIR/previews/<artifact-id>/<body_sha256>.png`. Include that directory
-in capacity planning and backups. Startup removes partial or orphaned previews and backfills
-eligible single-file artifacts at low priority. Bundles use the placeholder in the current release.
+Each single-file artifact can have two PNGs under `DATA_DIR/previews/<artifact-id>/`.
+The standard preview is `<body_sha256>.png`. The gallery renders the page a second time
+at a narrower width and stores `<body_sha256>.gallery720.png`. Include both files in
+capacity planning and backups. Startup removes partial or orphaned previews and fills in
+missing sizes at low priority. Cards can show the standard preview until the gallery image
+is ready. Bundles use the placeholder in the current release.
 If the sidecar is unavailable, publishing continues and notifications fall back to text.
 
 [Return to the documentation index](README.md).

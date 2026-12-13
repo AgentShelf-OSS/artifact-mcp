@@ -35,6 +35,14 @@ impl ReadPage {
     pub(super) fn slice(self, content: &[u8]) -> BytePage {
         page_utf8(content, self.offset, self.limit)
     }
+
+    pub(super) const fn offset(self) -> u64 {
+        self.offset
+    }
+
+    pub(super) const fn limit(self) -> u64 {
+        self.limit
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -48,18 +56,8 @@ pub(super) struct BytePage {
 
 fn page_utf8(content: &[u8], requested_offset: u64, limit: u64) -> BytePage {
     let total = content.len();
-    let requested = usize::try_from(requested_offset).unwrap_or(usize::MAX);
-    let mut offset = requested.min(total);
-    while offset < total && content[offset] & 0xc0 == 0x80 {
-        offset += 1;
-    }
-
-    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
-    let mut end = offset.saturating_add(limit).min(total);
-    while end > offset && end < total && content[end] & 0xc0 == 0x80 {
-        end -= 1;
-    }
-
+    let std::ops::Range { start: offset, end } =
+        crate::model::utf8_page_range(content, requested_offset, limit);
     BytePage {
         bytes_total: u64::try_from(total).unwrap_or(u64::MAX),
         offset: u64::try_from(offset).unwrap_or(u64::MAX),

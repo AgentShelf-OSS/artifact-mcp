@@ -33,11 +33,12 @@ The server separates three access paths:
 | `/.well-known/oauth-authorization-server`, `/oauth/*` | Optional built-in OAuth authorization server (ADR-0027): metadata, consent, token, registration, revocation, JWKS and userinfo. |
 | `GET /settings/oauth` | A signed-in person's connected OAuth apps, with revocation. |
 | `GET /metrics` | Prometheus request, outcome, latency, cancellation, and bounded result-size metrics. |
-| `GET /` | Organization-scoped gallery. Administrators can see all organizations. |
+| `GET /` | Organization-scoped gallery. Administrators can see all organizations. HTML uses `no-store` and negotiates gzip. |
+| `GET /assets/:sha256/:name` | Exact content-addressed paths for the workspace and gallery CSS and JavaScript embedded in the binary. These public assets contain no viewer data and can be cached for one year. |
 | `GET /:id` | Trusted viewer shell around a sandboxed artifact iframe. |
 | `GET /:id/data`, `POST /:id/data/query` | Authorized live-data bindings and named JSON queries. |
 | `GET /:id/data/events` | One authorized SSE stream combining selected subscriptions from several bindings. |
-| `GET /thumbnails/:id?v=<body_sha256>` | Authenticated current-revision thumbnail or a no-store placeholder. |
+| `GET /thumbnails/:id?v=<body_sha256>` | Authenticated current-revision thumbnail or a no-store placeholder. Add `&view=gallery720` for the card image. The standard image serves as a non-cacheable fallback while the card renders. |
 | `GET /raw/:id` and `GET /raw/:id/*` | Raw single-file or bundle delivery. `?anchor=1` injects the comment bridge, and `?download` forces an attachment. |
 | `GET /raw/:id/rev/:n/*` | Deliver a retained revision body or bundle path. |
 | `GET /s/:token` and `GET /s/:token/*` | Public read-only delivery for an active share token. |

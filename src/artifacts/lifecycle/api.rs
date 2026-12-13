@@ -36,6 +36,81 @@ impl ArtifactStore {
         .await
     }
 
+    pub(crate) async fn read_artifact_page_for(
+        &self,
+        meta: &ArtifactMeta,
+        revision: Option<u64>,
+        relative_path: Option<&str>,
+        offset: u64,
+        limit: u64,
+    ) -> Result<Option<crate::model::ArtifactFilePage>, AppError> {
+        let context = self.context();
+        let meta = meta.clone();
+        let id = meta.id.0.clone();
+        let relative_path = relative_path.map(ToOwned::to_owned);
+        db::interact(&self.pool, move |conn| {
+            let _gate = context.lifecycle_gate.read().map_err(|error| {
+                crate::error::internal("lock artifact lifecycle for api", error)
+            })?;
+            if load_meta(conn, &id)?.is_none() {
+                return Ok(None);
+            }
+
+            if let Some(revision) = revision {
+                let Some(safe_id) = SafeArtifactId::parse(&id) else {
+                    return Ok(None);
+                };
+                let Some(row) = load_revision(conn, &id, revision)? else {
+                    return Ok(None);
+                };
+                return Ok(match (row.is_bundle, relative_path.as_deref()) {
+                    (false, None) => read::read_file_page_at(
+                        &paths::history_body_path(&context.artifact_dir, &safe_id, revision, false),
+                        read::SINGLE_BODY_CONTENT_TYPE,
+                        offset,
+                        limit,
+                    ),
+                    (true, Some(relative)) => read::read_bundle_page_at(
+                        &paths::history_body_path(&context.artifact_dir, &safe_id, revision, true),
+                        &row.entry,
+                        Some(relative),
+                        offset,
+                        limit,
+                    ),
+                    _ => None,
+                });
+            }
+
+            match relative_path.as_deref() {
+                None => {
+                    let Some(safe_id) = SafeArtifactId::addressable(&id) else {
+                        return Ok(None);
+                    };
+                    Ok(read::read_file_page_at(
+                        &paths::single_body_path(&context.artifact_dir, &safe_id),
+                        read::SINGLE_BODY_CONTENT_TYPE,
+                        offset,
+                        limit,
+                    ))
+                }
+                Some(_) if !meta.is_bundle => Ok(None),
+                Some(relative) => {
+                    let Some(safe_id) = SafeArtifactId::parse(&id) else {
+                        return Ok(None);
+                    };
+                    Ok(read::read_bundle_page_at(
+                        &paths::bundle_dir(&context.artifact_dir, &safe_id),
+                        &meta.entry,
+                        Some(relative),
+                        offset,
+                        limit,
+                    ))
+                }
+            }
+        })
+        .await
+    }
+
     /// `readBundleFile(id, relPath)`
     ///
     /// # Errors

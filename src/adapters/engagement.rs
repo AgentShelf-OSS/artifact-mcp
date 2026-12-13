@@ -8,7 +8,7 @@ use crate::{
     model::{
         ArtifactId, EmailAddress, Feedback, FeedbackId, FeedbackMutation, FeedbackRef, OrgId,
         PublisherIdentity, Reaction, ReactionUpdate, Sentiment, SubmitFeedback, TopViewedArtifact,
-        ViewCounts, Viewer, ViewerNotification, ViewerView,
+        ViewCounts, ViewCountsByOrg, Viewer, ViewerNotification, ViewerView,
     },
     persistence::{
         db::{self, DbPool},
@@ -121,6 +121,13 @@ impl EngagementService for ProductionEngagement {
         org: &'a OrgId,
     ) -> BoxFuture<'a, Result<BTreeMap<ArtifactId, ViewCounts>, AppError>> {
         Box::pin(views::counts_for_org_pooled(&self.pool, org.clone()))
+    }
+
+    fn view_counts_for_orgs<'a>(
+        &'a self,
+        orgs: &'a [OrgId],
+    ) -> BoxFuture<'a, Result<ViewCountsByOrg, AppError>> {
+        Box::pin(views::counts_for_orgs_pooled(&self.pool, orgs.to_vec()))
     }
 
     fn viewers<'a>(

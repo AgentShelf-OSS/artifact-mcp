@@ -1,5 +1,7 @@
 //! Reactions, feedback, shares, views, and notifications.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use super::{ArtifactId, EmailAddress, FeedbackId, OrgId, ShareToken, Timestamp};
@@ -29,6 +31,9 @@ pub struct ViewCounts {
     pub unique_viewers: u64,
     pub last_viewed_at: Option<Timestamp>,
 }
+
+/// Gallery view badges grouped by the organizations in the viewer's scope.
+pub type ViewCountsByOrg = BTreeMap<OrgId, BTreeMap<ArtifactId, ViewCounts>>;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ViewerView {

@@ -24,6 +24,9 @@ const LIST_COLLECTIONS_SQL: &str = "SELECT c.id,c.org,c.name,c.description,c.col
 const INSERT_COLLECTION_SQL: &str = "INSERT INTO collections(id,org,name,name_key,description,color,cover_artifact_id,cover_artifact_org,created_by,created_by_kind) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)";
 const GET_COLLECTION_SQL: &str = "SELECT c.id,c.org,c.name,c.description,c.color,c.cover_artifact_id,c.created_by,c.created_at,c.updated_at,COUNT(m.artifact_id),c.created_by_kind FROM collections c LEFT JOIN collection_artifacts m ON m.collection_id=c.id WHERE c.id=?1 GROUP BY c.id";
 const LIST_MEMBERS_SQL: &str = "SELECT artifact_id FROM collection_artifacts WHERE collection_id=?1 AND org=?2 ORDER BY created_at ASC,artifact_id ASC LIMIT 1000";
+const LIST_ORG_MEMBERS_SQL: &str = "SELECT collection_id,artifact_id FROM (SELECT m.collection_id,m.artifact_id,ROW_NUMBER() OVER (PARTITION BY m.collection_id ORDER BY m.created_at ASC,m.artifact_id ASC) AS position FROM collection_artifacts m INNER JOIN collections c ON c.id=m.collection_id AND c.org=m.org WHERE m.org=?1) WHERE position<=1000 ORDER BY collection_id ASC,position ASC";
+const LIST_VISIBLE_ARTIFACT_PREVIEWS_SQL: &str =
+    "SELECT id,hidden,owner_email,body_sha256 FROM artifacts WHERE org=?1";
 const LIST_MEMBER_CANDIDATES_SQL: &str = "SELECT m.artifact_id FROM collection_artifacts m JOIN artifacts a ON a.id=m.artifact_id AND a.org=m.org WHERE m.collection_id=?1 AND m.org=?2 ORDER BY m.artifact_id ASC LIMIT 1000";
 const UPDATE_COLLECTION_SQL: &str = "UPDATE collections SET name=?1,name_key=?2,description=?3,color=?4,cover_artifact_id=?5,cover_artifact_org=?6,updated_at=datetime('now') WHERE id=?7";
 const UPSERT_PREFERENCES_SQL: &str = "INSERT INTO gallery_preferences(viewer_email,view,preview_size,artifact_layout,state_json,updated_at) VALUES (?1,?2,?3,?4,?5,datetime('now')) ON CONFLICT(viewer_email) DO UPDATE SET view=excluded.view,preview_size=excluded.preview_size,artifact_layout=excluded.artifact_layout,state_json=excluded.state_json,updated_at=datetime('now')";
@@ -210,6 +213,72 @@ impl CollectionStore {
                 .map_err(|error| crate::error::internal("members", error))?
                 .collect::<Result<Vec<String>, _>>()
                 .map_err(|error| crate::error::internal("members", error))
+        })
+        .await
+    }
+
+    /// List each collection's first 1000 members in the requested organization in one query.
+    pub async fn members_for_org(
+        &self,
+        actor: &CollectionActor,
+    ) -> Result<std::collections::BTreeMap<String, Vec<String>>, AppError> {
+        let org = actor.org.clone();
+        db::interact(&self.pool, move |conn| {
+            ensure_existing_org(conn, &org)?;
+            let mut stmt = conn
+                .prepare(LIST_ORG_MEMBERS_SQL)
+                .map_err(|error| crate::error::internal("list organization members", error))?;
+            let rows = stmt
+                .query_map([&org], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
+                .map_err(|error| crate::error::internal("list organization members", error))?;
+            let mut grouped = std::collections::BTreeMap::<String, Vec<String>>::new();
+            for row in rows {
+                let (collection_id, artifact_id) = row
+                    .map_err(|error| crate::error::internal("list organization members", error))?;
+                grouped.entry(collection_id).or_default().push(artifact_id);
+            }
+            Ok(grouped)
+        })
+        .await
+    }
+
+    /// Read only visibility facts and thumbnail digests needed by the folder projection.
+    pub async fn artifact_previews(
+        &self,
+        actor: &CollectionActor,
+    ) -> Result<std::collections::BTreeMap<String, String>, AppError> {
+        let actor = actor.clone();
+        db::interact(&self.pool, move |conn| {
+            ensure_existing_org(conn, &actor.org)?;
+            let mut stmt = conn
+                .prepare(LIST_VISIBLE_ARTIFACT_PREVIEWS_SQL)
+                .map_err(|error| crate::error::internal("list artifact previews", error))?;
+            let rows = stmt
+                .query_map([&actor.org], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, bool>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                        row.get::<_, String>(3)?,
+                    ))
+                })
+                .map_err(|error| crate::error::internal("list artifact previews", error))?;
+            let mut previews = std::collections::BTreeMap::new();
+            for row in rows {
+                let (id, hidden, owner_email, digest) =
+                    row.map_err(|error| crate::error::internal("list artifact previews", error))?;
+                let visible = actor.is_admin
+                    || !hidden
+                    || owner_email
+                        .as_deref()
+                        .is_some_and(|email| email.eq_ignore_ascii_case(&actor.email));
+                if visible {
+                    previews.insert(id, digest);
+                }
+            }
+            Ok(previews)
         })
         .await
     }

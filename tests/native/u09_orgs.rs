@@ -352,6 +352,37 @@ fn registers_categories_idempotently_after_normalizing_them() {
     assert!(!orgs::remove_category(&conn, "acme", "alpha").expect("remove"));
 }
 
+#[test]
+fn categories_for_orgs_groups_results_and_keeps_empty_orgs() {
+    let db = TestDb::new("u09-categories-grouped");
+    let mut conn = db.conn();
+    seed_org(&mut conn, "acme");
+    seed_org(&mut conn, "globex");
+    seed_org(&mut conn, "initech");
+    orgs::add_category(&conn, "acme", "Zeta").expect("add category");
+    orgs::add_category(&conn, "acme", "Alpha").expect("add category");
+    orgs::add_category(&conn, "initech", "Reports").expect("add category");
+
+    let grouped = orgs::categories_for_orgs(
+        &conn,
+        &[
+            OrgId::from("acme"),
+            OrgId::from("globex"),
+            OrgId::from("initech"),
+        ],
+    )
+    .expect("group categories");
+
+    assert_eq!(grouped[&OrgId::from("acme")], ["Alpha", "Zeta"]);
+    assert!(grouped[&OrgId::from("globex")].is_empty());
+    assert_eq!(grouped[&OrgId::from("initech")], ["Reports"]);
+    assert!(
+        orgs::categories_for_orgs(&conn, &[])
+            .expect("empty organization set")
+            .is_empty()
+    );
+}
+
 // ---------------------------------------------------------------------------
 // color
 // ---------------------------------------------------------------------------

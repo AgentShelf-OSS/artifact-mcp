@@ -18,6 +18,13 @@ pub enum PreviewPriority {
     Low,
 }
 
+/// Gallery cards have their own viewport and cache entry. Other consumers keep the configured size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThumbnailVariant {
+    Standard,
+    Gallery,
+}
+
 pub trait PreviewService: Send + Sync {
     fn enabled(&self) -> bool;
     fn read_thumbnail<'a>(
@@ -31,6 +38,7 @@ pub trait PreviewService: Send + Sync {
         &self,
         _meta: &ArtifactMeta,
         _digest: &str,
+        _variant: ThumbnailVariant,
     ) -> Result<Option<Vec<u8>>, AppError> {
         Ok(None)
     }
