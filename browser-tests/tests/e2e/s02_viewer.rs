@@ -326,7 +326,13 @@ async fn iframe_is_sandboxed(t: Ctx) -> Result<(), Error> {
         .publish(
             &key,
             &format!("PW Shell {}", t.org),
-            "<!doctype html><h1>shell</h1>",
+            r#"<!doctype html><button>Full screen</button><script>
+              const button = document.querySelector('button');
+              button.onclick = () => document.documentElement.requestFullscreen();
+              document.onfullscreenchange = () => {
+                if (document.fullscreenElement) button.textContent = 'Full screen active';
+              };
+            </script>"#,
             None,
         )
         .await?;
@@ -337,6 +343,10 @@ async fn iframe_is_sandboxed(t: Ctx) -> Result<(), Error> {
     assert!(!sandbox.is_empty(), "iframe must be sandboxed");
     assert!(!sandbox.contains("allow-same-origin"), "{sandbox}");
     assert!(!sandbox.contains("allow-downloads"), "{sandbox}");
+
+    let button = page.frame_locator("#vframe").locator("button");
+    button.click().await?;
+    expect(&button).to_have_text("Full screen active").await?;
     Ok(())
 }
 

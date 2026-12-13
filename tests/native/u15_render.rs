@@ -329,6 +329,10 @@ fn viewer_shell_uses_the_single_js_encoder_and_exact_opaque_origin_sandbox() {
             < html.find("nativeFetch=window.fetch").unwrap()
     );
     assert!(html.contains("sandbox=\"allow-scripts allow-popups allow-forms allow-modals\""));
+    // The frame may enter full screen (video players); the sandbox is unchanged.
+    assert!(html.contains(
+        "sandbox=\"allow-scripts allow-popups allow-forms allow-modals\" allow=\"fullscreen\""
+    ));
     assert!(!html.contains("allow-same-origin"));
     assert!(!html.contains("</script>\"'&<>"));
     assert!(html.contains("\\u003c/script\\u003e"));
@@ -423,6 +427,10 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
     assert!(shell.contains("data-cast-enabled=\"0\""));
     assert!(!shell.contains("type: 'cast:host-init'"));
     assert_eq!(html_attribute(&shell, "sandbox"), sandbox);
+    assert_eq!(
+        html_attribute_after(&shell, "id=\"vframe\"", "allow"),
+        "fullscreen"
+    );
     assert_eq!(
         decode_html_attribute(&html_attribute(&shell, "src")),
         shell_src
