@@ -1,0 +1,24 @@
+<dialog class="starter-dialog" id="starter-prompt" aria-labelledby="starter-prompt-title">
+  <header class="starter-title">
+    <h2 id="starter-prompt-title">Use starter</h2>
+    <button type="button" class="starter-button" id="starter-prompt-close" aria-label="Close prompt">×</button>
+  </header>
+  <form id="starter-prompt-form">
+    <p id="starter-prompt-summary"></p>
+    <label>What are you building? <input name="topic" required maxlength="250" autofocus></label>
+    <label>Who will use it? <input name="audience" maxlength="250"></label>
+    <label>Source material or references <textarea name="sources" rows="3" maxlength="2000"></textarea></label>
+    <div class="starter-dialog-actions">
+      <button type="button" class="starter-button" id="starter-example">Use example</button>
+      <button type="submit" class="starter-button starter-primary">Review prompt</button>
+    </div>
+  </form>
+  <section id="starter-prompt-review" hidden>
+    <label>Starter prompt <textarea id="starter-prompt-text" rows="13" spellcheck="false"></textarea></label>
+    <p id="starter-copy-status" role="status"></p>
+    <div class="starter-dialog-actions">
+      <button type="button" class="starter-button" id="starter-edit-inputs">Edit inputs</button>
+      <button type="button" class="starter-button starter-primary" id="starter-copy-prompt">Copy prompt</button>
+    </div>
+  </section>
+</dialog>

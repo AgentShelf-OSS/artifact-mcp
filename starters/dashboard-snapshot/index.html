@@ -1,0 +1,306 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0
+     Copyright 2026 Neil Blackman -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard snapshot</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --ui: system-ui, sans-serif;
+      --display: var(--ui);
+      --measure: 76rem;
+      --opened: light-dark(#265bba, #9cc1ff);
+      --closed: light-dark(#167452, #7bdcb1);
+      --backlog: light-dark(#935720, #f6be83);
+      --reply: light-dark(#6945a3, #d1bdff);
+      --page: light-dark(#eff4fa, #101b2a);
+      --surface: light-dark(#ffffff, #19283a);
+      --ink: light-dark(#152740, #edf5ff);
+      --muted: light-dark(#40536b, #bbcde4);
+      --accent: light-dark(#194d9f, #9fc8ff);
+      --soft: light-dark(#e5effe, #263a55);
+      --line: light-dark(#ccd9e9, #3e536c);
+      --edge: light-dark(#7c91ae, #7993b1);
+    }
+    :root[data-theme="light"] { color-scheme: light; }
+    :root[data-theme="dark"] { color-scheme: dark; }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--page); color: var(--ink); font: 1rem/1.55 var(--ui); }
+    main { width: min(100%, var(--measure)); margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+    header { padding-block: .5rem 1.5rem; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font: 700 clamp(2rem, 5.2vw, 3.5rem)/1.08 var(--display); letter-spacing: -.035em; }
+    h2 { font: 700 1.28rem/1.3 var(--ui); }
+    h3 { font-size: 1rem; }
+    p + p { margin-top: .65rem; }
+    section + section { margin-top: 1.6rem; }
+    .eyebrow { color: var(--accent); font: 700 .76rem/1.4 var(--ui); letter-spacing: .09em; text-transform: uppercase; margin-bottom: .7rem; }
+    .lede { margin-top: .75rem; max-width: 66ch; color: var(--muted); }
+    .muted { color: var(--muted); }
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: .75rem; padding: clamp(.8rem, 2vw, 1.35rem); min-width: 0; }
+    .scroll { overflow-x: auto; min-width: 0; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button, input { font: inherit; accent-color: var(--accent); }
+    button { min-height: 2.65rem; background: var(--surface); color: var(--ink); border: 1px solid var(--edge); border-radius: .5rem; padding: .45rem .75rem; cursor: pointer; }
+    button:hover, button[aria-pressed="true"] { background: var(--soft); }
+    button[aria-pressed="true"] { box-shadow: inset 0 -3px var(--accent); }
+    button:disabled { cursor: default; }
+    a { color: var(--accent); text-underline-offset: .16em; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th, td { padding: .65rem .75rem; text-align: left; border-bottom: 1px solid var(--line); }
+    thead, tfoot { background: var(--soft); }
+    thead th { font-size: .83rem; }
+    caption { text-align: left; color: var(--muted); padding: .35rem 0; }
+    .num { text-align: right; white-space: nowrap; }
+    [hidden] { display: none !important; }
+
+    .heading, .trend-heading { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: .8rem; }
+    .range, .legend { display: flex; flex-wrap: wrap; gap: .45rem; }
+    .legend { gap: .6rem .9rem; margin-top: .5rem; font-size: .85rem; }
+    .legend span::before { content: ''; display: inline-block; width: 1.2rem; margin: 0 .35rem .2rem 0; border-top: 2px solid var(--series); }
+    .legend .closed::before { border-top-style: dashed; }
+    .legend .backlog::before { border-top-style: dotted; }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .65rem; }
+    .metric { padding: .8rem; margin: 0; }
+    .metric dt { color: var(--muted); font-size: .84rem; }
+    .metric dd { margin: 0; }
+    .metric strong { display: block; font-size: 1.65rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+    .metric small { display: block; min-height: 2.1em; color: var(--muted); }
+    .spark { display: block; width: 100%; height: 1.6rem; }
+    #trend-chart { min-width: 30rem; width: 100%; display: block; margin-top: .5rem; }
+    svg text { fill: var(--muted); font: 12px var(--ui); }
+    .gridline { stroke: var(--line); }
+    .lower { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 1rem; margin-top: 1rem; }
+    .lower section { margin: 0; }
+    #heatmap-chart { display: block; width: 100%; min-width: 23rem; margin-top: .5rem; }
+    #heat-summary, #category-total, #data-notes p { margin-top: .5rem; }
+    #categories { padding: 0; list-style: none; margin: .65rem 0; }
+    #categories li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .15rem .5rem; margin: .45rem 0; font-size: .9rem; }
+    #categories .bar { grid-column: 1 / -1; height: .3rem; border-radius: .2rem; background: var(--line); }
+    #categories .bar span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+    details { margin-top: .7rem; }
+    summary { cursor: pointer; min-height: 2rem; color: var(--accent); }
+    #data-notes table { min-width: 24rem; }
+    @media (max-width: 48rem) { .lower { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 40rem) { .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  </style>
+</head>
+<body>
+<main>
+  <header class="heading">
+    <div>
+      <p class="eyebrow">Sample snapshot · IT service desk</p>
+      <h1>Service desk, 2026</h1>
+      <p class="lede">January–December 2026 · Synthetic ticket extract · Refreshed 8 January 2027</p>
+    </div>
+    <div class="range" role="group" aria-label="Trend period">
+      <button type="button" data-months="6" aria-pressed="false">6 months</button>
+      <button type="button" data-months="12" aria-pressed="true">12 months</button>
+    </div>
+  </header>
+  <section class="metrics" aria-label="December key metrics">
+    <dl class="metric panel"><dt>Tickets closed</dt><dd><strong id="closed"></strong><small id="closed-delta"></small><svg class="spark" id="closed-spark" viewBox="0 0 100 26" aria-hidden="true" preserveAspectRatio="none"></svg></dd></dl>
+    <dl class="metric panel"><dt>End-of-month backlog</dt><dd><strong id="backlog"></strong><small id="backlog-delta"></small><svg class="spark" id="backlog-spark" viewBox="0 0 100 26" aria-hidden="true" preserveAspectRatio="none"></svg></dd></dl>
+    <dl class="metric panel"><dt>First reply (median)</dt><dd><strong id="reply"></strong><small id="reply-delta"></small><svg class="spark" id="reply-spark" viewBox="0 0 100 26" aria-hidden="true" preserveAspectRatio="none"></svg></dd></dl>
+    <dl class="metric panel"><dt>Satisfaction</dt><dd><strong id="rating"></strong><small id="rating-count"></small><svg class="spark" id="rating-spark" viewBox="0 0 100 26" aria-hidden="true" preserveAspectRatio="none"></svg></dd></dl>
+  </section>
+  <section id="trend" class="panel" data-artifact-node="trend" aria-labelledby="trend-heading">
+    <div class="trend-heading">
+      <h2 id="trend-heading">Opened, closed and backlog</h2>
+      <p id="trend-period" class="muted" role="status"></p>
+    </div>
+    <div class="legend" aria-label="Chart series">
+      <span style="--series: var(--opened)">Opened</span>
+      <span class="closed" style="--series: var(--closed)">Closed</span>
+      <span class="backlog" style="--series: var(--backlog)">Backlog</span>
+    </div>
+    <div class="scroll" role="region" aria-label="Monthly trend chart" tabindex="0">
+      <svg id="trend-chart" viewBox="0 0 680 240" role="img"></svg>
+    </div>
+  </section>
+  <div class="lower">
+    <section id="weekly-volume" class="panel" data-artifact-node="weekly-volume" aria-labelledby="weekly-heading">
+      <h2 id="weekly-heading">When tickets arrive</h2>
+      <div class="scroll" role="region" aria-label="Weekday and hour chart" tabindex="0">
+        <svg id="heatmap-chart" viewBox="0 0 502 158" role="img"></svg>
+      </div>
+      <p id="heat-summary" class="muted"></p>
+    </section>
+    <section id="category-breakdown" class="panel" data-artifact-node="category-breakdown" aria-labelledby="category-heading">
+      <h2 id="category-heading">Closures by category</h2>
+      <ul id="categories"></ul>
+      <p id="category-total" class="muted"></p>
+    </section>
+  </div>
+  <section id="data-notes" class="panel" data-artifact-node="data-notes" aria-labelledby="data-heading">
+    <h2 id="data-heading">Data and definitions</h2>
+    <p>Counts are tickets. Backlog is the number still open at month end. First reply is measured in hours. The heatmap shows average arrivals for each weekday and hour in Q4. Times are local to the example service desk.</p>
+    <details>
+      <summary>Monthly ticket values</summary>
+      <div class="scroll" role="region" aria-label="Monthly ticket values table" tabindex="0">
+        <table>
+          <thead><tr><th scope="col">Month</th><th scope="col" class="num">Opened</th><th scope="col" class="num">Closed</th><th scope="col" class="num">Backlog</th></tr></thead>
+          <tbody id="trend-values"></tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+</main>
+<script>
+  // Replace this dataset to refresh the snapshot. The heatmap scales the sample
+  // hourly profile by weekday. Category counts classify the Q4 closures.
+  const DATA = {
+    months: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+    openingBacklog: 120,
+    opened: [335, 352, 384, 379, 388, 443, 435, 451, 472, 478, 493, 498],
+    closed: [319, 345, 365, 385, 404, 432, 452, 459, 470, 477, 482, 520],
+    reply: [3.1, 2.9, 2.8, 2.6, 2.7, 2.4, 2.3, 2.2, 2.2, 2.1, 2.2, 1.8],
+    rating: [4.2, 4.3, 4.3, 4.4, 4.4, 4.5, 4.4, 4.5, 4.6, 4.5, 4.6, 4.6],
+    ratingCount: 2118,
+    hourly: [2, 1, 1, 1, 2, 3, 5, 8, 17, 25, 36, 27, 18, 25, 32, 25, 20, 15, 8, 6, 4, 3, 2, 2],
+    weekdays: [['Mon', 1], ['Tue', 1.1], ['Wed', .95], ['Thu', .9], ['Fri', .75], ['Sat', .2], ['Sun', .15]],
+    categories: [['Access requests', 390], ['Hardware', 312], ['Accounts', 260], ['Network', 195], ['Software installs', 174], ['Printing', 91], ['Other', 57]],
+  };
+  const byId = id => document.getElementById(id);
+  const integer = new Intl.NumberFormat('en-US');
+  let outstanding = DATA.openingBacklog;
+  const backlog = DATA.opened.map((opened, i) => {
+    outstanding += opened - DATA.closed[i];
+    return outstanding;
+  });
+  const series = [
+    { values: DATA.opened, color: 'var(--opened)', dash: '' },
+    { values: DATA.closed, color: 'var(--closed)', dash: '7 4' },
+    { values: backlog, color: 'var(--backlog)', dash: '2 4' },
+  ];
+
+  function svg(tag, attributes, label) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+    if (label !== undefined) node.textContent = label;
+    return node;
+  }
+
+  function line(values, x, y, color, dash = '') {
+    return svg('polyline', {
+      points: values.map((value, index) => `${x(index)},${y(value)}`).join(' '),
+      fill: 'none', stroke: color, 'stroke-width': 2.5, 'stroke-dasharray': dash,
+      'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke',
+    });
+  }
+
+  function spark(id, values, color) {
+    const min = Math.min(...values);
+    const spread = Math.max(...values) - min || 1;
+    byId(`${id}-spark`).append(line(values, i => 2 + i * 96 / (values.length - 1), v => 24 - (v - min) * 22 / spread, color));
+  }
+
+  function difference(value, unit = '') {
+    if (value === 0) return 'No change from Nov';
+    return `${Math.abs(value)}${unit} ${value > 0 ? 'more' : 'fewer'} than Nov`;
+  }
+
+  function drawTrend(count) {
+    const labels = DATA.months.slice(-count);
+    const values = series.map(item => ({ ...item, values: item.values.slice(-count) }));
+    const maximum = Math.ceil(Math.max(...values.flatMap(item => item.values)) / 100) * 100;
+    const x = index => 42 + index * 606 / (count - 1);
+    const y = value => 210 - value * 190 / maximum;
+    const chart = byId('trend-chart');
+    chart.replaceChildren();
+    for (let step = 0; step <= 5; step++) {
+      const value = step * maximum / 5;
+      chart.append(svg('line', { x1: x(0), x2: x(count - 1), y1: y(value), y2: y(value), class: 'gridline' }),
+        svg('text', { x: 35, y: y(value) + 4, 'text-anchor': 'end' }, value));
+    }
+    labels.forEach((label, index) => chart.append(svg('text', { x: x(index), y: 231, 'text-anchor': 'middle' }, label)));
+    values.forEach(item => chart.append(line(item.values, x, y, item.color, item.dash)));
+    chart.setAttribute('aria-label', `${labels[0]} to ${labels.at(-1)} ticket counts. Period ends with ${DATA.closed.at(-1)} tickets closed that month and ${backlog.at(-1)} still open. Full values below.`);
+    byId('trend-period').textContent = `${labels[0]}–${labels.at(-1)} 2026`;
+    const table = byId('trend-values');
+    table.replaceChildren();
+    labels.forEach((label, index) => {
+      const row = table.insertRow();
+      const month = document.createElement('th');
+      month.scope = 'row';
+      month.textContent = label;
+      row.append(month);
+      for (const item of values) {
+        const cell = row.insertCell();
+        cell.className = 'num';
+        cell.textContent = integer.format(item.values[index]);
+      }
+    });
+  }
+
+  function drawHeatmap() {
+    const heat = DATA.weekdays.map(([day, factor]) => [day, DATA.hourly.map(value => Math.round(value * factor))]);
+    const peak = Math.max(...heat.flatMap(([, values]) => values));
+    const chart = byId('heatmap-chart');
+    const hourText = hour => `${String(hour).padStart(2, '0')}:00`;
+    let busiest;
+    heat.forEach(([day, values], row) => {
+      const y = 5 + row * 19;
+      chart.append(svg('text', { x: 0, y: y + 12 }, day));
+      values.forEach((value, hour) => {
+        const cell = svg('rect', { x: 35 + hour * 19, y, width: 16, height: 16, rx: 2, fill: 'var(--accent)', opacity: .1 + .9 * value / peak });
+        cell.append(svg('title', {}, `${day} ${hourText(hour)} · ${value} arrivals`));
+        chart.append(cell);
+        if (value === peak) busiest = `${day} ${hourText(hour)}`;
+      });
+    });
+    for (const hour of [0, 6, 12, 18, 23]) {
+      chart.append(svg('text', { x: 43 + hour * 19, y: 154, 'text-anchor': 'middle' }, hourText(hour).slice(0, 2)));
+    }
+    const summary = `Busiest hour averages ${peak} arrivals (${busiest}). Stronger color shows more arrivals.`;
+    chart.setAttribute('aria-label', `Weekly arrival heatmap. ${summary}`);
+    byId('heat-summary').textContent = summary;
+  }
+
+  const rangeButtons = [...document.querySelectorAll('[data-months]')];
+  for (const button of rangeButtons) button.addEventListener('click', () => {
+    rangeButtons.forEach(choice => choice.setAttribute('aria-pressed', String(choice === button)));
+    drawTrend(Number(button.dataset.months));
+  });
+  byId('closed').textContent = integer.format(DATA.closed.at(-1));
+  byId('closed-delta').textContent = difference(DATA.closed.at(-1) - DATA.closed.at(-2));
+  byId('backlog').textContent = integer.format(backlog.at(-1));
+  byId('backlog-delta').textContent = difference(backlog.at(-1) - backlog.at(-2));
+  byId('reply').textContent = `${DATA.reply.at(-1).toFixed(1)} h`;
+  const replyDelta = DATA.reply.at(-1) - DATA.reply.at(-2);
+  byId('reply-delta').textContent = replyDelta === 0 ? 'No change from Nov' :
+    `${Math.abs(replyDelta).toFixed(1)} h ${replyDelta < 0 ? 'faster' : 'slower'} than Nov`;
+  byId('rating').textContent = `${DATA.rating.at(-1).toFixed(1)} / 5`;
+  byId('rating-count').textContent = `${integer.format(DATA.ratingCount)} ratings this year`;
+  spark('closed', DATA.closed, 'var(--closed)');
+  spark('backlog', backlog, 'var(--backlog)');
+  spark('reply', DATA.reply, 'var(--opened)');
+  spark('rating', DATA.rating, 'var(--reply)');
+  drawTrend(DATA.months.length);
+  drawHeatmap();
+
+  const largestCategory = Math.max(...DATA.categories.map(([, count]) => count));
+  for (const [category, count] of DATA.categories) {
+    const item = document.createElement('li');
+    const label = document.createElement('span');
+    label.textContent = category;
+    const value = document.createElement('strong');
+    value.textContent = integer.format(count);
+    const bar = document.createElement('span');
+    bar.className = 'bar';
+    bar.setAttribute('aria-hidden', 'true');
+    const fill = document.createElement('span');
+    fill.style.width = `${count / largestCategory * 100}%`;
+    bar.append(fill);
+    item.append(label, value, bar);
+    byId('categories').append(item);
+  }
+  const categoryTotal = DATA.categories.reduce((sum, [, count]) => sum + count, 0);
+  byId('category-total').textContent = `${integer.format(categoryTotal)} tickets closed in Q4`;
+</script>
+</body>
+</html>

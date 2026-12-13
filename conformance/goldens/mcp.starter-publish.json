@@ -1,0 +1,230 @@
+{
+  "steps": [
+    {
+      "status": 200,
+      "body": {
+        "mode": "exact-json-text",
+        "json": {
+          "id": 1,
+          "jsonrpc": "2.0",
+          "result": {
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "artifact-mcp",
+                "version": "1.34.0"
+              }
+            },
+            "content": [
+              {
+                "text": "{\"id\":\"${single}\",\"url\":\"http://conformance.test/${single}\",\"org\":\"acme\",\"bytes\":13,\"category\":\"\",\"revision\":1,\"artifact_key\":\"starter-proof/single\",\"created\":true}",
+                "type": "text"
+              },
+              {
+                "description": "Authorized artifact resource",
+                "name": "${single}",
+                "type": "resource_link",
+                "uri": "artifact://${single}"
+              }
+            ],
+            "resultType": "complete",
+            "structuredContent": {
+              "artifact_key": "starter-proof/single",
+              "bytes": 13,
+              "category": "",
+              "created": true,
+              "id": "${single}",
+              "org": "acme",
+              "revision": 1,
+              "url": "http://conformance.test/${single}"
+            }
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "mode": "exact-json-text",
+        "json": {
+          "id": 2,
+          "jsonrpc": "2.0",
+          "result": {
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "artifact-mcp",
+                "version": "1.34.0"
+              }
+            },
+            "content": [
+              {
+                "text": "{\"id\":\"${single}\",\"url\":\"http://conformance.test/${single}\",\"org\":\"acme\",\"bytes\":13,\"category\":\"\",\"revision\":1,\"artifact_key\":\"starter-proof/single\",\"created\":false}",
+                "type": "text"
+              },
+              {
+                "description": "Authorized artifact resource",
+                "name": "${single}",
+                "type": "resource_link",
+                "uri": "artifact://${single}"
+              }
+            ],
+            "resultType": "complete",
+            "structuredContent": {
+              "artifact_key": "starter-proof/single",
+              "bytes": 13,
+              "category": "",
+              "created": false,
+              "id": "${single}",
+              "org": "acme",
+              "revision": 1,
+              "url": "http://conformance.test/${single}"
+            }
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "mode": "exact-json-text",
+        "json": {
+          "id": 3,
+          "jsonrpc": "2.0",
+          "result": {
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "artifact-mcp",
+                "version": "1.34.0"
+              }
+            },
+            "content": [
+              {
+                "text": "{\"id\":\"${bundle}\",\"url\":\"http://conformance.test/${bundle}\",\"org\":\"acme\",\"entry\":\"index.html\",\"files\":2,\"bytes\":20,\"category\":\"\",\"revision\":1,\"artifact_key\":\"starter-proof/bundle\",\"created\":true}",
+                "type": "text"
+              },
+              {
+                "description": "Authorized artifact resource",
+                "name": "${bundle}",
+                "type": "resource_link",
+                "uri": "artifact://${bundle}"
+              }
+            ],
+            "resultType": "complete",
+            "structuredContent": {
+              "artifact_key": "starter-proof/bundle",
+              "bytes": 20,
+              "category": "",
+              "created": true,
+              "entry": "index.html",
+              "files": 2,
+              "id": "${bundle}",
+              "org": "acme",
+              "revision": 1,
+              "url": "http://conformance.test/${bundle}"
+            }
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "mode": "exact-json-text",
+        "json": {
+          "id": 4,
+          "jsonrpc": "2.0",
+          "result": {
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "artifact-mcp",
+                "version": "1.34.0"
+              }
+            },
+            "content": [
+              {
+                "text": "{\"id\":\"${bundle}\",\"url\":\"http://conformance.test/${bundle}\",\"org\":\"acme\",\"entry\":\"index.html\",\"files\":1,\"bytes\":21,\"category\":\"\",\"revision\":2,\"artifact_key\":\"starter-proof/bundle\",\"created\":false}",
+                "type": "text"
+              },
+              {
+                "description": "Authorized artifact resource",
+                "name": "${bundle}",
+                "type": "resource_link",
+                "uri": "artifact://${bundle}"
+              }
+            ],
+            "resultType": "complete",
+            "structuredContent": {
+              "artifact_key": "starter-proof/bundle",
+              "bytes": 21,
+              "category": "",
+              "created": false,
+              "entry": "index.html",
+              "files": 1,
+              "id": "${bundle}",
+              "org": "acme",
+              "revision": 2,
+              "url": "http://conformance.test/${bundle}"
+            }
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "mode": "exact-json-text",
+        "json": {
+          "error": {
+            "code": -32602,
+            "message": "Invalid arguments: starter must use lowercase ASCII letters and digits separated by single hyphens, optionally prefixed with org: or community:, and be at most 64 bytes"
+          },
+          "id": 5,
+          "jsonrpc": "2.0"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "mode": "exact-json-text",
+        "json": {
+          "error": {
+            "code": -32602,
+            "message": "Invalid arguments: starter is not allowed"
+          },
+          "id": 6,
+          "jsonrpc": "2.0"
+        }
+      }
+    }
+  ],
+  "postState": {
+    "sql": {
+      "current_attribution": [
+        {
+          "id": "${bundle}",
+          "revision": 2,
+          "starter_slug": "wire-bundle"
+        },
+        {
+          "id": "${single}",
+          "revision": 1,
+          "starter_slug": "community:wire-next"
+        }
+      ],
+      "revision_history": [
+        {
+          "artifact_id": "${bundle}",
+          "revision": 1
+        },
+        {
+          "artifact_id": "${bundle}",
+          "revision": 2
+        },
+        {
+          "artifact_id": "${single}",
+          "revision": 1
+        }
+      ]
+    }
+  }
+}

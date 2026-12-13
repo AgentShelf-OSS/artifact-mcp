@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="{{ crate::render::workspace::WORKSPACE_FAVICON }}">
+  <title>{% block title %}{{ workspace.app_name }}{% endblock %}</title>
+  <script>{{ crate::render::workspace::WORKSPACE_THEME_BOOT }}</script>
+  <style>{{ crate::render::workspace::WORKSPACE_PORTAL_CSS }}</style>
+  {% block page_head %}{% endblock %}
+  <style>{{ crate::render::workspace::WORKSPACE_CSS }}</style>
+</head>
+<body class="workspace-shell">
+  <a class="skip-link" href="#{{ workspace.main_id() }}">{{ workspace.skip_label() }}</a>
+  <div class="workspace-layout">
+    <aside class="workspace-rail" id="workspace-rail">
+      <div class="workspace-nav" id="workspace-nav">
+        <div class="workspace-rail-brand">{% include "workspace-brand.html" %}</div>
+        <nav aria-label="Primary">
+          <div class="workspace-organization">{% block nav_organization %}
+            <p class="workspace-org-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3Z M9 20v-7h6v7"></path></svg>{{ workspace.organization_label() }}</p>
+          {% endblock %}</div>
+          <div class="workspace-destinations">
+            <a class="workspace-nav-item" href="/starters?catalog=1" data-ui="nav-starters"{% if workspace.starters_current() %} aria-current="page"{% endif %}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3a6 6 0 0 0 6 6 6 6 0 0 0-6 6 6 6 0 0 0-6-6 6 6 0 0 0 6-6Zm9 9a4 4 0 0 0 4 4 4 4 0 0 0-4 4 4 4 0 0 0-4-4 4 4 0 0 0 4-4Z"></path></svg>
+              <span>Starters</span>
+            </a>
+            {% if workspace.viewer_is_admin %}
+            <a class="workspace-nav-item" href="/settings" data-ui="nav-administration"{% if workspace.settings_current() %} aria-current="page"{% endif %}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3-.5 2.2-2 .9-2-.9-2 3.5L5.2 10v2.3L3.5 14l2 3.5 2-.9 2 .9.5 2.5h4l.5-2.5 2-.9 2 .9 2-3.5-1.7-1.7V10l1.7-1.3-2-3.5-2 .9-2-.9L14 3Z"></path><circle cx="12" cy="11.5" r="3"></circle></svg>
+              <span>Settings</span>
+            </a>
+            {% endif %}
+          </div>
+          <p class="workspace-nav-heading">Library</p>
+          <a class="workspace-nav-item" href="/" data-ui="nav-artifacts"{% if workspace.artifacts_current() %} aria-current="page"{% endif %}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 4 9 5 9-5M3 16l9 5 9-5"></path></svg>
+            <span>All artifacts</span>{% block nav_all_count %}{% endblock %}
+          </a>
+          <div id="workspace-status">{% block nav_status %}{% endblock %}</div>
+          <div id="workspace-folders">{% block nav_folders %}{% endblock %}</div>
+        </nav>
+        <div class="workspace-account">
+          <span class="workspace-identity-dot" style="--workspace-identity-color:{{ workspace.identity_color }}" aria-hidden="true"></span>
+          <div class="workspace-identity">
+            <strong>{{ workspace.viewer_email }}</strong>
+            <small>{{ workspace.role_label() }}</small>
+          </div>
+          <a class="header-link workspace-icon" href="/cdn-cgi/access/logout" aria-label="Sign out" title="Sign out">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H5v14h5m4-11 4 4-4 4m-6-4h10"></path></svg>
+          </a>
+        </div>
+      </div>
+    </aside>
+    <div class="workspace-page">
+      <header class="workspace-header" data-ui="app-frame">
+        <div class="workspace-header-start">
+          <button id="workspace-nav-toggle" class="header-link workspace-icon" type="button" aria-label="Open navigation" aria-controls="workspace-drawer" aria-expanded="false" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
+          </button>
+          <div class="workspace-mobile-brand">{% include "workspace-brand.html" %}</div>
+        </div>
+        <div class="workspace-header-content">{% block header_content %}{% endblock %}</div>
+        <div class="workspace-header-actions">
+          {% block header_feedback %}{% endblock %}
+          <button class="header-link workspace-icon" id="theme" type="button" aria-label="Change color theme">
+            <svg viewBox="0 0 24 24" aria-hidden="true" data-theme-icon="light"><path d="M20.5 15.2A8.5 8.5 0 0 1 8.8 3.5a8.5 8.5 0 1 0 11.7 11.7Z"></path></svg>
+            <svg viewBox="0 0 24 24" aria-hidden="true" data-theme-icon="dark" hidden><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg>
+          </button>
+        </div>
+      </header>
+      <main id="{{ workspace.main_id() }}" class="workspace-content{% block main_classes %}{% endblock %}" tabindex="-1">
+        {% block content %}{% endblock %}
+      </main>
+      {% block footer %}{% endblock %}
+    </div>
+  </div>
+  <dialog class="workspace-drawer" id="workspace-drawer" aria-labelledby="workspace-drawer-title">
+    <div class="workspace-drawer-head">
+      <h2 id="workspace-drawer-title">Navigation</h2>
+      <form method="dialog">
+        <button class="header-link workspace-icon" id="workspace-nav-close" type="submit" aria-label="Close navigation" autofocus>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg>
+        </button>
+      </form>
+    </div>
+  </dialog>
+  <script>{{ crate::render::workspace::WORKSPACE_SCRIPT }}</script>
+  {% block page_scripts %}{% endblock %}
+</body>
+</html>

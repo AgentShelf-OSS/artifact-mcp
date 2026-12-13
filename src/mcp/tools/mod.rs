@@ -5,7 +5,9 @@ mod categories;
 mod data;
 mod feedback;
 mod publish;
+mod read_page;
 mod shares;
+mod starters;
 mod update;
 
 pub(crate) use artifacts::{
@@ -21,5 +23,8 @@ pub(crate) use feedback::{list_feedback, reopen_feedback, resolve_feedback, subm
 pub use publish::{ARTIFACT_KEY_INVALID, is_valid_artifact_key};
 pub(crate) use publish::{publish_artifact, publish_bundle};
 pub(crate) use shares::{create_share, list_shares, revoke_share};
+#[cfg(test)]
+pub(super) use starters::fixture_catalog;
+pub(crate) use starters::{list_starters, read_starter};
 pub use update::DISCARD_NEWER_INVALID;
 pub(crate) use update::{patch_artifact, update_artifact};

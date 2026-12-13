@@ -1,0 +1,765 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live ops dashboard</title>
+<style>
+:root{font:15px/1.5 system-ui,sans-serif;color:#283039;background:#f4f5f7;color-scheme:light dark;--surface:#fff;--line:#c6cdd5;--ink:#1e2731;--muted:#485668;--accent:#244c73;--primary-text:#fff;--wash:#eaf0f6}
+@media(prefers-color-scheme:dark){:root{color:#f0f2f5;background:#161a20;--surface:#222832;--line:#626f80;--ink:#f4f6f8;--muted:#b9c5d5;--accent:#b8d8fa;--primary-text:#122335;--wash:#303b49}}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0}
+main{width:min(100%,74rem);margin:auto;padding:clamp(14px,3vw,36px);overflow-wrap:anywhere}
+h1,h2,h3,p{margin:0}
+h1{color:var(--ink);font-size:clamp(1.6rem,3vw,2.4rem);line-height:1.15;letter-spacing:-.025em}
+h2{font-size:1rem}
+h3{font-size:1.05rem}
+p+p{margin-top:6px}
+section,header{margin-bottom:18px}
+.tool-header{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap}
+.tool-header p{color:var(--muted);margin-top:6px}
+.actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+button,input,select{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:7px 11px;max-width:100%}
+button{cursor:pointer;min-height:40px}
+button.primary{background:var(--accent);color:var(--primary-text);border-color:transparent;font-weight:650}
+button:disabled{cursor:default;opacity:.65}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.status{color:var(--muted);margin:9px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:12px}
+.lane{background:var(--wash);padding:12px;border-radius:10px;min-width:0}
+.lane>h2{margin-bottom:8px;color:var(--ink)}
+.item,#state-error{border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:13px;min-width:0}
+.item+.item{margin-top:9px}
+.item p{color:var(--muted);margin:6px 0}
+.item details{margin-top:8px}
+summary{cursor:pointer}
+.item ul{margin:6px 0;padding-left:20px}
+dialog{width:min(32rem,calc(100% - 28px));max-height:calc(100% - 28px);border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:20px}
+dialog::backdrop{background:#0008}
+label{display:grid;gap:4px;font-weight:600;min-width:0}
+#editor-fields{display:grid;gap:10px;margin:14px 0}
+.item .actions{margin-top:8px}
+.empty{color:var(--muted);padding:8px 0}
+.filters{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+@media(max-width:520px){.grid{grid-template-columns:1fr}}
+</style>
+<body>
+<main>
+<header class="tool-header">
+<div><h1>Live ops dashboard</h1><p>Review service health and keep team notes.</p></div>
+<div class="actions">
+<button type="button" id="export-csv" disabled>Export CSV</button>
+<button type="button" id="new-item" class="primary" data-edit disabled>Edit service note</button>
+</div>
+</header>
+<p id="state-status" class="status" role="status">Connecting to shared state…</p>
+<p id="tool-status" class="status" role="status">Checking the service-status binding…</p>
+
+<section id="state-error" aria-label="Review pending edit" hidden>
+<p role="alert"></p>
+<ul id="review-edits" hidden></ul>
+<button type="button" id="review-current">Refresh and review current records</button>
+</section>
+<div class="filters">
+<label>Show services<select id="service-filter"><option>All</option><option>healthy</option><option>degraded</option><option>down</option><option>unknown</option></select></label>
+<label>Sort by<select id="service-order"><option>Name</option><option>Latency</option></select></label>
+<button type="button" id="refresh-metrics">Refresh metrics</button>
+</div>
+<div id="items" class="items"></div>
+</main>
+<dialog id="editor" aria-labelledby="editor-title">
+<h2 id="editor-title"></h2>
+<div id="editor-fields"></div>
+<div class="actions">
+<button type="button" id="close-editor">Cancel</button>
+<button type="button" id="save-item" class="primary">Apply</button>
+</div>
+</dialog>
+<script data-starter-state-client>
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Neil Blackman
+//
+// Canonical source for standalone starters. Copy this whole file, including its
+// final LF, immediately after an opening <script data-starter-state-client> tag
+// and LF. Put the closing script tag on the next line. Keep sample functions in
+// a separate script. In each body suite, split the raw HTML on the opening tag
+// and LF, require exactly one copy, and compare the text up to the closing tag
+// with readText("starters/state-client.js"). Compare source text before parsing
+// HTML so the parser cannot normalize line endings.
+//
+// const state = StarterState.open({ key, scope, migrate, apply, onValue, onError });
+// await state.ready -> { enabled, viewer: { id, name } | null }
+// await state.load() -> { value, revision }
+// await state.mutate({ type, id, ...fields }) -> { value, revision }
+//
+// scope defaults to "org". Use "viewer" for private progress. Open each scope/key
+// once. Use ready to choose a body-owned temporary mode or a sign-in message.
+// load and mutate reject with error.reason="disabled" when the bridge is absent.
+// onValue receives each usable snapshot, including later fresh reads and saves.
+// onError receives background bridge or migration errors. Handle rejections from
+// explicit load and mutate calls in the sample's UI too. When retries run out,
+// error.reason is "conflict" and error.current holds the latest conflict payload.
+// The broker can acknowledge a recovered draft at the same revision as a new
+// write. The result may be provisional until a late conflict is replayed. Use
+// onValue for the displayed state and onError for a failed background replay.
+//
+// migrate(value) receives a detached stored value (null for an absent key).
+// Return the input reference when current, a new value for an older version, and
+// a usable empty value for absence. Throw on an unsupported newer version. The
+// client stores migrations only for existing keys. apply(value, operation, viewer)
+// finds operation.id in the latest migrated value, checks the current workflow
+// rules, and returns a new value preserving unrelated records and fields. Return
+// value unchanged for a no-op. Both functions are synchronous and deterministic.
+// Keep their inputs immutable.
+// Build stable IDs and other edit inputs once, before calling mutate. An add
+// must return the input unchanged if its ID already exists. A vote must also
+// be idempotent. When a coalesced conflict cannot be distinguished from a
+// teammate reversing a saved edit, onError receives reason "conflict", current,
+// and operations for explicit review. Without onError the pending mutation
+// rejects instead. Never automatically re-submit these operations.
+//
+// Preview parent: only answer the preview iframe. Reply to state:hello with
+// state:ready (enabled, scope:"org", scopes:["org","viewer"], synthetic viewer,
+// keys, viewerKeys). For a scoped state:get, echo scope and key in state:value
+// with {value, revision}; use null and 0 for absence. For state:set, compare
+// ifRevision with that same memory entry. On success store value, advance the
+// revision, and send state:saved with scope, key and revision. On conflict send
+// state:value with the current value, revision and conflict:true, followed by
+// state:error with the same scope and key and reason:"conflict". Reset memory
+// with the preview session. The same inline body works in the published viewer.
+(function (window) {
+  "use strict";
+
+  const parent = window.parent;
+  const lanes = new Map();
+  let handshake;
+  let finishHandshake;
+
+  function ready() {
+    if (!handshake) {
+      handshake = new Promise(resolve => {
+        const timer = window.setTimeout(() => finishHandshake({ enabled: false }), 1000);
+        finishHandshake = message => {
+          window.clearTimeout(timer);
+          finishHandshake = undefined;
+          resolve(message);
+        };
+      });
+      parent.postMessage({ type: "state:hello" }, "*");
+    }
+    return handshake;
+  }
+
+  window.addEventListener("message", event => {
+    if (parent === window || event.source !== parent) return;
+    const message = event.data;
+    if (!message || typeof message !== "object") return;
+    if (message.type === "state:ready") {
+      finishHandshake?.(message);
+      return;
+    }
+    const scope = message.scope === undefined ? "org" : message.scope;
+    if ((scope === "org" || scope === "viewer") && typeof message.key === "string") {
+      lanes.get(`${scope}:${message.key}`)?.(message);
+    }
+  });
+
+  function failure(reason, current) {
+    return Object.assign(new Error(`Starter state: ${reason}`), { reason, current });
+  }
+
+  function validRevision(revision) {
+    return Number.isSafeInteger(revision) && revision >= 0;
+  }
+
+  function open({ key, scope = "org", migrate, apply, onValue, onError }) {
+    const report = onError ?? (() => {});
+    if ((scope !== "org" && scope !== "viewer") || typeof key !== "string" ||
+        !/^[A-Za-z0-9._-]{1,64}(?![\s\S])/.test(key)) {
+      throw new TypeError("Invalid starter state scope or key");
+    }
+    const lane = `${scope}:${key}`;
+    if (lanes.has(lane)) throw new Error(`Starter state already open: ${lane}`);
+
+    let current;
+    let viewer = null;
+    let pending;
+    let conflict;
+    let lastSave;
+    let recovery;
+    let started = false;
+    let tail = Promise.resolve();
+
+    function enqueue(task) {
+      const job = tail.then(task);
+      tail = job.catch(() => {});
+      return job;
+    }
+
+    function remember(snapshot) {
+      current = snapshot;
+      if (!onValue) return;
+      let value;
+      try {
+        value = migrate(structuredClone(snapshot.value));
+      } catch (error) {
+        return { error };
+      }
+      try {
+        onValue({ value, revision: snapshot.revision });
+      } catch (error) {
+        report(error);
+      }
+    }
+
+    function request(type, fields = {}, attempt) {
+      return new Promise((resolve, reject) => {
+        pending = { type, fields, attempt, resolve, reject };
+        try {
+          parent.postMessage({ type, scope, key, ...fields }, "*");
+        } catch (error) {
+          pending = undefined;
+          reject(error);
+        }
+      });
+    }
+
+    function receive(message) {
+      if (!started) return;
+      const job = pending;
+      if (message.type === "state:value" && validRevision(message.revision) &&
+          Object.hasOwn(message, "value")) {
+        const snapshot = { value: message.value, revision: message.revision };
+        if (message.conflict === true) {
+          conflict = snapshot;
+          return;
+        }
+        // A GET may echo a queued draft with the revision of the server
+        // value underneath it. Keep a paired 409 or a fresh read at that
+        // revision as the base. The echo is evidence of pending work only.
+        const rereading = job?.type === "state:get" && job.attempt;
+        const pinned = current?.revision === snapshot.revision &&
+          (rereading || (lastSave && lastSave.revision !== snapshot.revision));
+        const invalid = !pinned && remember(snapshot);
+        if (job?.type === "state:get") {
+          pending = undefined;
+          if (invalid) job.reject(invalid.error);
+          else job.resolve(snapshot);
+        } else if (invalid) {
+          report(invalid.error);
+        } else {
+          // A cached reply can finish a read before a fresher value arrives.
+          // Check that later value for migrations on the same write queue.
+          enqueue(() => write({ operations: [], retries: 0 })).catch(report);
+        }
+      } else if (message.type === "state:saved" && job?.type === "state:set" &&
+                 message.revision === job.fields.ifRevision + 1 && validRevision(message.revision)) {
+        pending = undefined;
+        const saved = { value: job.fields.value, revision: message.revision };
+        lastSave = { attempt: job.attempt, ...saved };
+        remember(saved);
+        job.resolve(structuredClone(saved));
+      } else if (message.type === "state:error" && typeof message.reason === "string") {
+        const snapshot = message.reason === "conflict" ? conflict : undefined;
+        conflict = undefined;
+        if (snapshot) remember(snapshot);
+        const error = failure(message.reason, snapshot && structuredClone(snapshot));
+
+        if (snapshot && job?.type === "state:set" && job.fields.ifRevision === snapshot.revision) {
+          // This 409 belongs to an older PUT. The set at this very revision
+          // already includes it. Keep both intents if that set also conflicts.
+          if (lastSave) combine(job.attempt, lastSave.attempt);
+          lastSave = undefined;
+          return;
+        }
+        if (snapshot && job?.type === "state:get" && job.attempt?.previous) {
+          // Both overlapping PUTs conflicted before the reread completed.
+          job.attempt.overlap = true;
+          return;
+        }
+        if (snapshot && lastSave && job?.type !== "state:set") {
+          recovery = { attempt: lastSave.attempt, error };
+          lastSave = undefined;
+          enqueue(recover);
+          return;
+        }
+        if (!job) {
+          if (!snapshot) lastSave = undefined;
+          report(error);
+          return;
+        }
+        pending = undefined;
+        if (job.type === "state:set") {
+          if (snapshot) job.attempt.previous = lastSave;
+          lastSave = undefined;
+        }
+        job.reject(error);
+      }
+    }
+
+    function combine(attempt, earlier) {
+      attempt.operations.unshift(...earlier.operations);
+      attempt.retries = Math.max(attempt.retries, earlier.retries);
+    }
+
+    function replay(value, operations) {
+      return operations.reduce((base, op) =>
+        apply(base, structuredClone(op), structuredClone(viewer)), value);
+    }
+
+    function same(a, b) {
+      // The broker stores and echoes the JSON representation of the set.
+      return JSON.stringify(a) === JSON.stringify(b);
+    }
+
+    function draftEcho(reply, sent, server) {
+      return reply.revision === server.revision &&
+        same(reply.value, sent) && !same(reply.value, server.value);
+    }
+
+    function reviewUncertain(operations) {
+      // A single 409 without a draft echo could mean a queued edit was
+      // replaced, or a teammate undid a genuine save. Check whether the
+      // previous intent still holds without committing it a second time.
+      const base = migrate(structuredClone(current.value));
+      const error = failure("conflict", structuredClone(current));
+      try {
+        if (same(replay(base, operations), base)) return;
+      } catch (cause) {
+        // The latest workflow rules may now forbid the earlier operation.
+        error.cause = cause;
+      }
+      error.operations = structuredClone(operations);
+      if (!onError) throw error;
+      onError(error);
+    }
+
+    async function reread(attempt, error, sent) {
+      if (attempt.retries >= 3) throw error;
+      const reply = await request("state:get", {}, attempt);
+      const previous = attempt.previous;
+      attempt.previous = undefined;
+      if (previous) {
+        if (attempt.overlap || draftEcho(reply, sent, error.current)) {
+          // The broker still had our newer set queued when the older PUT
+          // conflicted. Rebuild both edits in order on the server snapshot.
+          combine(attempt, previous.attempt);
+        } else {
+          reviewUncertain(previous.attempt.operations);
+        }
+      }
+      if (attempt.retries >= 3) throw error;
+      attempt.retries++;
+    }
+
+    async function recover() {
+      const job = recovery;
+      if (!job) return;
+      recovery = undefined;
+      try {
+        await reread(job.attempt, job.error);
+        await write(job.attempt);
+      } catch (error) {
+        report(error);
+      }
+    }
+
+    async function write(attempt) {
+      if (recovery) await recover();
+      while (true) {
+        const { value, revision } = current;
+        const input = structuredClone(value);
+        const migrated = migrate(input);
+        const needsMigration = revision > 0 && migrated !== input;
+        if (lastSave && revision !== lastSave.revision && (attempt.operations.length || needsMigration)) {
+          // A refresh advanced the broker's cache while our acknowledged set
+          // might still be queued. Only a pending draft shadows that new value
+          // on a second GET. Probe before a new set can replace the queued job.
+          const prior = lastSave;
+          const reply = await request("state:get", {}, attempt);
+          if (recovery) await recover();
+          if (lastSave === prior) {
+            lastSave = undefined;
+            if (draftEcho(reply, prior.value, { revision, value })) {
+              combine(attempt, prior.attempt);
+            }
+          }
+          continue;
+        }
+        const next = replay(migrated, attempt.operations);
+        if (next === migrated && !needsMigration) {
+          return { value: next, revision };
+        }
+        try {
+          return await request("state:set", { value: next, ifRevision: revision }, attempt);
+        } catch (error) {
+          if (recovery) await recover();
+          if (error.reason !== "conflict" || !error.current) throw error;
+          await reread(attempt, error, next);
+        }
+      }
+    }
+
+    lanes.set(lane, receive);
+    const availability = ready().then(message => {
+      const scopes = Array.isArray(message.scopes) ? message.scopes : ["org"];
+      const enabled = message.enabled === true && scopes.includes(scope);
+      if (enabled && typeof message.viewer?.id === "string" && typeof message.viewer.name === "string") {
+        viewer = { id: message.viewer.id, name: message.viewer.name };
+      }
+      return Object.freeze({ enabled, viewer: structuredClone(viewer) });
+    });
+
+    function run(operation) {
+      return enqueue(async () => {
+        const { enabled } = await availability;
+        if (!enabled) throw failure("disabled");
+        started = true;
+        if (!operation || !current) await request("state:get");
+        return write({ operations: operation ? [operation] : [], retries: 0 });
+      });
+    }
+
+    return {
+      ready: availability,
+      load: () => run(),
+      async mutate(operation) {
+        if (typeof operation?.type !== "string" || typeof operation.id !== "string" || !operation.id) {
+          throw new TypeError("A starter mutation needs a type and stable item ID");
+        }
+        return run(structuredClone(operation));
+      },
+    };
+  }
+
+  window.StarterState = { open };
+})(window);
+</script>
+<script>
+const KEY = "notes", VERSION = 1, SLUG = "ops-dashboard";
+let services = [];
+function upgrade(value) {
+  const records = value.items ?? value.notes ?? [];
+  if (Array.isArray(records)) {
+    if (!records.every(validItem)) throw new Error("The saved service notes have an unsupported format.");
+    return records.map(item => ({ ...item, id: text(item.id) || text(item.service),
+      note: text(item.note) || text(item.text) }));
+  }
+  if (!validItem(records)) throw new Error("The saved service notes have an unsupported format.");
+  return Object.entries(records).map(([id, item]) => {
+    if (typeof item === "string") return { id, note: item };
+    if (!validItem(item)) throw new Error("A saved service note has an unsupported format.");
+    return { ...item, id, note: text(item.note) || text(item.text) };
+  });
+}
+function change(value, operation, actor) {
+  const item = find(value, operation.id);
+  if (asArray(item?.activity).some(entry => entry.id === operation.editId)) return value;
+  const next = { ...item, id: operation.id };
+  if (operation.type === "note") {
+    next.note = operation.note;
+    next.author = actor;
+  } else {
+    next.acknowledged = operation.acknowledged;
+    next.acknowledgedBy = actor;
+  }
+  next.activity = record(next, operation, actor, operation.type === "note" ? "Edited note" : "Updated acknowledgement");
+  return item ? replace(value, next) : add(value, next);
+}
+function describeOperation(operation, current) {
+  return operation.type === "note"
+    ? `${operation.id} · Note: ${operation.note} · Current: ${current?.note ?? "empty"}`
+    : `${operation.id} · Acknowledged: ${operation.acknowledged} · Current: ${Boolean(current?.acknowledged)}`;
+}
+function openItem(id) {
+  const ids = [...new Set([...services.map(row => row.id), ...snapshot.items.map(item => item.id)])];
+  const service = id || ids[0];
+  if (!service) return;
+  showEditor("Edit service note", [
+    id ? node("p", services.find(row => row.id === id)?.name ?? id) : fieldControl("service", "Service", service, ids),
+    fieldControl("title", "Team note", find(snapshot, service)?.note),
+  ], fields => edit({ type: "note", id: id ?? fields.service, note: fields.title }));
+}
+function render() {
+  const filter = $("#service-filter").value;
+  const order = $("#service-order").value;
+  const rows = new Map(services.map(row => [row.id, row]));
+  for (const item of snapshot.items) {
+    if (!rows.has(item.id)) rows.set(item.id, { id: item.id, name: item.id, status: "unknown" });
+  }
+  const filtered = Array.from(rows.values()).filter(row => filter === "All" || row.status === filter);
+  filtered.sort((a, b) => order === "Latency"
+    ? (b.p95_ms ?? -1) - (a.p95_ms ?? -1) : a.name.localeCompare(b.name));
+  $("#new-item").hidden = !rows.size;
+  const items = $("#items");
+  items.replaceChildren();
+  if (!filtered.length) items.append(node("p", "No matching services.", "empty"));
+  for (const service of filtered) {
+    const saved = find(snapshot, service.id);
+    const article = node("article", undefined, "item");
+    article.dataset.item = service.id;
+    article.append(node("h3", service.name), node("p", `${service.status}${service.region ? ` · ${service.region}` : ""}`));
+    const details = node("details");
+    details.append(node("summary", "Service details"), node("p", [
+      service.version && `Version ${service.version}`,
+      Number.isFinite(service.p95_ms) && `p95 ${service.p95_ms} ms`,
+      Number.isFinite(service.error_rate_percent) && `Errors ${service.error_rate_percent}%`,
+      Number.isFinite(service.uptime_percent) && `Uptime ${service.uptime_percent}%`,
+    ].filter(Boolean).join(" · ") || "No metrics for this service."));
+    const actions = node("div", undefined, "actions");
+    actions.append(editButton("Edit service note", () => openItem(service.id)),
+      editButton(saved?.acknowledged ? "Clear acknowledgement" : "Acknowledge", () => edit({
+        type: "acknowledge", id: service.id, acknowledged: !saved?.acknowledged,
+      })));
+    article.append(details, node("p", text(saved?.note) || "No team note"), actions);
+    items.append(article);
+  }
+}
+function csvRows(items) {
+  const rows = new Map(services.map(row => [row.id, row]));
+  for (const item of items) {
+    if (!rows.has(item.id)) rows.set(item.id, { id: item.id, name: item.id, status: "unknown" });
+  }
+  return [["Service", "Region", "Status", "p95 latency (ms)", "Note", "Acknowledged"], ...Array.from(rows.values(), row => {
+    const item = items.find(entry => entry.id === row.id);
+    return [row.name, text(row.region), text(row.status), String(row.p95_ms ?? ""), text(item?.note), item?.acknowledged ? "Yes" : "No"];
+  })];
+}
+async function readServices() {
+  const status = $("#tool-status");
+  try {
+    const client = window.artifact?.data;
+    const ready = await client?.ready;
+    if (!ready?.enabled || !ready.bindings["service-status"]?.operations?.includes("status")) {
+      status.textContent = "Disconnected · Configure the service-status binding to load metrics.";
+      return;
+    }
+    const result = await client.query("service-status", "status");
+    services = asArray(result?.rows).slice(0, 250).filter(row => row &&
+      typeof row.id === "string" && typeof row.name === "string" &&
+      ["healthy", "degraded", "down", "unknown"].includes(row.status));
+    status.textContent = `${services.length} services from the status binding`;
+    refreshScreen();
+  } catch (_) {
+    status.textContent = "Disconnected · The status query could not load metrics.";
+  }
+}
+
+"use strict";
+
+const $ = selector => document.querySelector(selector);
+const node = (tag, text, className) => {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+};
+const action = (label, fn) => {
+  const button = node("button", label);
+  button.type = "button";
+  button.addEventListener("click", fn);
+  return button;
+};
+const makeId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, "0")).join("");
+const text = value => typeof value === "string" ? value : "";
+const validItem = item => item && typeof item === "object" && !Array.isArray(item);
+function itemIds(records) {
+  if (!Array.isArray(records) || !records.every(validItem)) throw new Error("The saved records have an unsupported format.");
+  const existing = records.map(item => text(item.id)).filter(Boolean);
+  const ids = new Set(existing);
+  if (ids.size !== existing.length) throw new Error("The saved records contain duplicate IDs.");
+  return records.map((item, index) => {
+    if (text(item.id)) return item;
+    let id = `legacy-${index + 1}`;
+    while (ids.has(id)) id += "-";
+    ids.add(id);
+    return { ...item, id };
+  });
+}
+const asArray = value => Array.isArray(value) ? value : [];
+const find = (value, id) => value.items.find(item => item.id === id);
+const replace = (value, item) => ({ ...value, items: value.items.map(old => old.id === item.id ? item : old) });
+const add = (value, item) => ({ ...value, items: [...value.items, item] });
+
+let snapshot = { v: VERSION, items: [] };
+let viewer;
+let recovery;
+let pending = false;
+let editable = false;
+
+function migrate(value) {
+  if (value === null) return { v: VERSION, items: [] };
+  if (!validItem(value)) throw new Error("The saved data has an unsupported format.");
+  if (value.v === VERSION && Array.isArray(value.items)) {
+    if (!value.items.every(item => validItem(item) && text(item.id)) ||
+        new Set(value.items.map(item => item.id)).size !== value.items.length) {
+      throw new Error("The saved records need unique item IDs.");
+    }
+    return value;
+  }
+  if (value.v !== 0 && !(VERSION === 2 && value.v === 1)) {
+    throw new Error("This data version needs a compatible starter. Existing records were kept.");
+  }
+  return { v: VERSION, items: itemIds(upgrade(value)) };
+}
+
+function apply(value, operation, actor) {
+  if (!actor?.id) throw new Error("A signed-in viewer is required.");
+  return change(value, operation, actor.id);
+}
+
+function record(item, operation, actor, label) {
+  return [...asArray(item.activity), { id: operation.editId, actor, label, at: operation.at }].slice(-8);
+}
+
+function showError(error) {
+  const message = error.reason === "conflict"
+    ? "Shared records changed while an edit was pending. Review the current values before entering it again."
+    : error.reason ? `The edit could not be completed (${error.reason}).` : error.message;
+  $("#state-error").hidden = false;
+  $("#state-error p").textContent = message;
+  recovery = error.reason === "conflict" ? error : recovery;
+  renderRecovery();
+  syncControls();
+}
+
+function renderRecovery() {
+  const output = $("#review-edits");
+  output.hidden = !recovery;
+  if (!recovery) return;
+  const items = asArray(recovery.current?.value?.items);
+  output.replaceChildren();
+  for (const operation of recovery.operations || []) {
+    const current = items.find(item => item.id === operation.id);
+    const entry = node("li", describeOperation(operation, current));
+    output.append(entry);
+  }
+}
+
+function syncControls() {
+  for (const control of document.querySelectorAll("[data-edit]")) control.disabled = !editable || pending || Boolean(recovery);
+}
+
+async function edit(operation) {
+  if (!editable || pending || recovery) return;
+  pending = true;
+  syncControls();
+  try {
+    await state.mutate({ ...operation, editId: makeId(), at: new Date().toISOString() });
+  } catch (error) {
+    showError(error);
+    render();
+  } finally {
+    pending = false;
+    syncControls();
+  }
+}
+
+function editButton(label, callback) {
+  const button = action(label, callback);
+  button.dataset.edit = "";
+  return button;
+}
+
+function fieldControl(name, label, current, options) {
+  const wrapper = node("label", label);
+  const input = node(options ? "select" : "input");
+  input.name = name;
+  if (options) {
+    for (const option of options) input.append(new Option(option, option));
+  } else {
+    input.maxLength = 160;
+    if (name === "due") input.type = "date";
+  }
+  input.value = text(current);
+  wrapper.append(input);
+  return wrapper;
+}
+
+function showEditor(title, fields, submit) {
+  const dialog = $("#editor");
+  const group = $("#editor-fields");
+  const returnTo = document.activeElement;
+  $("#editor-title").textContent = title;
+  group.replaceChildren(...fields);
+  dialog.onclose = () => {
+    (returnTo.isConnected ? returnTo : $("#new-item")).focus();
+  };
+  $("#save-item").onclick = () => {
+    const controls = Array.from(group.querySelectorAll("input, select"));
+    for (const input of controls) {
+      if (input.name === "title") input.required = true;
+      if (input.required && !input.value.trim()) input.value = "";
+      if (!input.reportValidity()) return;
+    }
+    const values = Object.fromEntries(controls.map(input => [input.name, input.value.trim()]));
+    dialog.close();
+    submit(values);
+  };
+  dialog.showModal();
+  group.querySelector("input, select")?.focus();
+}
+
+function refreshScreen() {
+  render();
+  syncControls();
+}
+
+const state = StarterState.open({
+  key: KEY,
+  scope: "org",
+  migrate,
+  apply,
+  onValue({ value, revision }) {
+    snapshot = value;
+    document.body.dataset.revision = revision;
+    refreshScreen();
+  },
+  onError: showError,
+});
+
+$("#close-editor").onclick = () => $("#editor").close();
+$("#new-item").onclick = () => openItem();
+$("#review-current").onclick = async () => {
+  try {
+    await state.load();
+    recovery = undefined;
+    $("#state-error").hidden = true;
+    refreshScreen();
+    $("#new-item").focus();
+  } catch (error) {
+    showError(error);
+  }
+};
+$("#export-csv").onclick = () => {
+  if (!editable) return;
+  parent.postMessage({ type: "download:csv", filename: `${SLUG}.csv`, rows: csvRows(snapshot.items) }, "*");
+};
+
+(async () => {
+  try {
+    const ready = await state.ready;
+    viewer = ready.viewer;
+    if (!ready.enabled || !viewer) {
+      $("#state-status").textContent = "Open the signed-in viewer to edit shared records.";
+      refreshScreen();
+      return;
+    }
+    await state.load();
+    editable = true;
+    $("#state-status").textContent = `Shared workspace · ${viewer.name}`;
+    $("#export-csv").disabled = false;
+    refreshScreen();
+  } catch (error) {
+    $("#state-status").textContent = "Shared records are unavailable.";
+    showError(error);
+  }
+})();
+
+$("#service-filter").onchange = refreshScreen;
+$("#service-order").onchange = refreshScreen;
+readServices();
+$("#refresh-metrics").onclick = readServices;
+</script>
+</body>
+</html>

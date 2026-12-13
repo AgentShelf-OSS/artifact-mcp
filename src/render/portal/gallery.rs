@@ -1,8 +1,9 @@
 use super::*;
+use crate::render::workspace::{WorkspaceSection, WorkspaceShell};
 
 pub(super) fn gallery_template<'a>(
     renderer: &'a AskamaPageRenderer,
-    view: &GalleryView,
+    view: &'a GalleryView,
 ) -> GalleryTemplate<'a> {
     let collection = gallery_collection(view);
     let (org_category_index, categories) = gallery_categories(view);
@@ -10,43 +11,45 @@ pub(super) fn gallery_template<'a>(
     let cards = gallery_cards(&collection, view, &org_category_index, now);
     let has_delete_actions = cards.iter().any(|card| card.show_delete);
     let notifications = gallery_notifications(view, now);
-    let (viewer_org, identity_color) = gallery_identity(view, collection.is_admin);
+    let viewer_org = view.viewer.org.as_ref().map_or("", |org| org.0.as_str());
+    let identity_org = if collection.is_admin {
+        "admin"
+    } else {
+        viewer_org
+    };
+    let identity_color = view
+        .org_colors
+        .get(&OrgId::from(identity_org))
+        .and_then(Option::as_deref);
     let org_category_json =
         serde_json::to_string(&org_category_index).unwrap_or_else(|_| "{}".to_owned());
     GalleryTemplate {
+        dialogs_css: TrustedStatic::new(include_str!("../../../assets/dialogs.css")),
+        dialogs_script: TrustedStatic::new(include_str!("../../../assets/dialogs.js")),
+        share_panel_css: SHARE_PANEL_CSS,
+        share_panel_script: SHARE_PANEL_SCRIPT,
+        public_base_url: &renderer.public_base_url,
         collection_toolbar_css: COLLECTION_TOOLBAR_CSS,
         collection_toolbar_script: COLLECTION_TOOLBAR_SCRIPT,
         collection_css: COLLECTION_CSS,
         collection_script: COLLECTION_SCRIPT,
-        favicon: FAVICON,
-        theme_boot: THEME_BOOT,
-        css: PORTAL_CSS,
+        workspace: WorkspaceShell::new(
+            &renderer.site_host,
+            &renderer.app_name,
+            &renderer.app_brand,
+            &view.viewer,
+            WorkspaceSection::Artifacts,
+            identity_color,
+        ),
         script: PORTAL_SCRIPT,
         icons: ICONS,
-        app_name: &renderer.app_name,
-        app_brand: &renderer.app_brand,
-        site_host: &renderer.site_host,
-        viewer_email: view
-            .viewer
-            .email
-            .as_ref()
-            .map_or_else(String::new, |email| email.0.clone()),
         viewer_is_admin: collection.is_admin,
         viewer_org: if viewer_org.is_empty() {
-            "your organization".to_owned()
+            "your organization"
         } else {
-            viewer_org.clone()
+            viewer_org
         },
-        role: if collection.is_admin {
-            "All organizations".to_owned()
-        } else if viewer_org.is_empty() {
-            "Member".to_owned()
-        } else {
-            viewer_org.clone()
-        },
-        identity_color,
         total: collection.artifacts.len(),
-        organization_total: collection.organization_total,
         favorite_total: collection.favorite_total,
         needs_review_total: collection.needs_review_total,
         hidden_total: collection.hidden_total,
@@ -64,7 +67,6 @@ pub(super) struct GalleryCollection<'a> {
     is_admin: bool,
     org_names: Vec<String>,
     artifacts: Vec<&'a ArtifactMeta>,
-    organization_total: usize,
     favorite_total: usize,
     needs_review_total: usize,
     hidden_total: usize,
@@ -117,14 +119,12 @@ pub(super) fn gallery_collection(view: &GalleryView) -> GalleryCollection<'_> {
         .iter()
         .map(|section| GalleryChipTemplate {
             org: section.org.0.clone(),
-            count: section.items.len(),
         })
         .collect();
     GalleryCollection {
         is_admin,
         org_names,
         artifacts,
-        organization_total: view.sections.len(),
         favorite_total,
         needs_review_total,
         hidden_total,
@@ -251,21 +251,6 @@ pub(super) fn gallery_notifications(view: &GalleryView, now: i64) -> Vec<Notific
         .collect()
 }
 
-pub(super) fn gallery_identity(view: &GalleryView, is_admin: bool) -> (String, String) {
-    let viewer_org = view
-        .viewer
-        .org
-        .as_ref()
-        .map_or_else(String::new, |org| org.0.clone());
-    let identity_org = if is_admin { "admin" } else { &viewer_org };
-    let identity_color = view
-        .org_colors
-        .get(&OrgId::from(identity_org))
-        .and_then(Option::as_deref);
-    let identity_color = org_color(identity_org, identity_color);
-    (viewer_org, identity_color)
-}
-
 pub(super) fn card_template(
     artifact: &ArtifactMeta,
     view: &GalleryView,
@@ -341,6 +326,7 @@ pub(super) fn card_template(
         sentiment_favorites: sentiment.favorites,
         sentiment_up: sentiment.up,
         sentiment_down: sentiment.down,
+        revision: artifact.revision,
         has_views: views.is_some(),
         views: views.map_or(0, |counts| counts.views),
         unique_viewers: views.map_or(0, |counts| counts.unique_viewers),

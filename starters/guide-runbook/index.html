@@ -1,0 +1,663 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0
+     Copyright 2026 Neil Blackman -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Guide or runbook</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --ui: system-ui, sans-serif;
+      --display: var(--ui);
+      --measure: 72rem;
+      --page: light-dark(#f2f3f7, #181c28);
+      --surface: light-dark(#ffffff, #222735);
+      --ink: light-dark(#222b3b, #f3efff);
+      --muted: light-dark(#505b6d, #c7c8df);
+      --accent: light-dark(#50439a, #cbbdff);
+      --soft: light-dark(#ede9fb, #37304c);
+      --line: light-dark(#d3d8e4, #48465d);
+      --edge: light-dark(#8490a4, #8c84a4);
+    }
+    :root[data-theme="light"] { color-scheme: light; }
+    :root[data-theme="dark"] { color-scheme: dark; }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--page); color: var(--ink); font: 1rem/1.55 var(--ui); }
+    main { width: min(100%, var(--measure)); margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+    header { padding-block: .5rem 1.5rem; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font: 700 clamp(2rem, 5.2vw, 3.5rem)/1.08 var(--display); letter-spacing: -.035em; }
+    h2 { font: 700 1.28rem/1.3 var(--ui); }
+    h3 { font-size: 1rem; }
+    p + p { margin-top: .65rem; }
+    section + section { margin-top: 1.6rem; }
+    .eyebrow { color: var(--accent); font: 700 .76rem/1.4 var(--ui); letter-spacing: .09em; text-transform: uppercase; margin-bottom: .7rem; }
+    .lede { margin-top: .75rem; max-width: 66ch; color: var(--muted); }
+    .muted { color: var(--muted); }
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: .75rem; padding: clamp(.8rem, 2vw, 1.35rem); min-width: 0; }
+    .scroll { overflow-x: auto; min-width: 0; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button, input { font: inherit; accent-color: var(--accent); }
+    button { min-height: 2.65rem; background: var(--surface); color: var(--ink); border: 1px solid var(--edge); border-radius: .5rem; padding: .45rem .75rem; cursor: pointer; }
+    button:hover, button[aria-pressed="true"] { background: var(--soft); }
+    button[aria-pressed="true"] { box-shadow: inset 0 -3px var(--accent); }
+    button:disabled { cursor: default; }
+    a { color: var(--accent); text-underline-offset: .16em; }
+    [hidden] { display: none !important; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+    .sidebar > * + * { margin-top: .85rem; }
+    .sidebar p { margin-top: .45rem; }
+    .sidebar ul { margin: .55rem 0 0; padding-left: 1.2rem; }
+    .sidebar a { display: inline-flex; min-height: 1.75rem; align-items: center; }
+    .run-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .65rem; }
+    .timer { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
+    #clock { font: 700 1.1rem/1.3 ui-monospace, monospace; font-variant-numeric: tabular-nums; padding: .4rem; color: var(--accent); background: var(--soft); border-radius: .35rem; }
+    .progress { width: 100%; height: .8rem; margin: .45rem 0 0; accent-color: var(--accent); }
+    #state-mode { margin-top: .25rem; font-size: .89rem; }
+    .steps { list-style: none; counter-reset: step; margin: .7rem 0 0; padding: 0; }
+    .steps li { counter-increment: step; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .2rem .6rem; padding: .65rem 0; border-top: 1px solid var(--line); }
+    .steps li:target { background: var(--soft); }
+    .steps strong::before { content: counter(step) '. '; color: var(--accent); }
+    .steps input { width: 1.5rem; height: 1.5rem; margin: .2rem 0 0; }
+    .steps label { display: inline-block; min-height: 1.75rem; cursor: pointer; }
+    .steps p { color: var(--muted); font-size: .9rem; }
+    pre { margin: .35rem 0 0; padding: .55rem; border-radius: .35rem; background: var(--soft); font: .87rem/1.55 ui-monospace, monospace; }
+    pre code { font: inherit; }
+    .history { list-style: none; padding: 0 !important; }
+    .history li + li { padding-top: .4rem; margin-top: .4rem; border-top: 1px solid var(--line); }
+    .history time { display: block; color: var(--muted); font-size: .85rem; }
+    #state-problem { margin-top: .6rem; padding: .65rem; background: var(--soft); border-inline-start: 3px solid var(--accent); }
+    #state-problem p, #state-problem ul { margin: .35rem 0; }
+    @media (max-width: 47rem) { .layout { grid-template-columns: minmax(0, 1fr); } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">Sample runbook · Release operations</p>
+    <h1>Deploy a release</h1>
+    <p class="lede">Run this example checklist for a staging deployment. Replace the sample paths, steps and expected results with your team's release procedure.</p>
+  </header>
+  <div class="layout">
+    <section id="checklist" class="panel" data-artifact-node="checklist" aria-labelledby="checklist-heading">
+      <div class="run-header">
+        <h2 id="checklist-heading">Deployment checklist</h2>
+        <div class="timer" role="group" aria-label="Run timer">
+          <span id="clock" role="timer" aria-label="Elapsed time">00:00</span>
+          <button type="button" id="timer-toggle">Start run</button>
+          <button type="button" id="timer-reset">Reset timer</button>
+        </div>
+      </div>
+      <label id="step-count" for="checklist-progress" role="status">0 of 8 steps complete</label>
+      <progress class="progress" id="checklist-progress" max="8" value="0"></progress>
+      <p id="state-mode" class="muted" role="status">Checking whether private progress is available.</p>
+      <div id="state-problem" hidden>
+        <div role="alert" id="problem-message"></div>
+        <ul id="problem-edits" aria-label="Changes to review" hidden></ul>
+        <button type="button" id="reload-progress">Reload progress</button>
+        <button type="button" id="dismiss-review" hidden>Dismiss review</button>
+      </div>
+      <ol class="steps">
+        <li id="step-announce" data-artifact-node="step-announce"><input type="checkbox" id="done-announce" data-step="announce" disabled><div><label for="done-announce"><strong>Announce the maintenance window</strong></label><p>Confirm the approved window with the on-call operator and support.</p></div></li>
+        <li id="step-pause" data-artifact-node="step-pause"><input type="checkbox" id="done-pause" data-step="pause" disabled><div><label for="done-pause"><strong>Pause incoming changes</strong></label><p>Use the staging maintenance procedure. Confirm the write queue is empty.</p></div></li>
+        <li id="step-snapshot" data-artifact-node="step-snapshot"><input type="checkbox" id="done-snapshot" data-step="snapshot" disabled><div><label for="done-snapshot"><strong>Take a database snapshot</strong></label><p>Record where the backup is stored.</p><pre class="scroll" role="region" aria-label="Example backup command" tabindex="0"><code>sqlite3 ./staging.db '.backup ./pre-release.db'</code></pre></div></li>
+        <li id="step-restore" data-artifact-node="step-restore"><input type="checkbox" id="done-restore" data-step="restore" disabled><div><label for="done-restore"><strong>Verify the snapshot</strong></label><p>Expect the command to return <code>ok</code> before continuing.</p><pre class="scroll" role="region" aria-label="Example integrity check command" tabindex="0"><code>sqlite3 -readonly ./pre-release.db 'PRAGMA integrity_check;'</code></pre></div></li>
+        <li id="step-deploy" data-artifact-node="step-deploy"><input type="checkbox" id="done-deploy" data-step="deploy" disabled><div><label for="done-deploy"><strong>Deploy the approved build</strong></label><p>Match the release identifier against the change record.</p></div></li>
+        <li id="step-health" data-artifact-node="step-health"><input type="checkbox" id="done-health" data-step="health" disabled><div><label for="done-health"><strong>Check health and version</strong></label><p>Check the app at the staging address and confirm the expected version.</p><pre class="scroll" role="region" aria-label="Example health check command" tabindex="0"><code>curl --fail --silent --show-error http://localhost:8080/healthz</code></pre></div></li>
+        <li id="step-smoke" data-artifact-node="step-smoke"><input type="checkbox" id="done-smoke" data-step="smoke" disabled><div><label for="done-smoke"><strong>Open the library and one artifact</strong></label><p>Confirm a staging test account can open the library and a known artifact.</p></div></li>
+        <li id="step-resume" data-artifact-node="step-resume"><input type="checkbox" id="done-resume" data-step="resume" disabled><div><label for="done-resume"><strong>Resume writes and report the result</strong></label><p>Close the maintenance window after normal health checks return.</p></div></li>
+      </ol>
+      <noscript><p>Enable JavaScript to use the timer and record progress.</p></noscript>
+    </section>
+    <aside class="sidebar" aria-label="Runbook notes">
+      <section class="panel" id="jump" data-artifact-node="jump" aria-labelledby="jump-heading">
+        <h2 id="jump-heading">Jump to</h2>
+        <ul>
+          <li><a href="#prerequisites">Prerequisites</a></li>
+          <li><a href="#step-snapshot">Database snapshot</a></li>
+          <li><a href="#step-health">Health check</a></li>
+          <li><a href="#recovery">Recovery procedure</a></li>
+        </ul>
+      </section>
+      <section class="panel" id="prerequisites" data-artifact-node="prerequisites" aria-labelledby="prerequisites-heading">
+        <h2 id="prerequisites-heading">Before you start</h2>
+        <p>Have an approved release, an active staging session, a rollback build and a reachable on-call operator.</p>
+      </section>
+      <section class="panel" id="recovery" data-artifact-node="recovery" aria-labelledby="recovery-heading">
+        <h2 id="recovery-heading">If a check fails</h2>
+        <p>Keep writes paused. Contact the on-call operator and follow the approved rollback procedure. Repeat health checks before reopening writes.</p>
+      </section>
+      <section class="panel" id="sample-history" data-artifact-node="sample-history" aria-labelledby="history-heading">
+        <h2 id="history-heading">Sample run history</h2>
+        <p class="muted">Illustrative records from the release log.</p>
+        <ul class="history">
+          <li><strong>v1.32.0</strong> · 8/8 steps <time datetime="2026-11-09">9 Nov 2026 · 14 min</time></li>
+          <li><strong>v1.31.2</strong> · 8/8 steps <time datetime="2026-10-28">28 Oct 2026 · 22 min</time></li>
+        </ul>
+      </section>
+    </aside>
+  </div>
+</main>
+<script data-starter-state-client>
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Neil Blackman
+//
+// Canonical source for standalone starters. Copy this whole file, including its
+// final LF, immediately after an opening <script data-starter-state-client> tag
+// and LF. Put the closing script tag on the next line. Keep sample functions in
+// a separate script. In each body suite, split the raw HTML on the opening tag
+// and LF, require exactly one copy, and compare the text up to the closing tag
+// with readText("starters/state-client.js"). Compare source text before parsing
+// HTML so the parser cannot normalize line endings.
+//
+// const state = StarterState.open({ key, scope, migrate, apply, onValue, onError });
+// await state.ready -> { enabled, viewer: { id, name } | null }
+// await state.load() -> { value, revision }
+// await state.mutate({ type, id, ...fields }) -> { value, revision }
+//
+// scope defaults to "org". Use "viewer" for private progress. Open each scope/key
+// once. Use ready to choose a body-owned temporary mode or a sign-in message.
+// load and mutate reject with error.reason="disabled" when the bridge is absent.
+// onValue receives each usable snapshot, including later fresh reads and saves.
+// onError receives background bridge or migration errors. Handle rejections from
+// explicit load and mutate calls in the sample's UI too. When retries run out,
+// error.reason is "conflict" and error.current holds the latest conflict payload.
+// The broker can acknowledge a recovered draft at the same revision as a new
+// write. The result may be provisional until a late conflict is replayed. Use
+// onValue for the displayed state and onError for a failed background replay.
+//
+// migrate(value) receives a detached stored value (null for an absent key).
+// Return the input reference when current, a new value for an older version, and
+// a usable empty value for absence. Throw on an unsupported newer version. The
+// client stores migrations only for existing keys. apply(value, operation, viewer)
+// finds operation.id in the latest migrated value, checks the current workflow
+// rules, and returns a new value preserving unrelated records and fields. Return
+// value unchanged for a no-op. Both functions are synchronous and deterministic.
+// Keep their inputs immutable.
+// Build stable IDs and other edit inputs once, before calling mutate. An add
+// must return the input unchanged if its ID already exists. A vote must also
+// be idempotent. When a coalesced conflict cannot be distinguished from a
+// teammate reversing a saved edit, onError receives reason "conflict", current,
+// and operations for explicit review. Without onError the pending mutation
+// rejects instead. Never automatically re-submit these operations.
+//
+// Preview parent: only answer the preview iframe. Reply to state:hello with
+// state:ready (enabled, scope:"org", scopes:["org","viewer"], synthetic viewer,
+// keys, viewerKeys). For a scoped state:get, echo scope and key in state:value
+// with {value, revision}; use null and 0 for absence. For state:set, compare
+// ifRevision with that same memory entry. On success store value, advance the
+// revision, and send state:saved with scope, key and revision. On conflict send
+// state:value with the current value, revision and conflict:true, followed by
+// state:error with the same scope and key and reason:"conflict". Reset memory
+// with the preview session. The same inline body works in the published viewer.
+(function (window) {
+  "use strict";
+
+  const parent = window.parent;
+  const lanes = new Map();
+  let handshake;
+  let finishHandshake;
+
+  function ready() {
+    if (!handshake) {
+      handshake = new Promise(resolve => {
+        const timer = window.setTimeout(() => finishHandshake({ enabled: false }), 1000);
+        finishHandshake = message => {
+          window.clearTimeout(timer);
+          finishHandshake = undefined;
+          resolve(message);
+        };
+      });
+      parent.postMessage({ type: "state:hello" }, "*");
+    }
+    return handshake;
+  }
+
+  window.addEventListener("message", event => {
+    if (parent === window || event.source !== parent) return;
+    const message = event.data;
+    if (!message || typeof message !== "object") return;
+    if (message.type === "state:ready") {
+      finishHandshake?.(message);
+      return;
+    }
+    const scope = message.scope === undefined ? "org" : message.scope;
+    if ((scope === "org" || scope === "viewer") && typeof message.key === "string") {
+      lanes.get(`${scope}:${message.key}`)?.(message);
+    }
+  });
+
+  function failure(reason, current) {
+    return Object.assign(new Error(`Starter state: ${reason}`), { reason, current });
+  }
+
+  function validRevision(revision) {
+    return Number.isSafeInteger(revision) && revision >= 0;
+  }
+
+  function open({ key, scope = "org", migrate, apply, onValue, onError }) {
+    const report = onError ?? (() => {});
+    if ((scope !== "org" && scope !== "viewer") || typeof key !== "string" ||
+        !/^[A-Za-z0-9._-]{1,64}(?![\s\S])/.test(key)) {
+      throw new TypeError("Invalid starter state scope or key");
+    }
+    const lane = `${scope}:${key}`;
+    if (lanes.has(lane)) throw new Error(`Starter state already open: ${lane}`);
+
+    let current;
+    let viewer = null;
+    let pending;
+    let conflict;
+    let lastSave;
+    let recovery;
+    let started = false;
+    let tail = Promise.resolve();
+
+    function enqueue(task) {
+      const job = tail.then(task);
+      tail = job.catch(() => {});
+      return job;
+    }
+
+    function remember(snapshot) {
+      current = snapshot;
+      if (!onValue) return;
+      let value;
+      try {
+        value = migrate(structuredClone(snapshot.value));
+      } catch (error) {
+        return { error };
+      }
+      try {
+        onValue({ value, revision: snapshot.revision });
+      } catch (error) {
+        report(error);
+      }
+    }
+
+    function request(type, fields = {}, attempt) {
+      return new Promise((resolve, reject) => {
+        pending = { type, fields, attempt, resolve, reject };
+        try {
+          parent.postMessage({ type, scope, key, ...fields }, "*");
+        } catch (error) {
+          pending = undefined;
+          reject(error);
+        }
+      });
+    }
+
+    function receive(message) {
+      if (!started) return;
+      const job = pending;
+      if (message.type === "state:value" && validRevision(message.revision) &&
+          Object.hasOwn(message, "value")) {
+        const snapshot = { value: message.value, revision: message.revision };
+        if (message.conflict === true) {
+          conflict = snapshot;
+          return;
+        }
+        // A GET may echo a queued draft with the revision of the server
+        // value underneath it. Keep a paired 409 or a fresh read at that
+        // revision as the base. The echo is evidence of pending work only.
+        const rereading = job?.type === "state:get" && job.attempt;
+        const pinned = current?.revision === snapshot.revision &&
+          (rereading || (lastSave && lastSave.revision !== snapshot.revision));
+        const invalid = !pinned && remember(snapshot);
+        if (job?.type === "state:get") {
+          pending = undefined;
+          if (invalid) job.reject(invalid.error);
+          else job.resolve(snapshot);
+        } else if (invalid) {
+          report(invalid.error);
+        } else {
+          // A cached reply can finish a read before a fresher value arrives.
+          // Check that later value for migrations on the same write queue.
+          enqueue(() => write({ operations: [], retries: 0 })).catch(report);
+        }
+      } else if (message.type === "state:saved" && job?.type === "state:set" &&
+                 message.revision === job.fields.ifRevision + 1 && validRevision(message.revision)) {
+        pending = undefined;
+        const saved = { value: job.fields.value, revision: message.revision };
+        lastSave = { attempt: job.attempt, ...saved };
+        remember(saved);
+        job.resolve(structuredClone(saved));
+      } else if (message.type === "state:error" && typeof message.reason === "string") {
+        const snapshot = message.reason === "conflict" ? conflict : undefined;
+        conflict = undefined;
+        if (snapshot) remember(snapshot);
+        const error = failure(message.reason, snapshot && structuredClone(snapshot));
+
+        if (snapshot && job?.type === "state:set" && job.fields.ifRevision === snapshot.revision) {
+          // This 409 belongs to an older PUT. The set at this very revision
+          // already includes it. Keep both intents if that set also conflicts.
+          if (lastSave) combine(job.attempt, lastSave.attempt);
+          lastSave = undefined;
+          return;
+        }
+        if (snapshot && job?.type === "state:get" && job.attempt?.previous) {
+          // Both overlapping PUTs conflicted before the reread completed.
+          job.attempt.overlap = true;
+          return;
+        }
+        if (snapshot && lastSave && job?.type !== "state:set") {
+          recovery = { attempt: lastSave.attempt, error };
+          lastSave = undefined;
+          enqueue(recover);
+          return;
+        }
+        if (!job) {
+          if (!snapshot) lastSave = undefined;
+          report(error);
+          return;
+        }
+        pending = undefined;
+        if (job.type === "state:set") {
+          if (snapshot) job.attempt.previous = lastSave;
+          lastSave = undefined;
+        }
+        job.reject(error);
+      }
+    }
+
+    function combine(attempt, earlier) {
+      attempt.operations.unshift(...earlier.operations);
+      attempt.retries = Math.max(attempt.retries, earlier.retries);
+    }
+
+    function replay(value, operations) {
+      return operations.reduce((base, op) =>
+        apply(base, structuredClone(op), structuredClone(viewer)), value);
+    }
+
+    function same(a, b) {
+      // The broker stores and echoes the JSON representation of the set.
+      return JSON.stringify(a) === JSON.stringify(b);
+    }
+
+    function draftEcho(reply, sent, server) {
+      return reply.revision === server.revision &&
+        same(reply.value, sent) && !same(reply.value, server.value);
+    }
+
+    function reviewUncertain(operations) {
+      // A single 409 without a draft echo could mean a queued edit was
+      // replaced, or a teammate undid a genuine save. Check whether the
+      // previous intent still holds without committing it a second time.
+      const base = migrate(structuredClone(current.value));
+      const error = failure("conflict", structuredClone(current));
+      try {
+        if (same(replay(base, operations), base)) return;
+      } catch (cause) {
+        // The latest workflow rules may now forbid the earlier operation.
+        error.cause = cause;
+      }
+      error.operations = structuredClone(operations);
+      if (!onError) throw error;
+      onError(error);
+    }
+
+    async function reread(attempt, error, sent) {
+      if (attempt.retries >= 3) throw error;
+      const reply = await request("state:get", {}, attempt);
+      const previous = attempt.previous;
+      attempt.previous = undefined;
+      if (previous) {
+        if (attempt.overlap || draftEcho(reply, sent, error.current)) {
+          // The broker still had our newer set queued when the older PUT
+          // conflicted. Rebuild both edits in order on the server snapshot.
+          combine(attempt, previous.attempt);
+        } else {
+          reviewUncertain(previous.attempt.operations);
+        }
+      }
+      if (attempt.retries >= 3) throw error;
+      attempt.retries++;
+    }
+
+    async function recover() {
+      const job = recovery;
+      if (!job) return;
+      recovery = undefined;
+      try {
+        await reread(job.attempt, job.error);
+        await write(job.attempt);
+      } catch (error) {
+        report(error);
+      }
+    }
+
+    async function write(attempt) {
+      if (recovery) await recover();
+      while (true) {
+        const { value, revision } = current;
+        const input = structuredClone(value);
+        const migrated = migrate(input);
+        const needsMigration = revision > 0 && migrated !== input;
+        if (lastSave && revision !== lastSave.revision && (attempt.operations.length || needsMigration)) {
+          // A refresh advanced the broker's cache while our acknowledged set
+          // might still be queued. Only a pending draft shadows that new value
+          // on a second GET. Probe before a new set can replace the queued job.
+          const prior = lastSave;
+          const reply = await request("state:get", {}, attempt);
+          if (recovery) await recover();
+          if (lastSave === prior) {
+            lastSave = undefined;
+            if (draftEcho(reply, prior.value, { revision, value })) {
+              combine(attempt, prior.attempt);
+            }
+          }
+          continue;
+        }
+        const next = replay(migrated, attempt.operations);
+        if (next === migrated && !needsMigration) {
+          return { value: next, revision };
+        }
+        try {
+          return await request("state:set", { value: next, ifRevision: revision }, attempt);
+        } catch (error) {
+          if (recovery) await recover();
+          if (error.reason !== "conflict" || !error.current) throw error;
+          await reread(attempt, error, next);
+        }
+      }
+    }
+
+    lanes.set(lane, receive);
+    const availability = ready().then(message => {
+      const scopes = Array.isArray(message.scopes) ? message.scopes : ["org"];
+      const enabled = message.enabled === true && scopes.includes(scope);
+      if (enabled && typeof message.viewer?.id === "string" && typeof message.viewer.name === "string") {
+        viewer = { id: message.viewer.id, name: message.viewer.name };
+      }
+      return Object.freeze({ enabled, viewer: structuredClone(viewer) });
+    });
+
+    function run(operation) {
+      return enqueue(async () => {
+        const { enabled } = await availability;
+        if (!enabled) throw failure("disabled");
+        started = true;
+        if (!operation || !current) await request("state:get");
+        return write({ operations: operation ? [operation] : [], retries: 0 });
+      });
+    }
+
+    return {
+      ready: availability,
+      load: () => run(),
+      async mutate(operation) {
+        if (typeof operation?.type !== "string" || typeof operation.id !== "string" || !operation.id) {
+          throw new TypeError("A starter mutation needs a type and stable item ID");
+        }
+        return run(structuredClone(operation));
+      },
+    };
+  }
+
+  window.StarterState = { open };
+})(window);
+</script>
+<script>
+  const byId = id => document.getElementById(id);
+  const steps = new Map([...document.querySelectorAll('[data-step]')].map(input => [input.dataset.step, input]));
+  const mode = byId('state-mode');
+  const problem = byId('state-problem');
+  const review = byId('problem-edits');
+  const reload = byId('reload-progress');
+  const dismiss = byId('dismiss-review');
+  const progress = byId('checklist-progress');
+  let current = { v: 1, items: [] };
+  let offline = false;
+  let reviewEdits = [];
+  let problemVersion = 0;
+
+  function migrate(value) {
+    if (value === null) return { v: 1, items: [] };
+    if (value.v !== 1 || !Array.isArray(value.items) || !value.items.every(id => typeof id === 'string')) {
+      throw new Error('Unrecognized checklist progress format');
+    }
+    return value;
+  }
+
+  function apply(value, operation) {
+    if (operation.type !== 'check' || !steps.has(operation.id) || typeof operation.checked !== 'boolean') {
+      throw new Error('Invalid checklist edit');
+    }
+    const checked = value.items.includes(operation.id);
+    if (checked === operation.checked) return value;
+    const items = operation.checked ? [...value.items, operation.id] : value.items.filter(id => id !== operation.id);
+    return { ...value, items };
+  }
+
+  function renderReview() {
+    review.replaceChildren(...reviewEdits.map(({ id, checked }) => {
+      const item = document.createElement('li');
+      const label = steps.get(id).labels[0].textContent.trim();
+      const latest = current.items.includes(id) ? 'checked' : 'unchecked';
+      item.textContent = `${label}. Requested ${checked ? 'checked' : 'unchecked'}. Current progress is ${latest}.`;
+      return item;
+    }));
+    review.hidden = reviewEdits.length === 0;
+    dismiss.hidden = review.hidden;
+  }
+
+  function render(value) {
+    current = value;
+    let complete = 0;
+    for (const [id, input] of steps) {
+      input.checked = value.items.includes(id);
+      input.disabled = false;
+      if (input.checked) complete++;
+    }
+    byId('step-count').textContent = `${complete} of ${steps.size} steps complete`;
+    progress.max = steps.size;
+    progress.value = complete;
+    if (complete === steps.size) pauseTimer();
+    if (!problem.hidden) renderReview();
+  }
+
+  function reportProblem(error, attempted) {
+    problemVersion++;
+    const conflict = error.reason === 'conflict';
+    const edits = error.operations?.length ? error.operations : attempted ? [attempted] : [];
+    // Keep earlier unresolved edits visible when a later operation fails too.
+    for (const edit of edits.filter(edit => steps.has(edit.id))) {
+      reviewEdits = [...reviewEdits.filter(pending => pending.id !== edit.id), edit];
+    }
+    problem.hidden = false;
+    const message = conflict || reviewEdits.length ?
+      'Some progress changes could not be confirmed. Compare the requested changes with the current checklist, then choose which edits to make again.' :
+      'Private progress could not be loaded. Reload progress to try again.';
+    byId('problem-message').textContent = message;
+    renderReview();
+  }
+
+  const state = window.StarterState.open({
+    scope: 'viewer', key: 'progress', migrate, apply,
+    onValue: snapshot => render(snapshot.value),
+    onError: reportProblem,
+  });
+
+  async function loadProgress() {
+    const { enabled } = await state.ready;
+    offline = !enabled;
+    if (offline) {
+      mode.textContent = 'Temporary progress · resets when you reload this page';
+      render(current);
+      return;
+    }
+    const before = problemVersion;
+    try {
+      await state.load();
+      mode.textContent = 'Private progress · visible only to you';
+      if (before === problemVersion && !reviewEdits.length && !problem.hidden) {
+        problem.hidden = true;
+        if (document.activeElement === reload) steps.values().next().value.focus();
+      }
+    } catch (error) {
+      mode.textContent = 'Private progress is unavailable';
+      reportProblem(error);
+    }
+  }
+
+  reload.addEventListener('click', loadProgress);
+  dismiss.addEventListener('click', () => {
+    reviewEdits = [];
+    problem.hidden = true;
+    steps.values().next().value.focus();
+  });
+  for (const [id, input] of steps) input.addEventListener('change', async () => {
+    const edit = { type: 'check', id, checked: input.checked };
+    if (offline) {
+      render(apply(current, edit));
+      return;
+    }
+    // Keep the checklist in sync with the latest value from the bridge.
+    input.checked = current.items.includes(id);
+    try {
+      await state.mutate(edit);
+    } catch (error) {
+      reportProblem(error, edit);
+    }
+  });
+
+  let startedAt = null;
+  let accumulated = 0;
+  let timer;
+  const toggle = byId('timer-toggle');
+  function renderClock() {
+    const elapsed = accumulated + (startedAt === null ? 0 : performance.now() - startedAt);
+    const seconds = Math.floor(elapsed / 1000);
+    byId('clock').textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+  }
+  function pauseTimer() {
+    if (startedAt === null) return;
+    accumulated += performance.now() - startedAt;
+    startedAt = null;
+    window.clearInterval(timer);
+    toggle.textContent = 'Resume run';
+    renderClock();
+  }
+  toggle.addEventListener('click', () => {
+    if (startedAt !== null) {
+      pauseTimer();
+      return;
+    }
+    startedAt = performance.now();
+    timer = window.setInterval(renderClock, 200);
+    toggle.textContent = 'Pause run';
+  });
+  byId('timer-reset').addEventListener('click', () => {
+    pauseTimer();
+    accumulated = 0;
+    toggle.textContent = 'Start run';
+    renderClock();
+  });
+  loadProgress();
+</script>
+</body>
+</html>

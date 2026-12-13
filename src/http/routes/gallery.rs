@@ -386,6 +386,9 @@ async fn shell(
     OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
 ) -> Response {
+    if uri.path() == "/starters" {
+        return super::starters::catalog_or_legacy_shell(&deps, &headers, uri.query()).await;
+    }
     match shell_result(&deps, &headers, &id, uri.query()).await {
         Ok(response) => response,
         Err(error) => page_error_response(&deps, error),
@@ -399,6 +402,15 @@ async fn shell_result(
     query: Option<&str>,
 ) -> Result<Response, AppError> {
     let (viewer, artifact) = resolve_page_artifact(deps, headers, id).await?;
+    authorized_shell(deps, viewer, artifact, query).await
+}
+
+pub(crate) async fn authorized_shell(
+    deps: &AppDeps,
+    viewer: Viewer,
+    artifact: AuthorizedArtifact,
+    query: Option<&str>,
+) -> Result<Response, AppError> {
     record_shell_view(deps, &artifact, &viewer).await;
     let (view_counts, viewers) = shell_analytics(deps, &artifact, &viewer).await;
     let navigation = shell_navigation(deps, &artifact, &viewer).await?;

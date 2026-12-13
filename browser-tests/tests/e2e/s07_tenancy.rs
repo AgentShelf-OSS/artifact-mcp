@@ -37,10 +37,33 @@ async fn hide_and_unhide(t: Ctx) -> Result<(), Error> {
         )
         .await?;
     let path = format!("/{}/visibility", artifact["id"].as_str().unwrap_or(""));
-    let hidden = t.api("POST", &path, Some(json!({"hidden": true}))).await?;
-    assert_eq!(hidden.status, 200, "{}", hidden.text());
-    let shown = t.api("POST", &path, Some(json!({"hidden": false}))).await?;
-    assert_eq!(shown.status, 200);
+    let page = t.page().await?;
+    page.goto(&format!("/?org={}", encode_component(&t.org)))
+        .await?;
+    let row = card(&page, artifact["id"].as_str().expect("artifact ID"));
+    let hidden_total = page.locator(r#"[data-library-total="hidden"]"#);
+    let previous = hidden_total
+        .text_content()
+        .await?
+        .expect("hidden count")
+        .parse::<usize>()
+        .expect("numeric hidden count");
+    for (hidden, total) in [(true, previous + 1), (false, previous)] {
+        let route = path.clone();
+        let change = page.wait_for_response(move |response| {
+            response.url.ends_with(&route) && response.request.method == "POST"
+        });
+        row.locator("[data-action=more]").click().await?;
+        row.locator("[data-action=visibility]").click().await?;
+        assert_eq!(change.await?.status, 200);
+        expect(&hidden_total)
+            .to_have_text(&total.to_string())
+            .await?;
+        expect(&row)
+            .to_have_attribute("data-hidden", if hidden { "1" } else { "0" })
+            .await?;
+        page.keyboard().press("Escape").await?;
+    }
     Ok(())
 }
 
@@ -69,8 +92,33 @@ async fn delete_removes(t: Ctx) -> Result<(), Error> {
         )
         .await?;
     let id = artifact["id"].as_str().unwrap_or("").to_owned();
-    let deleted = t.api("DELETE", &format!("/{id}"), None).await?;
+    let page = t.page().await?;
+    page.goto(&format!("/?org={}", encode_component(&t.org)))
+        .await?;
+    let artifact_card = card(&page, &id);
+    let total = page.locator(r#"[data-library-total="all"]"#);
+    let before = total
+        .text_content()
+        .await?
+        .expect("library total")
+        .parse::<usize>()
+        .expect("numeric library total");
+    artifact_card.locator("[data-action=more]").click().await?;
+    artifact_card
+        .locator("[data-action=delete]")
+        .click()
+        .await?;
+    let route = format!("/{id}");
+    let deletion = page.wait_for_response(move |response| {
+        response.url.ends_with(&route) && response.request.method == "DELETE"
+    });
+    page.locator("#delete-confirm").click().await?;
+    let deleted = deletion.await?;
     assert!([200, 204].contains(&deleted.status), "{}", deleted.status);
+    expect(&artifact_card).to_have_count(0).await?;
+    expect(&total)
+        .to_have_text(&(before - 1).to_string())
+        .await?;
     let after = t.request().get(&format!("/{id}")).await?;
     assert_eq!(after.status, 404);
     Ok(())
@@ -143,6 +191,12 @@ async fn owner_controls(t: Ctx) -> Result<(), Error> {
 
     let owner = member_page(&t, &owner_email).await?;
     let owner_card = card(&owner, &id);
+    expect(&owner.locator(r#"[data-filter-view="review"]"#))
+        .to_contain_text("My needs-work votes")
+        .await?;
+    expect(&owner.locator(r#"[data-filter-view="hidden"]"#))
+        .to_have_count(0)
+        .await?;
     expect(&owner_card)
         .to_have_attribute("data-owned", "1")
         .await?;

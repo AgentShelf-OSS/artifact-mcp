@@ -8,6 +8,7 @@ struct UpdateCommitInput<'a> {
     expected_revision: u64,
     plan: &'a UpdatePlan,
     acting_client_id: Option<&'a ClientId>,
+    starter_slug: Option<&'a str>,
     intent_id: &'a str,
     audit: &'a MutationAudit,
     operation: &'a str,
@@ -26,17 +27,15 @@ impl StoreContext {
     pub(super) fn update_sync(
         &self,
         conn: &mut Connection,
-        id: &str,
-        expected_revision: u64,
+        authorized: &ArtifactMeta,
         update: &ArtifactUpdate,
         audit: &MutationAudit,
-        operation: &str,
     ) -> Result<UpdateArtifactResult, AppError> {
         let _gate = self
             .lifecycle_gate
             .write()
             .map_err(|error| crate::error::internal("lock artifact lifecycle for update", error))?;
-        self.update_locked(conn, id, expected_revision, update, audit, operation)
+        self.update_locked(conn, authorized, update, audit, "artifact.update")
     }
 
     /// Update while the caller already owns the lifecycle write gate. Restore uses this to keep
@@ -44,13 +43,13 @@ impl StoreContext {
     pub(super) fn update_locked(
         &self,
         conn: &mut Connection,
-        id: &str,
-        expected_revision: u64,
+        authorized: &ArtifactMeta,
         update: &ArtifactUpdate,
         audit: &MutationAudit,
         operation: &str,
     ) -> Result<UpdateArtifactResult, AppError> {
-        let Some(meta) = load_meta(conn, id)? else {
+        let id = authorized.id.0.as_str();
+        let Some(mut meta) = load_meta(conn, id)? else {
             return Err(AppError::NotFound("not_found".to_owned()));
         };
         let scoped_audit = audit.for_affected_tenant(&meta.org);
@@ -58,13 +57,28 @@ impl StoreContext {
         let safe_id = SafeArtifactId::parse(id).ok_or(AppError::ConcealedNotFound)?;
 
         // `if (!Number.isInteger(g) || g < 1 || g !== meta.revision) return conflict;`
-        if expected_revision < 1 || expected_revision != meta.revision {
+        if update.expected_revision < 1 || update.expected_revision != meta.revision {
+            return Err(AppError::Conflict("conflict".to_owned()));
+        }
+        let starter = update.starter_slug.as_deref();
+        // Moving an artifact to another organization does not advance its revision. Bind an
+        // attributed republish to the key and tenant that the caller was authorized to write.
+        if starter.is_some()
+            && (authorized.artifact_key.is_none()
+                || authorized.artifact_key != meta.artifact_key
+                || authorized.org != meta.org
+                || authorized.client_id != meta.client_id)
+        {
             return Err(AppError::Conflict("conflict".to_owned()));
         }
 
         let plan = self.plan_update(&safe_id, &meta, update)?;
         if !plan.changed {
-            // An exact no-op creates NO revision, no history snapshot, and no replacement body.
+            if let Some(starter) =
+                starter.filter(|slug| Some(*slug) != meta.starter_slug.as_deref())
+            {
+                record_starter_attribution(conn, &mut meta, starter)?;
+            }
             return Ok(UpdateArtifactResult {
                 meta,
                 changed: false,
@@ -87,6 +101,7 @@ impl StoreContext {
             body_sha256: meta.body_sha256.clone(),
             revision: meta.revision,
             updated_at: meta.updated_at.0.clone(),
+            starter_slug: meta.starter_slug.clone(),
         };
 
         if let Err(fault) = self.faults.check(FaultPoint::UpdateCommit) {
@@ -105,9 +120,10 @@ impl StoreContext {
             conn,
             UpdateCommitInput {
                 meta: &meta,
-                expected_revision,
+                expected_revision: update.expected_revision,
                 plan: &plan,
                 acting_client_id: update.acting_client_id.as_ref(),
+                starter_slug: starter,
                 intent_id: &intent_id,
                 audit,
                 operation,
@@ -388,6 +404,7 @@ impl StoreContext {
             expected_revision,
             plan,
             acting_client_id,
+            starter_slug,
             intent_id,
             audit,
             operation,
@@ -399,8 +416,10 @@ impl StoreContext {
             .execute(
                 "UPDATE artifacts \
                  SET title = ?1, description = ?2, bytes = ?3, entry = ?4, category = ?5, \
-                     body_sha256 = ?6, revision = revision + 1, updated_at = datetime('now') \
-                 WHERE id = ?7 AND client_id = ?8 AND org = ?9 AND revision = ?10",
+                     body_sha256 = ?6, revision = revision + 1, updated_at = datetime('now'), \
+                     starter_slug = COALESCE(?11, starter_slug) \
+                 WHERE id = ?7 AND client_id = ?8 AND org = ?9 AND revision = ?10
+                   AND (?11 IS NULL OR artifact_key = ?12)",
                 params![
                     plan.title,
                     plan.description,
@@ -412,6 +431,8 @@ impl StoreContext {
                     meta.client_id.0,
                     meta.org.0,
                     as_i64(expected_revision)?,
+                    starter_slug,
+                    meta.artifact_key,
                 ],
             )
             .map_err(|error| sql_error("update artifact metadata", &error))?;
@@ -435,6 +456,9 @@ impl StoreContext {
         produced.entry.clone_from(&plan.entry);
         produced.category.clone_from(&plan.category);
         produced.body_sha256.clone_from(&plan.body_sha256);
+        if let Some(starter) = starter_slug {
+            produced.starter_slug = Some(starter.to_owned());
+        }
         produced.revision = meta.revision.saturating_add(1);
         record_revision_row(&transaction, &produced, acting_client_id)?;
         self.fanout_delivery(
@@ -465,6 +489,33 @@ impl StoreContext {
             .map_err(|error| sql_error("commit update transaction", &error))?;
         Ok(true)
     }
+}
+
+/// Apply attribution when the publish plan needs no new revision or body.
+fn record_starter_attribution(
+    conn: &Connection,
+    meta: &mut ArtifactMeta,
+    starter: &str,
+) -> Result<(), AppError> {
+    let changes = conn
+        .execute(
+            "UPDATE artifacts SET starter_slug = ?1 \
+             WHERE id = ?2 AND client_id = ?3 AND org = ?4 AND revision = ?5 AND artifact_key = ?6",
+            params![
+                starter,
+                meta.id.0,
+                meta.client_id.0,
+                meta.org.0,
+                as_i64(meta.revision)?,
+                meta.artifact_key,
+            ],
+        )
+        .map_err(|error| sql_error("record starter attribution", &error))?;
+    if changes != 1 {
+        return Err(AppError::Conflict("conflict".to_owned()));
+    }
+    meta.starter_slug = Some(starter.to_owned());
+    Ok(())
 }
 
 struct UpdateBodyFinish<'a> {

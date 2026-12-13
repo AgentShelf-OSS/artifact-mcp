@@ -1,0 +1,14 @@
+Build an Artifact MCP artifact using the dashboard-snapshot starter for “Monthly usage trends”.
+
+Audience: Product team
+Sources: Metric definitions and the monthly usage extract
+
+Key metrics, a multi-series trend, a weekly heatmap, and a category breakdown.
+Choose a snapshot when a fixed dataset can answer the question. Declare the reporting period, units, source, and refresh date. Replace the dataset in one place. Use inline SVG and provide text or tables for the important values. Retain the artifact_key for periodic refreshes.
+
+Features to preserve:
+- Revisions in place: Republish with the same artifact_key to retain the URL and create a revision when the body changes.
+- Client-side only: Keep data and computation in the artifact with no external requests.
+- Listen: Use semantic headings and text blocks that the viewer can read aloud.
+
+Use the modern publish tool with starter set to "dashboard-snapshot" when publishing is approved. Check the result at phone widths and with a keyboard. Verify the supplied facts and identify missing inputs. Show me the result before publishing or creating any public link.

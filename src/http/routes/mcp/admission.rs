@@ -73,6 +73,7 @@ pub(super) async fn mcp_inner(deps: &AppDeps, request: Request) -> Result<Observ
         );
     }
     reject_invalid_request(&payload, era, labels)?;
+    let name = admission_tool_name(era, method, name);
     require_scope(deps, &auth, &payload, method, name, labels)?;
     let operation_cost = mcp_cost(method, name);
     admit_operation(
@@ -293,7 +294,7 @@ fn admit_legacy_batch(
             .get("method")
             .and_then(OrderedJson::as_str)
             .unwrap_or_default();
-        let name = request_name(message);
+        let name = admission_tool_name(era, method, request_name(message));
         if mcp_cost(method, name) != McpCost::Read {
             return Err(rejected(
                 (
@@ -472,6 +473,22 @@ fn dispatch_response(
     }
 }
 
+fn admission_tool_name<'a>(
+    era: ProtocolEra,
+    method: &str,
+    name: Option<&'a str>,
+) -> Option<&'a str> {
+    // A starter name still has the unknown-tool admission behavior in the legacy era.
+    if era == ProtocolEra::Legacy
+        && method == "tools/call"
+        && matches!(name, Some("list_starters" | "read_starter"))
+    {
+        None
+    } else {
+        name
+    }
+}
+
 pub(super) fn mcp_cost(method: &str, name: Option<&str>) -> McpCost {
     match method {
         "tools/call" => match name {
@@ -494,7 +511,7 @@ pub(super) fn mcp_cost(method: &str, name: Option<&str>) -> McpCost {
             Some(
                 "list_data_sources" | "get_data_bindings" | "list_artifacts" | "read_artifact"
                 | "list_categories" | "list_revisions" | "list_shares" | "artifact_stats"
-                | "list_feedback",
+                | "list_feedback" | "list_starters" | "read_starter",
             ) => McpCost::Read,
             // An unrecognised tool may be added by a newer server. Reserve mutation capacity
             // until its semantics are explicitly classified rather than silently admitting a
@@ -572,5 +589,23 @@ fn response_outcome(response: &Value) -> McpOutcome {
         Some(-32_603) => McpOutcome::ServerFailure,
         Some(-32_602) | Some(-32_600) | Some(-32_700) => McpOutcome::ValidationFailure,
         _ => McpOutcome::ProtocolError,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn starter_tools_use_read_budgets_only_in_the_modern_era() {
+        for tool in ["list_starters", "read_starter"] {
+            let name = Some(tool);
+            let modern = admission_tool_name(ProtocolEra::Modern, "tools/call", name);
+            assert_eq!(mcp_cost("tools/call", modern), McpCost::Read);
+
+            let legacy = admission_tool_name(ProtocolEra::Legacy, "tools/call", name);
+            assert_eq!(mcp_cost("tools/call", legacy), McpCost::Mutation);
+            assert_eq!(required_scope("tools/call", legacy), None);
+        }
     }
 }

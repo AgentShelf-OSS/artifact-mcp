@@ -6,8 +6,14 @@
   if (!panel) return;
   const $ = id => document.getElementById(id);
   const api = "/settings/data-sources";
-  let records = [], orgs = [], credentials = [], selected = null, loaded = false, loading = false, sequence = 0;
-  let bindingArtifact = null, canDelete = false, selectionRequest = 0, stale = false;
+  const settings = $("settings-content");
+  const allOrganizations = $("conn-all-organizations");
+  let records = [], orgs = [], credentials = [], selected = null, sequence = 0;
+  let scopeVersion = 0, registryRequest = 0, selectionRequest = 0, impactRequest = 0;
+  let loading = false, stale = false, canDelete = false, bindingArtifact = null, bindingRequest = 0;
+  const busy = new WeakMap();
+  const scope = () => settings.dataset.settingsOrg;
+  const inScope = row => allOrganizations.checked || row.org === scope();
   const node = (tag, text, className) => {
     const el = document.createElement(tag);
     if (text !== undefined) el.textContent = text;
@@ -35,11 +41,31 @@
     }
     return result;
   }
-  async function action(button, task) {
-    if (button) { button.disabled = true; button.dataset.busy = "true"; }
+  function markStale() {
+    stale = true;
+    $("conn-stale").hidden = false;
+    $("conn-save").disabled = $("conn-toggle").disabled = $("conn-delete").disabled = true;
+  }
+  async function action(button, task, trackSelection = true) {
+    const scopeAtStart = scopeVersion, selectionAtStart = selectionRequest;
+    const current = () => scopeAtStart === scopeVersion && (!trackSelection || selectionAtStart === selectionRequest);
+    const ticket = {};
+    if (button) { button.disabled = true; busy.set(button, ticket); }
     $("conn-error").hidden = true;
-    try { await task(); } catch (error) { notify(error.message || "Connection unavailable. Try again.", true); }
-    finally { if (button) { delete button.dataset.busy; button.disabled = button.id === "conn-delete" ? !canDelete : ["conn-save", "conn-toggle"].includes(button.id) && stale; } }
+    try {
+      await task(current);
+    } catch (error) {
+      if (current()) {
+        if (error.code === "stale_version") markStale();
+        notify(error.message || "Connection unavailable. Try again.", true);
+      }
+    } finally {
+      if (button && busy.get(button) === ticket) {
+        busy.delete(button);
+        button.disabled = button.id === "conn-delete" ? !canDelete || stale
+          : ["conn-save", "conn-toggle"].includes(button.id) && stale;
+      }
+    }
   }
   function field(parent, label, key, value = "", type = "text", placeholder = "") {
     const wrap = node("div", undefined, "field"), caption = node("label", label);
@@ -201,39 +227,105 @@
       const cell = node("div"); cell.append(node("small", label), node("strong", text)); container.append(cell);
     }
   }
-  function list() {
-    const container = $("conn-list"); container.replaceChildren();
-    const search = $("conn-search").value.toLowerCase(), org = $("conn-org-filter").value;
-    const rows = records.filter(row => (!org || row.org === org) && (!search || (row.id + " " + row.org + " " + row.definition.kind).toLowerCase().includes(search)));
-    for (const row of rows) {
-      const button = node("button", undefined, "org-list-button"); button.type = "button"; button.dataset.connectionId = row.id;
-      button.setAttribute("aria-current", String(selected?.id === row.id));
-      button.append(node("strong", row.id), node("small", row.org + " · " + row.origin));
-      const meta = node("span", undefined, "conn-list-meta"), pill = node("span", row.health?.state || "idle", "conn-pill"); pill.dataset.state = row.health?.state || "idle";
-      const transports = [...new Set(Object.values(row.definition.subscriptions || {}).map(sub => sub.transport))].join(" / ") || row.definition.kind;
-      meta.append(pill, node("span", transports + " · " + row.artifact_count + " artifacts")); button.append(meta);
-      button.addEventListener("click", () => action(button, () => open(row.id))); container.append(button);
-    }
-    if (!rows.length) container.append(node("p", records.length ? "No matching connections." : "No connections yet. Add an API or producer channel.", "directory-empty"));
+  function filteredRows() {
+    const search = $("conn-search").value.trim().toLowerCase();
+    const status = $("conn-status-filter").value;
+    return records.filter(row => inScope(row) &&
+      (status === "all" || row.enabled === (status === "enabled")) &&
+      (row.id + " " + row.org + " " + row.definition.kind).toLowerCase().includes(search));
   }
-  async function load(choose = false) {
-    if (loading) return; loading = true;
+  function list() {
+    const container = $("conn-list");
+    const focused = container.contains(document.activeElement) ? document.activeElement.dataset.connectionId : null;
+    container.replaceChildren();
+    const rows = filteredRows();
+    $("conn-result-count").textContent = rows.length + " shown";
+    for (const row of rows) {
+      const button = node("button", undefined, "org-list-button");
+      button.type = "button";
+      button.dataset.connectionId = row.id;
+      button.setAttribute("aria-current", String(selected?.id === row.id));
+      const identity = node("span", undefined, "conn-row-identity");
+      const stamp = node("span", undefined, "settings-stamp");
+      stamp.innerHTML = '<svg class="settings-icon" aria-hidden="true"><use href="#settings-icon-plug"></use></svg>';
+      const label = node("span");
+      label.append(node("strong", row.id), node("small", row.definition.kind === "http" ? "HTTP API" : "Producer channel"));
+      identity.append(stamp, label);
+      const meta = node("span", undefined, "conn-row-meta");
+      meta.append(node("span", row.origin === "operator" ? "Operator · Read-only" : "Managed here"));
+      const count = row.artifact_count;
+      meta.append(node("small", (allOrganizations.checked ? row.org + " · " : "") + count + " connected"));
+      const pill = node("span", row.enabled ? "Enabled" : "Disabled", "conn-pill");
+      pill.dataset.enabled = String(row.enabled);
+      const actionLabel = node("span", row.origin === "operator" ? "Inspect" : "Manage", "conn-row-action");
+      button.append(identity, meta, pill, actionLabel);
+      button.addEventListener("click", () => open(row.id, true));
+      container.append(button);
+      if (row.id === focused) button.focus({preventScroll:true});
+    }
+    if (!rows.length) container.append(node("p", "No connections match this registry view.", "directory-empty"));
+  }
+  async function load() {
+    const ticket = ++registryRequest, version = scopeVersion;
+    loading = true;
     try {
-      const result = await request(api); records = result.connections; orgs = result.orgs; credentials = result.credential_variables || []; loaded = true;
-      const org = $("conn-org-filter").value; options($("conn-org-filter"), orgs, "All organizations"); $("conn-org-filter").value = org;
-      list(); const current = selected && records.find(row => row.id === selected.id);
-      if (selected && (!current || current.version !== selected.version)) { stale = true; $("conn-stale").hidden = false; $("conn-save").disabled = $("conn-toggle").disabled = true; } if (current) { health(current); selected.artifact_count = current.artifact_count; $("conn-description").textContent = current.artifact_count + " connected artifacts"; $("conn-save-impact").textContent = current.artifact_count ? "Saving restarts this source for " + current.artifact_count + " artifacts. Other sources continue." : "Changes take effect without restarting the application."; }
-      if (choose && !selected && records.length) await open(records[0].id);
-    } finally { loading = false; }
+      const result = await request(api);
+      if (version !== scopeVersion || ticket !== registryRequest) return false;
+      records = result.connections;
+      orgs = result.orgs;
+      credentials = result.credential_variables || [];
+      $("conn-new").disabled = orgs.length === 0;
+      list();
+      const current = selected && records.find(row => row.id === selected.id);
+      if (selected && (!current || current.version !== selected.version)) markStale();
+      if (current) {
+        health(current);
+        selected.artifact_count = current.artifact_count;
+        $("conn-description").textContent = current.artifact_count + " connected artifacts";
+        $("conn-save-impact").textContent = current.artifact_count ? "Saving restarts this source for " + current.artifact_count + " artifacts. Other sources continue." : "Changes take effect without restarting the application.";
+      }
+      return true;
+    } catch (error) {
+      if (version === scopeVersion && ticket === registryRequest) throw error;
+      return false;
+    } finally {
+      if (ticket === registryRequest) loading = false;
+    }
+  }
+  function closeBinding() {
+    ++bindingRequest;
+    if ($("conn-binding-dialog").open) $("conn-binding-dialog").close();
+    bindingArtifact = null;
+    $("conn-bindings").replaceChildren();
+    $("conn-binding-error").textContent = "";
+    $("conn-binding-save").disabled = false;
+  }
+  function clearDetail(text = "") {
+    ++selectionRequest;
+    closeBinding();
+    for (const id of ["conn-save", "conn-toggle", "conn-delete", "conn-test", "conn-reload", "conn-binding-save"]) {
+      busy.delete($(id));
+      $(id).disabled = id === "conn-delete";
+    }
+    selected = null;
+    stale = canDelete = false;
+    $("conn-detail").hidden = true;
+    $("conn-artifacts").replaceChildren();
+    $("conn-delete-help").textContent = "";
+    $("conn-test-result").textContent = "";
+    notify(text);
   }
   function fill(row) {
     selected = row; stale = false; $("conn-stale").hidden = true; $("conn-save").disabled = $("conn-toggle").disabled = false; canDelete = false; $("conn-delete").disabled = true; const source = row?.definition || { kind: "http", operations: {}, subscriptions: {}, headers_env: {} };
-    $("conn-empty").hidden = true; $("conn-detail").hidden = false; $("conn-origin").textContent = row ? row.origin + " connection · " + row.org : "Managed connection";
+    $("conn-detail").hidden = false; $("conn-origin").textContent = row ? row.origin + " connection · " + row.org : "Managed connection";
     $("conn-title").textContent = row?.id || "New connection"; $("conn-description").textContent = row ? row.artifact_count + " connected artifacts" : "Save a source, then grant its operations to an artifact.";
     $("conn-id").value = source.id || ""; $("conn-id").readOnly = !!row;
-    options($("conn-org"), orgs); $("conn-org").value = source.org || $("conn-org-filter").value || orgs[0] || "";
+    const orgOptions = source.org && !orgs.includes(source.org) ? [source.org, ...orgs] : orgs;
+    options($("conn-org"), orgOptions);
+    $("conn-org").value = source.org || scope() || orgs[0] || "";
     $("conn-kind").value = source.kind; $("conn-url").value = source.base_url || ""; $("conn-enabled").checked = row ? row.enabled : true;
     $("conn-config").disabled = row?.origin === "operator";
+    $("conn-delete").hidden = row?.origin === "operator";
     $("conn-headers").replaceChildren(); Object.entries(source.headers_env || {}).forEach(([name, env]) => mapHeader(name, env));
     $("conn-operations").replaceChildren(); Object.entries(source.operations || {}).forEach(([name, spec]) => operation(name, spec));
     $("conn-subscriptions").replaceChildren(); Object.entries(source.subscriptions || {}).forEach(([name, spec]) => subscription(name, spec));
@@ -251,28 +343,42 @@
     if (row) { options($("conn-test-operation"), Object.keys(source.operations || {})); testParameters(); }
     kindFields(); list();
   }
-  async function open(id) {
-    const ticket = ++selectionRequest;
-    const row = await request(api + "/" + encodeURIComponent(id));
-    if (ticket !== selectionRequest) return;
-    fill(row); await impact();
+  async function open(id, focus = false) {
+    clearDetail("Loading connection…");
+    const ticket = selectionRequest, version = scopeVersion;
+    const current = () => ticket === selectionRequest && version === scopeVersion;
+    try {
+      const row = await request(api + "/" + encodeURIComponent(id));
+      if (!current() || !inScope(row)) return false;
+      fill(row);
+      notify("");
+      await impact();
+      if (current() && focus) $("conn-title").focus();
+      return current();
+    } catch (error) {
+      if (current()) notify(error.message || "Connection unavailable. Try again.", true);
+      return false;
+    }
   }
   async function impact() {
-    if (!selected) return;
-    const id = selected.id, result = await request(api + "/" + encodeURIComponent(id) + "/impact");
-    if (selected?.id !== id) return;
+    const row = selected;
+    if (!row) return;
+    const ticket = ++impactRequest;
+    const result = await request(api + "/" + encodeURIComponent(row.id) + "/impact");
+    if (selected !== row || ticket !== impactRequest) return;
     const container = $("conn-artifacts"); container.replaceChildren();
     for (const artifact of result.artifacts) {
       const item = node("div", undefined, "conn-artifact"), detail = node("div"), link = node("a", artifact.title || artifact.id);
       link.href = "/" + encodeURIComponent(artifact.id); link.target = "_blank"; link.rel = "noopener";
       detail.append(link, node("small", artifact.bindings.map(binding => binding.name + ": " + binding.operations.length + " operations, " + binding.subscriptions.length + " subscriptions").join("; ")));
       const edit = node("button", "Manage bindings", "secondary-button"); edit.type = "button";
-      edit.addEventListener("click", () => action(edit, () => editBindings(artifact))); item.append(detail, edit); container.append(item);
+      edit.addEventListener("click", () => action(edit, current => editBindings(artifact, current))); item.append(detail, edit); container.append(item);
     }
     if (!result.artifacts.length) container.append(node("p", "No artifacts use this connection."));
-    canDelete = !!result.can_delete; $("conn-delete").hidden = selected.origin === "operator"; $("conn-delete").disabled = !canDelete || $("conn-delete").dataset.busy === "true";
+    canDelete = !!result.can_delete;
+    $("conn-delete").disabled = !canDelete || stale || busy.has($("conn-delete"));
     $("conn-delete-help").textContent = result.can_delete ? "This connection has no artifact bindings. Deletion removes its saved configuration." : "Remove or migrate these bindings before deleting this connection.";
-    return canDelete;
+    return result;
   }
   function testParameters() {
     const container = $("conn-test-params"); container.replaceChildren(); if (!selected) return;
@@ -304,28 +410,61 @@
     }
     select.addEventListener("change", () => draw()); draw(binding); removeButton(body, details, "Remove binding");
   }
-  async function editBindings(artifact) {
+  async function editBindings(artifact, selectionCurrent) {
+    const ticket = ++bindingRequest;
+    const current = () => selectionCurrent() && ticket === bindingRequest;
     await load();
-    const result = await request("/settings/data-bindings/" + encodeURIComponent(artifact.id)); bindingArtifact = artifact;
-    $("conn-binding-title").textContent = artifact.title || artifact.id; $("conn-binding-error").textContent = ""; $("conn-bindings").replaceChildren();
-    Object.entries(result.bindings).forEach(([name, binding]) => bindingCard(name, binding, artifact.org)); $("conn-binding-dialog").showModal();
+    if (!current()) return;
+    const result = await request("/settings/data-bindings/" + encodeURIComponent(artifact.id));
+    if (!current()) return;
+    bindingArtifact = artifact;
+    $("conn-binding-title").textContent = artifact.title || artifact.id;
+    $("conn-binding-error").textContent = "";
+    $("conn-bindings").replaceChildren();
+    Object.entries(result.bindings).forEach(([name, binding]) => bindingCard(name, binding, artifact.org));
+    $("conn-binding-dialog").showModal();
+  }
+  async function reviewDisable(row, current) {
+    const reviewed = await impact();
+    if (!current() || !reviewed || stale) return false;
+    const count = reviewed.artifacts.length;
+    if (!count) return true;
+    const subject = count === 1 ? "1 artifact uses" : count + " artifacts use";
+    const confirmed = await window.ArtifactDialogs.confirm({
+      title:"Disable connection", subject:row.id, message:subject + " this connection. Other sources will continue.",
+      action:"Disable connection", danger:true
+    });
+    return confirmed && current() && !stale;
   }
   $("conn-form").addEventListener("submit", event => {
-    event.preventDefault(); action($("conn-save"), async () => {
+    event.preventDefault(); action($("conn-save"), async current => {
+      const row = selected;
       const body = { definition: definition(), enabled: $("conn-enabled").checked };
-      if (selected) body.expected_version = selected.version;
-      const saved = await request(selected ? api + "/" + encodeURIComponent(selected.id) : api, selected ? "PATCH" : "POST", body);
-      await load(); await open(saved.id); notify("Connection saved.");
+      if (row) body.expected_version = row.version;
+      if (row?.enabled && !body.enabled && !await reviewDisable(row, current)) return;
+      const saved = await request(row ? api + "/" + encodeURIComponent(row.id) : api, row ? "PATCH" : "POST", body);
+      if (!current()) return;
+      await load();
+      if (!current()) return;
+      if (inScope(saved)) {
+        if (await open(saved.id, true)) notify("Connection saved.");
+      } else {
+        clearDetail("Connection saved. View all organizations to see it in the registry.");
+      }
     });
   });
-  $("conn-toggle").addEventListener("click", () => action($("conn-toggle"), async () => {
-    if (!selected) return;
-    if (selected.enabled && selected.artifact_count && !await window.ArtifactDialogs.confirm({title:"Disable connection",subject:selected.id,message:selected.artifact_count + " artifacts use this connection. Their other sources will continue.",action:"Disable connection",danger:true})) return;
-    const saved = await request(api + "/" + encodeURIComponent(selected.id) + (selected.enabled ? "/disable" : "/enable"), "POST", { expected_version: selected.version });
-    await load(); await open(saved.id); notify(saved.enabled ? "Connection enabled." : "Connection disabled. Existing bindings are retained.");
+  $("conn-toggle").addEventListener("click", () => action($("conn-toggle"), async current => {
+    const row = selected;
+    if (!row) return;
+    if (row.enabled && !await reviewDisable(row, current)) return;
+    if (!current() || stale) return;
+    const saved = await request(api + "/" + encodeURIComponent(row.id) + (row.enabled ? "/disable" : "/enable"), "POST", { expected_version: row.version });
+    if (!current()) return;
+    await load();
+    if (current() && await open(saved.id, true)) notify(saved.enabled ? "Connection enabled." : "Connection disabled. Existing bindings are retained.");
   }));
   $("conn-test-form").addEventListener("submit", event => {
-    event.preventDefault(); action($("conn-test"), async () => {
+    event.preventDefault(); action($("conn-test"), async current => {
       if (!selected) return; const body = {};
       if (selected.definition.kind === "http") {
         body.operation = $("conn-test-operation").value; body.params = Object.create(null);
@@ -337,18 +476,31 @@
         });
       }
       const result = await request(api + "/" + encodeURIComponent(selected.id) + "/test", "POST", body);
+      if (!current()) return;
       $("conn-test-result").textContent = (result.ok ? "Check passed" : "Check failed: " + (result.error || "unavailable")) + " · " + result.elapsed_ms + " ms" + (result.summary?.bytes != null ? " · " + result.summary.bytes + " bytes · " + result.summary.response_type : "");
       await load();
     });
   });
-  $("conn-delete").addEventListener("click", () => action($("conn-delete"), async () => {
-    if (!selected || !await impact()) return;
-    if (!await window.ArtifactDialogs.confirm({title:"Delete saved connection",subject:selected.id,message:"No artifacts are bound to this connection. Its saved definition will be removed.",action:"Delete connection",danger:true})) return;
-    await request(api + "/" + encodeURIComponent(selected.id), "DELETE", { expected_version: selected.version });
-    selected = null; $("conn-detail").hidden = true; $("conn-empty").hidden = false; await load(); notify("Connection deleted.");
+  $("conn-delete").addEventListener("click", () => action($("conn-delete"), async current => {
+    const row = selected;
+    if (!row || !(await impact())?.can_delete || !current() || stale) return;
+    if (!await window.ArtifactDialogs.confirm({title:"Delete saved connection",subject:row.id,message:"No artifacts are bound to this connection. Its saved definition will be removed.",action:"Delete connection",danger:true}) || !current() || stale) return;
+    await request(api + "/" + encodeURIComponent(row.id), "DELETE", { expected_version: row.version });
+    if (!current()) return;
+    await load();
+    if (!current()) return;
+    clearDetail();
+    list();
+    notify("Connection deleted.");
+    $("conn-new").focus();
   }));
   $("conn-binding-form").addEventListener("submit", async event => {
-    event.preventDefault(); const button = $("conn-binding-save"); button.disabled = true;
+    event.preventDefault();
+    const button = $("conn-binding-save"), artifact = bindingArtifact;
+    const ticket = bindingRequest, selectionTicket = selectionRequest;
+    const current = () => bindingRequest === ticket && bindingArtifact === artifact;
+    const sameSource = () => selectionRequest === selectionTicket;
+    button.disabled = true;
     try {
       const bindings = Object.create(null);
       $("conn-bindings").querySelectorAll(".conn-binding").forEach(row => {
@@ -356,24 +508,72 @@
         for (const key of ["operations", "subscriptions"]) spec[key] = [...row.querySelectorAll('[data-grant="' + key + '"] input:checked')].map(input => input.value);
         unique(bindings, value(row, "name"), spec);
       });
-      await request("/settings/data-bindings/" + encodeURIComponent(bindingArtifact.id), "PUT", { bindings });
-      $("conn-binding-dialog").close(); await load(); await impact(); notify("Artifact bindings saved.");
-    } catch (error) { $("conn-binding-error").textContent = error.message; }
-    finally { button.disabled = false; }
+      await request("/settings/data-bindings/" + encodeURIComponent(artifact.id), "PUT", { bindings });
+      if (!current()) return;
+      closeBinding();
+      await load();
+      if (!sameSource()) return;
+      await impact();
+      if (sameSource()) notify("Artifact bindings saved.");
+    } catch (error) {
+      if (current()) $("conn-binding-error").textContent = error.message;
+      else if (sameSource() && !$("conn-binding-dialog").open) notify(error.message, true);
+    } finally {
+      if (current()) button.disabled = false;
+    }
   });
-  $("conn-binding-close").addEventListener("click", () => $("conn-binding-dialog").close());
+  $("conn-binding-close").addEventListener("click", closeBinding);
+  $("conn-binding-dialog").addEventListener("cancel", event => {
+    event.preventDefault();
+    closeBinding();
+  });
   $("conn-add-binding").addEventListener("click", () => bindingCard("", {}, bindingArtifact.org));
   $("conn-add-header").addEventListener("click", () => mapHeader());
   $("conn-add-operation").addEventListener("click", () => operation());
   $("conn-add-subscription").addEventListener("click", () => subscription());
   $("conn-kind").addEventListener("change", kindFields);
   $("conn-test-operation").addEventListener("change", testParameters);
-  $("conn-new").addEventListener("click", () => action($("conn-new"), async () => { if (!loaded) await load(); ++selectionRequest; fill(null); $("conn-id").focus(); }));
-  $("conn-reload").addEventListener("click", () => action($("conn-reload"), () => selected && open(selected.id)));
-  $("conn-search").addEventListener("input", list); $("conn-org-filter").addEventListener("change", list);
-  $("conn-refresh").addEventListener("click", () => action($("conn-refresh"), async () => { await load(); notify("Connection health refreshed."); }));
-  document.querySelector('[data-admin-tab="connections"]')?.addEventListener("click", () => action(null, () => load(!loaded)));
-  if (!panel.hidden) action(null, () => load(true));
-  const timer = setInterval(() => { if (!panel.hidden && document.visibilityState === "visible") action(null, () => load()); }, 15000);
+  $("conn-new").addEventListener("click", () => {
+    clearDetail();
+    fill(null);
+    $("conn-id").focus();
+  });
+  $("conn-reload").addEventListener("click", () => selected && open(selected.id, true));
+  $("conn-detail-close").addEventListener("click", () => {
+    const id = selected?.id;
+    clearDetail();
+    list();
+    const row = id && $("conn-list").querySelector('[data-connection-id="' + CSS.escape(id) + '"]');
+    (row || $("conn-new")).focus();
+  });
+  $("conn-search").addEventListener("input", list);
+  $("conn-status-filter").addEventListener("change", list);
+  allOrganizations.addEventListener("change", () => {
+    if (selected && !inScope(selected)) clearDetail();
+    list();
+  });
+  $("conn-refresh").addEventListener("click", () => action($("conn-refresh"), async current => {
+    if (await load() && current()) notify("Connection health refreshed.");
+  }, false));
+  function switchContext() {
+    ++scopeVersion;
+    records = [];
+    orgs = [];
+    credentials = [];
+    allOrganizations.checked = false;
+    $("conn-search").value = "";
+    $("conn-status-filter").value = "all";
+    $("conn-new").disabled = true;
+    $("conn-result-count").textContent = "";
+    clearDetail();
+    $("conn-list").replaceChildren(node("p", "Loading connections…", "directory-empty"));
+    if (panel.hidden) return;
+    action(null, load, false);
+  }
+  settings.addEventListener("settings-context-change", switchContext);
+  switchContext();
+  const timer = setInterval(() => {
+    if (!panel.hidden && !loading && document.visibilityState === "visible") action(null, load, false);
+  }, 15000);
   window.addEventListener("pagehide", () => clearInterval(timer), { once: true });
 })();

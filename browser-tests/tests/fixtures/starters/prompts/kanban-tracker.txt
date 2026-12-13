@@ -1,0 +1,18 @@
+Build an Artifact MCP artifact using the kanban-tracker starter for “Product launch board”.
+
+Audience: Launch team
+Sources: Columns, owners, work limits and milestones
+
+Shared cards with owners, labels, due dates, work limits, and activity.
+Set columns, work limits, and labels before importing cards. Keep all cards and their activity in one org key, board. Preserve stable card IDs and merge only the fields touched by each edit. Attribute changes with viewer handles. Use optional Web Push for due dates within the artifact's 16-reminder budget. Keep CSV exports to user-facing columns and require confirmation in the viewer. The standalone sample is licensed under Apache-2.0.
+
+Features to preserve:
+- Shared viewer state: Store shared records through the viewer shell for signed-in viewers who can open the artifact.
+- Viewer identity: Use the opaque viewer handle for attribution. The handle grants no extra access.
+- Web Push reminders: Schedule Web Push for opted-in viewers through the viewer shell. An artifact can have up to 16 armed reminders.
+- Download bridge: Request a local CSV download through the viewer. The viewer asks for confirmation before saving.
+- CSV export: Export user-facing columns as CSV and omit private viewer handles and credentials.
+
+Store records in org state using board with {v: 2, items: [...]} and stable item IDs. Use if_revision on every write, including revision 0 for the first edit. On conflict, re-read, recheck workflow rules, merge only the intended edit and retry at most three times. Require a signed-in viewer for shared edits. Preserve older values until they can be migrated. Upgrade v0 card records into the items envelope and retain IDs. Upgrade v1 items to v2 by adding defaults for card labels and item-local activity when absent.
+
+Use the modern publish tool with starter set to "kanban-tracker" when publishing is approved. Check the result at phone widths and with a keyboard. Verify the supplied facts and identify missing inputs. Show me the result before publishing or creating any public link.

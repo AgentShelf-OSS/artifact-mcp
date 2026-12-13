@@ -1,19 +1,43 @@
 import { test, assert, readText, readParts } from "./harness.js";
 
-test("Rust gallery template places every collection control in the top toolbar", async () => {
+test("gallery places search, organization and counted status in the shared workspace", async () => {
   const template = await readText("templates/gallery.html");
-
+  assert.match(template, /block header_content %}[\s\S]*?<input id="q"/);
+  assert.match(template, /block nav_organization %}[\s\S]*?<select id="org-filter" aria-label="Filter by organization">/);
+  assert.match(template, /block nav_all_count %}<small data-library-total="all"/);
+  assert.match(template, /block nav_status %}[\s\S]*?data-filter-view="favorites"/);
+  assert.match(template, /data-library-total="review"/);
+  assert.match(template, /{% if viewer_is_admin %}<a[^>]*data-filter-view="hidden"/);
+  assert.match(template, /data-library-total="uncollected"/);
+  assert.match(template, /<noscript>[\s\S]*?\.workspace-rail \{ display: block; position: static;/);
   assert.match(template, /<section class="collection-tools" aria-label="Artifact library controls">/);
-  assert.match(template, /data-filter-view="all"/);
-  assert.match(template, /<select id="org-filter" aria-label="Filter by organization">/);
+  assert.match(template, /id="library-filters-toggle"[^>]*aria-controls="library-filter-panel"/);
   assert.match(template, /<select id="category-filter" aria-label="Filter by category">/);
-  assert.match(template, /data-filter-view="hidden"/);
   assert.match(template, /<select id="sort" aria-label="Sort artifacts">/);
-  assert.match(template, /data-layout="grid"/);
-  assert.match(template, /data-layout="list"/);
-  assert.match(template, /data-reset-filters/);
-  assert.doesNotMatch(template, /filter-rail/);
-  assert.doesNotMatch(template, /<aside/);
+  assert.match(template, /data-layout="grid"[^>]*aria-label="Grid"/);
+  assert.match(template, /data-layout="list"[^>]*aria-label="List"/);
+  assert.match(template, /id="count" role="status" aria-live="polite"/);
+});
+
+test("gallery actions keep the viewer routes and mount one shared share panel", async () => {
+  const [template, script, toolbar, styles] = await Promise.all([
+    readText("templates/gallery.html"),
+    readParts("assets/portal"),
+    readText("assets/collection-toolbar.js"),
+    readText("assets/collection-toolbar.css"),
+  ]);
+
+  assert.match(template, /data-views="{{ card.views }}"/);
+  assert.match(template, /href="\/{{ card.id }}\?panel=feedback"/);
+  assert.match(template, /href="\/{{ card.id }}\?panel=history"/);
+  assert.match(template, /<\/form>\s*{% include "artifact-share-panel.html" %}/);
+  assert.match(script, /views: Number\(card.dataset.views\)/);
+  assert.match(script, /window.ArtifactSharePanel.mount/);
+  assert.match(script, /publicBaseUrl: shareDialog.dataset.publicBaseUrl, fetch: window.fetch/);
+  assert.match(toolbar, /getState\(\)/);
+  assert.match(toolbar, /c.uncollectedCount/);
+  assert.match(toolbar, /setLayout\(button.dataset.layout\)/);
+  assert.doesNotMatch(styles, /\.wrap\b/);
 });
 
 test("gallery foundation keeps three, two, then one responsive columns and stateful controls", async () => {
@@ -49,9 +73,19 @@ test("gallery keeps the approved brand block and organization-colored card strip
   assert.match(css, /@media\(forced-colors:active\)\{\.card::before,[^}]*background:CanvasText/);
 });
 
-test("active primary navigation paints one short accent indicator", async () => {
-  const css = await readText("assets/portal.css");
-
-  assert.doesNotMatch(css, /\.nav-link\.active\{[^}]*border-bottom-color:var\(--brass\)/);
-  assert.match(css, /\.nav-link\.active::after\{background:var\(--brass\)\}/);
+test("authenticated pages extend one workspace navigation with a clear current destination", async () => {
+  const [gallery, settings, shell, css] = await Promise.all([
+    readText("templates/gallery.html"),
+    readText("templates/settings.html"),
+    readText("templates/workspace-shell.html"),
+    readText("assets/workspace-shell.css"),
+  ]);
+  for (const template of [gallery, settings]) {
+    assert.match(template, /extends "workspace-shell.html"/);
+  }
+  assert.equal((shell.match(/<nav aria-label="Primary">/g) || []).length, 1);
+  assert.match(shell, /<a [^>]*href="\/starters\?catalog=1" data-ui="nav-starters"/);
+  assert.match(shell, /id="workspace-status"/);
+  assert.match(shell, /id="workspace-folders"/);
+  assert.match(css, /\.workspace-nav-item\[aria-current="page"\][^{]*\{[^}]*background: var\(--workspace-selected\)/);
 });

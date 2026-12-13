@@ -7,8 +7,8 @@ use crate::{
     error::{AppError, JsonRpcError, McpError},
     mcp::{
         args::{
-            non_negative_integer, nonempty_protocol_string, positive_integer, publisher_delete,
-            publisher_read, publisher_write, required_string, safe_positive_integer,
+            nonempty_protocol_string, positive_integer, publisher_delete, publisher_read,
+            publisher_write, required_string, safe_positive_integer,
         },
         protocol::OrderedJson,
         shape::{
@@ -23,11 +23,12 @@ use crate::{
     },
 };
 
+use super::read_page::ReadPage;
+
 struct ReadArtifactInput<'a> {
     id: &'a str,
     requested_revision: Option<u64>,
-    requested_offset: u64,
-    limit: u64,
+    page: ReadPage,
 }
 
 struct ReadSingleArtifactInput<'a> {
@@ -38,8 +39,7 @@ struct ReadSingleArtifactInput<'a> {
     artifact_key: Option<&'a str>,
     historical: Option<u64>,
     revision: u64,
-    requested_offset: u64,
-    limit: u64,
+    page: ReadPage,
 }
 
 struct ReadBundleArtifactInput<'a> {
@@ -52,8 +52,7 @@ struct ReadBundleArtifactInput<'a> {
     revision: u64,
     entry: String,
     aggregate_bytes: u64,
-    requested_offset: u64,
-    limit: u64,
+    page: ReadPage,
 }
 
 fn parse_read_artifact_input(arguments: &OrderedJson) -> Result<ReadArtifactInput<'_>, McpError> {
@@ -63,16 +62,7 @@ fn parse_read_artifact_input(arguments: &OrderedJson) -> Result<ReadArtifactInpu
             .get("revision")
             .map(|value| safe_positive_integer(value, "revision"))
             .transpose()?,
-        requested_offset: arguments
-            .get("offset")
-            .map(|value| non_negative_integer(value, "offset"))
-            .transpose()?
-            .unwrap_or(0),
-        limit: arguments
-            .get("limit")
-            .map(|value| safe_positive_integer(value, "limit"))
-            .transpose()?
-            .unwrap_or(65_536),
+        page: ReadPage::parse(arguments)?,
     })
 }
 
@@ -155,8 +145,7 @@ pub(crate) async fn read_artifact(
                 revision,
                 entry,
                 aggregate_bytes,
-                requested_offset: input.requested_offset,
-                limit: input.limit,
+                page: input.page,
             },
             deps,
         )
@@ -172,8 +161,7 @@ pub(crate) async fn read_artifact(
             artifact_key: artifact_key.as_deref(),
             historical,
             revision,
-            requested_offset: input.requested_offset,
-            limit: input.limit,
+            page: input.page,
         },
         deps,
     )
@@ -194,8 +182,7 @@ async fn read_bundle_artifact(
         revision,
         entry,
         aggregate_bytes,
-        requested_offset,
-        limit,
+        page,
     } = input;
     if arguments.get("path").is_none() {
         let files = deps
@@ -247,7 +234,7 @@ async fn read_bundle_artifact(
         deps.artifacts.read_bundle_file(artifact, path).await?
     }
     .ok_or_else(|| AppError::NotFound(format!("Unknown bundle file: {path}")))?;
-    let page = page_utf8(&file.content, requested_offset, limit);
+    let page = page.slice(&file.content);
     tool_result(with_artifact_key(
         object! {
             "id" => OrderedJson::string(id),
@@ -278,8 +265,7 @@ async fn read_single_artifact_body(
         artifact_key,
         historical,
         revision,
-        requested_offset,
-        limit,
+        page,
     } = input;
     if arguments.get("path").is_some() {
         return Err(
@@ -300,7 +286,7 @@ async fn read_single_artifact_body(
             AppError::Gone(format!("Artifact body is unavailable: {id}"))
         }
     })?;
-    let page = page_utf8(&file.content, requested_offset, limit);
+    let page = page.slice(&file.content);
     tool_result(with_artifact_key(
         object! {
             "id" => OrderedJson::string(id),
@@ -488,36 +474,4 @@ pub(crate) async fn restore_artifact(
         "restoredFrom" => OrderedJson::number_u64(result.restored_from),
         "bytes" => OrderedJson::number_u64(view.bytes),
     })
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct BytePage {
-    bytes_total: u64,
-    offset: u64,
-    bytes_returned: u64,
-    truncated: bool,
-    content: String,
-}
-
-fn page_utf8(content: &[u8], requested_offset: u64, limit: u64) -> BytePage {
-    let total = content.len();
-    let requested = usize::try_from(requested_offset).unwrap_or(usize::MAX);
-    let mut offset = requested.min(total);
-    while offset < total && content[offset] & 0xc0 == 0x80 {
-        offset += 1;
-    }
-
-    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
-    let mut end = offset.saturating_add(limit).min(total);
-    while end > offset && end < total && content[end] & 0xc0 == 0x80 {
-        end -= 1;
-    }
-
-    BytePage {
-        bytes_total: u64::try_from(total).unwrap_or(u64::MAX),
-        offset: u64::try_from(offset).unwrap_or(u64::MAX),
-        bytes_returned: u64::try_from(end - offset).unwrap_or(u64::MAX),
-        truncated: end < total,
-        content: String::from_utf8_lossy(&content[offset..end]).into_owned(),
-    }
 }

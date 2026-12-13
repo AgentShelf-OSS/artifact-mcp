@@ -34,6 +34,12 @@
   }
   var requestedFeedback=new URLSearchParams(window.location.search).get('feedback');
   if(requestedFeedback)setTimeout(function(){focusFeedback(requestedFeedback);},0);
+  else {
+    var requestedPanel=new URLSearchParams(window.location.search).get('panel');
+    if(requestedPanel==='feedback'||requestedPanel==='history')setTimeout(function(){
+      inspectorOpen(requestedPanel,document.getElementById(requestedPanel==='history'?'vrevision':'vtitle-toggle'));
+    },0);
+  }
   function positionLost(pin){
     var marker=document.getElementById('vanchor-'+pin.id);if(marker)marker.hidden=true;
     var item=feedbackItems[pin.id];if(item&&!item.querySelector('.vfb-anchor-state[data-lost]')){var note=document.createElement('span');note.className='vfb-anchor-state';note.setAttribute('data-lost','1');note.textContent='Position lost · shown in this thread';item.appendChild(note);}

@@ -27,8 +27,8 @@ pub fn cases() -> Vec<Case> {
         ),
         e2e_case!(
             SPEC,
-            "the shelf New folder tile opens and cancels the same accessible dialog",
-            shelf_tile_dialog
+            "Escape in the phone folder editor returns focus to the drawer launcher",
+            drawer_launcher_keyboard
         ),
         e2e_case!(
             SPEC,
@@ -87,6 +87,11 @@ pub fn cases() -> Vec<Case> {
         ),
         e2e_case!(
             SPEC,
+            "deleting the selected folder through its title returns focus to the visible heading on desktop and phone",
+            title_deletion_focus
+        ),
+        e2e_case!(
+            SPEC,
             "Escape cancels folder deletion without a request",
             escape_cancels_deletion
         ),
@@ -138,22 +143,14 @@ async fn sleep_ms(ms: u64) {
 async fn open_library(page: &Page, org: &str) -> Result<(), Error> {
     page.goto(&format!("/?libraryView=reel&org={}", encode_component(org)))
         .await?;
-    expect(&page.locator(".collection-new-tile"))
+    expect(&page.locator("#collection-rail-create"))
         .to_be_visible()
         .await
 }
 
-/// Contact sheets has no shelf tile, so the toolbar New folder button launches the dialog there.
-async fn toolbar_launcher(page: &Page) -> Result<Locator<'_>, Error> {
-    page.locator("#library-view-toggle").click().await?;
-    // The view choice saves a preference; let that write finish before the no-mutation checks.
-    let saved = page.wait_for_response(|response| {
-        response.url.contains("/gallery/preferences") && response.request.method == "PUT"
-    });
-    page.locator("[data-library-view='sheets']").click().await?;
-    saved.await?;
-    page.keyboard().press("Escape").await?;
-    let button = page.locator("#new-folder");
+/// The desktop rail launcher stays visible regardless of the presentation.
+async fn rail_launcher(page: &Page) -> Result<Locator<'_>, Error> {
+    let button = page.locator("#workspace-rail #collection-rail-create");
     expect(&button).to_be_visible().await?;
     Ok(button)
 }
@@ -258,7 +255,7 @@ async fn open_edit(page: &Page, folder_id: &str) -> Result<(), Error> {
 
 async fn cancel_closes_new_folder(t: Ctx) -> Result<(), Error> {
     let page = before_each(&t).await?;
-    let launcher = toolbar_launcher(&page).await?;
+    let launcher = rail_launcher(&page).await?;
     launcher.click().await?;
     let dialog = page.locator(".collection-create-dialog");
     expect(&dialog).to_be_visible().await?;
@@ -280,7 +277,7 @@ async fn cancel_closes_new_folder(t: Ctx) -> Result<(), Error> {
 
 async fn x_closes_new_folder(t: Ctx) -> Result<(), Error> {
     let page = before_each(&t).await?;
-    let launcher = toolbar_launcher(&page).await?;
+    let launcher = rail_launcher(&page).await?;
     launcher.click().await?;
     let dialog = page.locator(".collection-create-dialog");
     expect(&dialog).to_be_visible().await?;
@@ -298,28 +295,31 @@ async fn x_closes_new_folder(t: Ctx) -> Result<(), Error> {
     expect(&launcher).to_be_focused().await
 }
 
-async fn shelf_tile_dialog(t: Ctx) -> Result<(), Error> {
+async fn drawer_launcher_keyboard(t: Ctx) -> Result<(), Error> {
     let page = before_each(&t).await?;
-    let tile = page.locator(".collection-new-tile");
-    tile.click().await?;
+    page.set_viewport(390, 844, 1.0).await?;
+    let toggle = page.locator("#workspace-nav-toggle");
+    toggle.press("Enter").await?;
+    let drawer = page.locator("#workspace-drawer");
+    let launcher = drawer.get_by_role(Role::new("button").exact_name("New folder"));
+    expect(&launcher).to_be_visible().await?;
+    launcher.press("Enter").await?;
     let dialog = page.get_by_role(Role::new("dialog").exact_name("Create a folder"));
     expect(&dialog.get_by_label("Folder name"))
         .to_be_focused()
         .await?;
-    expect_no_mutation(
-        &page,
-        dialog
-            .get_by_role(Role::new("button").exact_name("Cancel"))
-            .click(),
-    )
-    .await?;
+    expect_no_mutation(&page, page.keyboard().press("Escape")).await?;
     expect(&dialog).to_have_count(0).await?;
-    expect(&tile).to_be_focused().await
+    expect(&drawer).to_be_visible().await?;
+    expect(&launcher).to_be_focused().await?;
+    page.keyboard().press("Escape").await?;
+    expect(&drawer).to_be_hidden().await?;
+    expect(&toggle).to_be_focused().await
 }
 
 async fn escape_closes_new_folder(t: Ctx) -> Result<(), Error> {
     let page = before_each(&t).await?;
-    let launcher = toolbar_launcher(&page).await?;
+    let launcher = rail_launcher(&page).await?;
     launcher.click().await?;
     let dialog = page.locator(".collection-create-dialog");
     expect(&dialog).to_be_visible().await?;
@@ -334,7 +334,7 @@ async fn escape_closes_new_folder(t: Ctx) -> Result<(), Error> {
 
 async fn required_name(t: Ctx) -> Result<(), Error> {
     let page = before_each(&t).await?;
-    page.locator(".collection-new-tile").click().await?;
+    page.locator("#collection-rail-create").click().await?;
     let dialog = page.locator(".collection-create-dialog");
     let name = dialog.locator("input[name=name]");
     dialog
@@ -483,7 +483,7 @@ async fn enter_submits_once(t: Ctx) -> Result<(), Error> {
     let page = before_each(&t).await?;
     // The `request` listener starts here.
     let seen = page.requests().len();
-    page.locator(".collection-new-tile").click().await?;
+    page.locator("#collection-rail-create").click().await?;
     let dialog = page.get_by_role(Role::new("dialog").exact_name("Create a folder"));
     let name = format!("Keyboard create {}", now_millis());
     dialog.get_by_label("Folder name").fill(&name).await?;
@@ -504,7 +504,7 @@ async fn enter_submits_once(t: Ctx) -> Result<(), Error> {
 
 async fn failed_creation_keeps_draft(t: Ctx) -> Result<(), Error> {
     let page = before_each(&t).await?;
-    page.locator(".collection-new-tile").click().await?;
+    page.locator("#collection-rail-create").click().await?;
     let dialog = page.get_by_role(Role::new("dialog").exact_name("Create a folder"));
     dialog
         .get_by_label("Folder name")
@@ -650,6 +650,49 @@ async fn deletion_preserves_artifacts(t: Ctx) -> Result<(), Error> {
             && strings(&row["artifactIds"]).contains(&artifact_id)),
         "the kept folder still holds the artifact"
     );
+    Ok(())
+}
+
+async fn title_deletion_focus(t: Ctx) -> Result<(), Error> {
+    let page = t.page().await?;
+    let heading = page.locator("#page-title");
+    let launcher = page.locator("#collection-title-edit");
+    let edit = page.get_by_role(Role::new("dialog").exact_name("Edit folder"));
+    let confirmation = page.get_by_role(Role::new("dialog").exact_name("Delete folder"));
+    for width in [1440, 390] {
+        let name = format!("Selected folder at {width}px");
+        let (created, folder) = create_folder(&t, json!({"org": t.org, "name": name})).await?;
+        assert!(created, "{folder}");
+        let id = id_of(&folder);
+        page.set_viewport(width, 844, 1.0).await?;
+        page.goto(&format!(
+            "/?org={}&collection={id}",
+            encode_component(&t.org)
+        ))
+        .await?;
+        expect(&heading).to_have_text(&name).await?;
+        launcher.press("Enter").await?;
+        expect(&edit).to_be_visible().await?;
+        edit.get_by_role(Role::new("button").exact_name("Cancel"))
+            .click()
+            .await?;
+        expect(&launcher).to_be_focused().await?;
+
+        launcher.press("Enter").await?;
+        edit.get_by_role(Role::new("button").exact_name("Delete folder"))
+            .click()
+            .await?;
+        confirmation
+            .get_by_role(Role::new("button").exact_name("Delete folder"))
+            .click()
+            .await?;
+        expect(&confirmation).to_have_count(0).await?;
+        expect(&edit).to_have_count(0).await?;
+        expect(&launcher).to_be_hidden().await?;
+        expect(&heading).to_have_text("All artifacts").await?;
+        expect(&heading).to_be_visible().await?;
+        expect(&heading).to_be_focused().await?;
+    }
     Ok(())
 }
 

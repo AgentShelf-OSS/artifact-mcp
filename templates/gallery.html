@@ -1,19 +1,53 @@
-<!doctype html><html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark"><link rel="icon" href="{{ favicon }}"><link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Artifacts"><title>{{ app_name }} &middot; {{ site_host }}</title>
-<script>{{ theme_boot }}</script>
-<style>{{ css }}</style><style>{{ collection_css }}</style><style>{{ collection_toolbar_css }}</style></head>
-<body>
-<div id="collection-config" hidden data-viewer-email="{{ viewer_email }}" data-viewer-org="{{ viewer_org }}" data-viewer-admin="{% if viewer_is_admin %}1{% else %}0{% endif %}"></div>
-<a class="skip-link" href="#stage">Skip to artifacts</a>
-<div class="wrap">
-  <header class="masthead" data-ui="app-frame">
-    <a class="brand" href="/" aria-label="{{ app_name }} home"><span class="brand-mark">{{ app_brand }}</span><span><strong>{{ app_name }}</strong><small>{{ site_host }}</small></span></a>
-    <nav class="primary-nav" aria-label="Primary">
-      <a class="nav-link active" href="/" aria-current="page" data-ui="nav-artifacts">Artifacts</a>
-      {% if viewer_is_admin %}<a class="nav-link" href="/settings" data-ui="nav-administration">Administration</a>{% endif %}
-    </nav>
-    <nav class="header-actions" aria-label="Account">
+{% extends "workspace-shell.html" %}
+{% block title %}{{ workspace.app_name }} &middot; {{ workspace.site_host }}{% endblock %}
+{% block page_head %}
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Artifacts">
+  <style>{{ collection_css }}</style><style>{{ collection_toolbar_css }}</style>
+  <style>{{ dialogs_css }}{{ share_panel_css }}</style>
+  <noscript><style>
+    @media (max-width: 910px) {
+      .workspace-shell .workspace-layout > .workspace-rail { display: block; position: static; height: auto; border: 0; }
+      .workspace-shell .workspace-rail-brand { display: none; }
+    }
+  </style></noscript>
+{% endblock %}
+{% block header_content %}
+  <label class="search library-search">{{ icons.search }}
+    <input id="q" type="search" placeholder="Search artifacts, folders, publishers…" aria-label="Search artifacts" aria-keyshortcuts="/" aria-description="Matches title, description, publisher, category, organization, and folder." autocomplete="off">
+    <kbd aria-hidden="true">/</kbd>
+  </label>
+{% endblock %}
+{% block nav_organization %}
+  {% if viewer_is_admin %}<label class="workspace-org-label library-org-control">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3Z M9 20v-7h6v7"></path></svg>
+    <select id="org-filter" aria-label="Filter by organization">
+      <option value="all">All organizations</option>
+      {% for chip in chips %}<option value="{{ chip.org }}">{{ chip.org }}</option>{% endfor %}
+    </select>
+  </label>{% else %}{{ super() }}{% endif %}
+{% endblock %}
+{% block nav_all_count %}<small data-library-total="all">{{ total }}</small>{% endblock %}
+{% block nav_status %}
+  <a class="workspace-nav-item" href="/?view=favorites" data-filter-view="favorites">{{ icons.heart }}<span>Favorites</span><small data-library-total="favorites">{{ favorite_total }}</small></a>
+  <a class="workspace-nav-item" href="/?view=review" data-filter-view="review">{{ icons.comment }}<span>{% if viewer_is_admin %}Needs review{% else %}My needs-work votes{% endif %}</span><small data-library-total="review">{{ needs_review_total }}</small></a>
+  {% if viewer_is_admin %}<a class="workspace-nav-item" href="/?view=hidden" data-filter-view="hidden">{{ icons.eye_off }}<span>Hidden</span><small data-library-total="hidden">{{ hidden_total }}</small></a>{% endif %}
+{% endblock %}
+{% block nav_folders %}
+  <div class="collection-rail-heading">
+    <p class="workspace-nav-heading">Folders</p>
+    <button id="collection-rail-create" class="header-link workspace-icon" type="button" aria-label="New folder" title="New folder" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+    </button>
+  </div>
+  <div id="collection-rail-rows"></div>
+  <a class="workspace-nav-item" href="/?collectionStatus=uncollected" data-filter-view="uncollected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5h6l2 2h10v13H3Z"></path></svg><span>Unfiled</span><small data-library-total="uncollected"></small></a>
+{% endblock %}
+{% block main_classes %} library-main{% endblock %}
+{% block header_feedback %}
       <div class="notif-wrap">
         <button class="header-link notif-toggle" id="notif-toggle" type="button" aria-label="Notifications" aria-expanded="false" aria-controls="notif-panel">{{ icons.bell }}<b class="notif-count" {% if unread_notifications == 0 %}hidden{% endif %}>{{ unread_notifications }}</b></button>
         <section class="notif-panel" id="notif-panel" aria-label="Notifications" hidden>
@@ -25,72 +59,50 @@
         </a>{% endfor %}{% endif %}</div>
         </section>
       </div>
-      <button class="header-link theme-toggle" id="theme" type="button" aria-label="Change color theme">{{ icons.theme }}<span>Theme</span></button>
-      <span class="identity" style="--identity-k:{{ identity_color }};--identity-accent:color-mix(in oklab,var(--identity-k) 72%,var(--ink))"><span class="identity-dot"></span><span class="identity-email">{{ viewer_email }}</span><strong>{% if viewer_is_admin %}Admin{% else %}{{ role }}{% endif %}</strong></span>
-      <a class="header-link signout" href="/cdn-cgi/access/logout">{{ icons.signout }}<span>Sign out</span></a>
-    </nav>
-  </header>
-
-  <main id="stage">
-    <section class="collection-head" aria-labelledby="page-title">
-      <div>
-        <h1 id="page-title">Artifacts</h1>
-        <p class="intro-copy">Browse every artifact your role can access. Search the content, check review status, or return to the latest revision.</p>
-      </div>
-      <div class="collection-stats" aria-label="{{ total }} artifact{% if total != 1 %}s{% endif %}, {{ organization_total }} organization{% if organization_total != 1 %}s{% endif %}, {{ needs_review_total }} need review, {{ hidden_total }} hidden">
-        <span><strong>{{ total }}</strong>artifact{% if total != 1 %}s{% endif %}</span>
-        <span><strong>{{ organization_total }}</strong>organization{% if organization_total != 1 %}s{% endif %}</span>
-        <span><strong>{{ needs_review_total }}</strong>need review</span>
-        <span><strong>{{ hidden_total }}</strong>hidden</span>
-      </div>
-    </section>
-
-    <section class="collection-tools" aria-label="Artifact library controls">
-      <label class="search">{{ icons.search }}
-        <input id="q" type="search" placeholder="Search artifacts" aria-label="Search artifacts" autocomplete="off">
-        <kbd aria-hidden="true">/</kbd>
-      </label>
-      <div class="toolbar-actions">
-        <div class="quick-filters" id="view-filters" aria-label="Quick filters">
-          <button class="filter-choice" data-filter-view="all" aria-pressed="true">All <span>{{ total }}</span></button>
-          <button class="filter-choice" data-filter-view="favorites" aria-pressed="false">Favorites <span>{{ favorite_total }}</span></button>
-          <button class="filter-choice" data-filter-view="review" aria-pressed="false">{% if viewer_is_admin %}Needs review{% else %}My needs-work votes{% endif %} <span>{{ needs_review_total }}</span></button>
-          {% if viewer_is_admin %}<button class="filter-choice" data-filter-view="hidden" aria-pressed="false">Hidden <span>{{ hidden_total }}</span></button>{% endif %}
+{% endblock %}
+{% block content %}
+<div id="collection-config" hidden data-viewer-email="{{ workspace.viewer_email }}" data-viewer-org="{{ viewer_org }}" data-viewer-admin="{% if viewer_is_admin %}1{% else %}0{% endif %}"></div>
+    <div class="library-heading">
+      <section class="collection-head" aria-labelledby="page-title">
+        <div class="library-title">
+          <h1 id="page-title" tabindex="-1">All artifacts</h1>
+          <span class="count" id="count" role="status" aria-live="polite" aria-atomic="true"><span aria-hidden="true">{{ total }}</span><span class="sr-only">{{ total }} of {{ total }} shown</span></span>
+          <button id="collection-title-edit" class="header-link collection-title-edit" type="button" aria-label="Edit folder" title="Edit folder" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5M4 20l5-1 11-11a2 2 0 0 0-4-4L5 15l-1 5Z"></path></svg>
+          </button>
         </div>
-        <label class="select-control"><span class="sr-only">Organization</span><select id="org-filter" aria-label="Filter by organization">
-          <option value="all">All organizations</option>
-          {% for chip in chips %}<option value="{{ chip.org }}">{{ chip.org }} ({{ chip.count }})</option>{% endfor %}
-        </select></label>
-        <label class="select-control"><span class="sr-only">Category</span><select id="category-filter" aria-label="Filter by category">
-          <option value="all">All categories</option>
-          {% for category in categories %}<option value="{{ category.key }}">{{ category.label }} ({{ category.count }})</option>{% endfor %}
-          {% if viewer_is_admin %}<option value="__create_category__">+ Category</option>{% endif %}
-        </select></label>
-        <label class="select-control sort-control"><span class="sr-only">Sort artifacts</span><select id="sort" aria-label="Sort artifacts"><option value="recent">Updated recently</option><option value="views">Most viewed</option><option value="title">Title A-Z</option></select></label>
-        <button class="reset-filters" type="button" data-reset-filters hidden>Clear</button>
-        <div class="layout-toggle" aria-label="Collection layout">
-          <button type="button" data-layout="grid" aria-pressed="true">Grid</button>
-          <button type="button" data-layout="list" aria-pressed="false">List</button>
+      </section>
+      <section class="collection-tools" aria-label="Artifact library controls">
+        <div class="library-filters">
+          <button id="library-filters-toggle" class="library-tool-button" type="button" aria-label="Filters" aria-controls="library-filter-panel" aria-expanded="false" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h5m4 0h9M3 17h9m4 0h5M8 5v4m8 6v4"/></svg><span>Filters</span>
+          </button>
+          <div id="library-filter-panel" class="library-filter-panel">
+            <label class="select-control"><span class="category-label">Category</span><select id="category-filter" aria-label="Filter by category">
+              <option value="all">All categories</option>
+              {% for category in categories %}<option value="{{ category.key }}">{{ category.label }} ({{ category.count }})</option>{% endfor %}
+              {% if viewer_is_admin %}<option value="__create_category__">+ Category</option>{% endif %}
+            </select></label>
+          </div>
         </div>
-      </div>
-    </section>
+        <label class="select-control sort-control">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"/></svg>
+          <select id="sort" aria-label="Sort artifacts"><option value="recent">Last updated</option><option value="views">Most viewed</option><option value="title">Title A–Z</option></select>
+        </label>
+        <div class="layout-toggle" role="group" aria-label="Artifact layout">
+          <button type="button" data-layout="grid" aria-pressed="true" aria-label="Grid" title="Grid"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z"/></svg></button>
+          <button type="button" data-layout="list" aria-pressed="false" aria-label="List" title="List"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h1m-1 6h1m-1 6h1"/></svg></button>
+        </div>
+        <button class="reset-filters" type="button" data-reset-filters hidden>Clear filters</button>
+      </section>
+    </div>
 
-    <section id="collection-surface" class="collection-surface" aria-label="Collections"></section>
+    <section id="collection-surface" class="collection-surface" aria-label="Collections" hidden><p class="collection-status" role="status"></p></section>
     <section class="collection-results" aria-label="Artifact results">
       <span id="org-category-data" hidden data-json="{{ org_category_json }}" data-can-create="{% if viewer_is_admin %}1{% else %}0{% endif %}"></span>
-        <div class="result-summary">
-          <span><span id="organization-label">{% if viewer_is_admin %}All organizations{% else %}{{ viewer_org }}{% endif %}</span> · <span id="sort-label">Updated recently</span></span>
-          <span class="count" id="count" aria-live="polite">{{ total }} of {{ total }} shown</span>
-        </div>
-
-        {% if total == 0 %}<div class="empty-all">
-          <div class="empty-mark" aria-hidden="true">{{ app_brand }}<span>00</span></div>
-          <p class="empty-kicker">The index is ready</p>
-          <h2>No artifacts have been published yet.</h2>
-          <p>Use <code>publish_artifact</code> for a single HTML page or <code>publish_bundle</code> for a multi-file experience. The first publication will appear here automatically.</p>
-        </div>{% else %}<div class="artifact-grid" id="artifact-grid" data-layout="grid">
+        <div class="artifact-grid" id="artifact-grid" data-layout="grid"{% if !viewer_is_admin %} data-org-scoped{% endif %}>
           {% for card in cards %}<article class="card{% if card.hidden %} is-hidden{% endif %}" data-ui="artifact-card" data-id="{{ card.id }}" data-org="{{ card.org }}" data-category="{{ card.category }}" data-hidden="{% if card.hidden %}1{% else %}0{% endif %}" data-fav="{% if card.favorite %}1{% else %}0{% endif %}" data-vote="{{ card.vote }}" data-needs-review="{% if card.needs_review %}1{% else %}0{% endif %}" data-owned="{% if card.is_owned_by_viewer %}1{% else %}0{% endif %}"
-             data-q="{{ card.search_text }}" data-updated="{{ card.updated_datetime }}"
+             data-q="{{ card.search_text }}" data-updated="{{ card.updated_datetime }}" data-views="{{ card.views }}"
              style="--org-k:{{ card.color }};--k:color-mix(in oklab,var(--org-k) 72%,var(--ink))">
             <div class="preview">
               <img class="pv" src="{{ card.thumbnail_src }}" loading="lazy" decoding="async" width="1200" height="750" alt="" aria-hidden="true">
@@ -98,27 +110,29 @@
               <div class="glass" aria-hidden="true"></div>
               <a class="preview-hit" href="/{{ card.id }}" aria-label="Open {{ card.title }}"></a>
               <span class="format-badge {% if card.is_bundle %}bundle{% else %}single{% endif %}">{% if card.is_bundle %}Bundle{% else %}HTML{% endif %}</span>
-              {% if card.favorite %}<span class="fav-badge" title="In your favorites">{{ icons.heart }}<span class="sr-only">Favorited</span></span>{% endif %}
-              <span class="pid">/{{ card.id }}</span>
             </div>
             <div class="label">
-              <div class="card-overline"><span class="org-tag"><span class="org-dot"></span>{{ card.org }} · {{ card.category_label }}<span class="hidden-tag">Hidden</span></span><time datetime="{{ card.updated_datetime }}">{{ card.updated_label }}</time></div>
+              <div class="card-overline"><span class="org-tag"><span class="org-dot"></span><span><span class="card-organization">{{ card.org }} · </span>{{ card.category_label }}</span><span class="hidden-tag">Hidden</span></span><time datetime="{{ card.updated_datetime }}">{{ card.updated_label }}</time></div>
               <h3 class="card-title"><a href="/{{ card.id }}">{{ card.title }}</a></h3>
               {% if card.has_description %}<p class="desc">{{ card.description }}</p>{% else %}<p class="desc desc-empty">No description supplied.</p>{% endif %}
               <div class="facts">
                 <span><span class="fact-label">Published by</span>{{ card.who }}</span>
+                <span><a class="card-history" href="/{{ card.id }}?panel=history" aria-label="v{{ card.revision }} version history for {{ card.title }}">v{{ card.revision }}</a></span>
                 <span><span class="fact-label">Format</span>{% if card.is_bundle %}Multi-file{% else %}{{ card.bytes_label }}{% endif %}</span>
-                {% if card.has_views %}<span class="view-badge" title="{{ card.unique_viewers }} unique viewer{% if card.unique_viewers_plural %}s{% endif %}">👁 {{ card.views }}</span>{% endif %}
+                {% if card.has_views %}<span class="view-badge" title="{{ card.unique_viewers }} unique viewer{% if card.unique_viewers_plural %}s{% endif %}">{{ icons.eye }} {{ card.views }} views</span>{% endif %}
                 {% if card.show_admin && card.sentiment_favorites + card.sentiment_up + card.sentiment_down > 0 %}<div class="sentiment" aria-label="Aggregate reactions: {{ card.sentiment_favorites }} favorites, {{ card.sentiment_up }} positive, {{ card.sentiment_down }} negative">
                   <span title="Favorites">{{ icons.heart }}{{ card.sentiment_favorites }}</span><span title="Positive votes">{{ icons.up }}{{ card.sentiment_up }}</span><span title="Negative votes">{{ icons.down }}{{ card.sentiment_down }}</span>
                 </div>{% else if card.vote > 0 %}<span class="your-vote positive">Approved</span>{% else if card.vote < 0 %}<span class="your-vote negative">Needs work</span>{% endif %}
               </div>
+              <div class="card-review-slot">{% if card.needs_review %}<a class="card-review" href="/{{ card.id }}?panel=feedback" aria-label="{% if card.show_admin %}Needs review{% else %}Needs work{% endif %} for {{ card.title }}. Open feedback."><span>{% if card.show_admin %}Needs review{% else %}Needs work{% endif %}</span></a>{% endif %}</div>
               <div class="actions">
                 <button class="act save{% if card.favorite %} active{% endif %}" data-action="favorite" type="button" title="{% if card.favorite %}Remove from favorites{% else %}Save to favorites{% endif %}" aria-pressed="{% if card.favorite %}true{% else %}false{% endif %}" aria-label="{% if card.favorite %}Remove{% else %}Save{% endif %} {{ card.title }} {% if card.favorite %}from{% else %}to{% endif %} favorites">{{ icons.heart }}<span>{% if card.favorite %}Favorited{% else %}Favorite{% endif %}</span></button>
                 <button class="act share" data-action="share" type="button" aria-label="Share {{ card.title }}" title="Share">{{ icons.share }}<span>Share</span></button>
                 <button class="act icon-act more" data-action="more" type="button" aria-label="More actions for {{ card.title }}" title="More actions" aria-expanded="false" aria-controls="card-menu-{{ card.id }}">{{ icons.more }}</button>
                 <div class="card-menu" id="card-menu-{{ card.id }}" data-ui="card-menu" hidden>
                   <p class="menu-heading" aria-hidden="true" data-title="{{ card.title }}"></p>
+                  <a class="menu-action menu-item" href="/{{ card.id }}">{{ icons.eye }}<span>Details</span></a>
+                  <a class="menu-action menu-item" href="/{{ card.id }}?panel=history"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg><span>History · v{{ card.revision }}</span></a>
                   {% if card.show_visibility %}<button class="menu-action menu-item visibility" data-action="visibility" type="button" aria-label="{% if card.hidden %}Show in gallery{% else %}Hide from gallery{% endif %}: {{ card.title }}" title="{% if card.hidden %}Show in gallery{% else %}Hide from gallery{% endif %}">{% if card.hidden %}{{ icons.eye }}<span>Show in gallery</span>{% else %}{{ icons.eye_off }}<span>Hide from gallery</span>{% endif %}</button>{% endif %}
                   {% if card.is_bundle %}<p class="menu-note">{{ icons.download }}<span>Bundles open in the viewer and have no single-file download.</span></p>{% else %}<a class="menu-action menu-item card-download dl" href="/raw/{{ card.id }}?download" download aria-label="Download HTML: {{ card.title }}">{{ icons.download }}<span>Download HTML</span></a>{% endif %}
                   <label>Category<select class="category-menu" data-action="category" data-can-create="{% if card.show_visibility %}1{% else %}0{% endif %}" aria-label="Change category for {{ card.title }}"><option value=""{% if !card.has_category %} selected{% endif %}>Uncategorized</option>{% for option in card.category_options %}<option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}{% if card.show_visibility %}<option value="__create_category__">+ Category</option>{% endif %}</select></label>
@@ -129,11 +143,14 @@
               </div>
             </div>
           </article>{% endfor %}
-        </div>{% endif %}
+        </div>
+        <div class="empty" id="empty"{% if total != 0 %} hidden{% endif %}>
+          <h2 id="empty-title">No artifacts have been published yet.</h2>
+          <p id="empty-copy">Published artifacts will appear here automatically.</p>
+        </div>
     </section>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <div class="empty" id="empty" hidden><p class="empty-kicker">No matches</p><h2>Nothing in the collection fits those filters.</h2><p>Try another title, publisher, category, or organization.</p></div>
     <dialog class="category-dialog" id="category-dialog" aria-labelledby="category-dialog-title">
       <form class="category-panel" id="category-form">
         <div class="dialog-head"><div><p class="eyebrow">Organization taxonomy</p><h2 id="category-dialog-title">Add category</h2></div><button class="dialog-close category-close" type="button" aria-label="Close category dialog">×</button></div>
@@ -141,11 +158,9 @@
         <div class="category-actions"><button class="category-cancel" type="button">Cancel</button><button class="category-submit" type="submit">Create category</button></div>
       </form>
     </dialog>
-    <dialog class="share-dialog" id="share-dialog" aria-labelledby="share-title">
-      <form method="dialog" class="dialog-head"><div><p class="eyebrow">Public access</p><h2 id="share-title">Share artifact</h2></div><button class="dialog-close" value="cancel" aria-label="Close share dialog">×</button></form>
-      <p class="share-copy" id="share-copy">Create and revoke public links. Hiding an artifact from the gallery does not revoke these links.</p>
-      <form class="share-form" id="share-form"><label>Expiry<select id="share-expiry"><option value="">No expiry</option><option value="1h">1 hour</option><option value="1d">1 day</option><option value="7d">7 days</option></select></label><button class="act open" type="submit">Create link</button></form>
-      <div class="share-list" id="share-list" aria-live="polite"></div>
+    <dialog class="share-dialog" id="share-dialog" aria-labelledby="share-title" data-public-base-url="{{ public_base_url }}">
+      <form method="dialog" class="dialog-head"><h2 id="share-title">Share artifact</h2><button class="dialog-close" value="cancel" aria-label="Close share dialog" autofocus>×</button></form>
+      {% include "artifact-share-panel.html" %}
     </dialog>
     {% if has_delete_actions %}<dialog class="delete-dialog" id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-copy">
       <form method="dialog" class="delete-panel">
@@ -158,8 +173,11 @@
         <div class="delete-actions"><button class="delete-cancel" value="cancel" type="submit">Cancel</button><button class="delete-confirm" id="delete-confirm" type="button">Delete artifact</button></div>
       </form>
     </dialog>{% endif %}
-  </main>
-  <footer class="footer"><span>{{ app_name }}</span><span>Private, organization-scoped HTML artifacts</span></footer>
-</div>
-<script>{{ script }}</script><script>{{ collection_toolbar_script }}</script><script>{{ collection_script }}</script>
-</body></html>
+{% endblock %}
+{% block footer %}
+  <footer class="footer"><span>{{ workspace.app_name }}</span><span>Private, organization-scoped HTML artifacts</span></footer>
+{% endblock %}
+{% block page_scripts %}
+  <script>{{ dialogs_script }}</script><script>{{ share_panel_script }}</script>
+  <script>{{ script }}</script><script>{{ collection_toolbar_script }}</script><script>{{ collection_script }}</script>
+{% endblock %}

@@ -40,14 +40,14 @@ use m032_m040::{
     m037_artifact_collections_and_viewer_preferences, m038_collection_principals,
     m039_web_push_reminders, m040_artifact_keys,
 };
-use m041_m050::m041_oauth_authorization_server;
+use m041_m050::{m041_oauth_authorization_server, m042_artifact_starter_attribution};
 use schema_helpers::table_exists;
 pub use webhook_urls::{
     EncryptedUrl, WebhookUrlCipher, encrypt_plaintext_webhook_urls, mask_webhook_url,
 };
 
 /// Latest schema version. The ledger is append-only; preserve shipped versions and names.
-pub const LATEST_SCHEMA_VERSION: i64 = 41;
+pub const LATEST_SCHEMA_VERSION: i64 = 42;
 
 /// Environment-derived inputs consumed by migrations with programmatic side effects.
 ///
@@ -309,6 +309,11 @@ pub static MIGRATIONS: &[Migration] = &[
         version: 41,
         name: "oauth-authorization-server",
         up: m041_oauth_authorization_server,
+    },
+    Migration {
+        version: 42,
+        name: "artifact-starter-attribution",
+        up: m042_artifact_starter_attribution,
     },
 ];
 

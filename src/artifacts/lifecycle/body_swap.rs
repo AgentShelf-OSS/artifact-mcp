@@ -196,8 +196,8 @@ impl StoreContext {
             .execute(
                 "UPDATE artifacts \
                  SET title = ?1, description = ?2, bytes = ?3, entry = ?4, category = ?5, \
-                     body_sha256 = ?6, revision = ?7, updated_at = ?8 \
-                 WHERE id = ?9",
+                     body_sha256 = ?6, revision = ?7, updated_at = ?8, starter_slug = ?9 \
+                 WHERE id = ?10",
                 params![
                     before.title,
                     before.description,
@@ -207,6 +207,7 @@ impl StoreContext {
                     before.body_sha256,
                     as_i64(before.revision)?,
                     before.updated_at,
+                    before.starter_slug,
                     meta.id.0,
                 ],
             )

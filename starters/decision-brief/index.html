@@ -1,0 +1,193 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0
+     Copyright 2026 Neil Blackman -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Decision brief</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --ui: system-ui, sans-serif;
+      --display: Georgia, serif;
+      --measure: 64rem;
+      --page: light-dark(#f7f3ed, #201b17);
+      --surface: light-dark(#fffdf9, #2a221b);
+      --ink: light-dark(#292119, #faede0);
+      --muted: light-dark(#5a4c40, #d8c3b1);
+      --accent: light-dark(#813d17, #ffb787);
+      --soft: light-dark(#f3e6d7, #3e2c20);
+      --line: light-dark(#ddcdbb, #5b4634);
+      --edge: light-dark(#a48c78, #a8866b);
+    }
+    :root[data-theme="light"] { color-scheme: light; }
+    :root[data-theme="dark"] { color-scheme: dark; }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--page); color: var(--ink); font: 1rem/1.55 var(--ui); }
+    main { width: min(100%, var(--measure)); margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+    header { padding-block: .5rem 1.5rem; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font: 700 clamp(2rem, 5.2vw, 3.5rem)/1.08 var(--display); letter-spacing: -.035em; }
+    h2 { font: 700 1.28rem/1.3 var(--ui); }
+    h3 { font-size: 1rem; }
+    p + p { margin-top: .65rem; }
+    section + section { margin-top: 1.6rem; }
+    .eyebrow { color: var(--accent); font: 700 .76rem/1.4 var(--ui); letter-spacing: .09em; text-transform: uppercase; margin-bottom: .7rem; }
+    .lede { margin-top: .75rem; max-width: 66ch; color: var(--muted); }
+    .muted { color: var(--muted); }
+    .scroll { overflow-x: auto; min-width: 0; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button, input { font: inherit; accent-color: var(--accent); }
+    button { min-height: 2.65rem; background: var(--surface); color: var(--ink); border: 1px solid var(--edge); border-radius: .5rem; padding: .45rem .75rem; cursor: pointer; }
+    button:hover, button[aria-pressed="true"] { background: var(--soft); }
+    button[aria-pressed="true"] { box-shadow: inset 0 -3px var(--accent); }
+    button:disabled { cursor: default; }
+    a { color: var(--accent); text-underline-offset: .16em; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th, td { padding: .65rem .75rem; text-align: left; border-bottom: 1px solid var(--line); }
+    thead, tfoot { background: var(--soft); }
+    thead th { font-size: .83rem; }
+    caption { text-align: left; color: var(--muted); padding: .35rem 0; }
+    .num { text-align: right; white-space: nowrap; }
+    [hidden] { display: none !important; }
+    .meta { padding: .65rem 0; border-block: 1px solid var(--line); color: var(--muted); }
+    .recommendation { border-inline-start: .3rem solid var(--accent); background: var(--soft); padding: 1rem; margin-top: 1.25rem; }
+    .recommendation h2 { color: var(--accent); margin-bottom: .3rem; }
+    #recommendation-result { font: 700 1.35rem/1.3 var(--display); }
+    #recommendation-reason { margin-top: .4rem; }
+    .options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; margin: .7rem 0; }
+    .option { text-align: left; display: grid; gap: .25rem; padding: .75rem; }
+    .score { font: 700 1.8rem/1.1 var(--display); color: var(--accent); }
+    .track { display: block; height: .3rem; border-radius: .2rem; background: var(--line); }
+    .track span { display: block; width: var(--score, 0%); height: 100%; background: var(--accent); border-radius: inherit; }
+    #option-detail { font-size: .94rem; }
+    #criteria table { min-width: 39rem; }
+    .weight { display: flex; gap: .6rem; align-items: center; }
+    .weight input { color: var(--ink); background: transparent; width: 7rem; height: 1.65rem; margin-block: 0; }
+    .weight output { min-width: 2ch; font-variant-numeric: tabular-nums; }
+    #criteria button { margin-top: .75rem; }
+    section > p { margin-top: .45rem; }
+    @media (max-width: 39rem) { .options { grid-template-columns: minmax(0, 1fr); } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">Sample decision brief · Platform</p>
+    <h1>Where should background jobs run?</h1>
+    <p class="lede">Choose a queue that can handle 40,000 jobs a day with retries, scheduled work and a way to replay failures.</p>
+  </header>
+  <p class="meta">Platform engineering · Evaluation period 14–28 November 2026</p>
+  <section class="recommendation" id="recommendation" data-artifact-node="recommendation" aria-labelledby="recommendation-heading">
+    <h2 id="recommendation-heading">Recommendation</h2>
+    <p id="recommendation-result" role="status">Postgres queue · 4.45 out of 5</p>
+    <p id="recommendation-reason">It meets the sample load on the existing database and avoids operating a new service.</p>
+  </section>
+  <section id="options" data-artifact-node="options" aria-labelledby="options-heading">
+    <h2 id="options-heading">Options</h2>
+    <div class="options" role="group" aria-label="Inspect an option">
+      <button class="option" type="button" data-option="postgres" aria-pressed="true">
+        <strong>Postgres queue</strong><span class="score">4.45</span><span class="track" aria-hidden="true"><span></span></span><small>Existing database</small>
+      </button>
+      <button class="option" type="button" data-option="redis" aria-pressed="false">
+        <strong>Redis Streams</strong><span class="score">3.80</span><span class="track" aria-hidden="true"><span></span></span><small>Dedicated Redis node</small>
+      </button>
+      <button class="option" type="button" data-option="broker" aria-pressed="false">
+        <strong>Managed broker</strong><span class="score">3.85</span><span class="track" aria-hidden="true"><span></span></span><small>Hosted message queue</small>
+      </button>
+    </div>
+    <p id="option-detail" class="muted" role="status">Postgres queue. Workers claim jobs from the existing database. The platform team owns cleanup and monitoring.</p>
+  </section>
+  <section id="criteria" data-artifact-node="criteria" aria-labelledby="criteria-heading">
+    <h2 id="criteria-heading">Weighted criteria</h2>
+    <p class="muted">Scores run from 1 to 5. Adjust weights to see how priorities change the recommendation. Your adjustments last for this session.</p>
+    <div class="scroll" role="region" aria-label="Weighted criteria table" tabindex="0">
+      <table>
+        <caption>Weighted score = sum of (weight × score) ÷ sum of weights.</caption>
+        <thead><tr><th scope="col">Criterion</th><th scope="col">Weight</th><th scope="col" class="num">Postgres</th><th scope="col" class="num">Redis</th><th scope="col" class="num">Broker</th></tr></thead>
+        <tbody>
+          <tr id="daily-load"><th scope="row">Handles 40,000 jobs a day</th><td><div class="weight"><input id="w-load" type="range" min="0" max="40" value="25" aria-label="Weight for daily load"><output for="w-load">25</output></div></td><td class="num">5</td><td class="num">5</td><td class="num">5</td></tr>
+          <tr id="operational-overhead"><th scope="row">Few new services</th><td><div class="weight"><input id="w-services" type="range" min="0" max="40" value="20" aria-label="Weight for few new services"><output for="w-services">20</output></div></td><td class="num">5</td><td class="num">3</td><td class="num">2</td></tr>
+          <tr id="visibility"><th scope="row">Visibility and replay</th><td><div class="weight"><input id="w-replay" type="range" min="0" max="40" value="15" aria-label="Weight for visibility and replay"><output for="w-replay">15</output></div></td><td class="num">4</td><td class="num">3</td><td class="num">5</td></tr>
+          <tr id="cost"><th scope="row">Monthly cost</th><td><div class="weight"><input id="w-cost" type="range" min="0" max="40" value="15" aria-label="Weight for monthly cost"><output for="w-cost">15</output></div></td><td class="num">5</td><td class="num">4</td><td class="num">2</td></tr>
+          <tr id="growth"><th scope="row">Room for 10× growth</th><td><div class="weight"><input id="w-growth" type="range" min="0" max="40" value="15" aria-label="Weight for growth"><output for="w-growth">15</output></div></td><td class="num">3</td><td class="num">4</td><td class="num">5</td></tr>
+          <tr id="on-call"><th scope="row">On-call burden</th><td><div class="weight"><input id="w-operations" type="range" min="0" max="40" value="10" aria-label="Weight for on-call burden"><output for="w-operations">10</output></div></td><td class="num">4</td><td class="num">3</td><td class="num">4</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <button type="button" id="reset-weights">Reset weights</button>
+  </section>
+  <section id="risks" data-artifact-node="risks" aria-labelledby="risks-heading">
+    <h2 id="risks-heading">What would change the decision?</h2>
+    <p>Revisit the decision if daily volume approaches 400,000 jobs or more than three teams need independent delivery. Confirm the database team's capacity to monitor table growth before rollout.</p>
+  </section>
+  <section id="sources" data-artifact-node="sources" aria-labelledby="sources-heading">
+    <h2 id="sources-heading">Sample sources</h2>
+    <ol>
+      <li>Two-week load trial. Postgres claim latency was 38 ms at the median and 140 ms at the 95th percentile.</li>
+      <li>December price estimates. Managed broker costs assume 1.2 million deliveries per month before retries.</li>
+      <li>Operations log. Two queue-related pages in the preceding year.</li>
+    </ol>
+  </section>
+</main>
+<script>
+  const options = [...document.querySelectorAll('[data-option]')];
+  const rows = [...document.querySelectorAll('#criteria tbody tr')].map(row => ({
+    input: row.querySelector('input'),
+    output: row.querySelector('output'),
+    scores: [...row.querySelectorAll('.num')].map(cell => Number(cell.textContent)),
+  }));
+  const result = document.querySelector('#recommendation-result');
+  const reason = document.querySelector('#recommendation-reason');
+  const detail = document.querySelector('#option-detail');
+  const descriptions = {
+    postgres: 'Workers claim jobs from the existing database. The platform team owns cleanup and monitoring.',
+    redis: 'Consumer groups distribute work on a dedicated Redis node. Budget for failover and retention.',
+    broker: 'The provider runs the queue and replay controls. Delivery volume and retries affect the bill.',
+  };
+
+  function updateScores() {
+    let totalWeight = 0;
+    const totals = options.map(() => 0);
+    for (const { input, output, scores } of rows) {
+      const weight = input.valueAsNumber;
+      output.value = weight;
+      totalWeight += weight;
+      scores.forEach((score, index) => { totals[index] += score * weight; });
+    }
+    const leaders = options.filter((_, index) => totals[index] === Math.max(...totals));
+    options.forEach((option, index) => {
+      const score = totalWeight ? totals[index] / totalWeight : 0;
+      option.querySelector('.score').textContent = totalWeight ? score.toFixed(2) : '—';
+      option.querySelector('.track span').style.setProperty('--score', `${score * 20}%`);
+    });
+    if (!totalWeight) {
+      result.textContent = 'No weighted recommendation';
+      reason.textContent = 'Set a weight above zero to compare options.';
+      return;
+    }
+    const names = leaders.map(option => option.querySelector('strong').textContent);
+    const score = (Math.max(...totals) / totalWeight).toFixed(2);
+    result.textContent = `${names.join(' and ')} · ${score} out of 5${leaders.length > 1 ? ' (tie)' : ''}`;
+    reason.textContent = leaders.length > 1 ? 'Review the tradeoffs before choosing between the tied options.' :
+      leaders[0].dataset.option === 'postgres' ? 'It meets the sample load on the existing database and avoids operating a new service.' :
+      'This option leads with the current weights. Document which priorities changed before sharing the decision.';
+  }
+
+  for (const { input } of rows) input.addEventListener('input', updateScores);
+  for (const option of options) {
+    option.addEventListener('click', () => {
+      for (const choice of options) choice.setAttribute('aria-pressed', String(choice === option));
+      detail.textContent = `${option.querySelector('strong').textContent}. ${descriptions[option.dataset.option]}`;
+    });
+  }
+  document.querySelector('#reset-weights').addEventListener('click', () => {
+    for (const { input } of rows) input.value = input.defaultValue;
+    updateScores();
+  });
+  updateScores();
+</script>
+</body>
+</html>

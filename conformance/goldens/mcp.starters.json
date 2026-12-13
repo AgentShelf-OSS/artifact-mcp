@@ -1,0 +1,277 @@
+{
+  "steps": [
+    {
+      "status": 200,
+      "body": {
+        "mode": "canonical-json",
+        "json": {
+          "id": 1,
+          "jsonrpc": "2.0",
+          "result": {
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "artifact-mcp",
+                "version": "1.34.0"
+              }
+            },
+            "cacheScope": "private",
+            "capabilities": {
+              "extensions": {
+                "io.modelcontextprotocol/tasks": {}
+              },
+              "resources": {
+                "listChanged": false,
+                "subscribe": false
+              },
+              "tools": {
+                "listChanged": false
+              }
+            },
+            "instructions": "Publish, organize, review, and manage authorized HTML artifacts. Use list_starters to find built-in starting points for documents and internal tools. Use read_starter to read their source.",
+            "resultType": "complete",
+            "supportedVersions": [
+              "2026-07-28",
+              "2025-06-18"
+            ],
+            "ttlMs": 3600000
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "mode": "canonical-json",
+        "json": {
+          "id": 2,
+          "jsonrpc": "2.0",
+          "result": {
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "artifact-mcp",
+                "version": "1.34.0"
+              }
+            },
+            "content": [
+              {
+                "text": "{\"count\":0,\"starters\":[]}",
+                "type": "text"
+              }
+            ],
+            "resultType": "complete",
+            "structuredContent": {
+              "count": 0,
+              "starters": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "mode": "canonical-json",
+        "json": {
+          "error": {
+            "code": -32602,
+            "message": "Invalid arguments: uses must be a string"
+          },
+          "id": 3,
+          "jsonrpc": "2.0"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "mode": "canonical-json",
+        "json": {
+          "error": {
+            "code": -32602,
+            "message": "uses must be a known starter capability"
+          },
+          "id": 4,
+          "jsonrpc": "2.0"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "mode": "canonical-json",
+        "json": {
+          "error": {
+            "code": -32602,
+            "message": "Invalid built-in starter slug"
+          },
+          "id": 5,
+          "jsonrpc": "2.0"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "mode": "canonical-json",
+        "json": {
+          "error": {
+            "code": -32602,
+            "message": "Invalid starter bundle path"
+          },
+          "id": 6,
+          "jsonrpc": "2.0"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "mode": "canonical-json",
+        "json": {
+          "id": 7,
+          "jsonrpc": "2.0",
+          "result": {
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "artifact-mcp",
+                "version": "1.34.0"
+              }
+            },
+            "content": [
+              {
+                "text": "Unknown starter: no-such-starter",
+                "type": "text"
+              }
+            ],
+            "isError": true,
+            "resultType": "complete"
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "mode": "canonical-json",
+        "json": {
+          "id": 8,
+          "jsonrpc": "2.0",
+          "result": {
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "artifact-mcp",
+                "version": "1.34.0"
+              }
+            },
+            "cacheScope": "private",
+            "resourceTemplates": [
+              {
+                "description": "Current authorized artifact content or bundle file listing.",
+                "name": "Artifact",
+                "uriTemplate": "artifact://{id}"
+              },
+              {
+                "description": "One retained revision of an authorized artifact.",
+                "name": "Artifact revision",
+                "uriTemplate": "artifact://{id}/revisions/{revision}"
+              },
+              {
+                "description": "One file from the current authorized bundle.",
+                "name": "Artifact file",
+                "uriTemplate": "artifact://{id}/files/{+path}"
+              },
+              {
+                "description": "One file from a retained authorized bundle revision.",
+                "name": "Artifact revision file",
+                "uriTemplate": "artifact://{id}/revisions/{revision}/files/{+path}"
+              },
+              {
+                "description": "Authorized server-owned thumbnail or safe placeholder for an artifact.",
+                "name": "Artifact thumbnail",
+                "uriTemplate": "artifact://{id}/thumbnail"
+              },
+              {
+                "description": "Source HTML or bundle inventory for a built-in document or internal tool. Use read_starter for paged access and bundle files.",
+                "name": "Built-in starter",
+                "uriTemplate": "starter://{slug}"
+              }
+            ],
+            "resultType": "complete",
+            "ttlMs": 300000
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "mode": "canonical-json",
+        "json": {
+          "error": {
+            "code": -32602,
+            "message": "Invalid starter resource URI"
+          },
+          "id": 9,
+          "jsonrpc": "2.0"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "mode": "canonical-json",
+        "json": {
+          "error": {
+            "code": -32602,
+            "message": "Unknown starter: no-such-starter"
+          },
+          "id": 10,
+          "jsonrpc": "2.0"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "mode": "canonical-json",
+        "json": {
+          "error": {
+            "code": -32602,
+            "message": "Unknown tool: list_starters"
+          },
+          "id": 11,
+          "jsonrpc": "2.0"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "mode": "canonical-json",
+        "json": {
+          "error": {
+            "code": -32602,
+            "message": "Unknown tool: read_starter"
+          },
+          "id": 12,
+          "jsonrpc": "2.0"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "mode": "canonical-json",
+        "json": {
+          "error": {
+            "code": -32601,
+            "message": "Method not found: resources/read"
+          },
+          "id": 13,
+          "jsonrpc": "2.0"
+        }
+      }
+    }
+  ],
+  "postState": {}
+}

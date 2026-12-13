@@ -1,0 +1,57 @@
+.artifact-share-panel {
+  --share-muted: var(--ink-2, var(--dim));
+  --share-surface: var(--card, var(--bar));
+  --share-danger: light-dark(#9e3441, #f097a2);
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+  color: inherit;
+  font: 400 .875rem/1.5 var(--font-ui, system-ui);
+}
+.artifact-share-panel h3 { margin: 0 0 .25rem; font-size: 1rem; }
+.artifact-share-panel p { margin: 0 0 .7rem; color: var(--share-muted); }
+.artifact-share-panel [hidden] { display: none; }
+.artifact-share-panel p:empty { margin: 0; }
+.artifact-share-panel button,
+.artifact-share-panel input,
+.artifact-share-panel select,
+.artifact-share-panel .artifact-share-open {
+  min-width: 0;
+  min-height: 2.5rem;
+  padding: .35rem .6rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--share-surface);
+  color: inherit;
+  font: inherit;
+}
+.artifact-share-panel button, .artifact-share-panel .artifact-share-open { font-weight: 600; }
+.artifact-share-panel button:is(:disabled, [aria-disabled="true"]) { opacity: .65; }
+.artifact-share-panel :is(button, input, select, a):focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+.artifact-share-section + .artifact-share-section { padding-top: 1rem; border-top: 1px solid var(--line); }
+.artifact-share-url { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
+.artifact-share-url input { width: 100%; font-size: .8125rem; }
+.artifact-share-url .artifact-share-manual-url { grid-column: 1 / -1; }
+.artifact-share-links { display: grid; gap: .65rem; margin: 0; padding: 0; list-style: none; }
+.artifact-share-links:not(:empty) { margin-bottom: .75rem; }
+.artifact-share-link { padding: .7rem; border: 1px solid var(--line); border-radius: 10px; }
+.artifact-share-link p { margin-bottom: .2rem; font-size: .8125rem; }
+.artifact-share-link strong { font-size: .875rem; }
+.artifact-share-actions { display: flex; justify-content: space-between; align-items: center; gap: .4rem; margin-bottom: .5rem; }
+.artifact-share-dates { min-width: 0; }
+.artifact-share-link .artifact-share-open {
+  display: block;
+  align-content: center;
+  overflow-wrap: anywhere;
+  font-size: .8125rem;
+  font-weight: 400;
+}
+.artifact-share-panel .artifact-share-revoke { color: var(--share-danger); }
+.artifact-share-panel .artifact-share-form { display: flex; align-items: end; flex-wrap: wrap; gap: .6rem; margin: 0; }
+.artifact-share-form label { display: grid; flex: 1 1 8rem; min-width: 0; gap: .25rem; font-weight: 600; }
+.artifact-share-panel .artifact-share-create { border-color: var(--ink, var(--txt)); background: var(--ink, var(--txt)); color: var(--paper, var(--panel)); }
+.artifact-share-panel .artifact-share-status:not(:empty) { margin: .5rem 0 0; }
+.artifact-share-panel .artifact-share-status[data-error] { color: var(--share-danger); }
+@media (max-width: 760px) {
+  .artifact-share-panel :is(button, input, select, .artifact-share-open) { min-height: 44px; }
+}

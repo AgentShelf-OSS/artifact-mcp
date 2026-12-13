@@ -8,6 +8,7 @@ pub struct AskamaPageRenderer {
     pub(super) app_name: String,
     pub(super) app_brand: String,
     pub(super) site_host: String,
+    pub(super) public_base_url: String,
     pub(super) clock: RenderClock,
     pub(super) audit_key: Option<[u8; 32]>,
 }
@@ -33,6 +34,7 @@ impl AskamaPageRenderer {
             app_name,
             app_brand,
             site_host: site_host(public_base_url),
+            public_base_url: public_base_url.trim_end_matches('/').to_owned(),
             clock: Arc::new(system_now_unix_seconds),
             audit_key: None,
         }

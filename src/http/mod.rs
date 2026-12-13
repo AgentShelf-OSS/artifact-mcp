@@ -27,6 +27,7 @@ pub(crate) fn router() -> Router<AppDeps> {
         .merge(routes::speech::router())
         .merge(routes::artifact::router())
         .merge(routes::gallery::router())
+        .merge(routes::starters::router())
         .merge(routes::collections::router())
         .layer(axum_middleware::from_fn(middleware::express_etag))
 }

@@ -106,7 +106,11 @@ async fn key_revocation(t: Ctx) -> Result<(), Error> {
         )
         .await?;
     assert!(response.ok(), "{} {}", response.status, response.text());
-    page.goto("/settings#tab=keys").await?;
+    page.goto(&format!(
+        "/settings#tab=keys&org={}",
+        encode_component(&t.org)
+    ))
+    .await?;
     let row = page.locator(&format!("tr[data-id=\"{client_id}\"]"));
     row.locator(".revoke").click().await?;
     let dialog = page.get_by_role(Role::new("dialog").exact_name("Revoke publisher key"));
@@ -145,7 +149,7 @@ async fn restore_revision(t: Ctx) -> Result<(), Error> {
     .await?;
     page.goto(&format!("/{id}")).await?;
     page.locator("#vtitle-toggle").click().await?;
-    page.locator("[data-inspector-open=\"history\"]")
+    page.get_by_role(Role::new("menuitem").exact_name("Version history"))
         .click()
         .await?;
     page.locator(".vh-restore[data-rev=\"1\"]").click().await?;

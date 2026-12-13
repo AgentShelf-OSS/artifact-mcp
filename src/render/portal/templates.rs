@@ -1,11 +1,10 @@
 use super::*;
+use crate::render::workspace::WorkspaceShell;
 
 #[derive(Clone, Copy)]
 pub(super) struct Icons {
     pub(super) search: TrustedStatic,
     pub(super) bell: TrustedStatic,
-    pub(super) theme: TrustedStatic,
-    pub(super) signout: TrustedStatic,
     pub(super) download: TrustedStatic,
     pub(super) heart: TrustedStatic,
     pub(super) up: TrustedStatic,
@@ -25,12 +24,6 @@ pub(super) const ICONS: Icons = Icons {
     ),
     bell: TrustedStatic::new(
         r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path><path d="M10 21h4"></path></svg>"#,
-    ),
-    theme: TrustedStatic::new(
-        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15.2A8.5 8.5 0 0 1 8.8 3.5 8.5 8.5 0 1 0 20.5 15.2Z"></path></svg>"#,
-    ),
-    signout: TrustedStatic::new(
-        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H5v14h5"></path><path d="m14 8 4 4-4 4M8 12h10"></path></svg>"#,
     ),
     download: TrustedStatic::new(
         r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0 4-4m-4 4-4-4"></path><path d="M5 19h14"></path></svg>"#,
@@ -70,25 +63,21 @@ pub(super) const ICONS: Icons = Icons {
 #[derive(Template)]
 #[template(path = "gallery.html")]
 pub(super) struct GalleryTemplate<'a> {
+    pub(super) dialogs_css: TrustedStatic,
+    pub(super) dialogs_script: TrustedStatic,
+    pub(super) share_panel_css: TrustedStatic,
+    pub(super) share_panel_script: TrustedStatic,
+    pub(super) public_base_url: &'a str,
     pub(super) collection_toolbar_css: TrustedStatic,
     pub(super) collection_toolbar_script: TrustedStatic,
     pub(super) collection_css: TrustedStatic,
     pub(super) collection_script: TrustedStatic,
-    pub(super) favicon: TrustedStatic,
-    pub(super) theme_boot: TrustedStatic,
-    pub(super) css: TrustedStatic,
+    pub(super) workspace: WorkspaceShell<'a>,
     pub(super) script: TrustedStatic,
     pub(super) icons: Icons,
-    pub(super) app_name: &'a str,
-    pub(super) app_brand: &'a str,
-    pub(super) site_host: &'a str,
-    pub(super) viewer_email: String,
     pub(super) viewer_is_admin: bool,
-    pub(super) viewer_org: String,
-    pub(super) role: String,
-    pub(super) identity_color: String,
+    pub(super) viewer_org: &'a str,
     pub(super) total: usize,
-    pub(super) organization_total: usize,
     pub(super) favorite_total: usize,
     pub(super) needs_review_total: usize,
     pub(super) hidden_total: usize,
@@ -103,7 +92,6 @@ pub(super) struct GalleryTemplate<'a> {
 
 pub(super) struct GalleryChipTemplate {
     pub(super) org: String,
-    pub(super) count: usize,
 }
 
 pub(super) struct NotificationTemplate {
@@ -155,6 +143,7 @@ pub(super) struct CardTemplate {
     pub(super) sentiment_favorites: u64,
     pub(super) sentiment_up: u64,
     pub(super) sentiment_down: u64,
+    pub(super) revision: u64,
     pub(super) has_views: bool,
     pub(super) views: u64,
     pub(super) unique_viewers: u64,
@@ -174,6 +163,11 @@ pub(super) const SHELL_CSS: TrustedStatic = TrustedStatic::new(concat!(
     "\n",
     include_str!("../../../assets/shell.css")
 ));
+pub(super) const SHARE_PANEL_CSS: TrustedStatic =
+    TrustedStatic::new(include_str!("../../../assets/artifact-share-panel.css"));
+pub(super) const SHARE_PANEL_SCRIPT: TrustedStatic =
+    TrustedStatic::new(include_str!("../../../assets/artifact-share-panel.js"));
+
 /// The viewer shell script: `assets/dialogs.js`, a newline, then the `assets/shell/` parts in the
 /// order `assets/shell/parts.txt` lists. The parts are one closure split across files, so each
 /// part alone is not valid JavaScript. A test keeps this list and `parts.txt` in step.
@@ -196,6 +190,7 @@ pub(super) const SHELL_SCRIPT: TrustedStatic = TrustedStatic::new(concat!(
     include_str!("../../../assets/shell/13-reader-controls.js"),
     include_str!("../../../assets/shell/14-reader-voices.js"),
     include_str!("../../../assets/shell/15-anchors-comments.js"),
+    include_str!("../../../assets/shell/16-csv-download.js"),
     include_str!("../../../assets/shell/16-frame-wiring.js"),
     include_str!("../../../assets/shell/17-discussion-category.js"),
     include_str!("../../../assets/shell/18-history-audience.js"),
@@ -215,6 +210,9 @@ pub(super) struct ShellTemplate<'a> {
     pub(super) script: TrustedStatic,
     pub(super) cast_script: TrustedStatic,
     pub(super) action_script: TrustedStatic,
+    pub(super) share_panel_css: TrustedStatic,
+    pub(super) share_panel_script: TrustedStatic,
+    pub(super) public_base_url: &'a str,
     pub(super) cast_enabled: bool,
     pub(super) icons: Icons,
     pub(super) app_name: &'a str,

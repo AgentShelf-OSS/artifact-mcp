@@ -188,6 +188,7 @@ async fn an_exact_no_op_update_creates_no_revision() {
                 category: Some(meta.category.clone()),
                 content: Some(ArtifactContent::SingleHtml("<p>same</p>".to_owned())),
                 acting_client_id: None,
+                starter_slug: None,
             },
             mutation_audit(),
         )
@@ -1224,6 +1225,7 @@ async fn publish_normalizes_metadata_like_the_frozen_vectors() {
                 category: category.map(ToOwned::to_owned),
                 content: ArtifactContent::SingleHtml("<p>metadata</p>".to_owned()),
                 artifact_key: None,
+                starter_slug: None,
             })
             .await
             .expect("publish succeeds")

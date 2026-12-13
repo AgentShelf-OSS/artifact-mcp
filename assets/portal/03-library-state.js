@@ -44,34 +44,52 @@
     var restoreScroll = false;
     try {
       var url = new URL(location.href);
-      if (["q", "view", "org", "category", "sort"].some(function (key) { return url.searchParams.has(key); })) {
-        state = Object.fromEntries(url.searchParams.entries());
-      } else if (sessionStorage.getItem("artifact-library-return") === "1") {
-        state = JSON.parse(sessionStorage.getItem("artifact-library-state") || "null");
-      }
-      restoreScroll = sessionStorage.getItem("artifact-library-return") === "1";
+      var returning = sessionStorage.getItem("artifact-library-return") === "1";
+      var saved = returning && JSON.parse(sessionStorage.getItem("artifact-library-state") || "null");
       sessionStorage.removeItem("artifact-library-return");
+      if ([...Object.keys(filterDefaults), ...collectionParams].some(function (key) { return url.searchParams.has(key); })) {
+        state = Object.fromEntries(url.searchParams.entries());
+      } else if (saved) {
+        state = saved;
+        collectionParams.forEach(function (key) {
+          if (state[key]) url.searchParams.set(key, state[key]);
+        });
+        history.replaceState(history.state, "", url);
+        restoreScroll = true;
+      }
     } catch (_error) {}
     if (!state) return null;
-    if (search && state.q) search.value = state.q;
-    if (sort && state.sort && Array.prototype.some.call(sort.options, function (option) { return option.value === state.sort; })) sort.value = state.sort;
+    readLibraryFilters(state);
+    if (!restoreScroll || !Number.isFinite(Number(state.scrollY))) return null;
+    var scrollY = Math.max(0, Number(state.scrollY));
+    if (!state.collection && state.collectionStatus !== "uncollected") return scrollY;
+    // The results can shrink while the selected folder's membership loads.
+    document.addEventListener("collections:rendered", function () {
+      var scope = window.ArtifactCollections?.getState();
+      if (scope?.selected === state.collection || (state.collectionStatus === "uncollected" && scope?.status === "uncollected")) {
+        requestAnimationFrame(function () { window.scrollTo(0, scrollY); });
+      }
+    }, { once: true });
+    return null;
+  }
+
+  function readLibraryFilters(state) {
+    if (search) search.value = state.q || "";
+    if (sort) sort.value = Array.from(sort.options).some(function (option) { return option.value === state.sort; }) ? state.sort : "recent";
     var viewValue = state.view || "all";
     var viewButton = document.querySelector('[data-filter-view="' + CSS.escape(viewValue) + '"]');
-    if (viewButton) {
-      activeView = viewValue;
-      pressOnly("[data-filter-view]", viewButton);
-    }
-    if (orgFilter && state.org && Array.prototype.some.call(orgFilter.options, function (option) { return option.value === state.org; })) {
-      activeOrg = state.org;
-      orgFilter.value = state.org;
-    }
-    rebuildCategoryFilter(state.category || "all");
-    if (categoryFilter && state.category && Array.prototype.some.call(categoryFilter.options, function (option) { return option.value === state.category; })) {
-      activeCategory = state.category;
-      categoryFilter.value = state.category;
-    }
-    return restoreScroll && Number.isFinite(Number(state.scrollY)) ? Math.max(0, Number(state.scrollY)) : null;
+    activeView = viewButton && viewValue !== "uncollected" ? viewValue : "all";
+    activeOrg = orgFilter && Array.from(orgFilter.options).some(function (option) { return option.value === state.org; }) ? state.org : "all";
+    if (orgFilter) orgFilter.value = activeOrg;
+    rebuildCategoryFilter(state.category ?? "all");
   }
+
+  function restoreLibraryDestination() {
+    readLibraryFilters(Object.fromEntries(new URL(location.href).searchParams));
+    if (window.ArtifactCollections) window.ArtifactCollections.syncLocation();
+    else applyFilters();
+  }
+  window.addEventListener("popstate", restoreLibraryDestination);
 
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape") {
@@ -100,6 +118,7 @@
       }
     }
     if (!search || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (document.querySelector("dialog[open]")) return;
     if (event.key === "/" && !event.target.closest("input,textarea,select,[contenteditable]")) {
       event.preventDefault();
       search.focus();

@@ -1,0 +1,15 @@
+Build an Artifact MCP artifact using the decision-brief starter for “Choose a job queue”.
+
+Audience: Platform team
+Sources: Options, decision criteria and benchmark results
+
+Options, a weighted criteria matrix, a recommendation, and source notes.
+Use this brief when a team must choose between credible options. List the decision, options, criteria, assumptions, and source evidence. Keep criteria and option IDs stable. Use a 1–5 scoring scale and explain how the weights affect the recommendation. Keep score adjustments local and give reviewers stable section anchors.
+
+Features to preserve:
+- Anchored feedback: Keep stable section IDs for comments anchored in the signed-in viewer.
+- Revisions in place: Republish with the same artifact_key to retain the URL and create a revision when the body changes.
+- Listen: Use semantic headings and text blocks that the viewer can read aloud.
+- Client-side only: Keep data and computation in the artifact with no external requests.
+
+Use the modern publish tool with starter set to "decision-brief" when publishing is approved. Check the result at phone widths and with a keyboard. Verify the supplied facts and identify missing inputs. Show me the result before publishing or creating any public link.

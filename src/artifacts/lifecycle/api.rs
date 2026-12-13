@@ -186,16 +186,9 @@ impl ArtifactStore {
         audit: MutationAudit,
     ) -> Result<UpdateArtifactResult, AppError> {
         let context = self.context();
-        let id = meta.id.0.clone();
+        let authorized = meta.clone();
         let updated = db::interact(&self.pool, move |conn| {
-            context.update_sync(
-                conn,
-                &id,
-                update.expected_revision,
-                &update,
-                &audit,
-                "artifact.update",
-            )
+            context.update_sync(conn, &authorized, &update, &audit)
         })
         .await?;
         if updated.changed {

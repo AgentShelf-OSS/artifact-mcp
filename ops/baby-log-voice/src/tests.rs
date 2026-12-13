@@ -20,7 +20,7 @@ fn fixture(org: &str) -> (AppState, DbPool) {
     let pool = r2d2::Pool::builder().max_size(1).build(manager).unwrap();
     {
         let conn = pool.get().unwrap();
-        conn.execute_batch("CREATE TABLE artifacts(id TEXT PRIMARY KEY, client_id TEXT DEFAULT 'fixture', org TEXT, title TEXT DEFAULT 'Fixture', description TEXT DEFAULT '', bytes INTEGER DEFAULT 0, created_at TEXT DEFAULT '', updated_at TEXT DEFAULT '', uploader_label TEXT DEFAULT '', owner_email TEXT, is_bundle INTEGER DEFAULT 0, entry TEXT DEFAULT 'index.html', revision INTEGER DEFAULT 1, category TEXT DEFAULT '', hidden INTEGER DEFAULT 0, body_sha256 TEXT DEFAULT '', artifact_key TEXT);
+        conn.execute_batch("CREATE TABLE artifacts(id TEXT PRIMARY KEY, client_id TEXT DEFAULT 'fixture', org TEXT, title TEXT DEFAULT 'Fixture', description TEXT DEFAULT '', bytes INTEGER DEFAULT 0, created_at TEXT DEFAULT '', updated_at TEXT DEFAULT '', uploader_label TEXT DEFAULT '', owner_email TEXT, is_bundle INTEGER DEFAULT 0, entry TEXT DEFAULT 'index.html', revision INTEGER DEFAULT 1, category TEXT DEFAULT '', hidden INTEGER DEFAULT 0, body_sha256 TEXT DEFAULT '', artifact_key TEXT, starter_slug TEXT);
             CREATE TABLE artifact_durability_intents(artifact_id TEXT);
             CREATE TABLE artifact_state(artifact_id TEXT NOT NULL REFERENCES artifacts(id),scope TEXT NOT NULL,viewer TEXT NOT NULL DEFAULT '',key TEXT NOT NULL,value TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL,updated_by TEXT NOT NULL,PRIMARY KEY(artifact_id,scope,viewer,key));").unwrap();
         conn.execute(

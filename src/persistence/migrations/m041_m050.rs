@@ -1,4 +1,4 @@
-//! Migrations 41 onward: the built-in OAuth authorization server.
+//! Migrations 41 onward.
 
 use rusqlite::Transaction;
 
@@ -12,5 +12,15 @@ pub(super) fn m041_oauth_authorization_server(
 ) -> rusqlite::Result<()> {
     tx.execute_batch(include_str!(
         "../../../migrations/041-oauth-authorization-server.sql"
+    ))
+}
+
+/// Migration 42 adds nullable, private starter attribution to current artifact metadata.
+pub(super) fn m042_artifact_starter_attribution(
+    tx: &Transaction<'_>,
+    _ctx: &MigrationContext,
+) -> rusqlite::Result<()> {
+    tx.execute_batch(include_str!(
+        "../../../migrations/042-artifact-starter-attribution.sql"
     ))
 }

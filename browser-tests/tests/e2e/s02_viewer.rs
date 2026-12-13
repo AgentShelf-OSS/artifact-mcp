@@ -2,6 +2,8 @@
 // Copyright 2026 Neil Blackman
 //! `artifact viewer`, from `playwright/tests/02-viewer.spec.mjs`.
 
+use std::time::Duration;
+
 use browser_tests::e2e::{Case, Ctx, Identity, encode_component, now_millis};
 use browser_tests::{Error, LogEntry, Page, Role, e2e_case, expect, poll, regex};
 use serde_json::{Value, json};
@@ -53,8 +55,23 @@ pub fn cases() -> Vec<Case> {
         e2e_case!(SPEC, "download returns an attachment", download_attachment),
         e2e_case!(
             SPEC,
+            "CSV download requires fresh confirmation and saves the exact bytes",
+            csv_confirmation
+        ),
+        e2e_case!(
+            SPEC,
+            "CSV requests are frame-scoped and pending confirmation expires on navigation",
+            csv_frame_lifecycle
+        ),
+        e2e_case!(
+            SPEC,
             "history lists revisions after an update",
             history_after_update
+        ),
+        e2e_case!(
+            SPEC,
+            "panel-only feedback links preserve named feedback precedence",
+            feedback_panel_links
         ),
         e2e_case!(
             SPEC,
@@ -319,6 +336,228 @@ async fn iframe_is_sandboxed(t: Ctx) -> Result<(), Error> {
     let sandbox = frame.get_attribute("sandbox").await?.unwrap_or_default();
     assert!(!sandbox.is_empty(), "iframe must be sandboxed");
     assert!(!sandbox.contains("allow-same-origin"), "{sandbox}");
+    assert!(!sandbox.contains("allow-downloads"), "{sandbox}");
+    Ok(())
+}
+
+const CSV_HTML: &str = r#"<!doctype html><button id="export">Export sample</button><script>
+  document.querySelector('#export').onclick = () => parent.postMessage({
+    type: 'download:csv', filename: 'sample.csv',
+    rows: [['Title','Value'], ['RÉSUMÉ, "draft"','line 1\nline 2'], ['  =SUM(1,2)','\ttext']],
+  }, '*');
+</script>"#;
+
+const CSV_TEST_OBSERVER: &str = r#"
+if (self === top) {
+  window.csvCheckpoint = 0;
+  addEventListener('message', event => {
+    if (event.data === 'csv-test-checkpoint') window.csvCheckpoint++;
+  });
+  window.csvUrls = [];
+  window.revokedCsvUrls = [];
+  const create = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(URL);
+  URL.createObjectURL = blob => {
+    const url = create(blob);
+    if (blob.type === 'text/csv;charset=utf-8') csvUrls.push(url);
+    return url;
+  };
+  URL.revokeObjectURL = url => {
+    if (csvUrls.includes(url)) revokedCsvUrls.push(url);
+    revoke(url);
+  };
+}"#;
+
+async fn open_csv_fixture(t: &Ctx) -> Result<(Page, String), Error> {
+    let key = t.publisher_key().await?;
+    let artifact = t
+        .publish(&key, "CSV export fixture", CSV_HTML, None)
+        .await?;
+    let path = format!("/{}", id_of(&artifact));
+    let page = t.page().await?;
+    page.add_init_script(CSV_TEST_OBSERVER).await?;
+    page.goto(&path).await?;
+    expect(&page.frame_locator("#vframe").locator("#export"))
+        .to_be_visible()
+        .await?;
+    Ok((page, path))
+}
+
+async fn send_csv_message(page: &Page, message: Value) -> Result<(), Error> {
+    let checkpoint = page.evaluate("csvCheckpoint").await?;
+    page.frame_locator("#vframe")
+        .locator("body")
+        .evaluate(
+            "(_, data) => { parent.postMessage(data, '*'); parent.postMessage('csv-test-checkpoint', '*'); }",
+            message,
+        )
+        .await?;
+    page.wait_for_function("before => csvCheckpoint > before", &[checkpoint])
+        .await?;
+    Ok(())
+}
+
+fn csv_request(filename: &str) -> Value {
+    json!({"type": "download:csv", "filename": filename, "rows": [["Header"], ["example"]]})
+}
+
+async fn capture_csv_dialog(page: &Page, name: &str) -> Result<(), Error> {
+    if let Some(dir) = std::env::var_os("ARTIFACT_UI_EVIDENCE") {
+        let dir = std::path::PathBuf::from(dir);
+        let screenshot = page.screenshot().await?;
+        std::fs::create_dir_all(&dir)
+            .and_then(|()| std::fs::write(dir.join(name), screenshot))
+            .map_err(|error| Error::Protocol(format!("writing CSV dialog evidence: {error}")))?;
+    }
+    Ok(())
+}
+
+async fn csv_confirmation(t: Ctx) -> Result<(), Error> {
+    let (page, _) = open_csv_fixture(&t).await?;
+    let browser = t.ensure_browser().await?;
+    let downloads = t.server().log_path().with_file_name("viewer-csv-downloads");
+    let target = page.command("Target.getTargetInfo", json!({})).await?;
+    browser
+        .command(
+            "Browser.setDownloadBehavior",
+            json!({"behavior": "allow", "browserContextId": target["targetInfo"]["browserContextId"],
+                   "downloadPath": downloads, "eventsEnabled": true}),
+        )
+        .await?;
+    let mut starts = browser.subscribe("Browser.downloadWillBegin");
+    let mut progress = browser.subscribe("Browser.downloadProgress");
+    let dialog = page.get_by_role(Role::new("dialog").exact_name("Download CSV?"));
+    let cancel = dialog.get_by_role(Role::new("button").exact_name("Cancel"));
+    let confirm = dialog.get_by_role(Role::new("button").exact_name("Download CSV"));
+    let export = page.frame_locator("#vframe").locator("#export");
+    expect(&dialog).to_have_count(0).await?;
+    assert_eq!(page.evaluate("csvUrls.length").await?, json!(0));
+
+    page.set_viewport(1440, 920, 1.0).await?;
+    export.click().await?;
+    expect(&dialog).to_contain_text("sample.csv").await?;
+    expect(&dialog).to_contain_text("2 data rows").await?;
+    expect(&cancel).to_be_focused().await?;
+    capture_csv_dialog(&page, "viewer-csv-desktop.png").await?;
+    send_csv_message(&page, csv_request("second.csv")).await?;
+    send_csv_message(&page, json!({"type":"download:confirm"})).await?;
+    confirm
+        .evaluate("button => button.click()", Value::Null)
+        .await?;
+    expect(&dialog).to_have_count(1).await?;
+    expect(&dialog).to_contain_text("sample.csv").await?;
+    assert_eq!(page.evaluate("csvUrls.length").await?, json!(0));
+    page.keyboard().press("Escape").await?;
+    expect(&dialog).to_have_count(0).await?;
+    expect(&page.locator("#vframe")).to_be_focused().await?;
+    assert_eq!(page.evaluate("csvUrls.length").await?, json!(0));
+
+    page.set_viewport(390, 844, 1.0).await?;
+    export.press("Enter").await?;
+    expect(&cancel).to_be_focused().await?;
+    assert_eq!(
+        page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            .await?,
+        json!(true)
+    );
+    capture_csv_dialog(&page, "viewer-csv-phone.png").await?;
+    page.keyboard().press("Enter").await?;
+    expect(&dialog).to_have_count(0).await?;
+    assert_eq!(page.evaluate("csvUrls.length").await?, json!(0));
+
+    export.press("Enter").await?;
+    expect(&cancel).to_be_focused().await?;
+    page.keyboard().press("Tab").await?;
+    expect(&confirm).to_be_focused().await?;
+    page.keyboard().press("Enter").await?;
+    let download = starts.next(Duration::from_secs(5)).await?;
+    assert_eq!(download["suggestedFilename"], json!("sample.csv"));
+    assert!(
+        download["url"]
+            .as_str()
+            .is_some_and(|url| url.starts_with("blob:"))
+    );
+    progress
+        .next_matching(Duration::from_secs(5), |event| {
+            event["guid"] == download["guid"] && event["state"] == "completed"
+        })
+        .await?;
+    let contents = std::fs::read(downloads.join("sample.csv"))
+        .map_err(|error| Error::Protocol(format!("reading browser CSV download: {error}")))?;
+    assert_eq!(
+        contents,
+        "\"Title\",\"Value\"\r\n\"RÉSUMÉ, \"\"draft\"\"\",\"line 1\nline 2\"\r\n\"'  =SUM(1,2)\",\"'\ttext\"\r\n"
+            .as_bytes()
+    );
+    page.wait_for_function("() => revokedCsvUrls.length === 1", &[])
+        .await?;
+    expect(&page.locator("#vframe")).to_be_focused().await?;
+
+    export.press("Enter").await?;
+    expect(&cancel).to_be_focused().await?;
+    dialog
+        .get_by_role(Role::new("button").exact_name("Close"))
+        .click()
+        .await?;
+    expect(&dialog).to_have_count(0).await?;
+    assert_eq!(page.evaluate("csvUrls.length").await?, json!(1));
+    Ok(())
+}
+
+async fn csv_frame_lifecycle(t: Ctx) -> Result<(), Error> {
+    let (page, path) = open_csv_fixture(&t).await?;
+    let dialog = page.get_by_role(Role::new("dialog").exact_name("Download CSV?"));
+    send_csv_message(&page, csv_request("../invalid.csv")).await?;
+    page.evaluate(
+        r#"new Promise(resolve => {
+          const foreign = document.createElement('iframe');
+          foreign.sandbox = 'allow-scripts';
+          foreign.srcdoc = `<script>
+            parent.postMessage({type:'download:csv',filename:'foreign.csv',rows:[['Header']]}, '*');
+            parent.postMessage('foreign-checked', '*');
+          </script>`;
+          function done(event) {
+            if (event.source !== foreign.contentWindow || event.data !== 'foreign-checked') return;
+            removeEventListener('message', done);
+            foreign.remove();
+            resolve();
+          }
+          addEventListener('message', done);
+          document.body.append(foreign);
+        })"#,
+    )
+    .await?;
+    expect(&dialog).to_have_count(0).await?;
+
+    send_csv_message(&page, csv_request("reload.csv")).await?;
+    expect(&dialog).to_contain_text("reload.csv").await?;
+    page.frame_locator("#vframe")
+        .locator("body")
+        .evaluate(
+            "() => { setTimeout(() => location.reload(), 0); }",
+            Value::Null,
+        )
+        .await?;
+    expect(&dialog).to_have_count(0).await?;
+
+    send_csv_message(&page, csv_request("navigate.csv")).await?;
+    expect(&dialog).to_contain_text("navigate.csv").await?;
+    page.evaluate("location.hash = 'navigation'").await?;
+    expect(&dialog).to_have_count(0).await?;
+
+    send_csv_message(&page, csv_request("replace.csv")).await?;
+    expect(&dialog).to_contain_text("replace.csv").await?;
+    page.evaluate("{ const frame = document.getElementById('vframe'); frame.replaceWith(frame.cloneNode()); }")
+        .await?;
+    send_csv_message(&page, csv_request("replacement.csv")).await?;
+    expect(&dialog).to_have_count(0).await?;
+    assert_eq!(page.evaluate("csvUrls.length").await?, json!(0));
+
+    for query in ["v=1", "revision=1"] {
+        page.goto(&format!("{path}?{query}")).await?;
+        send_csv_message(&page, csv_request("historical.csv")).await?;
+        expect(&dialog).to_have_count(0).await?;
+        assert_eq!(page.evaluate("csvUrls.length").await?, json!(0));
+    }
     Ok(())
 }
 
@@ -371,7 +610,7 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
         .await?;
     let id = id_of(&artifact);
 
-    for (width, height) in [(1440, 900), (768, 1024), (390, 844)] {
+    for (width, height) in [(1440, 900), (768, 1024), (390, 844), (320, 844)] {
         page.set_viewport(width, height, 1.0).await?;
         page.goto(&format!("/{id}")).await?;
 
@@ -380,6 +619,7 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
         let more = page.get_by_role(Role::new("button").name("More artifact actions"));
         let more_menu = page.get_by_role(Role::new("menu").name("More artifact actions"));
         let comment = page.get_by_role(Role::new("button").name("Comment on a place"));
+        let revision = page.get_by_role(Role::new("button").exact_name("Version v1 history"));
         let inspector = page.locator("#vinspector");
         let focus = "(button) => button.focus()";
         let contains_focus = "(panel) => panel.contains(document.activeElement)";
@@ -405,6 +645,19 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
             .await?;
         page.keyboard().press("Escape").await?;
         expect(&title).to_be_focused().await?;
+
+        revision.press("Space").await?;
+        expect(&page.get_by_role(Role::new("tab").exact_name("History")))
+            .to_be_focused()
+            .await?;
+        expect(&inspector.locator(".vhist-item.current"))
+            .to_contain_text("v1")
+            .await?;
+        expect(&revision)
+            .to_have_attribute("aria-expanded", "true")
+            .await?;
+        page.keyboard().press("Escape").await?;
+        expect(&revision).to_be_focused().await?;
 
         more.press("Enter").await?;
         expect(&more_menu).to_be_visible().await?;
@@ -463,6 +716,7 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
                 page.get_by_role(Role::new("link").name("Back to artifact library")),
                 page.get_by_role(Role::new("button").name("Save to favorites")),
                 comment.clone(),
+                revision.clone(),
                 page.get_by_role(Role::new("button").name("Share")),
                 more.clone(),
             ] {
@@ -696,6 +950,64 @@ async fn history_after_update(t: Ctx) -> Result<(), Error> {
     assert!(updated.ok(), "{}", updated.status);
     let history = t.request().get(&format!("/{id}/history")).await?;
     assert_eq!(history.status, 200);
+    let page = t.page().await?;
+    page.goto(&format!("/{id}?panel=history&revision=1"))
+        .await?;
+    expect(&page.locator(".vhist-item.current"))
+        .to_contain_text("v2")
+        .await?;
+    expect(&page.frame_locator("#vframe").locator("h1"))
+        .to_have_text("v2")
+        .await?;
+    let retained = format!("/raw/{id}/rev/1");
+    expect(&page.get_by_role(Role::new("link").exact_name("View")))
+        .to_have_attribute("href", retained.as_str())
+        .await?;
+    let raw = t.request().get(&retained).await?;
+    assert_eq!(raw.status, 200);
+    assert!(raw.text().contains("<h1>v1</h1>"));
+    Ok(())
+}
+
+async fn feedback_panel_links(t: Ctx) -> Result<(), Error> {
+    let key = t.publisher_key().await?;
+    let artifact = t
+        .publish(
+            &key,
+            "Feedback links",
+            "<!doctype html><h1>Guide</h1>",
+            None,
+        )
+        .await?;
+    let id = id_of(&artifact);
+    let page = t.page().await?;
+    page.goto(&format!("/{id}?panel=feedback")).await?;
+    expect(&page.locator("#inspector-feedback"))
+        .to_contain_text("No feedback yet")
+        .await?;
+    expect(&page.locator("#tab-feedback"))
+        .to_have_attribute("aria-selected", "true")
+        .await?;
+    let feedback = t
+        .api(
+            "POST",
+            &format!("/{id}/feedback"),
+            Some(json!({"body": "Open this thread from the notification."})),
+        )
+        .await?;
+    assert_eq!(feedback.status, 201);
+    let feedback = feedback.json();
+    let feedback_id = feedback["id"].as_str().expect("feedback ID");
+    page.goto(&format!(
+        "/{id}?panel=history&feedback={}",
+        encode_component(feedback_id)
+    ))
+    .await?;
+    let item = page.locator(&format!(".vfb-item[data-id=\"{feedback_id}\"]"));
+    expect(&item).to_have_class(regex("pin-focus", "")).await?;
+    expect(&page.locator("#tab-feedback"))
+        .to_have_attribute("aria-selected", "true")
+        .await?;
     Ok(())
 }
 

@@ -8,8 +8,9 @@ use crate::{
     error::AppError,
     model::{OrgId, WebhookEvent},
     render::{
-        portal::{FAVICON, PORTAL_CSS, THEME_BOOT, TrustedStatic, org_color},
+        portal::{TrustedStatic, org_color},
         view_models::SettingsView,
+        workspace::{WorkspaceSection, WorkspaceShell},
     },
 };
 
@@ -34,19 +35,12 @@ const CONNECTIONS_SCRIPT: TrustedStatic =
 #[derive(Template)]
 #[template(path = "settings.html")]
 struct SettingsTemplate<'a> {
-    favicon: TrustedStatic,
-    theme_boot: TrustedStatic,
-    portal_css: TrustedStatic,
+    workspace: WorkspaceShell<'a>,
     settings_css: TrustedStatic,
     connections_css: TrustedStatic,
     connections_html: TrustedStatic,
     connections_script: TrustedStatic,
     script: TrustedStatic,
-    site_host: &'a str,
-    app_name: &'a str,
-    app_brand: &'a str,
-    viewer_email: String,
-    admin_color: String,
     organization_count: usize,
     active_count: usize,
     webhook_count: usize,
@@ -54,7 +48,40 @@ struct SettingsTemplate<'a> {
     keys: Vec<KeyTemplate>,
     organizations: Vec<OrganizationTemplate>,
     org_options: Vec<String>,
+    color_presets: &'static [ColorPreset],
 }
+
+struct ColorPreset {
+    name: &'static str,
+    hex: &'static str,
+}
+
+const COLOR_PRESETS: &[ColorPreset] = &[
+    ColorPreset {
+        name: "Ocean",
+        hex: "#336985",
+    },
+    ColorPreset {
+        name: "Forest",
+        hex: "#326e55",
+    },
+    ColorPreset {
+        name: "Amber",
+        hex: "#96631d",
+    },
+    ColorPreset {
+        name: "Terracotta",
+        hex: "#ac503d",
+    },
+    ColorPreset {
+        name: "Violet",
+        hex: "#735599",
+    },
+    ColorPreset {
+        name: "Slate",
+        hex: "#46556b",
+    },
+];
 
 struct KeyTemplate {
     client_id: String,
@@ -77,12 +104,25 @@ struct OrganizationTemplate {
     has_label: bool,
     color: String,
     swatch: String,
+    accent: String,
+    automatic_accent: String,
+    key_count: u64,
     key_count_label: String,
     webhook_count_label: String,
     domains: Vec<String>,
     emails: Vec<String>,
     categories: Vec<String>,
     webhooks: Vec<WebhookTemplate>,
+}
+
+impl OrganizationTemplate {
+    fn display_name(&self) -> &str {
+        if self.has_label {
+            &self.label
+        } else {
+            &self.name
+        }
+    }
 }
 
 struct WebhookTemplate {
@@ -187,6 +227,9 @@ fn settings_organizations(view: &SettingsView) -> Vec<OrganizationTemplate> {
                 } else {
                     "#356b9f".to_owned()
                 },
+                accent: org_color(&organization.name.0, organization.color.as_deref()),
+                automatic_accent: org_color(&organization.name.0, None),
+                key_count: organization.key_count,
                 key_count_label: format!(
                     "{} {}",
                     organization.key_count,
@@ -231,7 +274,7 @@ fn settings_template<'a>(
     site_host: &'a str,
     app_name: &'a str,
     app_brand: &'a str,
-    view: &SettingsView,
+    view: &'a SettingsView,
     active_count: usize,
     keys: Vec<KeyTemplate>,
     organizations: Vec<OrganizationTemplate>,
@@ -244,29 +287,26 @@ fn settings_template<'a>(
         .sum();
     let revoked_count = view.keys.len().saturating_sub(active_count);
     SettingsTemplate {
-        favicon: FAVICON,
-        theme_boot: THEME_BOOT,
-        portal_css: PORTAL_CSS,
+        workspace: WorkspaceShell::new(
+            site_host,
+            app_name,
+            app_brand,
+            &view.viewer,
+            WorkspaceSection::Settings,
+            None,
+        ),
         settings_css: SETTINGS_CSS,
         connections_css: CONNECTIONS_CSS,
         connections_html: CONNECTIONS_HTML,
         connections_script: CONNECTIONS_SCRIPT,
         script: SETTINGS_SCRIPT,
-        site_host,
-        app_name,
-        app_brand,
-        viewer_email: view
-            .viewer
-            .email
-            .as_ref()
-            .map_or_else(String::new, |email| email.0.clone()),
-        admin_color: org_color("admin", None),
         organization_count,
         active_count,
         webhook_count,
         revoked_count,
         keys,
         organizations,
+        color_presets: COLOR_PRESETS,
         org_options: view
             .organizations
             .iter()

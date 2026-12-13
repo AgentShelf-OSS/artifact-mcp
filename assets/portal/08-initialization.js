@@ -37,8 +37,6 @@
       if (sort) sort.value = "recent";
       if (orgFilter) orgFilter.value = "all";
       rebuildCategoryFilter("all");
-      var all = document.querySelector('[data-filter-view="all"]');
-      if (all) pressOnly("[data-filter-view]", all);
       applyFilters();
     },
     setCollectionScope: function (predicate) { collectionScope = typeof predicate === "function" ? predicate : null; applyFilters(); },
