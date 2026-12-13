@@ -3,7 +3,6 @@ use serde_json::{Value, json};
 use crate::{
     AppDeps,
     error::AppError,
-    model::OrgId,
     ports::collections::{CollectionActor, MAX_COLLECTIONS_PER_ORG},
 };
 
@@ -21,43 +20,31 @@ pub(super) async fn projection(
     }
     let store = deps.collections.as_ref();
     let mut rows = Vec::new();
+    let mut members_by_org = std::collections::HashMap::new();
     for org in orgs {
-        rows.extend(
-            store
-                .list_for_org(actor, org.clone(), MAX_COLLECTIONS_PER_ORG)
-                .await?,
-        );
+        let org_rows = store
+            .list_for_org(actor, org.clone(), MAX_COLLECTIONS_PER_ORG)
+            .await?;
+        if !org_rows.is_empty() {
+            let mut scoped_actor = actor.clone();
+            scoped_actor.org = org.clone();
+            members_by_org.insert(org.clone(), store.members_for_org(&scoped_actor).await?);
+        }
+        rows.extend(org_rows);
     }
     let mut projected = Vec::new();
     let mut visible = std::collections::HashMap::new();
     for org in orgs {
-        let items = deps
-            .artifacts
-            .list_org_artifacts(&OrgId(org.clone()), true)
-            .await?;
-        visible.extend(
-            items
-                .into_iter()
-                .filter(|a| {
-                    actor.is_admin
-                        || !a.hidden
-                        || a.owner_email
-                            .as_deref()
-                            .is_some_and(|e| e.eq_ignore_ascii_case(&actor.email))
-                })
-                .map(|a| {
-                    let view = crate::model::ArtifactPublicView::from(a);
-                    (view.id.0.clone(), view)
-                }),
-        );
+        let mut scoped_actor = actor.clone();
+        scoped_actor.org.clone_from(org);
+        visible.extend(store.artifact_previews(&scoped_actor).await?);
     }
     let mut collected = std::collections::HashSet::new();
     for row in rows {
-        let mut row_actor = actor.clone();
-        row_actor.org = row.org.clone();
-        let ids = store
-            .members(&row_actor, row.id.clone())
-            .await?
+        let ids = members_by_org
+            .get_mut(&row.org)
+            .and_then(|members| members.remove(&row.id))
+            .unwrap_or_default()
             .into_iter()
             .filter(|id| visible.contains_key(id))
             .collect::<Vec<_>>();
@@ -82,8 +69,8 @@ pub(super) async fn projection(
 }
 
 // Keep the empty-version query parameter for artifacts with no digest.
-fn preview_artifact(id: &str, meta: Option<&crate::model::ArtifactPublicView>) -> Value {
-    json!({"id":id,"thumbnail":format!("/thumbnails/{}?v={}",id,meta.map(|a|a.details.content_digest.clone()).unwrap_or_default())})
+fn preview_artifact(id: &str, digest: Option<&String>) -> Value {
+    json!({"id":id,"thumbnail":format!("/thumbnails/{}?v={}",id,digest.map_or("", String::as_str))})
 }
 
 #[cfg(test)]
@@ -92,27 +79,17 @@ mod public_projection_tests {
 
     #[test]
     fn public_projection_preview_bytes() {
-        let mut meta = crate::model::ArtifactMeta::fixture("a", "acme");
-        meta.body_sha256 = "0123456789abcdef".repeat(4);
+        let digest = "0123456789abcdef".repeat(4);
         assert_eq!(
-            preview_artifact(
-                "a",
-                Some(&crate::model::ArtifactPublicView::from_meta(&meta))
-            )
-            .to_string(),
+            preview_artifact("a", Some(&digest)).to_string(),
             r#"{"id":"a","thumbnail":"/thumbnails/a?v=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}"#
         );
         assert_eq!(
             preview_artifact("a", None).to_string(),
             r#"{"id":"a","thumbnail":"/thumbnails/a?v="}"#
         );
-        meta.body_sha256.clear();
         assert_eq!(
-            preview_artifact(
-                "a",
-                Some(&crate::model::ArtifactPublicView::from_meta(&meta))
-            )
-            .to_string(),
+            preview_artifact("a", Some(&String::new())).to_string(),
             r#"{"id":"a","thumbnail":"/thumbnails/a?v="}"#
         );
     }

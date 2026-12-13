@@ -61,6 +61,50 @@
     });
   }
 
+  var menuSequence = 0;
+  function populateMenu(card, menu, trigger) {
+    if (menu.firstElementChild) return;
+    var titleLink = card.querySelector(".card-title a");
+    var title = titleLink.textContent.trim();
+    var history = card.querySelector(".card-history");
+    var manage = menu.hasAttribute("data-can-manage");
+    var content = document.getElementById("card-menu-template").content.cloneNode(true);
+    content.querySelector(".menu-heading").dataset.title = title;
+    content.querySelector(".menu-details").href = titleLink.getAttribute("href");
+    content.querySelector(".menu-history").href = history.getAttribute("href");
+    content.querySelector(".menu-history span").textContent = "History · " + history.textContent;
+    if (manage) {
+      setVisibilityAction(content.querySelector(".visibility"), card.dataset.hidden === "1", title);
+    } else {
+      content.querySelector(".visibility")?.remove();
+      content.querySelector(".del")?.remove();
+    }
+    var download = content.querySelector(".card-download");
+    if (card.querySelector(".format-badge.bundle")) {
+      download.remove();
+    } else {
+      content.querySelector(".menu-note").remove();
+      download.href = "/raw/" + encodeURIComponent(card.dataset.id) + "?download";
+      download.setAttribute("aria-label", "Download HTML: " + title);
+    }
+    var category = content.querySelector(".category-menu");
+    category.dataset.canCreate = manage ? "1" : "0";
+    category.setAttribute("aria-label", "Change category for " + title);
+    var org = content.querySelector(".org-menu");
+    if (org) {
+      org.setAttribute("aria-label", "Move " + title + " to another organization");
+      appendOption(org, "", card.dataset.org, true);
+      Array.from(orgFilter.options).slice(1).forEach(function (option) {
+        if (option.value !== card.dataset.org) appendOption(org, option.value, option.textContent, false);
+      });
+    }
+    if (!menu.id) menu.id = "collection-card-menu-" + (++menuSequence);
+    trigger.setAttribute("aria-controls", menu.id);
+    menu.appendChild(content);
+    rebuildCardCategory(card, card.dataset.org, card.dataset.category);
+    menu.dispatchEvent(new CustomEvent("artifact-menu:created", { bubbles: true }));
+  }
+
   function openMenu(trigger) {
     var card = trigger.closest(".card");
     var menu = card.querySelector(".card-menu");
@@ -69,6 +113,7 @@
     });
     var open = menu.hidden;
     if (!open) { closeMenu(menu, false); return; }
+    populateMenu(card, menu, trigger);
     menu.hidden = false;
     // A top-layer popover escapes preview clipping while retaining its card parent.
     if (typeof menu.showPopover === "function") {

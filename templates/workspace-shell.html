@@ -7,9 +7,10 @@
   <link rel="icon" href="{{ crate::render::workspace::WORKSPACE_FAVICON }}">
   <title>{% block title %}{{ workspace.app_name }}{% endblock %}</title>
   <script>{{ crate::render::workspace::WORKSPACE_THEME_BOOT }}</script>
-  <style>{{ crate::render::workspace::WORKSPACE_PORTAL_CSS }}</style>
+  <link rel="stylesheet" href="{{ crate::render::portal::assets::PORTAL_STYLE.path }}">
   {% block page_head %}{% endblock %}
-  <style>{{ crate::render::workspace::WORKSPACE_CSS }}</style>
+  <link rel="stylesheet" href="{{ crate::render::portal::assets::WORKSPACE_STYLE.path }}">
+  <link rel="preload" as="script" href="{{ crate::render::portal::assets::WORKSPACE_JS.path }}">
 </head>
 <body class="workspace-shell">
   <a class="skip-link" href="#{{ workspace.main_id() }}">{{ workspace.skip_label() }}</a>
@@ -86,7 +87,7 @@
       </form>
     </div>
   </dialog>
-  <script>{{ crate::render::workspace::WORKSPACE_SCRIPT }}</script>
+  <script src="{{ crate::render::portal::assets::WORKSPACE_JS.path }}"></script>
   {% block page_scripts %}{% endblock %}
 </body>
 </html>

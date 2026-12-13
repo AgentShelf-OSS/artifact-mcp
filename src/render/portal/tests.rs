@@ -66,7 +66,6 @@ mod portal_characterization_tests {
                     last_viewed_at: None,
                 },
             )]),
-            top_viewed: BTreeMap::new(),
             org_colors: BTreeMap::from([(OrgId::from("acme"), Some("#123456".to_owned()))]),
             org_categories: BTreeMap::from([(
                 OrgId::from("acme"),
@@ -126,8 +125,8 @@ mod portal_characterization_tests {
                 digest(admin_html.as_bytes())
             ],
             [
-                "9ca2e7a1d4c40218cf1fcfc06db4138a30fc227f2ff95dc51bcadabe24dcb5d4",
-                "7911f1581d44d5cc2c54d0d7322b259ce17c421775716cd70ed0e213d2179752",
+                "c89e74b9d5063feb535d5f89e3d13669a44d08abedefe523f6d1db7f43ed4211",
+                "b2f8c42b54f3965350ece81d82367228abe86e648db5c2cbca14decbbdde4ba8",
             ]
         );
     }

@@ -114,6 +114,7 @@ impl PreviewService for BlockingPreview {
         &self,
         _meta: &ArtifactMeta,
         _digest: &str,
+        _variant: artifact_mcp::ports::integrations::ThumbnailVariant,
     ) -> Result<Option<Vec<u8>>, AppError> {
         if self.armed.swap(false, Ordering::AcqRel) {
             self.entered.wait();
@@ -1225,7 +1226,12 @@ async fn thumbnail_port_holds_the_current_digest_read_against_update_and_delete(
         let digest = meta.body_sha256.clone();
         let reader = tokio::spawn(async move {
             reader_store
-                .read_current_thumbnail(&reader_artifact, &digest, reader_previews)
+                .read_current_thumbnail(
+                    &reader_artifact,
+                    &digest,
+                    artifact_mcp::ports::integrations::ThumbnailVariant::Gallery,
+                    reader_previews,
+                )
                 .await
         });
         let entered = previews.entered.clone();
@@ -1308,7 +1314,12 @@ async fn thumbnail_port_rechecks_tenant_identity_after_a_retenant() {
     assert_eq!(
         fixture
             .store
-            .read_current_thumbnail(&old_tenant_grant, &meta.body_sha256, previews)
+            .read_current_thumbnail(
+                &old_tenant_grant,
+                &meta.body_sha256,
+                artifact_mcp::ports::integrations::ThumbnailVariant::Gallery,
+                previews
+            )
             .await
             .expect("the stale authorization is safely rechecked"),
         None,

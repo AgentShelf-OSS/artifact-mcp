@@ -26,6 +26,7 @@ use crate::{
     },
 };
 
+pub(crate) mod assets;
 mod gallery;
 mod helpers;
 mod renderer;

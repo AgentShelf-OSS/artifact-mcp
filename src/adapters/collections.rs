@@ -63,6 +63,18 @@ impl CollectionService for ProductionCollections {
     ) -> BoxFuture<'a, Result<Vec<String>, AppError>> {
         Box::pin(async move { self.store.members(actor, collection_id).await })
     }
+    fn members_for_org<'a>(
+        &'a self,
+        actor: &'a CollectionActor,
+    ) -> BoxFuture<'a, Result<std::collections::BTreeMap<String, Vec<String>>, AppError>> {
+        Box::pin(async move { self.store.members_for_org(actor).await })
+    }
+    fn artifact_previews<'a>(
+        &'a self,
+        actor: &'a CollectionActor,
+    ) -> BoxFuture<'a, Result<std::collections::BTreeMap<String, String>, AppError>> {
+        Box::pin(async move { self.store.artifact_previews(actor).await })
+    }
     fn readable_members<'a>(
         &'a self,
         actor: &'a CollectionActor,

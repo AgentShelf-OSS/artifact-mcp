@@ -226,15 +226,17 @@ async fn read_bundle_artifact(
     }
 
     let path = required_string(arguments, "path")?;
-    let file = if let Some(historical_revision) = historical {
-        deps.artifacts
-            .read_revision_body(artifact, historical_revision, Some(path))
-            .await?
-    } else {
-        deps.artifacts.read_bundle_file(artifact, path).await?
-    }
-    .ok_or_else(|| AppError::NotFound(format!("Unknown bundle file: {path}")))?;
-    let page = page.slice(&file.content);
+    let file = deps
+        .artifacts
+        .read_artifact_page(
+            artifact,
+            historical,
+            Some(path),
+            page.offset(),
+            page.limit(),
+        )
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("Unknown bundle file: {path}")))?;
     tool_result(with_artifact_key(
         object! {
             "id" => OrderedJson::string(id),
@@ -243,11 +245,11 @@ async fn read_bundle_artifact(
             "entry" => OrderedJson::string(entry),
             "revision" => OrderedJson::number_u64(revision),
             "content_type" => OrderedJson::string(file.content_type),
-            "bytes_total" => OrderedJson::number_u64(page.bytes_total),
-            "offset" => OrderedJson::number_u64(page.offset),
-            "bytes_returned" => OrderedJson::number_u64(page.bytes_returned),
-            "truncated" => OrderedJson::Bool(page.truncated),
-            "content" => OrderedJson::string(page.content),
+            "bytes_total" => OrderedJson::number_u64(file.bytes_total),
+            "offset" => OrderedJson::number_u64(file.offset),
+            "bytes_returned" => OrderedJson::number_u64(file.bytes_returned),
+            "truncated" => OrderedJson::Bool(file.offset.saturating_add(file.bytes_returned) < file.bytes_total),
+            "content" => OrderedJson::string(file.content),
         },
         artifact_key,
     ))
@@ -272,21 +274,17 @@ async fn read_single_artifact_body(
             AppError::Validation("path only applies to bundle artifacts".to_owned()).into(),
         );
     }
-    let file = if let Some(historical_revision) = historical {
-        deps.artifacts
-            .read_revision_body(artifact, historical_revision, None)
-            .await?
-    } else {
-        deps.artifacts.read_body(artifact).await?
-    }
-    .ok_or_else(|| {
-        if historical.is_some() {
-            AppError::Gone(format!("Revision {revision} is no longer retained"))
-        } else {
-            AppError::Gone(format!("Artifact body is unavailable: {id}"))
-        }
-    })?;
-    let page = page.slice(&file.content);
+    let file = deps
+        .artifacts
+        .read_artifact_page(artifact, historical, None, page.offset(), page.limit())
+        .await?
+        .ok_or_else(|| {
+            if historical.is_some() {
+                AppError::Gone(format!("Revision {revision} is no longer retained"))
+            } else {
+                AppError::Gone(format!("Artifact body is unavailable: {id}"))
+            }
+        })?;
     tool_result(with_artifact_key(
         object! {
             "id" => OrderedJson::string(id),
@@ -294,11 +292,11 @@ async fn read_single_artifact_body(
             "is_bundle" => OrderedJson::Bool(false),
             "revision" => OrderedJson::number_u64(revision),
             "content_type" => OrderedJson::string(file.content_type),
-            "bytes_total" => OrderedJson::number_u64(page.bytes_total),
-            "offset" => OrderedJson::number_u64(page.offset),
-            "bytes_returned" => OrderedJson::number_u64(page.bytes_returned),
-            "truncated" => OrderedJson::Bool(page.truncated),
-            "content" => OrderedJson::string(page.content),
+            "bytes_total" => OrderedJson::number_u64(file.bytes_total),
+            "offset" => OrderedJson::number_u64(file.offset),
+            "bytes_returned" => OrderedJson::number_u64(file.bytes_returned),
+            "truncated" => OrderedJson::Bool(file.offset.saturating_add(file.bytes_returned) < file.bytes_total),
+            "content" => OrderedJson::string(file.content),
         },
         artifact_key,
     ))

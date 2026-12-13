@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use crate::{
     model::{
         ArtifactId, OrgArtifacts, OrgId, Organization, PublisherKeySummary, Reaction, Sentiment,
-        TopViewedArtifact, ViewCounts, Viewer, ViewerNotification, ViewerView, WebhookSummary,
+        ViewCounts, Viewer, ViewerNotification, ViewerView, WebhookSummary,
     },
     security::access::AuthorizedArtifact,
 };
@@ -17,7 +17,6 @@ pub struct GalleryView {
     pub reactions: BTreeMap<ArtifactId, Reaction>,
     pub sentiment: BTreeMap<ArtifactId, Sentiment>,
     pub view_counts: BTreeMap<ArtifactId, ViewCounts>,
-    pub top_viewed: BTreeMap<OrgId, Vec<TopViewedArtifact>>,
     pub org_colors: BTreeMap<OrgId, Option<String>>,
     pub org_categories: BTreeMap<OrgId, Vec<String>>,
     pub notifications: Vec<ViewerNotification>,

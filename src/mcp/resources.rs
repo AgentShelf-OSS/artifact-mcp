@@ -323,6 +323,7 @@ async fn read_thumbnail_resource(
         .read_current_thumbnail(
             artifact,
             &current.body_sha256,
+            crate::ports::integrations::ThumbnailVariant::Standard,
             std::sync::Arc::clone(&deps.previews),
         )
         .await

@@ -89,3 +89,46 @@ test("authenticated pages extend one workspace navigation with a clear current d
   assert.match(shell, /id="workspace-folders"/);
   assert.match(css, /\.workspace-nav-item\[aria-current="page"\][^{]*\{[^}]*background: var\(--workspace-selected\)/);
 });
+
+test("visible previews resize at display density and release the extra bitmap offscreen", async () => {
+  const script = await readText("assets/portal/01-theme-cards.js");
+  const host = document.createElement("div");
+  host.innerHTML = '<article class="card"><div class="preview"><img class="pv" alt="" style="width:150px;height:80px"></div></article>';
+  const source = document.createElement("canvas");
+  source.width = 1440;
+  source.height = 768;
+  const context = source.getContext("2d");
+  context.fillStyle = "red";
+  context.fillRect(0, 0, 1440, 384);
+  context.fillStyle = "blue";
+  context.fillRect(0, 384, 1440, 384);
+  const image = host.querySelector("img");
+  image.src = source.toDataURL();
+  await image.decode();
+  document.body.append(host);
+  try {
+    const reveal = new Function("document", script + "\nreturn revealCardPreview;")(document);
+    const until = async (check) => {
+      for (let i = 0; i < 60 && !check(); ++i) await new Promise(requestAnimationFrame);
+      assert.ok(check());
+    };
+    const bitmap = () => host.querySelector("canvas.pv-smooth");
+    await until(() => bitmap()?.width === Math.round(150 * devicePixelRatio));
+    assert.equal(bitmap().getAttribute("aria-hidden"), "true");
+    assert.equal(bitmap().getContext("2d").imageSmoothingQuality, "high");
+    assert.equal(bitmap().getContext("2d").getImageData(1, 1, 1, 1).data[0], 255);
+    image.style.width = "300px";
+    await until(() => bitmap()?.width === Math.round(300 * devicePixelRatio));
+    assert.equal(bitmap().getContext("2d").getImageData(1, bitmap().height - 1, 1, 1).data[0], 255);
+    host.hidden = true;
+    await until(() => !bitmap());
+    assert.equal(image.src, source.toDataURL());
+    host.hidden = false;
+    const clone = host.firstChild.cloneNode(true);
+    host.append(clone);
+    reveal(clone);
+    await until(() => host.querySelectorAll("canvas.pv-smooth").length === 2);
+  } finally {
+    host.remove();
+  }
+});

@@ -63,17 +63,8 @@ pub(super) const ICONS: Icons = Icons {
 #[derive(Template)]
 #[template(path = "gallery.html")]
 pub(super) struct GalleryTemplate<'a> {
-    pub(super) dialogs_css: TrustedStatic,
-    pub(super) dialogs_script: TrustedStatic,
-    pub(super) share_panel_css: TrustedStatic,
-    pub(super) share_panel_script: TrustedStatic,
     pub(super) public_base_url: &'a str,
-    pub(super) collection_toolbar_css: TrustedStatic,
-    pub(super) collection_toolbar_script: TrustedStatic,
-    pub(super) collection_css: TrustedStatic,
-    pub(super) collection_script: TrustedStatic,
     pub(super) workspace: WorkspaceShell<'a>,
-    pub(super) script: TrustedStatic,
     pub(super) icons: Icons,
     pub(super) viewer_is_admin: bool,
     pub(super) viewer_org: &'a str,
@@ -128,10 +119,8 @@ pub(super) struct CardTemplate {
     pub(super) vote: i8,
     pub(super) needs_review: bool,
     pub(super) is_owned_by_viewer: bool,
-    pub(super) show_visibility: bool,
-    pub(super) show_delete: bool,
+    pub(super) can_manage: bool,
     pub(super) category: String,
-    pub(super) has_category: bool,
     pub(super) category_label: String,
     pub(super) color: String,
     pub(super) thumbnail_src: String,
@@ -148,14 +137,6 @@ pub(super) struct CardTemplate {
     pub(super) views: u64,
     pub(super) unique_viewers: u64,
     pub(super) unique_viewers_plural: bool,
-    pub(super) category_options: Vec<MoveOptionTemplate>,
-    pub(super) org_options: Vec<MoveOptionTemplate>,
-}
-
-pub(super) struct MoveOptionTemplate {
-    pub(super) value: String,
-    pub(super) label: String,
-    pub(super) selected: bool,
 }
 
 pub(super) const SHELL_CSS: TrustedStatic = TrustedStatic::new(concat!(

@@ -187,10 +187,28 @@ impl ArtifactService for ArtifactStore {
         Box::pin(self.read_body_for(artifact.meta()))
     }
 
+    fn read_artifact_page<'a>(
+        &'a self,
+        artifact: &'a AuthorizedArtifact,
+        revision: Option<u64>,
+        relative_path: Option<&'a str>,
+        offset: u64,
+        limit: u64,
+    ) -> BoxFuture<'a, Result<Option<crate::model::ArtifactFilePage>, AppError>> {
+        Box::pin(self.read_artifact_page_for(
+            artifact.meta(),
+            revision,
+            relative_path,
+            offset,
+            limit,
+        ))
+    }
+
     fn read_current_thumbnail<'a>(
         &'a self,
         artifact: &'a AuthorizedArtifact,
         digest: &'a str,
+        variant: crate::ports::integrations::ThumbnailVariant,
         previews: Arc<dyn crate::ports::PreviewService>,
     ) -> BoxFuture<'a, Result<Option<Vec<u8>>, AppError>> {
         let context = self.context();
@@ -216,7 +234,7 @@ impl ArtifactService for ArtifactStore {
                 {
                     return Ok(None);
                 }
-                previews.read_thumbnail_sync(&current, &digest)
+                previews.read_thumbnail_sync(&current, &digest, variant)
             })
             .await
         })

@@ -430,9 +430,24 @@ async fn preview_conflicts_reminders_and_session_isolation() -> Result<(), Error
             }
             assert_eq!(request.method, "GET", "{}", request.url);
             let path = request.url.strip_prefix(t.base_url()).unwrap_or("");
-            let parent_font = path == "/fonts/fraunces-v1.woff2"
-                && request.resource_type == "Font"
-                && request.frame_id.as_deref() == Some(browser_page.main_frame_id());
+            // Only the parent workspace can load its font and fingerprinted
+            // styles/scripts. The sandbox still gets no subresource requests.
+            let parent_asset = request.frame_id.as_deref() == Some(browser_page.main_frame_id())
+                && match (path, request.resource_type.as_str()) {
+                    ("/fonts/fraunces-v1.woff2", "Font") => true,
+                    (path, kind) => path
+                        .strip_prefix("/assets/")
+                        .and_then(|suffix| suffix.split_once('/'))
+                        .is_some_and(|(digest, file)| {
+                            digest.len() == 64
+                                && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+                                && matches!(
+                                    (file, kind),
+                                    ("portal.css" | "workspace.css", "Stylesheet")
+                                        | ("workspace.js", "Script")
+                                )
+                        }),
+                };
             let sample_navigation = request.is_navigation
                 && matches!(
                     path,
@@ -441,7 +456,12 @@ async fn preview_conflicts_reminders_and_session_isolation() -> Result<(), Error
                         | "/starters/ops-dashboard"
                         | "/starters/ops-dashboard/preview/"
                 );
-            assert!(parent_font || sample_navigation, "{}", request.url);
+            assert!(
+                parent_asset || sample_navigation,
+                "{} {}",
+                request.resource_type,
+                request.url
+            );
         }
     }
     Ok(())

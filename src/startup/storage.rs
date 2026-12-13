@@ -136,12 +136,7 @@ fn schedule_thumbnail_backfill(
     tokio::spawn(
         async move {
             for meta in candidates {
-                if previews
-                    .store()
-                    .read_thumbnail(&meta, &meta.body_sha256)
-                    .await
-                    .is_some()
-                {
+                if previews.store().previews_present(&meta).await {
                     continue;
                 }
                 let id = meta.id.clone();
@@ -163,7 +158,7 @@ fn schedule_thumbnail_backfill(
                 }));
                 let _ = previews
                     .queue()
-                    .enqueue(meta, deferred, PreviewPriority::Low)
+                    .enqueue_gallery(meta, deferred, PreviewPriority::Low)
                     .await;
             }
         }

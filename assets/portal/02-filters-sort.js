@@ -195,7 +195,6 @@
     var inScope = 0;
     applySort();
     visibleCards().forEach(function (card) {
-      card.classList.add("settled");
       var favorite = card.dataset.fav === "1";
       var review = card.dataset.needsReview === "1";
       var hidden = card.dataset.hidden === "1";

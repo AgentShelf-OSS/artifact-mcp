@@ -23,6 +23,11 @@ pub fn cases() -> Vec<Case> {
         ),
         e2e_case!(
             SPEC,
+            "the full desktop brand fits beside a persistent scrollbar",
+            desktop_brand
+        ),
+        e2e_case!(
+            SPEC,
             "phone drawer owns keyboard focus and cleans up at desktop widths",
             phone_drawer
         ),
@@ -104,6 +109,32 @@ async fn destinations(t: Ctx) -> Result<(), Error> {
         .to_have_count(0)
         .await?;
     assert_eq!(t.request_as(&identity).get("/settings").await?.status, 403);
+    Ok(())
+}
+
+async fn desktop_brand(t: Ctx) -> Result<(), Error> {
+    let page = t.page().await?;
+    page.goto("/").await?;
+    for width in [1024, 1440] {
+        page.set_viewport(width, 800, 1.0).await?;
+        let fits = page
+            .evaluate(
+                r#"(async () => {
+            const rail = document.querySelector('#workspace-rail');
+            // Headless Chrome uses overlay scrollbars. Reserve a classic scrollbar's width.
+            rail.style.overflow = 'hidden';
+            rail.style.paddingInlineEnd = '17px';
+            const name = rail.querySelector('.workspace-brand strong');
+            await document.fonts.ready;
+            return name.textContent === 'Artifact Index' && name.clientWidth > 0 &&
+                name.scrollWidth <= name.clientWidth &&
+                name.clientHeight <= Math.ceil(parseFloat(getComputedStyle(name).lineHeight)) &&
+                rail.scrollWidth <= rail.clientWidth;
+        })()"#,
+            )
+            .await?;
+        assert_eq!(fits, json!(true), "desktop brand at {width}px");
+    }
     Ok(())
 }
 

@@ -6,9 +6,10 @@ use super::{BoxFuture, PreviewService};
 use crate::{
     error::AppError,
     model::{
-        ArtifactFile, ArtifactId, ArtifactMeta, ArtifactUpdate, ClientId, DigestBackfillReport,
-        OrgArtifacts, OrgId, PublishArtifact, PublishedArtifact, PublisherIdentity,
-        RestoreArtifactResult, RevisionHistory, StorageAuditReport, UpdateArtifactResult,
+        ArtifactFile, ArtifactFilePage, ArtifactId, ArtifactMeta, ArtifactUpdate, ClientId,
+        DigestBackfillReport, OrgArtifacts, OrgId, PublishArtifact, PublishedArtifact,
+        PublisherIdentity, RestoreArtifactResult, RevisionHistory, StorageAuditReport,
+        UpdateArtifactResult,
     },
     security::{access::AuthorizedArtifact, audit::MutationAudit},
 };
@@ -66,11 +67,37 @@ pub trait ArtifactService: Send + Sync {
         artifact: &'a AuthorizedArtifact,
     ) -> BoxFuture<'a, Result<Option<ArtifactFile>, AppError>>;
 
+    /// Read a bounded UTF-8-safe page from a current or retained single-file body or bundle
+    /// member. Production adapters override this to avoid loading the full body.
+    fn read_artifact_page<'a>(
+        &'a self,
+        artifact: &'a AuthorizedArtifact,
+        revision: Option<u64>,
+        relative_path: Option<&'a str>,
+        offset: u64,
+        limit: u64,
+    ) -> BoxFuture<'a, Result<Option<ArtifactFilePage>, AppError>> {
+        Box::pin(async move {
+            let file = match revision {
+                Some(revision) => {
+                    self.read_revision_body(artifact, revision, relative_path)
+                        .await?
+                }
+                None => match relative_path {
+                    Some(path) => self.read_bundle_file(artifact, path).await?,
+                    None => self.read_body(artifact).await?,
+                },
+            };
+            Ok(file.map(|file| ArtifactFilePage::from_file(file, offset, limit)))
+        })
+    }
+
     /// Recheck readiness and read a digest-addressed preview under one lifecycle read guard.
     fn read_current_thumbnail<'a>(
         &'a self,
         artifact: &'a AuthorizedArtifact,
         digest: &'a str,
+        variant: crate::ports::integrations::ThumbnailVariant,
         previews: Arc<dyn PreviewService>,
     ) -> BoxFuture<'a, Result<Option<Vec<u8>>, AppError>> {
         // Deterministic test adapters do not own a filesystem lifecycle gate. Production
@@ -81,7 +108,7 @@ pub trait ArtifactService: Send + Sync {
             if meta.body_sha256 != digest {
                 return Ok(None);
             }
-            previews.read_thumbnail_sync(&meta, &digest)
+            previews.read_thumbnail_sync(&meta, &digest, variant)
         })
     }
 
