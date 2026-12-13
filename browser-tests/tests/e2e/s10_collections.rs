@@ -948,6 +948,9 @@ async fn favorite_synchronized(t: Ctx) -> Result<(), Error> {
     select_org(&page, &t.org).await?;
     view_button(&page, "all").await?;
     let canonical = page.locator(&format!("#artifact-grid .card[data-id='{alpha}']"));
+    // The gallery loads thumbnails lazily. Bring this card into view before waiting for its image.
+    expect(&canonical).to_be_visible().await?;
+    canonical.scroll_into_view_if_needed().await?;
     expect(&canonical)
         .to_have_class(regex("preview-ready", ""))
         .await?;
