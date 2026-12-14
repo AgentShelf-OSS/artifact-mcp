@@ -115,8 +115,11 @@
     status.textContent = "Sample reset.";
   });
   document.getElementById("starter-teammate")?.addEventListener("click", () => {
-    status.textContent = runtime.simulate()
-      ? "A teammate edited a record. Make an edit to see how the sample merges it."
+    const edited = runtime.simulate();
+    // Starters re-read shared state on this hint, so the edit appears at once.
+    if (edited) frame?.contentWindow?.postMessage({ type: "starter:stale" }, "*");
+    status.textContent = edited
+      ? "A teammate edited a record. The sample shows the change as it would arrive."
       : "This sample has no matching record to edit.";
   });
   window.addEventListener("pagehide", () => {

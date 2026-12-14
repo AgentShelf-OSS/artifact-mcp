@@ -343,10 +343,24 @@ async fn preview_conflicts_reminders_and_session_isolation() -> Result<(), Error
         isolation,
         json!({"origin":"null","cookies":false,"parent":false})
     );
-    page.locator("#starter-teammate").click().await?;
-    edit_kanban(&page, "Changed only in this tab").await?;
-    ready(&page, "3").await?;
+    // The teammate edits while this tab's editor is open. The starter skips its
+    // background re-read during an open dialog, so the save conflicts and merges.
     let frame = page.frame_locator(FRAME);
+    frame
+        .locator("[data-item=draft] [data-edit]")
+        .first()
+        .click()
+        .await?;
+    page.locator("#starter-teammate").click().await?;
+    frame
+        .get_by_role(Role::new("textbox").exact_name("Title"))
+        .fill("Changed only in this tab")
+        .await?;
+    frame
+        .get_by_role(Role::new("button").exact_name("Apply"))
+        .press("Enter")
+        .await?;
+    ready(&page, "3").await?;
     expect(&frame.locator("[data-item=prototype]"))
         .to_contain_text("Moved to Done · maya.chen")
         .await?;

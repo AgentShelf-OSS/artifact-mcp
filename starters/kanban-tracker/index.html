@@ -1158,6 +1158,10 @@ const state = StarterState.open({
   migrate,
   apply,
   onValue({ value, revision }) {
+    // Background re-reads repeat unchanged snapshots. Skip them so focus,
+    // open menus and in-flight cues stay where they are.
+    if (String(revision) === document.body.dataset.revision &&
+        JSON.stringify(value) === JSON.stringify(snapshot)) return;
     snapshot = value;
     document.body.dataset.revision = revision;
     refreshScreen();
@@ -1202,6 +1206,30 @@ $("#export-csv").onclick = () => {
     showError(error);
   }
 })();
+
+// Shared state has no server push yet, so re-read while the page is visible:
+// when the tab returns, every 20 seconds, and when the preview reports a
+// teammate edit. load() queues behind any save, and unchanged snapshots are
+// skipped in onValue.
+const REFRESH_MS = 20000;
+let refreshing = false;
+async function refreshShared() {
+  if (!editable || refreshing || document.hidden || document.querySelector("dialog[open]")) return;
+  refreshing = true;
+  try {
+    await state.load();
+  } catch {
+    // A failed background read leaves the current view in place. The next
+    // explicit action reports the problem.
+  } finally {
+    refreshing = false;
+  }
+}
+setInterval(refreshShared, REFRESH_MS);
+document.addEventListener("visibilitychange", refreshShared);
+addEventListener("message", ({ source, data }) => {
+  if (source === parent && data?.type === "starter:stale") refreshShared();
+});
 
 let remindersEnabled = false;
 const reminderRequests = new Set();
