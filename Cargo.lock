@@ -54,7 +54,7 @@ dependencies = [
 
 [[package]]
 name = "artifact-mcp"
-version = "1.34.1"
+version = "1.34.2"
 dependencies = [
  "aes-gcm",
  "artifact-mcp",
