@@ -100,6 +100,12 @@ test('decision weights update the recommendation and leave stable feedback ancho
   doc.getElementById('reset-weights').click();
   assert.match(result.textContent, /Postgres queue · 4\.45/);
   assert.equal(doc.querySelector('[data-artifact-node="recommendation"]'), result.closest('section'));
+  // Cards re-rank by ID, and a winner change is announced once in its own live region.
+  growth.value = 40;
+  for (const input of doc.querySelectorAll('input')) if (input !== growth) input.value = 0;
+  growth.dispatchEvent(new frame.Event('input'));
+  assert.deepEqual([...doc.querySelectorAll('[data-option]')].map(card => card.dataset.option), ['broker', 'redis', 'postgres']);
+  assert.match(doc.getElementById('winner-announce').textContent, /Managed broker/);
 }));
 
 test('audit compares labeled sample periods and keeps the finding IDs', () => withDocument('report-audit', doc => {
@@ -118,7 +124,17 @@ test('audit compares labeled sample periods and keeps the finding IDs', () => wi
   assert.equal(doc.querySelectorAll('#evidence tbody tr').length, 4);
 }));
 
-test('dashboard renders local SVG, filters the trend and updates its text values', () => withDocument('dashboard-snapshot', doc => {
+test('audit keeps a persisting finding row in place when the period changes', () => withDocument('report-audit', doc => {
+  const before = doc.getElementById('finding-f-03');
+  doc.querySelector('[data-period="2"]').click();
+  assert.equal(doc.getElementById('finding-f-03'), before);
+  doc.querySelector('[data-period="3"]').click();
+  assert.equal(doc.querySelectorAll('[id="finding-f-03"]').length, 1);
+  assert.match(before.textContent, /High.*Raised from medium/);
+  assert.ok(doc.getElementById('trend-chart').getAttribute('aria-label').includes('December: 3 high'));
+}));
+
+test('dashboard renders local SVG, filters the trend and updates its text values', () => withDocument('dashboard-snapshot', (doc, frame) => {
   const plotted = () => [...doc.querySelectorAll('#trend-chart polyline')].map(line => line.getAttribute('points').split(' ').length);
   assert.deepEqual(plotted(), [12, 12, 12]);
   assert.equal(doc.querySelectorAll('#heatmap-chart rect').length, 168);
@@ -132,6 +148,10 @@ test('dashboard renders local SVG, filters the trend and updates its text values
   assert.deepEqual(plotted(), [6, 6, 6]);
   assert.match(doc.getElementById('trend-chart').getAttribute('aria-label'), /^Jul to Dec/);
   assert.equal(doc.querySelectorAll('#trend-values tr').length, 6);
+  // The scrub cursor reads exact values into a live region; heatmap cells take focus.
+  doc.getElementById('trend-scroll').dispatchEvent(new frame.KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
+  assert.match(doc.getElementById('trend-readout').textContent, /Dec 2026 · Opened 498 · Closed 520/);
+  assert.equal(doc.querySelectorAll('#heatmap-chart rect[tabindex="0"]').length, 1);
 }));
 
 test('public proposal recalculates sample one-time and monthly totals without sending a mutation', () => withDocument('quote-proposal', async (doc, frame, messages) => {
@@ -147,6 +167,35 @@ test('public proposal recalculates sample one-time and monthly totals without se
   assert.equal(doc.querySelector('form'), null);
   await wait(20);
   assert.deepEqual(messages, []);
+}));
+
+test('proposal timeline re-flows with the add-ons and keeps its text current', () => withDocument('quote-proposal', async doc => {
+  const text = id => doc.getElementById(id).textContent;
+  assert.match(text('phase-inspection'), /weeks 4–5/);
+  assert.match(text('delivery-heading'), /eight weeks/);
+  doc.getElementById('data-import').click();
+  assert.match(text('phase-inspection'), /weeks 3–4/);
+  assert.match(text('phase-import'), /not selected/);
+  assert.match(text('delivery-heading'), /seven weeks/);
+  doc.getElementById('priority-support').click();
+  assert.ok(!doc.getElementById('phase-support').hasAttribute('data-off'));
+  assert.match(text('timeline-note'), /Priority support added/);
+  assert.equal(text('quote-total'), '$14,418.00');
+}));
+
+test('runbook replay is interruptible and never alters real progress', () => withDocument('guide-runbook', async doc => {
+  const check = doc.getElementById('done-announce');
+  await until(() => !check.disabled, 'temporary checklist');
+  check.click();
+  const replay = doc.querySelector('[aria-label="Replay v1.32.0"]');
+  replay.click();
+  assert.equal(doc.querySelector('[aria-label="Stop replay v1.32.0"]'), replay);
+  doc.querySelector('[aria-label="Replay v1.31.2"]').click();
+  assert.equal(replay.textContent, 'Replay');
+  doc.querySelector('[aria-label="Stop replay v1.31.2"]').click();
+  assert.equal(doc.querySelectorAll('[data-rdone]').length, 0);
+  assert.equal(doc.getElementById('checklist-progress').value, 1);
+  assert.equal(doc.getElementById('clock').textContent, '00:00');
 }));
 
 const progressKey = { scope: 'viewer', key: 'progress' };

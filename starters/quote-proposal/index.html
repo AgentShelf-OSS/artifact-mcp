@@ -20,6 +20,7 @@
       --soft: light-dark(#e5eee0, #2d4336);
       --line: light-dark(#ccd8c9, #435b4d);
       --edge: light-dark(#829984, #82a18c);
+      --extra: light-dark(#8a5410, #f0c474);
     }
     :root[data-theme="light"] { color-scheme: light; }
     :root[data-theme="dark"] { color-scheme: dark; }
@@ -67,14 +68,30 @@
     input[type="checkbox"] { width: 1.45rem; height: 1.45rem; margin: .05rem 0 0; }
     .addon small { display: block; color: var(--muted); }
     .addon .price { display: block; font-size: .85rem; font-weight: 650; color: var(--accent); }
-    .schedule { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .4rem; list-style: none; padding: 0; margin: .65rem 0 0; }
-    .schedule li { border-top: 3px solid var(--accent); background: var(--soft); padding: .55rem; border-radius: .22rem; min-width: 0; }
-    .schedule small { display: block; color: var(--muted); }
+    .hint { margin-top: .6rem; padding: .45rem .65rem; border-left: 3px solid var(--extra); background: var(--soft); border-radius: .25rem; color: var(--ink); font-size: .92rem; }
+    /* Delivery timeline: one row per phase. A bar is positioned by --s (start week) and --w (weeks) on a ten-week track. */
+    .gantt { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; list-style: none; padding: 0; margin: .75rem 0 0; }
+    .axis, .track { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); }
+    .axis { color: var(--muted); font-size: .72rem; line-height: 1.2; text-align: center; font-variant-numeric: tabular-nums; }
+    .pl { display: flex; justify-content: space-between; gap: .75rem; font-size: .9rem; min-width: 0; }
+    .pl .wk { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+    .phase[data-extra] .pl .nm { color: var(--extra); font-weight: 650; }
+    .phase[data-off] .pl { color: var(--muted); }
+    .track { position: relative; height: 1.15rem; margin-top: .2rem; border-radius: .3rem; background: repeating-linear-gradient(90deg, var(--soft) 0 calc(10% - 1px), var(--line) calc(10% - 1px) 10%); }
+    .bar, .ghost { position: absolute; top: 0; bottom: 0; left: calc(var(--s) * 10%); width: calc(var(--w) * 10%); border-radius: .3rem; transform-origin: 0 50%; }
+    .bar { background: var(--accent); }
+    .phase[data-extra] .bar { background: var(--extra); }
+    .bar.span { background: var(--ink); opacity: .55; height: .35rem; top: .4rem; bottom: auto; }
+    /* The milestone diamond belongs to the bar, so it travels with it. */
+    .bar:not(.span)::after { content: ""; position: absolute; right: .22rem; top: 50%; width: .5rem; height: .5rem; background: var(--surface); transform: translateY(-50%) rotate(45deg); }
+    .ring { position: absolute; inset: -3px; border: 2px solid var(--ink); border-radius: .45rem; opacity: 0; pointer-events: none; }
+    .ghost { border: 2px dashed var(--edge); }
+    .phase:not([data-off]) .ghost, .phase[data-off] .bar { display: none; }
     .scope { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem 1.25rem; margin-top: .5rem; }
     .scope p { margin-top: .25rem; }
     #next-steps p, #add-ons p { margin-top: .4rem; }
     @media (max-width: 48rem) { .quote-grid, .proposal-head { grid-template-columns: minmax(0, 1fr); } }
-    @media (max-width: 39rem) { .schedule, .scope { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 39rem) { .scope { grid-template-columns: minmax(0, 1fr); } }
   </style>
 </head>
 <body>
@@ -117,6 +134,7 @@
     <section id="add-ons" class="panel" data-artifact-node="add-ons" aria-labelledby="add-ons-heading">
       <h2 id="add-ons-heading">Optional add-ons</h2>
       <p class="muted">Try combinations to estimate a price. Choices apply to this view.</p>
+      <p class="hint" id="addon-hint">Start here: switch off Spreadsheet import and watch the delivery timeline.</p>
       <div class="addons">
         <label class="addon"><input id="data-import" type="checkbox" data-cents="90000" checked><span><strong>Spreadsheet import</strong><small>Up to five supplied sheets</small><span class="price">$900.00 one time</span></span></label>
         <label class="addon"><input id="monthly-review" type="checkbox" data-cents="35000" data-monthly><span><strong>Monthly review report</strong><small>One recurring report</small><span class="price">$350.00 per month</span></span></label>
@@ -126,12 +144,13 @@
   </div>
   <section id="delivery" class="panel" data-artifact-node="delivery" aria-labelledby="delivery-heading">
     <h2 id="delivery-heading">Delivery timeline · seven weeks</h2>
-    <ol class="schedule">
-      <li><small>Week 1</small>Discovery</li>
-      <li><small>Week 2</small>Setup</li>
-      <li><small>Weeks 3–4</small>Inspection log</li>
-      <li><small>Weeks 5–6</small>Asset check-out</li>
-      <li><small>Week 7</small>Training</li>
+    <p id="timeline-note" class="muted" role="status">Switch an add-on on or off. Dashed outlines show where an unselected phase would land.</p>
+    <ol class="gantt" id="gantt">
+      <li>Week 1 Discovery</li>
+      <li>Week 2 Setup</li>
+      <li>Weeks 3–4 Inspection log</li>
+      <li>Weeks 5–6 Asset check-out</li>
+      <li>Week 7 Training</li>
     </ol>
   </section>
   <section id="scope" class="panel" data-artifact-node="scope" aria-labelledby="scope-heading">
@@ -201,6 +220,139 @@
     addOn.addEventListener('change', updateTotal);
   });
   updateTotal();
+
+  // ---- Delivery timeline ------------------------------------------------
+  // Phases keep their order. Optional ones always have a row, so the page height never changes:
+  // an unselected phase shows a dashed outline where it would land.
+  const phases = [
+    { id: 'discovery', name: 'Discovery', len: 1 },
+    { id: 'setup', name: 'Setup', len: 1 },
+    { id: 'import', name: 'Spreadsheet import', len: 1, addon: 'data-import' },
+    { id: 'inspection', name: 'Inspection log', len: 2 },
+    { id: 'checkout', name: 'Asset check-out', len: 2 },
+    { id: 'training', name: 'Training', len: 1 },
+    { id: 'support', name: 'Priority support window', len: 2, addon: 'priority-support', atEnd: 0 },
+    { id: 'review', name: 'First monthly review', len: 1, addon: 'monthly-review', atEnd: 1 },
+  ];
+  const notes = {
+    'data-import': ['Spreadsheet import added as a week after Setup. Inspection log, Asset check-out and Training start one week later.',
+      'Spreadsheet import removed. Later phases move back one week.'],
+    'priority-support': ['Priority support added from launch. It runs for two weeks on the timeline and bills monthly.',
+      'Priority support removed from the timeline.'],
+    'monthly-review': ['Monthly review added. The first report lands one week after launch.',
+      'Monthly review removed from the timeline.'],
+  };
+  const weekWords = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const gantt = document.getElementById('gantt');
+  const noteEl = document.getElementById('timeline-note');
+  const cues = new WeakMap(); // element -> its running animation, so a newer change replaces it
+  const rows = new Map();
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+  const weekText = (s, l) => l === 1 ? `week ${s + 1}` : `weeks ${s + 1}–${s + l}`;
+
+  function buildTimeline() {
+    const axis = el('li', 'axis');
+    axis.setAttribute('aria-hidden', 'true');
+    axis.style.display = 'grid';
+    axis.style.gridTemplateColumns = 'repeat(10, minmax(0, 1fr))';
+    for (let i = 1; i <= 10; i++) axis.append(el('span', '', String(i)));
+    const span = el('li', 'phase');
+    span.id = 'phase-span';
+    const spanLabel = el('div', 'pl'); spanLabel.append(el('span', 'nm', 'Project span'), el('span', 'wk'));
+    const spanTrack = el('div', 'track'); const spanBar = el('div', 'bar span');
+    spanTrack.append(spanBar); span.append(spanLabel, spanTrack);
+    rows.set('span', { li: span, bar: spanBar, wk: spanLabel.lastChild });
+    const items = [axis, span];
+    for (const p of phases) {
+      const li = el('li', 'phase'); li.id = `phase-${p.id}`;
+      if (p.addon) li.dataset.extra = '';
+      const label = el('div', 'pl'); const wk = el('span', 'wk');
+      label.append(el('span', 'nm', p.name), wk);
+      const track = el('div', 'track');
+      const bar = el('div', 'bar'); bar.append(el('span', 'ring'));
+      const ghost = el('div', 'ghost');
+      track.append(ghost, bar); li.append(label, track);
+      rows.set(p.id, { li, bar, ghost, wk, p });
+      items.push(li);
+    }
+    gantt.replaceChildren(...items);
+  }
+
+  function schedule() {
+    let cursor = 0, end = 0;
+    const at = new Map();
+    for (const p of phases) {
+      const on = !p.addon || document.getElementById(p.addon).checked;
+      let start;
+      if (p.atEnd === undefined) start = cursor; else start = end + p.atEnd;
+      at.set(p.id, { start, on });
+      if (p.atEnd === undefined && on) cursor += p.len;
+      if (p.id === 'training') end = cursor;
+    }
+    return { at, end };
+  }
+
+  function applyLayout() {
+    const { at, end } = schedule();
+    for (const [id, row] of rows) {
+      if (id === 'span') {
+        row.bar.style.setProperty('--s', 0); row.bar.style.setProperty('--w', end);
+        row.wk.textContent = `launch after week ${end}`;
+        continue;
+      }
+      const { start, on } = at.get(id);
+      for (const n of [row.bar, row.ghost]) { n.style.setProperty('--s', start); n.style.setProperty('--w', row.p.len); }
+      row.li.toggleAttribute('data-off', !on);
+      row.wk.textContent = on ? weekText(start, row.p.len) : `not selected · ${weekText(start, row.p.len)}`;
+    }
+    document.getElementById('delivery-heading').textContent = `Delivery timeline · ${weekWords[end]} weeks`;
+  }
+
+  function play(node, frames, options) {
+    cues.get(node)?.cancel();
+    const animation = node.animate(frames, options);
+    cues.set(node, animation);
+    animation.onfinish = animation.oncancel = () => { if (cues.get(node) === animation) cues.delete(node); };
+  }
+
+  // FLIP: measure each bar, apply the new layout, then play from the old position to the new one.
+  // Measuring while an earlier move is running starts the new move from where the bar currently is.
+  function renderTimeline(changedId) {
+    const animate = changedId && !reduceMotion.matches && gantt.firstElementChild.animate;
+    const all = [...rows.values()];
+    const first = new Map(all.map(r => [r.bar, r.bar.getBoundingClientRect()]));
+    for (const r of all) { cues.get(r.bar)?.cancel(); if (r.ghost) cues.get(r.ghost)?.cancel(); }
+    applyLayout();
+    if (!changedId) return;
+    for (const r of all) {
+      const was = first.get(r.bar);
+      const now = r.bar.getBoundingClientRect();
+      if (!now.width) { // phase just turned off; its dashed outline fades in at the spot it would take
+        if (animate) play(r.ghost, [{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
+        continue;
+      }
+      if (!was.width) { // phase just turned on: it enters, a ring marks it
+        const ring = r.bar.querySelector('.ring');
+        const frames = animate ? [{ opacity: 0, transform: 'translateX(-.6rem)' }, { opacity: 1, transform: 'none' }] : [{ opacity: 0 }, { opacity: 1 }];
+        play(r.bar, frames, { duration: animate ? 380 : 140, easing: 'cubic-bezier(.2,.7,.2,1)' });
+        if (animate && ring) play(ring, [{ opacity: .9 }, { opacity: 0 }], { duration: 900, delay: 200, easing: 'ease-out' });
+        continue;
+      }
+      if (!animate) continue;
+      const dx = was.left - now.left, sx = was.width / now.width;
+      if (Math.abs(dx) < .5 && Math.abs(sx - 1) < .002) continue;
+      play(r.bar, [{ transform: `translateX(${dx}px) scaleX(${sx})` }, { transform: 'none' }], { duration: 460, easing: 'cubic-bezier(.2,.7,.2,1)' });
+    }
+  }
+
+  buildTimeline();
+  renderTimeline();
+  addOns.forEach(addOn => addOn.addEventListener('change', () => {
+    document.getElementById('addon-hint')?.remove();
+    renderTimeline(addOn.id);
+    noteEl.textContent = notes[addOn.id][addOn.checked ? 0 : 1];
+  }));
 </script>
 </body>
 </html>

@@ -343,12 +343,26 @@ async fn preview_conflicts_reminders_and_session_isolation() -> Result<(), Error
         isolation,
         json!({"origin":"null","cookies":false,"parent":false})
     );
-    page.locator("#starter-teammate").click().await?;
-    edit_kanban(&page, "Changed only in this tab").await?;
-    ready(&page, "3").await?;
+    // The teammate edits while this tab's editor is open. The starter skips its
+    // background re-read during an open dialog, so the save conflicts and merges.
     let frame = page.frame_locator(FRAME);
+    frame
+        .locator("[data-item=draft] [data-edit]")
+        .first()
+        .click()
+        .await?;
+    page.locator("#starter-teammate").click().await?;
+    frame
+        .get_by_role(Role::new("textbox").exact_name("Title"))
+        .fill("Changed only in this tab")
+        .await?;
+    frame
+        .get_by_role(Role::new("button").exact_name("Apply"))
+        .press("Enter")
+        .await?;
+    ready(&page, "3").await?;
     expect(&frame.locator("[data-item=prototype]"))
-        .to_contain_text("Release engineering")
+        .to_contain_text("Moved to Done · maya.chen")
         .await?;
     page.locator("#starter-inspect").click().await?;
     expect(&page.locator("#starter-activity"))
@@ -411,10 +425,11 @@ async fn preview_conflicts_reminders_and_session_isolation() -> Result<(), Error
     page.goto("/starters/ops-dashboard").await?;
     ready(&page, "1").await?;
     expect(&page.frame_locator(FRAME).locator("#tool-status"))
-        .to_have_text("3 services from the status binding")
+        .to_have_text("14 services from the status binding")
         .await?;
+    // Every tool sample now ships a teammate fixture, including ops notes.
     expect(&page.locator("#starter-teammate"))
-        .to_have_count(0)
+        .to_have_count(1)
         .await?;
     page.go_back().await?;
     ready(&page, "1").await?;
@@ -602,25 +617,25 @@ async fn each_tool_can_export_its_preview_fixture() -> Result<(), Error> {
             "kanban-tracker",
             "Title",
             "Draft launch copy",
-            "8 data rows",
+            "16 data rows",
         ),
         (
             "request-queue",
             "Request",
             "Read-only analytics access",
-            "2 data rows",
+            "12 data rows",
         ),
         (
             "retro-board",
             "Note",
             "Handoffs went smoothly",
-            "3 data rows",
+            "11 data rows",
         ),
         (
             "ops-dashboard",
             "Service",
             "Review the morning backlog",
-            "3 data rows",
+            "14 data rows",
         ),
     ] {
         page.goto(&format!("/starters/{slug}")).await?;
@@ -628,7 +643,7 @@ async fn each_tool_can_export_its_preview_fixture() -> Result<(), Error> {
         let frame = page.frame_locator(FRAME);
         if slug == "ops-dashboard" {
             expect(&frame.locator("#tool-status"))
-                .to_contain_text("3 services")
+                .to_contain_text("14 services")
                 .await?;
         }
         frame.locator("#export-csv").click().await?;

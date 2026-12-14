@@ -5,48 +5,109 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kanban tracker</title>
 <style>
-:root{font:15px/1.5 system-ui,sans-serif;color:#283039;background:#f4f5f7;color-scheme:light dark;--surface:#fff;--line:#c6cdd5;--ink:#1e2731;--muted:#485668;--accent:#244c73;--primary-text:#fff;--wash:#eaf0f6}
-@media(prefers-color-scheme:dark){:root{color:#f0f2f5;background:#161a20;--surface:#222832;--line:#626f80;--ink:#f4f6f8;--muted:#b9c5d5;--accent:#b8d8fa;--primary-text:#122335;--wash:#303b49}}
+/* Identity: a paper pinboard. Warm card stock, a teal ink accent, serif lane tabs,
+   mono counts and dates, and index cards with a coloured spine. */
+:root{font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color-scheme:light dark;
+  --bg:#f1ece0;--surface:#fffdf7;--lane:#e6dfcf;--line:#b4a98f;--ink:#2a251c;--muted:#5b5242;
+  --accent:#1f5a54;--primary-text:#fff;--danger:#a1311d;--danger-wash:#f6d9d1;--wash:#e6dfcf;
+  --serif:ui-serif,Georgia,"Iowan Old Style","Times New Roman",serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --spine-s:55%;--spine-l:34%;--tint-s:70%;--tint-l:88%;--who-text:#fff;
+  color:var(--ink);background:var(--bg)}
+@media(prefers-color-scheme:dark){:root{--bg:#1b1914;--surface:#26231c;--lane:#211e18;--line:#756c56;--ink:#f3eedf;--muted:#c3b9a2;
+  --accent:#8fd3c6;--primary-text:#0f2a26;--danger:#ff9c86;--danger-wash:#4a2a22;--wash:#211e18;
+  --spine-s:60%;--spine-l:68%;--tint-s:35%;--tint-l:24%;--who-text:#14110c}}
+/* Hue comes from a stable hash of a label or handle, set per element as --h. */
+.item,.who,.trace,.ghost{--spine:hsl(var(--h,200) var(--spine-s) var(--spine-l));--tint:hsl(var(--h,200) var(--tint-s) var(--tint-l))}
 *,*::before,*::after{box-sizing:border-box}
-body{margin:0}
-main{width:min(100%,74rem);margin:auto;padding:clamp(14px,3vw,36px);overflow-wrap:anywhere}
+body{margin:0;background:var(--bg);color:var(--ink)}
+main{width:min(100%,78rem);margin:auto;padding:clamp(14px,3vw,36px);overflow-wrap:anywhere}
 h1,h2,h3,p{margin:0}
-h1{color:var(--ink);font-size:clamp(1.6rem,3vw,2.4rem);line-height:1.15;letter-spacing:-.025em}
+h1{font-family:var(--serif);color:var(--ink);font-size:clamp(1.7rem,3.2vw,2.5rem);line-height:1.1;letter-spacing:-.02em}
 h2{font-size:1rem}
-h3{font-size:1.05rem}
+h3{font-size:1rem;line-height:1.3;font-weight:650}
 p+p{margin-top:6px}
-section,header{margin-bottom:18px}
+section,header{margin-bottom:16px}
 .tool-header{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap}
 .tool-header p{color:var(--muted);margin-top:6px}
+.tool-header .summary{font-family:var(--mono);font-size:.82rem}
 .actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 button,input,select{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:7px 11px;max-width:100%}
-button{cursor:pointer;min-height:40px}
+button,select{cursor:pointer;min-height:40px}
 button.primary{background:var(--accent);color:var(--primary-text);border-color:transparent;font-weight:650}
-button:disabled{cursor:default;opacity:.65}
+button:disabled,select:disabled{cursor:default;opacity:.65}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-.status{color:var(--muted);margin:9px 0}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:12px}
-.lane{background:var(--wash);padding:12px;border-radius:10px;min-width:0}
-.lane>h2{margin-bottom:8px;color:var(--ink)}
-.item,#state-error{border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:13px;min-width:0}
-.item+.item{margin-top:9px}
-.item p{color:var(--muted);margin:6px 0}
-.item details{margin-top:8px}
+.status{color:var(--muted);margin:8px 0;min-height:1.5em}
+.status:empty{display:none}
+#state-error{border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:13px}
+
+/* Next idea: revealed after the first move. */
+.next{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 12px;border:1px dashed var(--accent);border-radius:10px;background:var(--surface)}
+.next[hidden]{display:none}
+.next p{color:var(--ink);margin:0;flex:1 1 14rem}
+.next .chips{display:flex;flex-wrap:wrap;gap:6px}
+.next button{border-radius:999px;min-height:36px;padding:3px 12px;font-size:.9rem}
+.next button[aria-pressed=true]{background:var(--accent);color:var(--primary-text);border-color:transparent;font-weight:650}
+
+/* Board */
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:start}
+@media(max-width:960px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.grid{grid-template-columns:minmax(0,1fr)}}
+.lane{background:var(--lane);padding:0 10px 10px;border-radius:4px 14px 10px 10px;min-width:0;border:1px solid transparent;position:relative}
+.lane>h2{font-family:var(--serif);font-size:1.05rem;color:var(--ink);margin:0 -10px 8px;padding:9px 12px;border-bottom:2px solid var(--line);border-radius:4px 14px 0 0}
+.lane.drop{border-color:var(--accent);background:color-mix(in srgb,var(--lane) 80%,var(--accent))}
+.pips{display:flex;gap:4px;margin:0 0 4px}
+.pip{width:14px;height:6px;border-radius:2px;border:1px solid var(--muted)}
+.pip.on{background:var(--muted)}
+.pip.out{border-color:var(--danger)}
+.pip.on.out{background:var(--danger)}
+.wip-note{font-family:var(--mono);font-size:.78rem;color:var(--muted);margin:0 0 8px}
+/* Static strain: hazard rule, tinted lane and bold note. No looping animation. */
+.lane.over{background:linear-gradient(var(--danger-wash),var(--danger-wash));border-color:var(--danger)}
+.lane.over>h2{border-bottom:5px solid transparent;border-image:repeating-linear-gradient(135deg,var(--danger) 0 8px,transparent 8px 16px) 1}
+.lane.over .wip-note{color:var(--danger);font-weight:700}
+.cards{display:grid;gap:9px}
+.empty{color:var(--muted);padding:8px 0}
+
+.item{position:relative;border:1px solid var(--line);border-left:6px solid var(--spine);background:var(--surface);border-radius:3px 9px 9px 3px;padding:10px 11px 10px 10px;min-width:0;touch-action:pan-y}
+.item[hidden]{display:none}
+.item.flying{z-index:4}
+.item.dragging{z-index:6;pointer-events:none;box-shadow:0 12px 26px #0005;opacity:.96}
+.top{display:flex;gap:6px;align-items:flex-start}
+.top h3{flex:1;min-width:0}
+.grip{flex:none;width:28px;height:28px;margin:-4px -4px 0 -2px;display:grid;place-items:center;color:var(--muted);cursor:grab;touch-action:none;user-select:none;border-radius:6px;font-size:1.1rem;line-height:1}
+.grip:hover{background:var(--lane)}
+.item.is-readonly .grip{cursor:default;opacity:.5}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:7px 0 0}
+.who{display:inline-flex;align-items:center;gap:5px;font-size:.84rem;color:var(--ink)}
+.avatar{width:20px;height:20px;border-radius:50%;background:var(--spine);color:var(--who-text);font-size:.62rem;font-weight:700;display:grid;place-items:center;letter-spacing:.02em}
+.due{font-family:var(--mono);font-size:.76rem;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 5px}
+.due.late{color:var(--danger);border-color:var(--danger);font-weight:700}
+.due.soon{color:var(--ink);border-color:var(--ink)}
+.tags{display:flex;flex-wrap:wrap;gap:4px;margin:7px 0 0}
+.tag{font-size:.74rem;color:var(--muted);background:var(--lane);border-radius:999px;padding:0 8px}
+.item .actions{margin-top:8px}
+.item .actions{gap:6px}
+.item .actions button{min-height:34px;padding:2px 9px;font-size:.82rem}
+.hint{margin:8px 0 0;font-size:.82rem;color:var(--accent);font-weight:600}
+.item details{margin-top:8px;font-size:.88rem;color:var(--muted)}
 summary{cursor:pointer}
-.item ul{margin:6px 0;padding-left:20px}
+.item ul{margin:6px 0;padding-left:18px}
+.trace{position:absolute;right:8px;top:-9px;max-width:calc(100% - 16px);background:var(--tint);color:var(--ink);border:1px solid var(--spine);border-radius:999px;padding:0 9px;font-size:.74rem;font-weight:650;z-index:2;pointer-events:none}
+.item.arrived{outline:2px solid var(--spine);outline-offset:2px}
+.ghost{position:fixed;z-index:50;pointer-events:none;margin:0;background:var(--tint);color:var(--ink);border:2px solid var(--spine);border-radius:3px 9px 9px 3px;padding:10px 12px;font-weight:650;overflow:hidden;box-shadow:0 8px 22px #0004}
+.ghost small{display:block;font-weight:600;font-size:.74rem;color:var(--ink);margin-top:3px}
+body.is-dragging{user-select:none;cursor:grabbing}
+
 dialog{width:min(32rem,calc(100% - 28px));max-height:calc(100% - 28px);border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:20px}
 dialog::backdrop{background:#0008}
 label{display:grid;gap:4px;font-weight:600;min-width:0}
 #editor-fields{display:grid;gap:10px;margin:14px 0}
-.item .actions{margin-top:8px}
-.empty{color:var(--muted);padding:8px 0}
-.filters{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:12px}
-@media(max-width:520px){.grid{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style>
 <body>
 <main>
 <header class="tool-header">
-<div><h1>Launch board</h1><p>Plan work, set due dates, and limit work in progress.</p></div>
+<div><h1>Launch board</h1><p>Plan work, set due dates, and limit work in progress.</p><p id="board-summary" class="summary"></p></div>
 <div class="actions">
 <button type="button" id="export-csv" disabled>Export CSV</button>
 <button type="button" id="new-item" class="primary" data-edit disabled>Add card</button>
@@ -60,9 +121,14 @@ label{display:grid;gap:4px;font-weight:600;min-width:0}
 <ul id="review-edits" hidden></ul>
 <button type="button" id="review-current">Refresh and review current records</button>
 </section>
+<section id="next" class="next" aria-label="Narrow the board" hidden>
+<p>Nice move. Next idea: narrow the board by owner, or show only what is overdue.</p>
+<div class="chips" id="filters"></div>
+</section>
 
 <div id="items" class="grid"></div>
 </main>
+<div id="ghosts" aria-hidden="true"></div>
 <dialog id="editor" aria-labelledby="editor-title">
 <h2 id="editor-title"></h2>
 <div id="editor-fields"></div>
@@ -432,6 +498,7 @@ label{display:grid;gap:4px;font-weight:600;min-width:0}
 })(window);
 </script>
 <script>
+"use strict";
 const KEY = "board", VERSION = 2, SLUG = "kanban-tracker";
 const stages = ["Backlog", "To do", "Doing", "Done"];
 const doingLimit = 3;
@@ -453,7 +520,8 @@ function change(value, operation, actor) {
       value.items.filter(card => card.stage === "Doing").length >= doingLimit) {
     throw new Error("Doing is full. Move one card out before starting another.");
   }
-  next.activity = record(next, operation, actor, item ? "Edited card" : "Added card");
+  const label = !item ? "Added card" : item.stage !== next.stage ? `Moved to ${next.stage}` : "Edited card";
+  next.activity = record(next, operation, actor, label);
   return item ? replace(value, next) : add(value, next);
 }
 function describeOperation(operation, current) {
@@ -480,36 +548,10 @@ function openItem(item) {
     edit({ type: item ? "edit" : "add", id: item?.id ?? makeId(), fields });
   });
 }
-function render() {
-  $("#items").replaceChildren(...stages.map(stage => {
-    const lane = node("section", undefined, "lane");
-    const cards = snapshot.items.filter(item => item.stage === stage);
-    lane.append(node("h2", `${stage} · ${cards.length}${stage === "Doing" ? ` / ${doingLimit}` : ""}`));
-    if (!cards.length) lane.append(node("p", "No cards", "empty"));
-    for (const card of cards) {
-      const article = node("article", undefined, "item");
-      article.dataset.item = card.id;
-      article.append(node("h3", card.title), node("p",
-        [text(card.owner), ...asArray(card.labels), text(card.due)].filter(Boolean).join(" · ") || "Unassigned"));
-      article.append(editButton("Edit card", () => openItem(card)), reminderControls(card));
-      if (asArray(card.activity).length) {
-        const activity = node("details");
-        const list = node("ul");
-        for (const entry of card.activity) list.append(node("li", `${entry.label} · ${text(entry.at).slice(0, 10)}`));
-        activity.append(node("summary", "Activity"), list);
-        article.append(activity);
-      }
-      lane.append(article);
-    }
-    return lane;
-  }));
-}
 function csvRows(items) {
   return [["Title", "Stage", "Labels", "Due date"], ...items.map(item =>
     [text(item.title), text(item.stage), asArray(item.labels).filter(label => typeof label === "string").join(", "), text(item.due)])];
 }
-
-"use strict";
 
 const $ = selector => document.querySelector(selector);
 const node = (tag, text, className) => {
@@ -600,19 +642,25 @@ function renderRecovery() {
   }
 }
 
+const canEdit = () => editable && !pending && !recovery;
+
 function syncControls() {
-  for (const control of document.querySelectorAll("[data-edit]")) control.disabled = !editable || pending || Boolean(recovery);
+  for (const control of document.querySelectorAll("[data-edit]")) control.disabled = !canEdit();
+  for (const card of document.querySelectorAll("[data-item]")) card.classList.toggle("is-readonly", !canEdit());
 }
 
+// Resolves true when the mutation was saved. A refused or failed edit resolves false.
 async function edit(operation) {
-  if (!editable || pending || recovery) return;
+  if (!canEdit()) return false;
   pending = true;
   syncControls();
   try {
     await state.mutate({ ...operation, editId: makeId(), at: new Date().toISOString() });
+    return true;
   } catch (error) {
     showError(error);
     render();
+    return false;
   } finally {
     pending = false;
     syncControls();
@@ -644,10 +692,13 @@ function showEditor(title, fields, submit) {
   const dialog = $("#editor");
   const group = $("#editor-fields");
   const returnTo = document.activeElement;
+  const back = focusKey(returnTo);
   $("#editor-title").textContent = title;
   group.replaceChildren(...fields);
   dialog.onclose = () => {
-    (returnTo.isConnected ? returnTo : $("#new-item")).focus();
+    // The card body is rebuilt when its record changes, so fall back to the same control by role.
+    if (returnTo.isConnected) returnTo.focus();
+    else if (!focusByKey(back)) $("#new-item").focus();
   };
   $("#save-item").onclick = () => {
     const controls = Array.from(group.querySelectorAll("input, select"));
@@ -664,6 +715,438 @@ function showEditor(title, fields, submit) {
   group.querySelector("input, select")?.focus();
 }
 
+/* ---------- Presentation helpers ---------- */
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+// A stable hue per label or handle, so a person keeps one accent everywhere.
+function hue(name) {
+  let h = 7;
+  for (const ch of String(name)) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return h % 360;
+}
+const initials = owner => text(owner).split(/[\s._-]+/).filter(Boolean).slice(0, 2).map(part => part[0].toUpperCase()).join("") || "?";
+// Overdue is computed from the due date and the date the page renders, not stored.
+function dueInfo(card) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text(card.due));
+  if (!match) return null;
+  const date = new Date(+match[1], +match[2] - 1, +match[3]);
+  const now = new Date();
+  const days = Math.round((date - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
+  const when = `${MONTHS[date.getMonth()]} ${date.getDate()}`;
+  if (card.stage === "Done") return { label: when, cls: "", late: false };
+  if (days < 0) return { label: `${when} · ${-days}d late`, cls: "late", late: true };
+  if (days <= 2) return { label: days === 0 ? `${when} · today` : `${when} · in ${days}d`, cls: "soon", late: false };
+  return { label: when, cls: "", late: false };
+}
+
+const filter = { owner: "", overdue: false };
+const matches = card => (!filter.owner || card.owner === filter.owner) && (!filter.overdue || dueInfo(card)?.late === true);
+
+/* ---------- Board rendering with layout continuity ---------- */
+
+const cards = new Map();      // card id -> persistent <article>, reused across renders (FLIP key)
+const motion = new Map();     // card id -> in-flight WAAPI animation
+const ghosts = new Map();     // card id -> in-flight ghost element
+const traces = new Map();     // card id -> timer that removes the "moved by" trace
+let shown = null;             // snapshot that the DOM currently reflects
+let openMove = null;          // id of the card whose Move menu is open
+let moved = false;            // the viewer has moved a card, so the next idea is revealed
+let drag = null;
+let dirty = false;
+let remoteNote = "";         // last announcement about someone else's change
+
+// Disabling controls while a save is pending can blur the focused button, so remember the
+// last focused card control and put focus back on the rebuilt equivalent.
+let lastFocus = null;
+document.addEventListener("focusin", event => { lastFocus = focusKey(event.target); });
+function focusKey(element) {
+  const host = element?.closest?.("[data-item]");
+  return host && element.dataset.role ? { id: host.dataset.item, role: element.dataset.role } : null;
+}
+function focusByKey(key) {
+  const host = key && cards.get(key.id);
+  const target = host?.querySelector(`[data-role="${key.role}"]`) ?? host?.querySelector('[data-role="move"]');
+  target?.focus({ preventScroll: true });
+  return Boolean(target);
+}
+
+function measure() {
+  const rects = new Map();
+  for (const [id, element] of cards) {
+    if (!element.isConnected || element.hidden) continue;
+    const rect = element.getBoundingClientRect();
+    if (rect.width) rects.set(id, rect);
+  }
+  return rects;
+}
+
+// Diff two snapshots by card ID. An entry in the newest activity that was not in the old
+// record names who changed it. A change without one, or by another handle, is remote.
+function diffBoard(previous, next) {
+  const old = new Map(previous.items.map(card => [card.id, card]));
+  const found = new Map();
+  for (const card of next.items) {
+    const before = old.get(card.id);
+    if (before && JSON.stringify(before) === JSON.stringify(card)) continue;
+    const seen = new Set(asArray(before?.activity).map(entry => entry?.id));
+    const fresh = asArray(card.activity).filter(entry => entry && !seen.has(entry.id));
+    const actor = text(fresh.at(-1)?.actor) || null;
+    const mine = Boolean(actor && viewer && actor === viewer.id);
+    found.set(card.id, {
+      kind: !before ? "added" : before.stage !== card.stage ? "moved" : "edited",
+      from: before?.stage, to: card.stage, actor, remote: !mine,
+    });
+  }
+  return found;
+}
+
+function fillCard(element, card, firstId) {
+  const signature = JSON.stringify([card, remindersEnabled, card.id === firstId && !moved, openMove === card.id, text(viewer?.id), new Date().toDateString()]);
+  if (element.signature === signature) return;
+  element.signature = signature;
+  const title = text(card.title) || "Untitled";
+  const owner = text(card.owner);
+  const labels = asArray(card.labels).filter(label => typeof label === "string" && label);
+  element.style.setProperty("--h", hue(labels[0] ?? owner ?? card.id));
+
+  const grip = node("span", "⠿", "grip");
+  grip.setAttribute("aria-hidden", "true");
+  grip.title = "Drag to another column";
+  const top = node("div", undefined, "top");
+  top.append(grip, node("h3", title));
+
+  const meta = node("div", undefined, "meta");
+  if (owner) {
+    const who = node("span", undefined, "who");
+    who.style.setProperty("--h", hue(owner));
+    who.append(node("span", initials(owner), "avatar"), document.createTextNode(owner));
+    meta.append(who);
+  }
+  const due = dueInfo(card);
+  if (due) meta.append(node("span", due.label, `due ${due.cls}`.trim()));
+  if (!meta.childNodes.length) meta.append(node("span", "Unassigned", "due"));
+
+  const tags = node("div", undefined, "tags");
+  for (const label of labels) tags.append(node("span", label, "tag"));
+
+  const tools = node("div", undefined, "actions");
+  const editor = editButton("Edit card", () => openItem(card));
+  editor.dataset.role = "edit";
+  const mover = editButton("Move to…", () => toggleMenu(card.id));
+  mover.dataset.role = "move";
+  mover.setAttribute("aria-expanded", String(openMove === card.id));
+  mover.setAttribute("aria-label", `Move ${title} to another column`);
+  tools.append(editor, mover, ...reminderControls(card).children);
+
+  const parts = [top, meta];
+  if (labels.length) parts.push(tags);
+  parts.push(tools);
+  if (openMove === card.id) {
+    const menu = node("div", undefined, "actions");
+    menu.setAttribute("role", "group");
+    menu.setAttribute("aria-label", `Move ${title} to`);
+    for (const stage of stages.filter(stage => stage !== card.stage)) {
+      const button = editButton(stage, () => moveCard(card.id, stage));
+      button.dataset.role = `to-${stage}`;
+      menu.append(button);
+    }
+    menu.addEventListener("keydown", event => { if (event.key === "Escape") closeMenu(card.id); });
+    parts.push(menu);
+  }
+  if (card.id === firstId && !moved) parts.push(node("p", "Drag the grip, or press Move to…", "hint"));
+  if (asArray(card.activity).length) {
+    const activity = node("details");
+    const list = node("ul");
+    for (const entry of card.activity) {
+      list.append(node("li", [text(entry.label), text(entry.actor), text(entry.at).slice(0, 10)].filter(Boolean).join(" · ")));
+    }
+    activity.append(node("summary", "Activity"), list);
+    parts.push(activity);
+  }
+  element.body.replaceChildren(...parts);
+}
+
+function render() {
+  // A drag owns the DOM until it ends. Newer snapshots are diffed against `shown` afterwards.
+  if (drag) { dirty = true; return; }
+  dirty = false;
+  const restore = focusKey(document.activeElement) ?? lastFocus;
+  const first = measure();                       // visual positions, including in-flight transforms
+  for (const animation of motion.values()) animation.cancel();
+  motion.clear();
+
+  const intro = !shown || !shown.items.length;
+  const changes = intro ? new Map() : diffBoard(shown, snapshot);
+  shown = snapshot;
+
+  const live = new Set(snapshot.items.map(card => card.id));
+  for (const [id, element] of cards) if (!live.has(id)) { element.remove(); cards.delete(id); }
+  const firstId = stages.flatMap(stage => snapshot.items.filter(card => card.stage === stage))[0]?.id;
+
+  $("#items").replaceChildren(...stages.map(stage => {
+    const lane = node("section", undefined, "lane");
+    lane.dataset.stage = stage;
+    const all = snapshot.items.filter(card => card.stage === stage);
+    lane.append(node("h2", `${stage} · ${all.length}${stage === "Doing" ? ` / ${doingLimit}` : ""}`));
+    if (stage === "Doing") {
+      const over = all.length - doingLimit;
+      lane.classList.toggle("over", over > 0);
+      const pips = node("div", undefined, "pips");
+      pips.setAttribute("aria-hidden", "true");
+      for (let i = 0; i < Math.max(doingLimit, all.length); i++) {
+        pips.append(node("span", undefined, `pip${i < all.length ? " on" : ""}${i >= doingLimit ? " out" : ""}`));
+      }
+      lane.append(pips, node("p", over > 0 ? `Over the limit by ${over}. Finish one before starting more.`
+        : over === 0 ? "At the limit. Finish one before starting more." : `${-over} free of ${doingLimit}`, "wip-note"));
+    }
+    const list = node("div", undefined, "cards");
+    let visible = 0;
+    for (const card of all) {
+      let element = cards.get(card.id);
+      if (!element) {
+        element = node("article", undefined, "item");
+        element.dataset.item = card.id;
+        element.body = node("div");
+        element.append(element.body);
+        cards.set(card.id, element);
+      }
+      element.style.translate = "";
+      element.hidden = !matches(card);
+      if (!element.hidden) visible++;
+      fillCard(element, card, firstId);
+      list.append(element);
+    }
+    if (!all.length) list.append(node("p", "No cards", "empty"));
+    else if (!visible) list.append(node("p", "No matching cards", "empty"));
+    lane.append(list);
+    return lane;
+  }));
+
+  const last = measure();
+  play(first, last, changes, intro);
+  if (restore && (!document.activeElement || document.activeElement === document.body)) focusByKey(restore);
+  renderFilters();
+  renderSummary();
+}
+
+function track(id, element, animation) {
+  motion.set(id, animation);
+  element.classList.add("flying");
+  const done = () => {
+    if (motion.get(id) === animation) { motion.delete(id); element.classList.remove("flying"); }
+  };
+  animation.onfinish = animation.oncancel = done;
+}
+
+function play(first, last, changes, intro) {
+  const reduce = reducedMotion();
+  const remote = [];
+  let index = 0;
+  for (const [id, to] of last) {
+    const element = cards.get(id);
+    const from = first.get(id);
+    const change = changes.get(id);
+    if (change?.remote) { traceCard(element, change); remote.push({ element, change, card: find(snapshot, id) }); }
+    if (reduce) continue;
+    if (!from) {
+      // Entrance: first load staggers; a new or newly unfiltered card just fades in.
+      const delay = intro ? Math.min(index++ * 24, 360) : 0;
+      track(id, element, element.animate(
+        [{ opacity: 0, transform: intro ? "translateY(8px)" : "none" }, { opacity: 1, transform: "none" }],
+        { duration: 320, delay, easing: "ease-out", fill: "backwards" }));
+      continue;
+    }
+    if (change?.remote && change.kind === "moved" && (Math.abs(from.top - to.top) > 1 || Math.abs(from.left - to.left) > 1)) {
+      // A move by someone else is not a copy. The real card is already in place, slightly
+      // dimmed while a non-interactive ghost flies there from the old column.
+      launchGhost(id, from, to, change, snapshot.items.find(card => card.id === id));
+      track(id, element, element.animate([{ opacity: .45 }, { opacity: .45, offset: .6 }, { opacity: 1 }],
+        { duration: 900, easing: "ease-out" }));
+      continue;
+    }
+    const dx = from.left - to.left, dy = from.top - to.top;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+    // FLIP: the card is already laid out at its new place. Play from where it was drawn.
+    const distance = Math.hypot(dx, dy);
+    track(id, element, element.animate(
+      [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
+      { duration: Math.round(Math.min(520, 260 + distance * .25)), easing: "cubic-bezier(.2,.7,.2,1)" }));
+  }
+  if (remote.length) {
+    const [{ change, card }] = remote;
+    const who = change.actor ?? "A teammate";
+    const what = change.kind === "moved" ? `moved “${text(card?.title)}” from ${change.from} to ${change.to}`
+      : change.kind === "added" ? `added “${text(card?.title)}”` : `edited “${text(card?.title)}”`;
+    remoteNote = `${who} ${what}${remote.length > 1 ? ` and ${remote.length - 1} more change${remote.length > 2 ? "s" : ""}` : ""}.`;
+    $("#tool-status").textContent = remoteNote;
+  }
+}
+
+// A brief label on the destination card. It stays after the ghost is gone and in reduced motion.
+function traceCard(element, change) {
+  clearTimeout(traces.get(element.dataset.item));
+  element.querySelector(".trace")?.remove();
+  const mark = node("span", `${change.kind === "moved" ? "moved" : change.kind} by ${change.actor ?? "a teammate"}`, "trace");
+  mark.style.setProperty("--h", hue(change.actor ?? "teammate"));
+  element.append(mark);
+  element.classList.add("arrived");
+  traces.set(element.dataset.item, setTimeout(() => {
+    mark.remove();
+    element.classList.remove("arrived");
+    traces.delete(element.dataset.item);
+  }, 5000));
+}
+
+function launchGhost(id, from, to, change, card) {
+  const old = ghosts.get(id);
+  if (old) { from = old.getBoundingClientRect(); old.remove(); }   // retarget from where the ghost is now
+  if (ghosts.size >= 6) return;
+  const actor = change.actor ?? "a teammate";
+  const ghost = node("div", text(card?.title), "ghost");
+  ghost.append(node("small", `moved by ${actor}`));
+  ghost.style.setProperty("--h", hue(change.actor ?? "teammate"));
+  Object.assign(ghost.style, { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px` });
+  ghost.inert = true;
+  ghost.setAttribute("aria-hidden", "true");
+  $("#ghosts").append(ghost);
+  ghosts.set(id, ghost);
+  const animation = ghost.animate([
+    { transform: "translate(0, 0)", opacity: .95 },
+    { transform: `translate(${to.left - from.left}px, ${to.top - from.top}px)`, opacity: .95, offset: .75 },
+    { transform: `translate(${to.left - from.left}px, ${to.top - from.top}px)`, opacity: 0 },
+  ], { duration: 900, easing: "cubic-bezier(.3,.7,.2,1)" });
+  const done = () => { if (ghosts.get(id) === ghost) { ghosts.delete(id); ghost.remove(); } };
+  animation.onfinish = animation.oncancel = done;
+}
+
+function renderSummary() {
+  const open = snapshot.items.filter(card => card.stage !== "Done");
+  const late = open.filter(card => dueInfo(card)?.late).length;
+  const doing = snapshot.items.filter(card => card.stage === "Doing").length;
+  $("#board-summary").textContent = [`${snapshot.items.length} cards`, `${late} overdue`,
+    doing > doingLimit ? `Doing is ${doing - doingLimit} over its limit` : ""].filter(Boolean).join(" · ");
+}
+
+/* ---------- Learn by doing: the next idea appears after the first move ---------- */
+
+function renderFilters() {
+  const box = $("#filters");
+  const owners = [...new Set(snapshot.items.map(card => text(card.owner)).filter(Boolean))].sort();
+  const key = owners.join("|");
+  if (box.dataset.owners !== key) {
+    box.dataset.owners = key;
+    const chip = (label, role, toggle) => {
+      const button = node("button", label);
+      button.type = "button";
+      button.dataset.role = role;
+      button.addEventListener("click", () => { toggle(); render(); });
+      return button;
+    };
+    box.replaceChildren(
+      ...owners.map(owner => chip(owner, `owner:${owner}`, () => { filter.owner = filter.owner === owner ? "" : owner; })),
+      chip("Overdue only", "overdue", () => { filter.overdue = !filter.overdue; }));
+  }
+  for (const button of box.children) {
+    const role = button.dataset.role;
+    button.setAttribute("aria-pressed", String(role === "overdue" ? filter.overdue : role === `owner:${filter.owner}`));
+  }
+}
+
+function revealNext() {
+  if (moved) return;
+  moved = true;
+  const next = $("#next");
+  next.hidden = false;
+  if (!reducedMotion()) next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 360, easing: "ease-out" });
+  refreshScreen();
+}
+
+/* ---------- Moving cards: Move menu, drag ---------- */
+
+function toggleMenu(id) {
+  openMove = openMove === id ? null : id;
+  render();
+  const target = openMove ? cards.get(id)?.querySelector('[data-role^="to-"]') : cards.get(id)?.querySelector('[data-role="move"]');
+  target?.focus({ preventScroll: true });
+}
+function closeMenu(id) {
+  openMove = null;
+  render();
+  cards.get(id)?.querySelector('[data-role="move"]')?.focus({ preventScroll: true });
+}
+
+async function moveCard(id, stage) {
+  const card = find(snapshot, id);
+  openMove = null;
+  if (!card || card.stage === stage) { refreshScreen(); return false; }
+  if (stage === "Doing" && snapshot.items.filter(item => item.stage === "Doing").length >= doingLimit) {
+    $("#tool-status").textContent = "Doing is full. Move one card out before starting another.";
+    refreshScreen();
+    return false;
+  }
+  remoteNote = "";
+  const ok = await edit({ type: "edit", id, fields: { stage } });
+  if (!ok) { refreshScreen(); return false; }
+  // A teammate's change merged into the same save keeps its own announcement.
+  $("#tool-status").textContent = [`Moved “${text(card.title)}” to ${stage}.`, remoteNote].filter(Boolean).join(" ");
+  revealNext();
+  return true;
+}
+
+// Pointer drag. The pointer is captured on the stable #items container, and the gesture
+// ends on release, cancel, lost capture, Escape or page teardown.
+function endDrag(event, commit) {
+  if (!drag || (event && event.pointerId !== drag.pointerId)) return;
+  const d = drag;
+  drag = null;
+  d.abort.abort();
+  try { d.host.releasePointerCapture(d.pointerId); } catch { /* already released */ }
+  d.lane?.classList.remove("drop");
+  d.element.classList.remove("dragging");
+  document.body.classList.remove("is-dragging");
+  const stage = commit ? d.lane?.dataset.stage : undefined;
+  if (stage && stage !== find(snapshot, d.id)?.stage) {
+    // The card stays where it was dropped until the saved snapshot arrives, then FLIPs home.
+    moveCard(d.id, stage).then(() => { if (d.element.style.translate || dirty) render(); });
+    return;
+  }
+  const offset = d.element.style.translate;
+  d.element.style.translate = "";
+  if (dirty) { render(); return; }
+  if (offset && !reducedMotion()) {
+    const back = d.element.animate([{ translate: offset }, { translate: "0 0" }], { duration: 220, easing: "ease-out" });
+    track(d.id, d.element, back);
+  }
+}
+
+$("#items").addEventListener("pointerdown", event => {
+  const grip = event.target.closest?.(".grip");
+  if (!grip || event.button !== 0 || drag || !canEdit()) return;
+  event.preventDefault();
+  const element = grip.closest(".item");
+  const host = event.currentTarget;
+  const abort = new AbortController();
+  drag = { id: element.dataset.item, element, host, abort, pointerId: event.pointerId, x: event.clientX, y: event.clientY, lane: null };
+  motion.get(drag.id)?.cancel();
+  try { host.setPointerCapture(event.pointerId); } catch { endDrag(null, false); return; }
+  element.classList.add("dragging");
+  document.body.classList.add("is-dragging");
+  const signal = abort.signal;
+  host.addEventListener("pointermove", move => {
+    if (!drag || move.pointerId !== drag.pointerId) return;
+    element.style.translate = `${move.clientX - drag.x}px ${move.clientY - drag.y}px`;
+    const lane = document.elementFromPoint(move.clientX, move.clientY)?.closest?.(".lane");
+    const target = lane && lane.dataset.stage !== find(snapshot, drag.id)?.stage ? lane : null;
+    if (target !== drag.lane) { drag.lane?.classList.remove("drop"); target?.classList.add("drop"); drag.lane = target; }
+  }, { signal });
+  host.addEventListener("pointerup", up => endDrag(up, true), { signal });
+  host.addEventListener("pointercancel", cancel => endDrag(cancel, false), { signal });
+  host.addEventListener("lostpointercapture", lost => endDrag(lost, false), { signal });
+  addEventListener("keydown", key => { if (key.key === "Escape") endDrag(null, false); }, { signal });
+  addEventListener("pagehide", () => endDrag(null, false), { signal });
+});
+
 function refreshScreen() {
   render();
   syncControls();
@@ -675,6 +1158,10 @@ const state = StarterState.open({
   migrate,
   apply,
   onValue({ value, revision }) {
+    // Background re-reads repeat unchanged snapshots. Skip them so focus,
+    // open menus and in-flight cues stay where they are.
+    if (String(revision) === document.body.dataset.revision &&
+        JSON.stringify(value) === JSON.stringify(snapshot)) return;
     snapshot = value;
     document.body.dataset.revision = revision;
     refreshScreen();
@@ -720,6 +1207,30 @@ $("#export-csv").onclick = () => {
   }
 })();
 
+// Shared state has no server push yet, so re-read while the page is visible:
+// when the tab returns, every 20 seconds, and when the preview reports a
+// teammate edit. load() queues behind any save, and unchanged snapshots are
+// skipped in onValue.
+const REFRESH_MS = 20000;
+let refreshing = false;
+async function refreshShared() {
+  if (!editable || refreshing || document.hidden || document.querySelector("dialog[open]")) return;
+  refreshing = true;
+  try {
+    await state.load();
+  } catch {
+    // A failed background read leaves the current view in place. The next
+    // explicit action reports the problem.
+  } finally {
+    refreshing = false;
+  }
+}
+setInterval(refreshShared, REFRESH_MS);
+document.addEventListener("visibilitychange", refreshShared);
+addEventListener("message", ({ source, data }) => {
+  if (source === parent && data?.type === "starter:stale") refreshShared();
+});
+
 let remindersEnabled = false;
 const reminderRequests = new Set();
 addEventListener("message", ({ source, data }) => {
@@ -756,5 +1267,3 @@ function reminderControls(item) {
 
 parent.postMessage({ type: "reminder:hello" }, "*");
 </script>
-</body>
-</html>

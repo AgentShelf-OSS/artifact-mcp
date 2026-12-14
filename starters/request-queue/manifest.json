@@ -52,6 +52,13 @@
               "route": "IT",
               "status": "Pending",
               "due": "",
+              "submitter": "h-lena",
+              "path": [
+                "Sam"
+              ],
+              "stage": 0,
+              "dueIn": 5,
+              "sla": 24,
               "history": []
             },
             {
@@ -61,11 +68,329 @@
               "route": "Operations",
               "status": "Approved",
               "due": "",
+              "submitter": "h-omar",
+              "path": [
+                "Leo"
+              ],
+              "stage": 0,
+              "amount": 640,
+              "reviewer": "h-leo",
+              "history": [
+                {
+                  "id": "e1",
+                  "actor": "h-leo",
+                  "status": "In review",
+                  "step": 0,
+                  "at": "2026-12-02T09:10:00.000Z"
+                },
+                {
+                  "id": "e2",
+                  "actor": "h-leo",
+                  "status": "Approved",
+                  "step": 0,
+                  "at": "2026-12-02T14:40:00.000Z"
+                }
+              ]
+            },
+            {
+              "id": "laptops",
+              "title": "12 laptops for the autumn cohort",
+              "category": "Purchase",
+              "route": "Finance",
+              "status": "In review",
+              "due": "",
+              "submitter": "h-kei",
+              "path": [
+                "Ana",
+                "Priya"
+              ],
+              "stage": 0,
+              "amount": 14400,
+              "reviewer": "sample-teammate",
+              "dueIn": 20,
+              "sla": 72,
+              "history": [
+                {
+                  "id": "l1",
+                  "actor": "sample-teammate",
+                  "status": "In review",
+                  "step": 0,
+                  "at": "2026-12-13T16:05:00.000Z"
+                }
+              ]
+            },
+            {
+              "id": "lisbon",
+              "title": "Conference travel to Lisbon",
+              "category": "Travel",
+              "route": "People Ops",
+              "status": "Pending",
+              "due": "",
+              "submitter": "h-lena",
+              "path": [
+                "Marco",
+                "Priya"
+              ],
+              "stage": 0,
+              "amount": 2900,
+              "dueIn": 30,
+              "sla": 72,
+              "history": []
+            },
+            {
+              "id": "licences",
+              "title": "Design tool licences, 5 seats",
+              "category": "Purchase",
+              "route": "Finance",
+              "status": "Pending",
+              "due": "",
+              "submitter": "h-omar",
+              "path": [
+                "Ana"
+              ],
+              "stage": 0,
+              "amount": 640,
+              "dueIn": -6,
+              "sla": 48,
+              "history": []
+            },
+            {
+              "id": "contractor",
+              "title": "Contractor VPN access",
+              "category": "Access",
+              "route": "IT",
+              "status": "In review",
+              "due": "",
+              "submitter": "h-kei",
+              "path": [
+                "Sam"
+              ],
+              "stage": 0,
+              "reviewer": "h-sam",
+              "dueIn": 3,
+              "sla": 24,
+              "history": [
+                {
+                  "id": "c1",
+                  "actor": "h-sam",
+                  "status": "In review",
+                  "step": 0,
+                  "at": "2026-12-14T08:20:00.000Z"
+                }
+              ]
+            },
+            {
+              "id": "desks",
+              "title": "Standing desks for the support floor",
+              "category": "Equipment",
+              "route": "Operations",
+              "status": "In review",
+              "due": "",
+              "submitter": "h-omar",
+              "path": [
+                "Leo",
+                "Ana"
+              ],
+              "stage": 1,
+              "amount": 5200,
+              "reviewer": "h-ana",
+              "dueIn": 40,
+              "sla": 96,
+              "history": [
+                {
+                  "id": "d1",
+                  "actor": "h-leo",
+                  "status": "In review",
+                  "step": 0,
+                  "at": "2026-12-09T10:00:00.000Z"
+                },
+                {
+                  "id": "d2",
+                  "actor": "h-leo",
+                  "status": "Approved",
+                  "step": 0,
+                  "at": "2026-12-09T15:30:00.000Z"
+                },
+                {
+                  "id": "d3",
+                  "actor": "h-ana",
+                  "status": "In review",
+                  "step": 1,
+                  "at": "2026-12-11T09:45:00.000Z"
+                }
+              ]
+            },
+            {
+              "id": "offsite",
+              "title": "Team offsite flights",
+              "category": "Travel",
+              "route": "People Ops",
+              "status": "Declined",
+              "due": "",
+              "submitter": "h-kei",
+              "path": [
+                "Marco",
+                "Priya"
+              ],
+              "stage": 1,
+              "amount": 6800,
+              "reviewer": "h-priya",
+              "history": [
+                {
+                  "id": "o1",
+                  "actor": "h-marco",
+                  "status": "In review",
+                  "step": 0,
+                  "at": "2026-11-24T09:00:00.000Z"
+                },
+                {
+                  "id": "o2",
+                  "actor": "h-marco",
+                  "status": "Approved",
+                  "step": 0,
+                  "at": "2026-11-24T11:20:00.000Z"
+                },
+                {
+                  "id": "o3",
+                  "actor": "h-priya",
+                  "status": "In review",
+                  "step": 1,
+                  "at": "2026-11-25T08:30:00.000Z"
+                },
+                {
+                  "id": "o4",
+                  "actor": "h-priya",
+                  "status": "Declined",
+                  "step": 1,
+                  "at": "2026-11-25T13:10:00.000Z"
+                }
+              ]
+            },
+            {
+              "id": "addon",
+              "title": "Analytics add-on, annual plan",
+              "category": "Purchase",
+              "route": "Finance",
+              "status": "Pending",
+              "due": "",
+              "submitter": "h-lena",
+              "path": [
+                "Ana",
+                "Priya"
+              ],
+              "stage": 1,
+              "amount": 2400,
+              "dueIn": 12,
+              "sla": 72,
+              "history": [
+                {
+                  "id": "a1",
+                  "actor": "h-ana",
+                  "status": "In review",
+                  "step": 0,
+                  "at": "2026-12-12T10:15:00.000Z"
+                },
+                {
+                  "id": "a2",
+                  "actor": "h-ana",
+                  "status": "Approved",
+                  "step": 0,
+                  "at": "2026-12-12T10:50:00.000Z"
+                }
+              ]
+            },
+            {
+              "id": "badge",
+              "title": "Building badge for a new hire",
+              "category": "Access",
+              "route": "IT",
+              "status": "Approved",
+              "due": "",
+              "submitter": "h-omar",
+              "path": [
+                "Sam"
+              ],
+              "stage": 0,
+              "reviewer": "h-sam",
+              "history": [
+                {
+                  "id": "b1",
+                  "actor": "h-sam",
+                  "status": "In review",
+                  "step": 0,
+                  "at": "2026-12-01T08:00:00.000Z"
+                },
+                {
+                  "id": "b2",
+                  "actor": "h-sam",
+                  "status": "Approved",
+                  "step": 0,
+                  "at": "2026-12-01T08:25:00.000Z"
+                }
+              ]
+            },
+            {
+              "id": "monitors",
+              "title": "Two external monitors",
+              "category": "Equipment",
+              "route": "Operations",
+              "status": "Pending",
+              "due": "",
+              "submitter": "sample-viewer",
+              "path": [
+                "Leo"
+              ],
+              "stage": 0,
+              "amount": 480,
+              "dueIn": 52,
+              "sla": 72,
+              "history": []
+            },
+            {
+              "id": "recert",
+              "title": "Quarterly access recertification",
+              "category": "Access",
+              "route": "IT",
+              "status": "Pending",
+              "due": "2027-03-31",
+              "submitter": "h-kei",
+              "path": [
+                "Sam"
+              ],
+              "stage": 0,
+              "sla": 2160,
               "history": []
             }
           ]
         }
       }
-    ]
+    ],
+    "teammate": {
+      "key": "requests",
+      "item_id": "laptops",
+      "patch": {
+        "status": "Pending",
+        "stage": 1,
+        "reviewer": "",
+        "dueIn": 60,
+        "sla": 72,
+        "history": [
+          {
+            "id": "l1",
+            "actor": "sample-teammate",
+            "status": "In review",
+            "step": 0,
+            "at": "2026-12-13T16:05:00.000Z"
+          },
+          {
+            "id": "l2",
+            "actor": "sample-teammate",
+            "status": "Approved",
+            "step": 0,
+            "at": "2026-12-14T09:30:00.000Z"
+          }
+        ]
+      }
+    }
   }
 }

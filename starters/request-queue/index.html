@@ -5,43 +5,100 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Request and approval queue</title>
 <style>
-:root{font:15px/1.5 system-ui,sans-serif;color:#283039;background:#f4f5f7;color-scheme:light dark;--surface:#fff;--line:#c6cdd5;--ink:#1e2731;--muted:#485668;--accent:#244c73;--primary-text:#fff;--wash:#eaf0f6}
-@media(prefers-color-scheme:dark){:root{color:#f0f2f5;background:#161a20;--surface:#222832;--line:#626f80;--ink:#f4f6f8;--muted:#b9c5d5;--accent:#b8d8fa;--primary-text:#122335;--wash:#303b49}}
+/* Identity: a dispatch board. Warm paper, ink, and railway-signal colours.
+   Each request carries a station-to-station route rail. */
+:root{font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1f2933;background:#f3eee3;color-scheme:light dark;
+--surface:#fffdf8;--line:#cfc6b2;--line-strong:#7d8a92;--ink:#1f2933;--muted:#55606b;--accent:#1d5f5b;--primary-text:#fff;--wash:#e9e2d0;
+--track:#d9d0bc;--rail:#1d5f5b;--good:#20693a;--on-good:#fff;--bad:#a3341f;--on-bad:#fff;--amber:#8a5a00;--accent-wash:#d8ece9;--bad-wash:#f8e3de;--amber-wash:#f6e8c6;
+--page:#f3eee3;--serif:ui-serif,Georgia,"Times New Roman",serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+@media(prefers-color-scheme:dark){:root{color:#eef1f2;background:#12171a;--page:#12171a;
+--surface:#1b2226;--line:#46545b;--line-strong:#8a9aa3;--ink:#eef1f2;--muted:#a9b6bd;--accent:#7cd0c7;--primary-text:#0b2220;--wash:#232d32;
+--track:#3a474d;--rail:#7cd0c7;--good:#7fd49a;--on-good:#0c2616;--bad:#ff9d8a;--on-bad:#2d0d07;--amber:#f0bd62;--accent-wash:#1f3b39;--bad-wash:#3a2420;--amber-wash:#3a3016}}
 *,*::before,*::after{box-sizing:border-box}
-body{margin:0}
-main{width:min(100%,74rem);margin:auto;padding:clamp(14px,3vw,36px);overflow-wrap:anywhere}
+body{margin:0;background:var(--page)}
+main{width:min(100%,76rem);margin:auto;padding:clamp(14px,3vw,36px);overflow-wrap:anywhere}
 h1,h2,h3,p{margin:0}
-h1{color:var(--ink);font-size:clamp(1.6rem,3vw,2.4rem);line-height:1.15;letter-spacing:-.025em}
+h1{font-family:var(--serif);color:var(--ink);font-size:clamp(1.7rem,3.4vw,2.6rem);line-height:1.1;letter-spacing:-.02em}
 h2{font-size:1rem}
-h3{font-size:1.05rem}
+h3{font-family:var(--serif);font-size:1.08rem;line-height:1.25;color:var(--ink)}
 p+p{margin-top:6px}
-section,header{margin-bottom:18px}
+section,header{margin-bottom:16px}
 .tool-header{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap}
 .tool-header p{color:var(--muted);margin-top:6px}
 .actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-button,input,select{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:7px 11px;max-width:100%}
+button,input,select{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line-strong);border-radius:6px;padding:7px 11px;max-width:100%}
 button{cursor:pointer;min-height:40px}
 button.primary{background:var(--accent);color:var(--primary-text);border-color:transparent;font-weight:650}
 button:disabled{cursor:default;opacity:.65}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-.status{color:var(--muted);margin:9px 0}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:12px}
-.lane{background:var(--wash);padding:12px;border-radius:10px;min-width:0}
-.lane>h2{margin-bottom:8px;color:var(--ink)}
-.item,#state-error{border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:13px;min-width:0}
-.item+.item{margin-top:9px}
-.item p{color:var(--muted);margin:6px 0}
-.item details{margin-top:8px}
-summary{cursor:pointer}
-.item ul{margin:6px 0;padding-left:20px}
-dialog{width:min(32rem,calc(100% - 28px));max-height:calc(100% - 28px);border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:20px}
+.status{color:var(--muted);margin:6px 0}
+.status:empty{display:none}
+.tally{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 12px;padding:0;list-style:none}
+.tally li{border:1px solid var(--line-strong);border-radius:999px;padding:3px 12px;background:var(--surface);font-variant-numeric:tabular-nums;font-size:.9rem}
+.tally b{font-family:var(--mono)}
+#state-error{border:1px solid var(--line-strong);background:var(--surface);border-radius:9px;padding:13px;min-width:0}
+.items{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,21rem),1fr));gap:14px;align-items:start}
+.item{position:relative;border:1px solid var(--line);border-left:6px solid var(--line-strong);background:var(--surface);border-radius:4px 10px 10px 4px;padding:13px 14px 12px;min-width:0}
+.item[data-status=Pending]{border-left-color:var(--amber)}
+.item[data-status="In review"]{border-left-color:var(--accent)}
+.item[data-status=Approved]{border-left-color:var(--good)}
+.item[data-status=Declined]{border-left-color:var(--bad)}
+.item[data-invite]{box-shadow:0 0 0 2px var(--accent)}
+.top{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
+.type{font-family:var(--mono);font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:2px}
+.badges{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;flex:0 0 auto}
+.badge{font-size:.72rem;font-weight:700;border-radius:4px;padding:1px 7px;border:1px solid currentColor;white-space:nowrap}
+.badge[data-kind=over]{color:var(--bad);background:var(--bad-wash)}
+.badge[data-kind=you]{color:var(--accent);background:var(--accent-wash)}
+.badge[data-kind=stopped]{color:var(--bad)}
+.meta{color:var(--muted);margin-top:4px;font-size:.9rem}
+.route{list-style:none;margin:12px 0 6px;padding:0;display:flex;align-items:flex-start;border-top:1px dashed var(--line);padding-top:12px}
+.stop{display:flex;flex-direction:column;align-items:center;gap:3px;flex:0 1 3.6rem;min-width:0;text-align:center}
+.stop>span.name{font-size:.75rem;line-height:1.2;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.stop[data-state=waiting] .name,.stop[data-state=reviewing] .name,.stop[data-state=stopped] .name{color:var(--ink);font-weight:650}
+.dot{width:26px;height:26px;border-radius:50%;border:2px solid var(--line-strong);background:var(--surface);display:grid;place-items:center;font-size:.85rem;font-weight:800;line-height:1;color:var(--ink)}
+.stop[data-state=done] .dot{background:var(--good);border-color:var(--good);color:var(--on-good)}
+.stop[data-state=done] .dot::before{content:"\2713"}
+.stop[data-state=waiting] .dot{border:3px solid var(--amber);background:var(--amber-wash)}
+.stop[data-state=waiting] .dot::before{content:"\22EF";color:var(--amber);font-size:.8rem}
+.stop[data-state=reviewing] .dot{border:3px solid var(--accent);background:var(--accent-wash)}
+.stop[data-state=reviewing] .dot::before{content:"\25CF";color:var(--accent);font-size:.7rem}
+.stop[data-state=stopped] .dot{background:var(--bad);border-color:var(--bad);color:var(--on-bad)}
+.stop[data-state=stopped] .dot::before{content:"\00D7";font-size:1.15rem}
+.stop[data-state=ahead] .dot{border-style:dashed;color:var(--muted)}
+.stop[data-state=unreached] .dot{border-style:dotted;color:var(--muted);background:var(--wash)}
+.stop[data-state=unreached] .dot::before{content:"\2013"}
+.seg{flex:1 1 0;min-width:8px;height:4px;margin-top:11px;background:var(--track);position:relative;overflow:hidden;border-radius:2px}
+.seg[data-stopped]{background:repeating-linear-gradient(90deg,var(--bad) 0 4px,transparent 4px 8px)}
+.seg i{position:absolute;inset:0;background:var(--rail);transform:scaleX(0);transform-origin:left center}
+.seg[data-on] i{transform:scaleX(1)}
+.seg[data-stopped] i{background:var(--bad)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.sla{margin-top:8px}
+.sla[hidden]{display:none}
+.sla-text{font-family:var(--mono);font-size:.82rem;font-variant-numeric:tabular-nums;color:var(--ink)}
+.bar{height:6px;margin-top:4px;border-radius:3px;background:var(--track);overflow:hidden;position:relative}
+.bar i{position:absolute;inset:0;background:var(--good);transform:scaleX(0);transform-origin:left center;will-change:transform}
+.item[data-sla=low] .bar i{background:var(--amber)}
+.item[data-sla=over] .bar{outline:2px solid var(--bad);outline-offset:0}
+.item[data-sla=over] .sla-text{color:var(--bad);font-weight:700}
+.hint{margin-top:8px;padding:6px 10px;border-radius:6px;background:var(--accent-wash);color:var(--ink);font-size:.9rem}
+.hint[hidden]{display:none}
+.item .actions{margin-top:10px}
+.item .actions:empty{display:none}
+.log{margin-top:10px;border-top:1px dashed var(--line);padding-top:6px}
+.log summary{cursor:pointer;font-weight:600;min-height:28px}
+.log ul{margin:6px 0 0;padding-left:20px;font-size:.9rem}
+.log li{color:var(--muted)}
+.log li b{color:var(--ink);font-weight:650}
+.log p{color:var(--muted);font-size:.9rem;margin-top:6px}
+dialog{width:min(32rem,calc(100% - 28px));max-height:calc(100% - 28px);border:1px solid var(--line-strong);border-radius:12px;background:var(--surface);color:var(--ink);padding:20px}
 dialog::backdrop{background:#0008}
 label{display:grid;gap:4px;font-weight:600;min-width:0}
 #editor-fields{display:grid;gap:10px;margin:14px 0}
-.item .actions{margin-top:8px}
 .empty{color:var(--muted);padding:8px 0}
-.filters{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:12px}
-@media(max-width:520px){.grid{grid-template-columns:1fr}}
+@media(max-width:520px){.items{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 </style>
 <body>
 <main>
@@ -60,7 +117,7 @@ label{display:grid;gap:4px;font-weight:600;min-width:0}
 <ul id="review-edits" hidden></ul>
 <button type="button" id="review-current">Refresh and review current records</button>
 </section>
-
+<ul class="tally" id="tally" aria-label="Queue summary"></ul>
 <div id="items" class="items"></div>
 </main>
 <dialog id="editor" aria-labelledby="editor-title">
@@ -432,10 +489,30 @@ label{display:grid;gap:4px;font-weight:600;min-width:0}
 })(window);
 </script>
 <script>
+"use strict";
 const KEY = "requests", VERSION = 1, SLUG = "request-queue";
-const types = ["Equipment", "Access", "Purchase"];
-const routes = { Equipment: "Operations", Access: "IT", Purchase: "Finance" };
+const types = ["Equipment", "Access", "Purchase", "Travel"];
+const routes = { Equipment: "Operations", Access: "IT", Purchase: "Finance", Travel: "People Ops" };
 const statuses = ["Pending", "In review", "Approved", "Declined"];
+
+// Approval routing rules. An item stores its own `path` (approver names, in
+// order) so later rule changes never rewrite a request already in flight.
+function approvers(category, amount) {
+  const big = Number.isFinite(amount) ? amount : 0;
+  if (category === "Purchase") return big > 1000 ? ["Ana", "Priya"] : ["Ana"];
+  if (category === "Travel") return big > 2500 ? ["Marco", "Priya"] : ["Marco"];
+  if (category === "Equipment") return big > 2000 ? ["Leo", "Ana"] : ["Leo"];
+  return ["Sam"];
+}
+function pathOf(item) {
+  const path = asArray(item.path).filter(name => typeof name === "string" && name);
+  return path.length ? path : [text(item.route) || routes[item.category] || "Operations"];
+}
+function stageOf(item) {
+  const last = pathOf(item).length - 1;
+  return Math.min(Math.max(Number.isInteger(item.stage) ? item.stage : 0, 0), last);
+}
+
 function upgrade(value) {
   return itemIds(value.items ?? value.requests ?? []).map(request => ({
     ...request,
@@ -450,10 +527,13 @@ function change(value, operation, actor) {
   const item = find(value, operation.id);
   if (operation.type === "add") {
     if (item) return value;
-    const { title, category, due } = operation.fields;
+    const { title, category, due, amount } = operation.fields;
     if (!types.includes(category)) throw new Error("Choose a supported request type.");
+    const money = amount === undefined || amount === "" ? undefined : Number(amount);
+    if (money !== undefined && (!Number.isFinite(money) || money < 0)) throw new Error("Enter an amount of zero or more.");
     return add(value, { id: operation.id, title, category, due, status: "Pending",
-      route: routes[category], submitter: actor, history: [] });
+      route: routes[category], submitter: actor, history: [], stage: 0,
+      path: approvers(category, money), ...(money === undefined ? {} : { amount: money }) });
   }
   if (!item) throw new Error("The request is no longer in the queue.");
   if (asArray(item.history).some(entry => entry.id === operation.editId)) return value;
@@ -465,10 +545,19 @@ function change(value, operation, actor) {
   const decide = item.status === "In review" && item.reviewer === actor &&
     ["Approved", "Declined"].includes(operation.status);
   if (!claim && !decide) throw new Error("Only the assigned reviewer can decide an open request.");
+  if (claim && asArray(item.history).some(entry => entry.actor === actor && entry.status === "Approved")) {
+    throw new Error("A different reviewer must approve each step of the route.");
+  }
+  const step = stageOf(item);
   const history = [...asArray(item.history), {
-    id: operation.editId, actor, status: operation.status, at: operation.at,
+    id: operation.editId, actor, status: operation.status, at: operation.at, step,
   }];
-  return replace(value, { ...item, status: operation.status, reviewer: actor, history });
+  if (operation.status === "Approved" && step < pathOf(item).length - 1) {
+    // Approved at this step: hand on to the next approver, unassigned.
+    const { reviewer, ...rest } = item;
+    return replace(value, { ...rest, status: "Pending", stage: step + 1, history });
+  }
+  return replace(value, { ...item, status: operation.status, reviewer: actor, stage: step, history });
 }
 function describeOperation(operation, current) {
   return operation.type === "add" ? `Submit ${operation.fields.title}`
@@ -478,45 +567,432 @@ function openItem() {
   showEditor("Submit request", [
     fieldControl("title", "Request", ""),
     fieldControl("category", "Request type", types[0], types),
+    fieldControl("amount", "Amount (USD, optional)", ""),
     fieldControl("due", "Due date", ""),
   ], fields => edit({ type: "add", id: makeId(), fields }));
 }
-function render() {
-  const items = $("#items");
-  items.replaceChildren();
-  if (!snapshot.items.length) items.append(node("p", "No requests yet.", "empty"));
-  for (const request of snapshot.items) {
-    const article = node("article", undefined, "item");
-    article.dataset.item = request.id;
-    article.append(node("h3", request.title), node("p",
-      [request.status, request.route, text(request.due)].filter(Boolean).join(" · ")));
-    const buttons = node("div", undefined, "actions");
-    const transition = (status, label) => editButton(label, () => edit({
-      type: "transition", id: request.id, from: request.status, route: request.route, status,
-    }));
-    if (viewer?.id && request.submitter !== viewer.id) {
-      if (request.status === "Pending") buttons.append(transition("In review", "Take for review"));
-      if (request.status === "In review" && request.reviewer === viewer.id) {
-        buttons.append(transition("Approved", "Approve"), transition("Declined", "Decline"));
-      }
+
+/* ---------- Due times: a due moment, exact text, and a retargeted bar ---------- */
+// Open requests with a due moment show exact text and an SLA bar. `due` is a
+// date or an ISO time. The sample data also uses `dueIn` (hours from first
+// sight) so the preview always shows live countdowns; `sla` is the window in
+// hours the bar spans.
+const dueSeen = new Map();
+function dueAt(item) {
+  const due = text(item.due);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(due)) {
+    const time = Date.parse(`${due}T17:00:00`);
+    return Number.isNaN(time) ? null : time;
+  }
+  if (due && !Number.isNaN(Date.parse(due))) return Date.parse(due);
+  if (Number.isFinite(item.dueIn)) {
+    const key = `${item.id}:${item.dueIn}`;
+    if (!dueSeen.has(key)) dueSeen.set(key, Date.now());
+    return dueSeen.get(key) + item.dueIn * 36e5;
+  }
+  return null;
+}
+const isOpen = item => item.status === "Pending" || item.status === "In review";
+const pad = number => String(number).padStart(2, "0");
+function duration(ms) {
+  const total = Math.floor(ms / 1000);
+  const days = Math.floor(total / 86400), hours = Math.floor(total % 86400 / 3600);
+  const minutes = Math.floor(total % 3600 / 60), seconds = total % 60;
+  if (days) return `${days}d ${hours}h`;
+  if (hours) return `${hours}h ${pad(minutes)}m`;
+  return `${minutes}m ${pad(seconds)}s`;
+}
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const clamp = (number, low, high) => Math.min(high, Math.max(low, number));
+
+// One shared frame clock for every SLA bar. It wakes once a second to refresh
+// the exact text and bar targets, and runs requestAnimationFrame only while a
+// bar is still catching up. Each bar is a spring that keeps its position and
+// velocity when the target changes, so a new due time bends the bar rather
+// than restarting it. The text never animates.
+const clock = { raf: 0, timer: 0, last: 0, second: -1, active: new Set() };
+const OMEGA = 14, ZETA = .85;
+function paintBar(row) { row.fill.style.transform = `scaleX(${row.x.toFixed(4)})`; }
+function measure(row, now) {
+  const remaining = row.due - now;
+  const label = remaining > 0 ? `Due in ${duration(remaining)}` : `Overdue by ${duration(-remaining)}`;
+  if (label !== row.shown) { row.slaText.textContent = label; row.shown = label; }
+  const level = remaining <= 0 ? "over" : remaining / row.window < .25 ? "low" : "ok";
+  const crossed = row.el.dataset.sla !== level;
+  row.el.dataset.sla = level;
+  row.target = clamp(remaining / row.window, 0, 1);
+  if (reduceMotion.matches) { row.x = row.target; row.v = 0; paintBar(row); clock.active.delete(row); }
+  else if (Math.abs(row.target - row.x) > .0015 || Math.abs(row.v) > .01) clock.active.add(row);
+  return crossed;
+}
+function frame(timestamp) {
+  clock.raf = 0;
+  const now = Date.now();
+  if (Math.floor(now / 1000) !== clock.second) {
+    clock.second = Math.floor(now / 1000);
+    let attention = false;
+    for (const row of rows.values()) if (row.due !== null && measure(row, now)) attention = true;
+    if (attention) { applyAttention(); renderTally(); }
+  }
+  const dt = clamp((timestamp - clock.last) / 1000, 0, .05);
+  clock.last = timestamp;
+  for (const row of clock.active) {
+    const accel = OMEGA * OMEGA * (row.target - row.x) - 2 * ZETA * OMEGA * row.v;
+    row.v += accel * dt;
+    row.x = clamp(row.x + row.v * dt, 0, 1);
+    if (Math.abs(row.target - row.x) < .0015 && Math.abs(row.v) < .01) {
+      row.x = row.target; row.v = 0; clock.active.delete(row);
     }
-    article.append(buttons, reminderControls(request));
-    if (asArray(request.history).length) {
-      const details = node("details");
-      const list = node("ul");
-      for (const decision of request.history) list.append(node("li", `${decision.status} · ${text(decision.at).slice(0, 10)}`));
-      details.append(node("summary", "Decision history"), list);
-      article.append(details);
-    }
-    items.append(article);
+    paintBar(row);
+  }
+  if (clock.active.size) clock.raf = requestAnimationFrame(frame);
+  else if ([...rows.values()].some(row => row.due !== null)) {
+    clock.timer = window.setTimeout(wake, 1000 - (Date.now() % 1000) + 10);
   }
 }
-function csvRows(items) {
-  return [["Request", "Type", "Routing team", "Status", "Due date"], ...items.map(item =>
-    [text(item.title), text(item.category), text(item.route), text(item.status), text(item.due)])];
+function wake() {
+  window.clearTimeout(clock.timer);
+  clock.timer = 0;
+  if (!clock.raf && !document.hidden) { clock.last = performance.now(); clock.raf = requestAnimationFrame(frame); }
+}
+document.addEventListener("visibilitychange", wake);
+reduceMotion.addEventListener("change", () => {
+  if (!reduceMotion.matches) return;
+  for (const row of rows.values()) {
+    for (const cue of row.cues) cue.cancel();
+    if (row.due !== null) { row.x = row.target; row.v = 0; paintBar(row); }
+  }
+  clock.active.clear();
+});
+
+/* ---------- Route rail ---------- */
+function stopsFor(item) {
+  const path = pathOf(item), step = stageOf(item), status = item.status;
+  const own = viewer?.id && item.submitter === viewer.id;
+  const out = [{ label: own ? "You" : "Request", state: "done", sr: "submitted" }];
+  path.forEach((name, index) => {
+    let state, sr;
+    if (index < step || (index === step && status === "Approved")) [state, sr] = ["done", "approved"];
+    else if (index === step && status === "Declined") [state, sr] = ["stopped", "declined, route stopped"];
+    else if (index === step) [state, sr] = status === "In review" ? ["reviewing", "reviewing"] : ["waiting", "waiting for a reviewer"];
+    else [state, sr] = status === "Declined" ? ["unreached", "not reached"] : ["ahead", "upcoming"];
+    out.push({ label: name, state, sr });
+  });
+  out.push(status === "Approved" ? { label: "Done", state: "done", sr: "complete" }
+    : status === "Declined" ? { label: "Done", state: "unreached", sr: "not reached" }
+      : { label: "Done", state: "ahead", sr: "upcoming" });
+  return out;
+}
+const reached = state => state === "done" || state === "reviewing" || state === "waiting" || state === "stopped";
+
+/* ---------- Rows: keyed, updated in place so cues survive new snapshots ---------- */
+const rows = new Map();
+let prev = null;
+let learned = false;
+
+const canClaim = item => Boolean(viewer?.id) && item.status === "Pending" && item.submitter !== viewer.id &&
+  !asArray(item.history).some(entry => entry.actor === viewer.id && entry.status === "Approved");
+const assigned = item => Boolean(viewer?.id) && item.status === "In review" && item.reviewer === viewer.id;
+const overdue = (item, now) => isOpen(item) && dueAt(item) !== null && dueAt(item) < now;
+
+function buildRow(item) {
+  const el = node("article", undefined, "item");
+  el.dataset.item = item.id;
+  const type = node("span", undefined, "type");
+  const title = node("h3");
+  const badges = node("span", undefined, "badges");
+  const top = node("div", undefined, "top");
+  const lead = node("div");
+  lead.append(type, title);
+  top.append(lead, badges);
+  const meta = node("p", undefined, "meta");
+  const route = node("ol", undefined, "route");
+  route.setAttribute("aria-label", "Approval route");
+  const slaText = node("span", undefined, "sla-text");
+  const fill = node("i");
+  const bar = node("div", undefined, "bar");
+  bar.append(fill);
+  bar.setAttribute("aria-hidden", "true");
+  const sla = node("div", undefined, "sla");
+  sla.append(slaText, bar);
+  const hint = node("p", undefined, "hint");
+  const actions = node("div", undefined, "actions");
+  const details = node("details", undefined, "log");
+  details.append(node("summary", "Route and decision log"));
+  const logBody = node("div");
+  details.append(logBody);
+  el.append(top, meta, route, sla, hint, actions, details);
+  const row = { id: item.id, el, type, title, badges, meta, route, sla, slaText, fill, hint, actions, details, logBody,
+    nodes: [], segs: [], cues: [], x: 0, v: 0, target: 0, due: null, window: 72 * 36e5, shown: "",
+    expected: false, auto: false, wasAttention: false, item };
+  details.addEventListener("toggle", () => {
+    // A manual toggle clears the auto-open flag; programmatic opens match `expected`.
+    if (details.open !== row.expected) { row.expected = details.open; row.auto = false; }
+  });
+  return row;
+}
+function setOpen(row, open) { row.expected = open; row.details.open = open; }
+
+function renderRoute(row, stops) {
+  if (row.nodes.length !== stops.length) {
+    row.route.replaceChildren();
+    row.nodes = []; row.segs = [];
+    stops.forEach((_, index) => {
+      if (index) {
+        const seg = node("li", undefined, "seg");
+        seg.setAttribute("aria-hidden", "true");
+        seg.append(node("i"));
+        row.segs.push(seg);
+        row.route.append(seg);
+      }
+      const stop = node("li", undefined, "stop");
+      stop.append(node("span", undefined, "dot"), node("span", undefined, "name"), node("span", undefined, "sr"));
+      stop.firstChild.setAttribute("aria-hidden", "true");
+      row.nodes.push(stop);
+      row.route.append(stop);
+    });
+  }
+  stops.forEach((stop, index) => {
+    const element = row.nodes[index];
+    element.dataset.state = stop.state;
+    element.children[1].textContent = stop.label;
+    element.children[2].textContent = `, ${stop.sr}`;
+    if (index) {
+      const seg = row.segs[index - 1];
+      seg.toggleAttribute("data-on", reached(stop.state));
+      seg.toggleAttribute("data-stopped", stop.state === "stopped");
+    }
+  });
 }
 
-"use strict";
+function renderActions(row, item, invite) {
+  const focused = row.actions.contains(document.activeElement) ? document.activeElement.dataset.act : null;
+  row.actions.replaceChildren();
+  const transition = (status, label, primary) => {
+    const button = editButton(label, () => {
+      // The clicked button is disabled while saving, which drops focus; remember where to return it.
+      restoreFocus = item.id;
+      return edit({ type: "transition", id: item.id, from: item.status, route: item.route, status });
+    });
+    button.dataset.act = label;
+    if (primary) button.classList.add("primary");
+    return button;
+  };
+  if (canClaim(item)) row.actions.append(transition("In review", "Take for review", invite));
+  if (assigned(item)) {
+    row.actions.append(transition("Approved", "Approve", true), transition("Declined", "Decline", false));
+  }
+  const reminders = reminderControls(item);
+  while (reminders.firstChild) row.actions.append(reminders.firstChild);
+  if (focused) {
+    const again = row.actions.querySelector(`[data-act="${focused}"]`) ?? row.actions.querySelector("button");
+    again?.focus();
+  }
+}
+
+function renderLog(row, item) {
+  const path = pathOf(item);
+  row.logBody.replaceChildren();
+  if (!learned) {
+    row.logBody.append(node("p", "Approve or decline a request to unlock who acted, and when."));
+    return;
+  }
+  const list = node("ul");
+  const history = asArray(item.history);
+  path.forEach((name, step) => {
+    const entries = history.filter(entry => (Number.isInteger(entry.step) ? entry.step : 0) === step);
+    const line = node("li");
+    const decided = entries.filter(entry => entry.status !== "In review").at(-1);
+    const taken = entries.at(-1);
+    const bold = node("b", name);
+    line.append(bold);
+    const entry = decided ?? taken;
+    if (!entry) line.append(" · not reached yet");
+    else {
+      const who = entry.actor === viewer?.id ? "you" : "a teammate";
+      line.append(` · ${entry.status === "In review" ? "taken for review" : entry.status.toLowerCase()} by ${who} · ${text(entry.at).slice(0, 10)}`);
+      line.dataset.actor = text(entry.actor);
+    }
+    list.append(line);
+  });
+  row.logBody.append(list);
+}
+
+let inviteId = null;
+let restoreFocus = null;
+const said = [];   // the last two change announcements
+function attentionFor(item, now) {
+  return isOpen(item) && (overdue(item, now) || assigned(item) || item.id === inviteId);
+}
+function applyAttention() {
+  const now = Date.now();
+  for (const row of rows.values()) {
+    const attention = attentionFor(row.item, now);
+    if (attention && !row.wasAttention) { row.auto = true; setOpen(row, true); }
+    else if (!attention && row.auto) { row.auto = false; setOpen(row, false); }
+    row.wasAttention = attention;
+    row.el.toggleAttribute("data-invite", row.item.id === inviteId);
+    renderBadges(row, now);
+  }
+}
+function renderBadges(row, now) {
+  const item = row.item;
+  const badges = [];
+  if (overdue(item, now)) badges.push(["Overdue", "over"]);
+  if (canClaim(item) || assigned(item)) badges.push(["Needs you", "you"]);
+  if (item.status === "Declined") badges.push(["Stopped", "stopped"]);
+  row.badges.replaceChildren(...badges.map(([label, kind]) => {
+    const badge = node("span", label, "badge");
+    badge.dataset.kind = kind;
+    return badge;
+  }));
+}
+
+function updateRow(row, item, now) {
+  row.item = item;
+  row.el.dataset.status = item.status;
+  row.type.textContent = text(item.category) || "Request";
+  row.title.textContent = text(item.title);
+  const money = Number.isFinite(item.amount) ? `$${item.amount.toLocaleString("en-US")}` : "";
+  const dueDate = text(item.due);
+  row.meta.textContent = [item.status, item.route, money, dueDate && `due ${dueDate}`].filter(Boolean).join(" · ");
+  renderRoute(row, stopsFor(item));
+  // Due moment and bar. Only open requests are timed.
+  const due = isOpen(item) ? dueAt(item) : null;
+  row.sla.hidden = due === null;
+  if (due === null) {
+    row.due = null; clock.active.delete(row); delete row.el.dataset.sla;
+  } else {
+    row.due = due;
+    row.window = (Number.isFinite(item.sla) && item.sla > 0 ? item.sla : 72) * 36e5;
+    measure(row, now);
+  }
+  renderActions(row, item, item.id === inviteId);
+  renderLog(row, item);
+}
+
+function renderTally() {
+  const now = Date.now();
+  const items = snapshot.items;
+  const mine = items.filter(item => canClaim(item) || assigned(item)).length;
+  const late = items.filter(item => overdue(item, now)).length;
+  const open = items.filter(isOpen).length;
+  const tally = $("#tally");
+  tally.replaceChildren(...[["Need you", mine], ["Overdue", late], ["Open", open]].map(([label, count]) => {
+    const item = node("li");
+    item.append(`${label} `, node("b", String(count)));
+    return item;
+  }));
+}
+
+function render() {
+  const now = Date.now();
+  const container = $("#items");
+  const items = snapshot.items;
+  learned = Boolean(viewer?.id) && items.some(item => asArray(item.history).some(entry =>
+    entry.actor === viewer.id && (entry.status === "Approved" || entry.status === "Declined")));
+  // The first request awaiting this viewer invites "Take for review" until the
+  // viewer has decided something. A claimed request invites Approve instead.
+  inviteId = learned ? null : (items.find(assigned) ?? items.find(canClaim))?.id ?? null;
+  const live = new Set(items.map(item => item.id));
+  for (const [id, row] of rows) {
+    if (live.has(id)) continue;
+    for (const cue of row.cues) cue.cancel();
+    clock.active.delete(row);
+    row.el.remove();
+    rows.delete(id);
+  }
+  container.querySelector(".empty")?.remove();
+  if (!items.length) container.append(node("p", "No requests yet.", "empty"));
+  let anchor = null;
+  for (const item of items) {
+    let row = rows.get(item.id);
+    if (!row) { row = buildRow(item); rows.set(item.id, row); }
+    updateRow(row, item, now);
+    // Keep DOM order equal to data order without moving rows that are in place.
+    const expected = anchor ? anchor.nextElementSibling : container.firstElementChild;
+    if (expected !== row.el) container.insertBefore(row.el, expected);
+    anchor = row.el;
+  }
+  const hint = (row, text) => { row.hint.textContent = text; row.hint.hidden = !text; };
+  for (const row of rows.values()) {
+    hint(row, row.item.id !== inviteId ? "" : assigned(row.item)
+      ? "You took this one. Approve it to send it on, or decline to stop the route here."
+      : "Start here: take this request for review.");
+  }
+  applyAttention();
+  renderTally();
+  wake();
+}
+
+/* ---------- Cues: derived from saved data, never from our own clicks ---------- */
+const DRAW = 560;   // connector draw time
+const LEAD = 140;   // the next node lights this long before the connector ends
+const STAMP = 240;
+function cueFor(old, next) {
+  const before = asArray(old.history).length, after = asArray(next.history).length;
+  if (after > before) {
+    const entry = next.history[after - 1];
+    return { kind: entry.status, step: Number.isInteger(entry.step) ? entry.step : stageOf(old), actor: entry.actor };
+  }
+  if (stageOf(old) !== stageOf(next)) return { kind: "Approved", step: stageOf(old), actor: undefined };
+  return null;
+}
+function runCue(cue) {
+  const row = rows.get(cue.id);
+  if (!row) return;
+  for (const running of row.cues) running.cancel();
+  row.cues = [];
+  const play = (element, keyframes, options) => {
+    if (!element?.animate) return null;
+    const animation = element.animate(keyframes, options);
+    row.cues.push(animation);
+    const done = () => { row.cues = row.cues.filter(other => other !== animation); };
+    animation.onfinish = animation.oncancel = done;
+    return animation;
+  };
+  if (cue.kind === "new") {
+    if (!reduceMotion.matches) play(row.el, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }],
+      { duration: 260, easing: "ease-out" });
+    return;
+  }
+  const acted = cue.step + 1;                       // route stop that acted
+  const dot = index => row.nodes[index]?.firstElementChild;
+  const lightKeys = [{ opacity: .3, transform: "scale(.7)" }, { opacity: 1, transform: "scale(1.2)", offset: .6 }, { opacity: 1, transform: "scale(1)" }];
+  if (reduceMotion.matches) {
+    play(dot(cue.kind === "Approved" ? acted + 1 : acted), [{ opacity: .4 }, { opacity: 1 }], { duration: 160 });
+    return;
+  }
+  if (cue.kind === "Approved") {
+    play(dot(acted), [{ transform: "scale(1.3)" }, { transform: "scale(1)" }], { duration: STAMP, easing: "ease-out" });
+    const draw = play(row.segs[acted]?.firstElementChild, [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }],
+      { duration: DRAW, delay: STAMP / 2, easing: "cubic-bezier(.45,0,.2,1)", fill: "backwards" });
+    // Anchor the destination to the connector's real end, not to a guess.
+    const timing = draw?.effect.getTiming();
+    const at = timing ? Number(timing.delay) + Number(timing.duration) - LEAD : 0;
+    play(dot(acted + 1), lightKeys, { duration: 380, delay: Math.max(0, at), easing: "ease-out", fill: "backwards" });
+  } else if (cue.kind === "Declined") {
+    play(dot(acted), [{ opacity: 0, transform: "scale(1.7)" }, { opacity: 1, transform: "scale(1)" }], { duration: 300, easing: "cubic-bezier(.2,.8,.2,1)" });
+  } else {
+    play(dot(acted), [{ transform: "scale(1.25)" }, { transform: "scale(1)" }], { duration: STAMP, easing: "ease-out" });
+  }
+}
+function announcement(cue) {
+  const row = rows.get(cue.id);
+  if (!row || cue.kind === "new") return "";
+  const who = cue.actor === viewer?.id ? "You" : "A teammate";
+  const step = pathOf(row.item)[cue.step] ?? "the route";
+  const verb = { Approved: "approved", Declined: "declined", "In review": "took for review" }[cue.kind] ?? "updated";
+  return `${who} ${verb} ${text(row.item.title)} at ${step}.`;
+}
+
+function csvRows(items) {
+  return [["Request", "Type", "Routing team", "Status", "Due date", "Amount", "Approval route"], ...items.map(item => {
+    const due = text(item.due) || (dueAt(item) === null ? "" : new Date(dueAt(item)).toISOString().slice(0, 10));
+    return [text(item.title), text(item.category), text(item.route), text(item.status), due,
+      Number.isFinite(item.amount) ? String(item.amount) : "", pathOf(item).join(" > ")];
+  })];
+}
 
 const $ = selector => document.querySelector(selector);
 const node = (tag, text, className) => {
@@ -579,10 +1055,6 @@ function apply(value, operation, actor) {
   return change(value, operation, actor.id);
 }
 
-function record(item, operation, actor, label) {
-  return [...asArray(item.activity), { id: operation.editId, actor, label, at: operation.at }].slice(-8);
-}
-
 function showError(error) {
   const message = error.reason === "conflict"
     ? "Shared records changed while an edit was pending. Review the current values before entering it again."
@@ -619,10 +1091,13 @@ async function edit(operation) {
     await state.mutate({ ...operation, editId: makeId(), at: new Date().toISOString() });
   } catch (error) {
     showError(error);
-    render();
+    refreshScreen();
   } finally {
     pending = false;
     syncControls();
+    const row = rows.get(restoreFocus);
+    if (row && document.activeElement === document.body) row.actions.querySelector("button:not(:disabled)")?.focus();
+    restoreFocus = null;
   }
 }
 
@@ -641,6 +1116,7 @@ function fieldControl(name, label, current, options) {
   } else {
     input.maxLength = 160;
     if (name === "due") input.type = "date";
+    if (name === "amount") Object.assign(input, { type: "number", min: "0", max: "10000000", step: "1", inputMode: "numeric" });
   }
   input.value = text(current);
   wrapper.append(input);
@@ -682,9 +1158,36 @@ const state = StarterState.open({
   migrate,
   apply,
   onValue({ value, revision }) {
+    // Background re-reads repeat unchanged snapshots. Skip them so focus,
+    // open menus and in-flight cues stay where they are.
+    if (String(revision) === document.body.dataset.revision &&
+        JSON.stringify(value) === JSON.stringify(snapshot)) return;
+    const before = prev;
+    const wasLearned = learned;
     snapshot = value;
     document.body.dataset.revision = revision;
+    // Diff by stable item ID. Whatever changed in the saved data (ours or a
+    // teammate's) is what animates; the first snapshot only renders.
+    const cues = [];
+    if (before) {
+      for (const item of value.items) {
+        const old = before.get(item.id);
+        if (!old) cues.push({ id: item.id, kind: "new" });
+        else {
+          const cue = cueFor(old, item);
+          if (cue) cues.push({ ...cue, id: item.id });
+        }
+      }
+    }
+    prev = new Map(value.items.map(item => [item.id, item]));
     refreshScreen();
+    for (const cue of cues) runCue(cue);
+    said.push(...cues.map(announcement).filter(Boolean));
+    said.splice(0, Math.max(0, said.length - 2));
+    if (cues.some(cue => cue.kind !== "new")) $("#tool-status").textContent = said.join(" ");
+    if (learned && !wasLearned && before) {
+      $("#tool-status").textContent += " The decision log is now unlocked on every request.";
+    }
   },
   onError: showError,
 });
@@ -726,6 +1229,30 @@ $("#export-csv").onclick = () => {
     showError(error);
   }
 })();
+
+// Shared state has no server push yet, so re-read while the page is visible:
+// when the tab returns, every 20 seconds, and when the preview reports a
+// teammate edit. load() queues behind any save, and unchanged snapshots are
+// skipped in onValue.
+const REFRESH_MS = 20000;
+let refreshing = false;
+async function refreshShared() {
+  if (!editable || refreshing || document.hidden || document.querySelector("dialog[open]")) return;
+  refreshing = true;
+  try {
+    await state.load();
+  } catch {
+    // A failed background read leaves the current view in place. The next
+    // explicit action reports the problem.
+  } finally {
+    refreshing = false;
+  }
+}
+setInterval(refreshShared, REFRESH_MS);
+document.addEventListener("visibilitychange", refreshShared);
+addEventListener("message", ({ source, data }) => {
+  if (source === parent && data?.type === "starter:stale") refreshShared();
+});
 
 let remindersEnabled = false;
 const reminderRequests = new Set();
