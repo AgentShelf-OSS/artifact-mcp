@@ -85,6 +85,20 @@
     details { margin-top: .7rem; }
     summary { cursor: pointer; min-height: 2rem; color: var(--accent); }
     #data-notes table { min-width: 24rem; }
+    /* Chart marks sit in <g> wrappers that scripts place with transform and fade with opacity. */
+    #trend-chart g { will-change: auto; }
+    #trend-chart .cursor-line { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 3 3; }
+    #trend-chart text.now { fill: var(--ink); font-weight: 700; }
+    #trend-chart .ghost { stroke-width: 2.5; fill: none; }
+    #trend-scroll { cursor: crosshair; }
+    #trend-readout { min-height: 1.55em; margin-top: .4rem; font-variant-numeric: tabular-nums; }
+    #heatmap-chart rect { cursor: default; outline: none; }
+    #heatmap-chart rect:hover, #heatmap-chart rect:focus { stroke: var(--ink); stroke-width: 2; }
+    #heat-tip { pointer-events: none; opacity: 0; transition: opacity .12s; }
+    #heat-tip[data-on] { opacity: 1; }
+    #heat-tip path { fill: var(--ink); }
+    #heat-tip text { fill: var(--surface); font-weight: 700; }
+    @media (prefers-reduced-motion: reduce) { #heat-tip { transition: none; } }
     @media (max-width: 48rem) { .lower { grid-template-columns: minmax(0, 1fr); } }
     @media (max-width: 40rem) { .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   </style>
@@ -118,17 +132,19 @@
       <span class="closed" style="--series: var(--closed)">Closed</span>
       <span class="backlog" style="--series: var(--backlog)">Backlog</span>
     </div>
-    <div class="scroll" role="region" aria-label="Monthly trend chart" tabindex="0">
+    <div class="scroll" id="trend-scroll" role="region" aria-label="Monthly trend chart" aria-describedby="trend-readout" tabindex="0">
       <svg id="trend-chart" viewBox="0 0 680 240" role="img"></svg>
     </div>
+    <p id="trend-readout" class="muted" role="status" aria-live="polite">Hover, tap or press the arrow keys on the chart to read the exact values for a month.</p>
   </section>
   <div class="lower">
     <section id="weekly-volume" class="panel" data-artifact-node="weekly-volume" aria-labelledby="weekly-heading">
       <h2 id="weekly-heading">When tickets arrive</h2>
       <div class="scroll" role="region" aria-label="Weekday and hour chart" tabindex="0">
-        <svg id="heatmap-chart" viewBox="0 0 502 158" role="img"></svg>
+        <svg id="heatmap-chart" viewBox="0 0 502 158" role="group"></svg>
       </div>
       <p id="heat-summary" class="muted"></p>
+      <p class="muted"><small>Hover or tab to a cell to read its value. Arrow keys move between cells.</small></p>
     </section>
     <section id="category-breakdown" class="panel" data-artifact-node="category-breakdown" aria-labelledby="category-heading">
       <h2 id="category-heading">Closures by category</h2>
@@ -204,21 +220,128 @@
     return `${Math.abs(value)}${unit} ${value > 0 ? 'more' : 'fewer'} than Nov`;
   }
 
-  function drawTrend(count) {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const N = DATA.months.length;
+  const makeView = count => {
+    const start = N - count;
+    const peak = Math.max(...series.flatMap(item => item.values.slice(start)));
+    return { count, start, max: Math.ceil(peak / 100) * 100 };
+  };
+  const X = (v, i) => 42 + (i - v.start) * 606 / (v.count - 1);
+  const Y = (v, value) => 210 - value * 190 / v.max;
+  const tstr = ([x, y]) => `translate(${x}px, ${y}px)`;
+  const EASE = 'cubic-bezier(.2,.7,.2,1)';
+
+  // Marks live in <g> wrappers. Each wrapper has an ID (a month, a tick, the cursor).
+  // The final position is always set first. A move is only a cue from the old spot.
+  const chart = byId('trend-chart');
+  const mark = (parent, children = []) => { const g = svg('g', {}); g.append(...children); parent.append(g); return g; };
+  chart.replaceChildren();
+  chart.append(svg('defs', {}));
+  chart.firstChild.append(svg('clipPath', { id: 'trend-clip' }));
+  chart.firstChild.firstChild.append(svg('rect', { x: 34, y: 0, width: 646, height: 240 }));
+  const ticks = Array.from({ length: 6 }, () => {
+    const label = svg('text', { x: 35, y: 4, 'text-anchor': 'end' });
+    return { g: mark(chart, [svg('line', { x1: 42, x2: 648, y1: 0, y2: 0, class: 'gridline' }), label]), label };
+  });
+  const clipped = svg('g', { 'clip-path': 'url(#trend-clip)' });
+  chart.append(clipped);
+  const lineLayer = mark(clipped);
+  const lines = series.map(item => {
+    const node = svg('polyline', { fill: 'none', stroke: item.color, 'stroke-width': 2.5, 'stroke-dasharray': item.dash,
+      'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' });
+    lineLayer.append(node);
+    return node;
+  });
+  const monthMarks = DATA.months.map((month, i) => {
+    const label = svg('text', { x: 0, y: 0, 'text-anchor': 'middle' }, month);
+    const dots = series.map(item => svg('circle', { r: 3.4, fill: item.color }));
+    return { label: mark(clipped, [label]), text: label, dots: dots.map(dot => mark(clipped, [dot])) };
+  });
+  const cursor = mark(clipped, [svg('line', { x1: 0, x2: 0, y1: 14, y2: 214, class: 'cursor-line' })]);
+  cursor.setAttribute('display', 'none');
+  cursor.style.pointerEvents = 'none';
+
+  const pos = g => {
+    const t = getComputedStyle(g).transform;
+    if (!t || t === 'none') return [0, 0];
+    const m = new DOMMatrixReadOnly(t);
+    return [m.e, m.f];
+  };
+  // Move a wrapper to `to`. `from` is where it would have been in the old view.
+  // An element that is still on screen (even mid-exit) starts from where it is drawn.
+  function glide(g, to, from, visible, animate) {
+    const shown = g.getAttribute('display') !== 'none';
+    const start = shown ? pos(g) : from;
+    const startOpacity = shown ? Number(getComputedStyle(g).opacity) : 0;
+    g.getAnimations().forEach(a => a.cancel());
+    g._visible = visible;
+    g.style.transform = tstr(to);
+    if (visible) g.removeAttribute('display');
+    if (!animate || (!visible && !shown)) {
+      if (!visible) g.setAttribute('display', 'none');
+      return;
+    }
+    const moved = Math.abs(start[0] - to[0]) > .5 || Math.abs(start[1] - to[1]) > .5;
+    const goal = visible ? 1 : 0;
+    if (!moved && startOpacity === goal) { if (!visible) g.setAttribute('display', 'none'); return; }
+    const a = g.animate([{ transform: tstr(start), opacity: startOpacity }, { transform: tstr(to), opacity: goal }], { duration: 440, easing: EASE });
+    // A cancelled move never finishes, so a stale exit cannot hide a returning mark.
+    a.addEventListener('finish', () => { if (!g._visible) g.setAttribute('display', 'none'); });
+  }
+
+  let view = null, cursorMonth = null;
+  const readout = byId('trend-readout');
+  const hint = readout.textContent;
+  function drawTrend(count, animate) {
+    const next = makeView(count), prev = view ?? next;
+    const go = animate && !reduce.matches && view !== null;
     const labels = DATA.months.slice(-count);
     const values = series.map(item => ({ ...item, values: item.values.slice(-count) }));
-    const maximum = Math.ceil(Math.max(...values.flatMap(item => item.values)) / 100) * 100;
-    const x = index => 42 + index * 606 / (count - 1);
-    const y = value => 210 - value * 190 / maximum;
-    const chart = byId('trend-chart');
-    chart.replaceChildren();
-    for (let step = 0; step <= 5; step++) {
-      const value = step * maximum / 5;
-      chart.append(svg('line', { x1: x(0), x2: x(count - 1), y1: y(value), y2: y(value), class: 'gridline' }),
-        svg('text', { x: 35, y: y(value) + 4, 'text-anchor': 'end' }, value));
+
+    // Lines: the polyline holds only the visible points. The group moves from the old view.
+    const current = getComputedStyle(lineLayer).transform;
+    const now = !current || current === 'none' ? new DOMMatrix() : new DOMMatrix(current);
+    lineLayer.getAnimations().forEach(a => a.cancel());
+    lineLayer.querySelectorAll('.ghost').forEach(node => node.remove());
+    const k1 = 606 / (prev.count - 1), k2 = 606 / (next.count - 1), ratio = next.max / prev.max;
+    // Maps a point in the new layout to the old layout (same data, old scale).
+    const toOld = new DOMMatrix([k1 / k2, 0, 0, ratio, 42 - 42 * k1 / k2 + (next.start - prev.start) * k1, 210 - 210 * ratio]);
+    lines.forEach((node, s) => {
+      node.setAttribute('points', values[s].values.map((value, i) => `${X(next, next.start + i)},${Y(next, value)}`).join(' '));
+    });
+    if (go) {
+      // Months that leave: keep a faded, non-interactive trace that slides off the edge.
+      if (next.start > prev.start) {
+        series.forEach((item, s) => {
+          const d = item.values.map((value, i) => `${i ? 'L' : 'M'}${X(next, prev.start + i)},${Y(next, value)}`).slice(0, next.start - prev.start + 1).join(' ');
+          const ghost = svg('path', { d, class: 'ghost', stroke: item.color, 'stroke-dasharray': item.dash, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke', 'aria-hidden': 'true' });
+          lineLayer.append(ghost);
+          const fade = ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 440, easing: 'ease-in' });
+          fade.addEventListener('finish', () => ghost.remove());
+        });
+      }
+      lineLayer.animate([{ transform: now.multiply(toOld).toString() }, { transform: 'none' }], { duration: 440, easing: EASE });
     }
-    labels.forEach((label, index) => chart.append(svg('text', { x: x(index), y: 231, 'text-anchor': 'middle' }, label)));
-    values.forEach(item => chart.append(line(item.values, x, y, item.color, item.dash)));
+
+    // Axis ticks: the number text changes at once. Only the mark glides.
+    ticks.forEach((tick, step) => {
+      const value = step * next.max / 5;
+      tick.label.textContent = value;
+      glide(tick.g, [0, Y(next, value)], [0, Y(prev, step * prev.max / 5)], true, go);
+    });
+    monthMarks.forEach((m, i) => {
+      const visible = i >= next.start;
+      m.text.textContent = DATA.months[i];
+      glide(m.label, [X(next, i), 231], [X(prev, i), 231], visible, go);
+      m.dots.forEach((dot, s) => glide(dot, [X(next, i), Y(next, series[s].values[i])], [X(prev, i), Y(prev, series[s].values[i])], visible, go));
+    });
+    view = next;
+    if (cursorMonth !== null && cursorMonth < next.start) { cursorMonth = null; readout.textContent = hint; }
+    if (cursorMonth === null) { cursor.getAnimations().forEach(a => a.cancel()); cursor._visible = false; cursor.setAttribute('display', 'none'); }
+    else glide(cursor, [X(next, cursorMonth), 0], [X(prev, cursorMonth), 0], true, go);
+    markCursorLabel();
+
     chart.setAttribute('aria-label', `${labels[0]} to ${labels.at(-1)} ticket counts. Period ends with ${DATA.closed.at(-1)} tickets closed that month and ${backlog.at(-1)} still open. Full values below.`);
     byId('trend-period').textContent = `${labels[0]}–${labels.at(-1)} 2026`;
     const table = byId('trend-values');
@@ -237,25 +360,99 @@
     });
   }
 
+  // Scrub cursor. Pointer, touch tap and arrow keys all land on one month.
+  function markCursorLabel() {
+    monthMarks.forEach((m, i) => m.text.classList.toggle('now', i === cursorMonth));
+  }
+  function scrubTo(month) {
+    month = Math.min(N - 1, Math.max(view.start, month));
+    if (month === cursorMonth) return;
+    cursorMonth = month;
+    cursor.getAnimations().forEach(a => a.cancel());
+    cursor._visible = true;
+    cursor.removeAttribute('display');
+    cursor.style.transform = tstr([X(view, month), 0]);
+    markCursorLabel();
+    const part = (name, values) => `${name} ${integer.format(values[month])}`;
+    readout.textContent = `${DATA.months[month]} 2026 · ${part('Opened', DATA.opened)} · ${part('Closed', DATA.closed)} · ${part('Backlog', backlog)}`;
+  }
+  const scroller = byId('trend-scroll');
+  const monthAt = event => {
+    const box = chart.getBoundingClientRect();
+    const x = (event.clientX - box.left) * 680 / box.width;
+    return view.start + Math.round((x - 42) / (606 / (view.count - 1)));
+  };
+  chart.addEventListener('pointermove', event => { if (event.pointerType !== 'touch') scrubTo(monthAt(event)); });
+  chart.addEventListener('pointerdown', event => scrubTo(monthAt(event)));
+  scroller.addEventListener('keydown', event => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (step === undefined && event.key !== 'Home' && event.key !== 'End') return;
+    event.preventDefault();
+    if (event.key === 'Home') scrubTo(view.start);
+    else if (event.key === 'End') scrubTo(N - 1);
+    else scrubTo(cursorMonth === null ? N - 1 : cursorMonth + step);
+  });
+
   function drawHeatmap() {
     const heat = DATA.weekdays.map(([day, factor]) => [day, DATA.hourly.map(value => Math.round(value * factor))]);
     const peak = Math.max(...heat.flatMap(([, values]) => values));
     const chart = byId('heatmap-chart');
     const hourText = hour => `${String(hour).padStart(2, '0')}:00`;
+    const cells = [];
     let busiest;
     heat.forEach(([day, values], row) => {
       const y = 5 + row * 19;
       chart.append(svg('text', { x: 0, y: y + 12 }, day));
+      cells.push([]);
       values.forEach((value, hour) => {
-        const cell = svg('rect', { x: 35 + hour * 19, y, width: 16, height: 16, rx: 2, fill: 'var(--accent)', opacity: .1 + .9 * value / peak });
-        cell.append(svg('title', {}, `${day} ${hourText(hour)} · ${value} arrivals`));
+        const text = `${day} ${hourText(hour)} · ${value} arrivals`;
+        const cell = svg('rect', { x: 35 + hour * 19, y, width: 16, height: 16, rx: 2, fill: 'var(--accent)', opacity: .1 + .9 * value / peak,
+          role: 'img', 'aria-label': text, tabindex: row === 0 && hour === 0 ? 0 : -1 });
+        cell.dataset.text = text;
         chart.append(cell);
+        cells[row].push(cell);
         if (value === peak) busiest = `${day} ${hourText(hour)}`;
       });
     });
     for (const hour of [0, 6, 12, 18, 23]) {
       chart.append(svg('text', { x: 43 + hour * 19, y: 154, 'text-anchor': 'middle' }, hourText(hour).slice(0, 2)));
     }
+    // One value bubble for hover, touch and focus. It adds no rect, so the grid stays 168 cells.
+    const tip = svg('g', { id: 'heat-tip', 'aria-hidden': 'true' });
+    const backing = svg('path', {});
+    const words = svg('text', { 'text-anchor': 'middle', y: 0 });
+    tip.append(backing, words);
+    chart.append(tip);
+    const show = cell => {
+      words.textContent = cell.dataset.text;
+      const w = words.getBBox().width + 14;
+      const cx = Math.min(502 - w / 2 - 1, Math.max(w / 2 + 1, Number(cell.getAttribute('x')) + 8));
+      const below = Number(cell.getAttribute('y')) < 24;
+      const cy = Number(cell.getAttribute('y')) + (below ? 38 : -9);
+      backing.setAttribute('d', `M${-w / 2},-13 h${w} v18 h${-w} z`);
+      tip.setAttribute('transform', `translate(${cx} ${cy})`);
+      tip.dataset.on = '';
+    };
+    const hide = () => { delete tip.dataset.on; };
+    for (const cell of cells.flat()) {
+      cell.addEventListener('pointerenter', () => show(cell));
+      cell.addEventListener('pointerleave', () => { if (document.activeElement !== cell) hide(); });
+      cell.addEventListener('focus', () => show(cell));
+      cell.addEventListener('blur', hide);
+    }
+    // Roving focus: one tab stop, arrow keys move between cells.
+    chart.addEventListener('keydown', event => {
+      const at = cells.flat().indexOf(event.target);
+      if (at < 0) return;
+      const row = Math.floor(at / 24), col = at % 24;
+      const move = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0], Home: [0, -col], End: [0, 23 - col] }[event.key];
+      if (!move) return;
+      event.preventDefault();
+      const target = cells[Math.min(6, Math.max(0, row + move[0]))][Math.min(23, Math.max(0, col + move[1]))];
+      event.target.tabIndex = -1;
+      target.tabIndex = 0;
+      target.focus();
+    });
     const summary = `Busiest hour averages ${peak} arrivals (${busiest}). Stronger color shows more arrivals.`;
     chart.setAttribute('aria-label', `Weekly arrival heatmap. ${summary}`);
     byId('heat-summary').textContent = summary;
@@ -264,7 +461,7 @@
   const rangeButtons = [...document.querySelectorAll('[data-months]')];
   for (const button of rangeButtons) button.addEventListener('click', () => {
     rangeButtons.forEach(choice => choice.setAttribute('aria-pressed', String(choice === button)));
-    drawTrend(Number(button.dataset.months));
+    drawTrend(Number(button.dataset.months), true);
   });
   byId('closed').textContent = integer.format(DATA.closed.at(-1));
   byId('closed-delta').textContent = difference(DATA.closed.at(-1) - DATA.closed.at(-2));
@@ -280,7 +477,7 @@
   spark('backlog', backlog, 'var(--backlog)');
   spark('reply', DATA.reply, 'var(--opened)');
   spark('rating', DATA.rating, 'var(--reply)');
-  drawTrend(DATA.months.length);
+  drawTrend(DATA.months.length, false);
   drawHeatmap();
 
   const largestCategory = Math.max(...DATA.categories.map(([, count]) => count));

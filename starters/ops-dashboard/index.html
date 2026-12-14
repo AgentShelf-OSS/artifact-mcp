@@ -5,43 +5,115 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Live ops dashboard</title>
 <style>
-:root{font:15px/1.5 system-ui,sans-serif;color:#283039;background:#f4f5f7;color-scheme:light dark;--surface:#fff;--line:#c6cdd5;--ink:#1e2731;--muted:#485668;--accent:#244c73;--primary-text:#fff;--wash:#eaf0f6}
-@media(prefers-color-scheme:dark){:root{color:#f0f2f5;background:#161a20;--surface:#222832;--line:#626f80;--ink:#f4f6f8;--muted:#b9c5d5;--accent:#b8d8fa;--primary-text:#122335;--wash:#303b49}}
+/* Night-watch console: cool paper by day, instrument-panel dark by night.
+   Status colours are only ever used for shapes, borders and fills. Text stays
+   on --ink or --muted, and every status also has a glyph and a word. */
+:root{font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1c2a33;background:#e9eef1;color-scheme:light dark;
+--surface:#fbfcfd;--line:#aebac3;--ink:#13212a;--muted:#40525e;--accent:#0d5f73;--primary-text:#fff;--wash:#dbe3e8;
+--ok:#1a7f55;--warn:#a85f00;--bad:#c22d3b;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media(prefers-color-scheme:dark){:root{color:#e4ecf0;background:#0c1318;--surface:#151f27;--line:#52646f;--ink:#f1f6f8;--muted:#b3c3cc;--accent:#6fd0e6;--primary-text:#06222b;--wash:#1d2a34;
+--ok:#4cc38a;--warn:#f0b44c;--bad:#ff7a85}}
 *,*::before,*::after{box-sizing:border-box}
-body{margin:0}
-main{width:min(100%,74rem);margin:auto;padding:clamp(14px,3vw,36px);overflow-wrap:anywhere}
+body{margin:0;background:inherit}
+main{width:min(100%,76rem);margin:auto;padding:clamp(14px,3vw,36px);overflow-wrap:anywhere}
 h1,h2,h3,p{margin:0}
-h1{color:var(--ink);font-size:clamp(1.6rem,3vw,2.4rem);line-height:1.15;letter-spacing:-.025em}
-h2{font-size:1rem}
-h3{font-size:1.05rem}
+h1{color:var(--ink);font-size:clamp(1.6rem,3vw,2.3rem);line-height:1.1;letter-spacing:-.02em}
+h2{font-size:.78rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+h3{font-size:1.02rem;line-height:1.25}
 p+p{margin-top:6px}
 section,header{margin-bottom:18px}
 .tool-header{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap}
 .tool-header p{color:var(--muted);margin-top:6px}
 .actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-button,input,select{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:7px 11px;max-width:100%}
+button,input,select{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 11px;max-width:100%}
 button{cursor:pointer;min-height:40px}
 button.primary{background:var(--accent);color:var(--primary-text);border-color:transparent;font-weight:650}
 button:disabled{cursor:default;opacity:.65}
+button[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-.status{color:var(--muted);margin:9px 0}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:12px}
-.lane{background:var(--wash);padding:12px;border-radius:10px;min-width:0}
-.lane>h2{margin-bottom:8px;color:var(--ink)}
-.item,#state-error{border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:13px;min-width:0}
-.item+.item{margin-top:9px}
-.item p{color:var(--muted);margin:6px 0}
-.item details{margin-top:8px}
-summary{cursor:pointer}
-.item ul{margin:6px 0;padding-left:20px}
-dialog{width:min(32rem,calc(100% - 28px));max-height:calc(100% - 28px);border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:20px}
-dialog::backdrop{background:#0008}
+.status{color:var(--muted);margin:6px 0;font-size:.9rem}
+.summary{display:flex;flex-wrap:wrap;gap:6px 18px;font-family:var(--mono);font-size:.88rem;color:var(--ink);margin:12px 0 4px}
+.summary b{font-weight:700}
+.filters{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin:12px 0}
 label{display:grid;gap:4px;font-weight:600;min-width:0}
-#editor-fields{display:grid;gap:10px;margin:14px 0}
+label.check{display:flex;align-items:center;gap:8px;font-weight:500;min-height:40px}
+label.check input{width:18px;height:18px;padding:0;accent-color:var(--accent)}
+#variation-note{color:var(--ink);background:var(--wash);border-left:4px solid var(--warn);padding:6px 10px;border-radius:4px;font-size:.88rem;margin-bottom:12px}
+/* Map */
+.panel{background:var(--wash);border-radius:10px;padding:12px;margin-bottom:18px}
+.scroll{overflow-x:auto;border-radius:8px;background:var(--surface);border:1px solid var(--line)}
+#service-map{display:block;width:100%;min-width:560px;height:auto;touch-action:manipulation}
+#service-map.edge-hover{cursor:pointer}
+.edge{fill:none;stroke:var(--muted);stroke-width:1.6;opacity:.75;pointer-events:none}
+.edge.e-degraded{stroke:var(--warn);opacity:1}
+.edge.e-down{stroke:var(--bad);stroke-dasharray:5 4;opacity:1}
+.edge.rel,.edge.hover{stroke-width:2.6;opacity:1}
+.edge.sel{stroke:var(--accent);stroke-width:4;opacity:1;stroke-dasharray:none}
+.has-sel .node:not(.rel):not(.sel){opacity:.45}
+.has-sel .edge:not(.rel):not(.sel){opacity:.2}
+.node{cursor:pointer;outline:none}
+.node-box{fill:var(--surface);stroke:var(--line);stroke-width:1.5}
+.node[data-status=degraded] .node-box{stroke:var(--warn);stroke-width:2.5}
+.node[data-status=down] .node-box{stroke:var(--bad);stroke-width:2.5}
+.node[data-status=healthy] .glyph{fill:var(--ok)}
+.node[data-status=degraded] .glyph{fill:var(--warn)}
+.node[data-status=down] .glyph{fill:var(--bad)}
+.node[data-status=unknown] .glyph{fill:var(--muted)}
+.node.sel .node-box{stroke:var(--accent);stroke-width:3.5}
+.node:focus-visible .node-box{stroke:var(--accent);stroke-width:4}
+.node:focus-visible{outline:none}
+.node text{fill:var(--ink);font:600 12px system-ui,sans-serif;pointer-events:none}
+.ring{fill:none;stroke:var(--bad);stroke-width:3;opacity:0;pointer-events:none}
+.node[data-status=degraded] .ring{stroke:var(--warn)}
+.node.attn .ring{animation:ring 1.4s ease-out 3}
+@keyframes ring{0%{opacity:.95;transform:scale(1)}100%{opacity:0;transform:scale(1.22)}}
+.node .ring{transform-box:fill-box;transform-origin:center}
+#map-caption{margin-top:8px;color:var(--ink);min-height:1.5em}
+/* Cards */
+.group-title{margin:4px 0 8px}
+#attention{margin-bottom:18px}
+#attention[hidden]{display:none}
+.items{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,17.5rem),1fr));gap:12px;align-items:start}
+.item,#state-error{position:relative;border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:12px 13px;min-width:0}
+.item{border-left:6px solid var(--line)}
+.item[data-status=healthy]{border-left-color:var(--ok)}
+.item[data-status=degraded]{border-left-color:var(--warn)}
+.item[data-status=down]{border-left-color:var(--bad)}
+.item.attention{border-color:var(--warn);box-shadow:0 0 0 1px var(--warn);background:color-mix(in srgb,var(--warn) 7%,var(--surface))}
+.item.attention[data-status=down]{border-color:var(--bad);box-shadow:0 0 0 1px var(--bad);background:color-mix(in srgb,var(--bad) 7%,var(--surface))}
+.item.selected{outline:3px solid var(--accent);outline-offset:1px}
+.flash{position:absolute;inset:-1px;border-radius:9px;border:3px solid var(--accent);opacity:0;pointer-events:none}
+.item-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:.78rem;font-weight:650;padding:1px 8px;border-radius:99px;color:var(--ink);background:color-mix(in srgb,var(--st,var(--muted)) 16%,var(--surface));border:1px solid var(--st,var(--muted))}
+[data-status=healthy]{--st:var(--ok)}
+[data-status=degraded]{--st:var(--warn)}
+[data-status=down]{--st:var(--bad)}
+.badge i{font-style:normal;color:var(--st,var(--muted))}
+.region{color:var(--muted);font-size:.82rem;font-family:var(--mono)}
+.trend{display:grid;grid-template-columns:minmax(0,7.5rem) minmax(0,1fr);align-items:center;gap:10px;margin:8px 0 2px}
+.spark{display:block;width:100%;height:30px;overflow:visible}
+.spark polyline{fill:none;stroke:var(--accent);stroke-width:1.6;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.spark circle{fill:var(--accent)}
+.gauge{display:grid;gap:3px;margin:6px 0;font-family:var(--mono);font-size:.84rem;color:var(--ink)}
+.g-track{display:block;height:7px;border-radius:4px;background:var(--wash);overflow:hidden;border:1px solid var(--line)}
+.g-fill{display:block;height:100%;width:100%;transform-origin:left center;transform:scaleX(0);background:var(--st,var(--accent));will-change:transform}
+details{margin-top:8px}
+summary{cursor:pointer;min-height:28px;padding:2px 0;color:var(--ink);font-weight:600}
+.meta,.byline{color:var(--muted);font-size:.86rem}
+.deps{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0;align-items:center}
+.deps button{min-height:34px;padding:3px 9px;font-size:.86rem}
+.note{margin-top:8px;color:var(--ink)}
+.note.locked{color:var(--ink);font-style:italic;border:1px dashed var(--st,var(--line));border-radius:6px;padding:6px 9px;background:color-mix(in srgb,var(--st,var(--muted)) 8%,var(--surface))}
 .item .actions{margin-top:8px}
 .empty{color:var(--muted);padding:8px 0}
-.filters{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:12px}
-@media(max-width:520px){.grid{grid-template-columns:1fr}}
+.item ul{margin:6px 0;padding-left:20px}
+#state-error{margin-bottom:12px}
+dialog{width:min(32rem,calc(100% - 28px));max-height:calc(100% - 28px);border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:20px}
+dialog::backdrop{background:#0008}
+dialog h2{font-size:1.1rem;letter-spacing:0;text-transform:none;color:var(--ink)}
+#editor-fields{display:grid;gap:10px;margin:14px 0}
+@media(max-width:520px){.items{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.node.attn .ring{animation:none;opacity:.9}}
 </style>
 <body>
 <main>
@@ -60,11 +132,27 @@ label{display:grid;gap:4px;font-weight:600;min-width:0}
 <ul id="review-edits" hidden></ul>
 <button type="button" id="review-current">Refresh and review current records</button>
 </section>
+<p id="fleet-summary" class="summary" role="group" aria-label="Fleet summary"></p>
+<p id="attention-status" class="status" role="status"></p>
+<p id="activity-status" class="status" role="status"></p>
 <div class="filters">
 <label>Show services<select id="service-filter"><option>All</option><option>healthy</option><option>degraded</option><option>down</option><option>unknown</option></select></label>
 <label>Sort by<select id="service-order"><option>Name</option><option>Latency</option></select></label>
 <button type="button" id="refresh-metrics">Refresh metrics</button>
+<label class="check"><input type="checkbox" id="sample-variation"> Sample variation (display only)</label>
 </div>
+<p id="variation-note" hidden>Sample variation is on. Gauges and sparklines show source values plus a small made-up offset so you can watch them move. CSV export and saved notes always use the source values.</p>
+<section id="map-section" class="panel" aria-labelledby="map-title" hidden>
+<h2 id="map-title">Service map</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="Service map, scrollable">
+<svg id="service-map" role="group" aria-label="Services and what they depend on. Lines run from a service to its dependency."></svg>
+</div>
+<p id="map-caption" role="status">Select a service or a line between two services to see what it affects.</p>
+</section>
+<section id="attention" aria-labelledby="attention-title" hidden>
+<h2 id="attention-title" class="group-title">Needs attention</h2>
+<div id="attention-items" class="items"></div>
+</section>
 <div id="items" class="items"></div>
 </main>
 <dialog id="editor" aria-labelledby="editor-title">
@@ -437,7 +525,101 @@ label{display:grid;gap:4px;font-weight:600;min-width:0}
 </script>
 <script>
 const KEY = "notes", VERSION = 1, SLUG = "ops-dashboard";
-let services = [];
+const SVGNS = "http://www.w3.org/2000/svg";
+let services = [];          // source rows from the binding. Read only.
+let variation = false;      // display-only sample variation (never stored or exported)
+let refreshCount = 0;       // seeds the deterministic variation
+let sourceSeq = 0;          // drops stale query results
+let selected = null;        // {type: "node"|"edge", id}
+let hasValue = false;       // first snapshot is never flashed as someone's edit
+let recent = new Map();     // item id -> who changed it, from diffing snapshots
+
+const reduceQuery = matchMedia("(prefers-reduced-motion: reduce)");
+const reduced = () => reduceQuery.matches;
+const clamp01 = value => Math.min(1, Math.max(0, value));
+const fmt = value => String(Math.round(value * 100) / 100);
+const svgNode = (tag, attrs = {}) => {
+  const element = document.createElementNS(SVGNS, tag);
+  for (const [name, value] of Object.entries(attrs)) element.setAttribute(name, value);
+  return element;
+};
+
+/* One shared frame clock for every animated indicator in the scene (Shifty).
+   It reads the time once per frame, advances only active items, drops items
+   whose element left the page, and stops asking for frames when idle. */
+const clock = (() => {
+  const active = new Set();
+  let frame = 0, last = 0;
+  const publish = () => { document.body.dataset.animating = String(active.size); };
+  function tick(now) {
+    frame = 0;
+    const dt = Math.min(Math.max((now - last) / 1000, 0), 0.05);
+    last = now;
+    for (const item of active) {
+      if (!item.el.isConnected || item.step(dt)) active.delete(item);
+    }
+    publish();
+    if (active.size) frame = requestAnimationFrame(tick);
+  }
+  return {
+    add(item) {
+      active.add(item);
+      publish();
+      if (!frame) { last = performance.now(); frame = requestAnimationFrame(tick); }
+    },
+    drop(item) { active.delete(item); publish(); },
+  };
+})();
+
+/* A gauge bar keeps position and velocity. Retargeting changes only the
+   destination, so the bar turns smoothly from wherever it is (Ola). The exact
+   number is plain text and never animates. Only transform moves. */
+function makeGauge(fill, start) {
+  const gauge = {
+    el: fill, cur: start, vel: 0, target: start,
+    paint() { fill.style.transform = `scaleX(${gauge.cur.toFixed(4)})`; },
+    to(target) {
+      gauge.target = clamp01(target);
+      if (reduced() || !fill.isConnected) {
+        gauge.cur = gauge.target; gauge.vel = 0; gauge.paint(); clock.drop(gauge);
+      } else if (gauge.cur !== gauge.target || gauge.vel) clock.add(gauge);
+    },
+    step(dt) {
+      const smooth = 0.32, w = 2 / smooth, x = w * dt;
+      const decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+      const delta = gauge.cur - gauge.target;
+      const carry = (gauge.vel + w * delta) * dt;
+      gauge.vel = (gauge.vel - w * carry) * decay;
+      gauge.cur = clamp01(gauge.target + (delta + carry) * decay);
+      const done = Math.abs(gauge.cur - gauge.target) < 0.002 && Math.abs(gauge.vel) < 0.01;
+      if (done) { gauge.cur = gauge.target; gauge.vel = 0; }
+      gauge.paint();
+      return done;
+    },
+  };
+  gauge.paint();
+  return gauge;
+}
+
+/* Deterministic sample variation: same input, same offset. Display only. */
+function wobble(id, salt) {
+  let h = 2166136261 ^ refreshCount;
+  for (const ch of `${id}:${salt}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return ((h >>> 0) % 2001) / 1000 - 1;
+}
+function shownRow(row) {
+  if (!variation || !refreshCount) return row;
+  const copy = { ...row };
+  if (Number.isFinite(row.p95_ms)) copy.p95_ms = Math.max(1, Math.round(row.p95_ms * (1 + 0.28 * wobble(row.id, "p"))));
+  if (Number.isFinite(row.error_rate_percent)) copy.error_rate_percent = Math.max(0, Math.round(row.error_rate_percent * (1 + 0.5 * wobble(row.id, "e")) * 10) / 10);
+  if (Number.isFinite(row.uptime_percent)) copy.uptime_percent = Math.min(100, Math.round((row.uptime_percent - 0.25 * Math.abs(wobble(row.id, "u"))) * 100) / 100);
+  copy.latency_ms = row.latency_ms.map((v, i) => Math.max(1, Math.round(v * (1 + 0.12 * wobble(row.id, `s${i}`)))));
+  return copy;
+}
+
+const needsAttention = (row, saved) => (row.status === "degraded" || row.status === "down") && !saved?.acknowledged;
+const who = handle => !handle ? "a teammate" : handle === viewer?.id ? "you" : handle;
+
 function upgrade(value) {
   const records = value.items ?? value.notes ?? [];
   if (Array.isArray(records)) {
@@ -480,41 +662,451 @@ function openItem(id) {
     fieldControl("title", "Team note", find(snapshot, service)?.note),
   ], fields => edit({ type: "note", id: id ?? fields.service, note: fields.title }));
 }
+
+/* ---------- Map ---------- */
+const NODE_W = 132, NODE_H = 32, COL_W = 196, ROW_H = 46, PAD = 16;
+const mapNodes = new Map();   // service id -> <g>
+const mapEdges = new Map();   // "from>to" -> <path>
+let edgeGeometry = [];        // [{key, points:[[x,y]...]}] rebuilt on every render
+let mapLayout = { pos: new Map(), width: 0, height: 0 };
+const mapSvg = () => $("#service-map");
+
+/* Columns by dependency depth: a service sits one column left of everything it
+   depends on. Positions come from the full service list, so filtering a node
+   away never makes the others jump. */
+function layout(rows) {
+  const ids = new Set(rows.map(row => row.id));
+  const users = new Map(rows.map(row => [row.id, []]));
+  for (const row of rows) for (const dep of row.depends_on) if (ids.has(dep) && dep !== row.id) users.get(dep).push(row.id);
+  const rank = new Map(), visiting = new Set();
+  const depth = id => {
+    if (rank.has(id)) return rank.get(id);
+    if (visiting.has(id)) return 0;
+    visiting.add(id);
+    const above = users.get(id);
+    const value = above.length ? 1 + Math.max(...above.map(depth)) : 0;
+    visiting.delete(id);
+    rank.set(id, value);
+    return value;
+  };
+  rows.forEach(row => depth(row.id));
+  const columns = [];
+  rows.forEach(row => (columns[rank.get(row.id)] ??= []).push(row.id));
+  const slot = new Map();
+  columns.forEach((column, c) => {
+    if (c) {
+      const mean = id => {
+        const ys = users.get(id).filter(u => slot.has(u)).map(u => slot.get(u));
+        return ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : 1e9;
+      };
+      column.sort((a, b) => mean(a) - mean(b));
+    }
+    column.forEach((id, i) => slot.set(id, i / Math.max(column.length, 1)));
+  });
+  const tallest = Math.max(1, ...columns.map(column => column?.length ?? 0));
+  const height = PAD * 2 + tallest * ROW_H - (ROW_H - NODE_H);
+  const pos = new Map();
+  columns.forEach((column, c) => column.forEach((id, i) => {
+    const span = height - PAD * 2 - NODE_H;
+    const y = PAD + (column.length === 1 ? span / 2 : (span * i) / (column.length - 1));
+    pos.set(id, { x: PAD + c * COL_W, y });
+  }));
+  return { pos, width: PAD * 2 + Math.max(0, columns.length - 1) * COL_W + NODE_W, height };
+}
+function edgePath(a, b) {
+  const x1 = a.x + NODE_W, y1 = a.y + NODE_H / 2, x2 = b.x, y2 = b.y + NODE_H / 2;
+  const dx = Math.max(40, Math.abs(x2 - x1) / 2);
+  return { d: `M${x1} ${y1}C${x1 + dx} ${y1} ${x2 - dx} ${y2} ${x2} ${y2}`,
+    points: Array.from({ length: 25 }, (_, i) => {
+      const t = i / 24, u = 1 - t;
+      return [u ** 3 * x1 + 3 * u * u * t * (x1 + dx) + 3 * u * t * t * (x2 - dx) + t ** 3 * x2,
+        u ** 3 * y1 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t ** 3 * y2];
+    }) };
+}
+function glyphPath(status) {
+  if (status === "degraded") return "M0 -6L6 5H-6Z";
+  if (status === "down") return "M-5 -5H5V5H-5Z";
+  return "M0 -5.5A5.5 5.5 0 1 1 0 5.5A5.5 5.5 0 1 1 0 -5.5Z";
+}
+function updateNode(row, saved) {
+  let g = mapNodes.get(row.id);
+  if (!g) {
+    g = svgNode("g", { class: "node", tabindex: "0", role: "button" });
+    g.dataset.node = row.id;
+    g.append(svgNode("rect", { class: "ring", rx: 11, ry: 11, x: -3, y: -3, width: NODE_W + 6, height: NODE_H + 6 }),
+      svgNode("rect", { class: "node-box", rx: 8, ry: 8, width: NODE_W, height: NODE_H }),
+      svgNode("path", { class: "glyph", transform: `translate(14 ${NODE_H / 2})` }),
+      svgNode("text", { x: 27, y: NODE_H / 2 + 4 }));
+    g.addEventListener("click", () => selectNode(row.id));
+    g.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectNode(row.id); }
+    });
+    mapNodes.set(row.id, g);
+    mapSvg().append(g);
+  }
+  const at = mapLayout.pos.get(row.id);
+  g.setAttribute("transform", `translate(${at.x} ${at.y})`);
+  g.dataset.status = row.status;
+  g.classList.toggle("attn", needsAttention(row, saved));
+  g.querySelector("path").setAttribute("d", glyphPath(row.status));
+  const label = g.querySelector("text");
+  if (label.textContent !== row.name) label.textContent = row.name;
+  g.setAttribute("aria-label", `${row.name}, ${row.status}${Number.isFinite(row.p95_ms) ? `, p95 ${row.p95_ms} ms` : ""}. Select to show its dependencies.`);
+}
+function renderMap(visible, byId) {
+  const svg = mapSvg();
+  const section = $("#map-section");
+  section.hidden = !services.length;
+  if (!services.length) { mapNodes.clear(); mapEdges.clear(); svg.replaceChildren(); edgeGeometry = []; return; }
+  mapLayout = layout(services);
+  svg.setAttribute("viewBox", `0 0 ${mapLayout.width} ${mapLayout.height}`);
+  svg.style.minWidth = `${Math.min(mapLayout.width, 760)}px`;
+  svg.style.maxWidth = `${mapLayout.width * 1.25}px`;
+  const keep = new Set(visible.filter(row => mapLayout.pos.has(row.id)).map(row => row.id));
+  // A node that left the filtered set takes its edges with it, immediately.
+  for (const [id, g] of mapNodes) if (!keep.has(id)) { g.remove(); mapNodes.delete(id); }
+  const wanted = [];
+  for (const row of visible) {
+    if (!keep.has(row.id)) continue;
+    for (const dep of row.depends_on) if (keep.has(dep) && dep !== row.id) wanted.push([row, dep]);
+  }
+  const wantedKeys = new Set(wanted.map(([row, dep]) => `${row.id}>${dep}`));
+  for (const [key, path] of mapEdges) if (!wantedKeys.has(key)) { path.remove(); mapEdges.delete(key); }
+  edgeGeometry = [];
+  for (const [row, dep] of wanted) {
+    const key = `${row.id}>${dep}`;
+    const shape = edgePath(mapLayout.pos.get(row.id), mapLayout.pos.get(dep));
+    let path = mapEdges.get(key);
+    if (!path) {
+      path = svgNode("path", { class: "edge" });
+      mapEdges.set(key, path);
+      svg.prepend(path);
+    }
+    path.setAttribute("d", shape.d);
+    path.setAttribute("class", `edge${byId.get(dep).status === "degraded" ? " e-degraded" : byId.get(dep).status === "down" ? " e-down" : ""}`);
+    edgeGeometry.push({ key, points: shape.points });
+  }
+  for (const row of visible) if (keep.has(row.id)) updateNode(row, find(snapshot, row.id));
+}
+
+/* Hit test in screen pixels: convert the pointer into map coordinates, then
+   measure the distance to the sampled curve. The tolerance is divided by the
+   current map scale, so it stays the same on screen at any zoom (Two.js). */
+function nearestEdge(event) {
+  const svg = mapSvg();
+  const ctm = svg.getScreenCTM();
+  if (!ctm || !edgeGeometry.length) return null;
+  const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(ctm.inverse());
+  const touch = event.pointerType === "touch" || matchMedia("(pointer: coarse)").matches;
+  const tolerance = (touch ? 14 : 8) / ctm.a;
+  let best = null, bestDistance = tolerance;
+  for (const edge of edgeGeometry) {
+    for (let i = 1; i < edge.points.length; i++) {
+      const [ax, ay] = edge.points[i - 1], [bx, by] = edge.points[i];
+      const vx = bx - ax, vy = by - ay;
+      const t = clamp01(((p.x - ax) * vx + (p.y - ay) * vy) / (vx * vx + vy * vy || 1));
+      const d = Math.hypot(p.x - (ax + t * vx), p.y - (ay + t * vy));
+      if (d <= bestDistance) { bestDistance = d; best = edge.key; }
+    }
+  }
+  return best;
+}
+function wireMap() {
+  const svg = mapSvg();
+  svg.addEventListener("pointermove", event => {
+    const key = event.target.closest?.(".node") ? null : nearestEdge(event);
+    svg.classList.toggle("edge-hover", Boolean(key));
+    for (const [id, path] of mapEdges) path.classList.toggle("hover", id === key);
+  });
+  svg.addEventListener("pointerleave", () => {
+    svg.classList.remove("edge-hover");
+    for (const path of mapEdges.values()) path.classList.remove("hover");
+  });
+  svg.addEventListener("click", event => {
+    if (event.target.closest(".node")) return;
+    const key = nearestEdge(event);
+    if (key) selectEdge(key); else if (selected) { selected = null; applySelection(); }
+  });
+}
+function selectNode(id) {
+  selected = { type: "node", id };
+  const card = cards.get(id);
+  if (card) {
+    card.autoOpened = false;
+    card.details.open = true;       // a manual choice, so it clears the auto-open flag
+    card.el.scrollIntoView({ block: "nearest", behavior: reduced() ? "auto" : "smooth" });
+  }
+  applySelection();
+}
+function selectEdge(key) {
+  selected = selected?.type === "edge" && selected.id === key ? null : { type: "edge", id: key };
+  applySelection();
+}
+function applySelection() {
+  const byId = new Map(allRows().map(row => [row.id, row]));
+  if (selected?.type === "node" && !mapNodes.has(selected.id) && !cards.has(selected.id)) selected = null;
+  if (selected?.type === "edge" && !mapEdges.has(selected.id)) selected = null;
+  const edgeKey = selected?.type === "edge" ? selected.id : null;
+  const [from, to] = edgeKey ? edgeKey.split(">") : [];
+  const related = new Set();
+  const lines = new Set();
+  if (selected?.type === "node") {
+    related.add(selected.id);
+    for (const key of mapEdges.keys()) {
+      const [a, b] = key.split(">");
+      if (a === selected.id || b === selected.id) { lines.add(key); related.add(a); related.add(b); }
+    }
+  } else if (edgeKey) { related.add(from); related.add(to); }
+  mapSvg().classList.toggle("has-sel", Boolean(selected));
+  for (const [id, g] of mapNodes) {
+    g.classList.toggle("sel", selected?.type === "node" && selected.id === id);
+    g.classList.toggle("rel", related.has(id));
+    g.setAttribute("aria-pressed", String(selected?.type === "node" && selected.id === id));
+  }
+  for (const [key, path] of mapEdges) {
+    path.classList.toggle("sel", key === edgeKey);
+    path.classList.toggle("rel", lines.has(key));
+  }
+  for (const [id, card] of cards) {
+    card.el.classList.toggle("selected", selected?.type === "node" && selected.id === id);
+    for (const button of card.depButtons.values()) button.setAttribute("aria-pressed", String(button.dataset.edge === edgeKey));
+  }
+  const caption = $("#map-caption");
+  const name = id => byId.get(id)?.name ?? id;
+  if (selected?.type === "node") {
+    const row = byId.get(selected.id);
+    const deps = (row?.depends_on ?? []).filter(id => byId.has(id));
+    const users = [...byId.values()].filter(other => asArray(other.depends_on).includes(selected.id));
+    caption.textContent = `${name(selected.id)} is ${row?.status ?? "unknown"}. Depends on ${deps.map(name).join(", ") || "nothing"}. Used by ${users.map(u => u.name).join(", ") || "nothing"}.`;
+  } else if (edgeKey) {
+    const target = byId.get(to);
+    caption.textContent = `${name(from)} depends on ${name(to)}. ${name(to)} is ${target?.status ?? "unknown"}${target && target.status !== "healthy" && target.status !== "unknown" ? `, so ${name(from)} may be affected` : ""}.`;
+  } else {
+    caption.textContent = "Select a service or a line between two services to see what it affects.";
+  }
+}
+
+/* ---------- Cards ---------- */
+const cards = new Map();      // service id -> card parts. One card per service, ever.
+const cues = new WeakMap();
+function cue(element, frames, options) {
+  cues.get(element)?.cancel();
+  if (!element.animate || reduced()) return;
+  const animation = element.animate(frames, options);
+  cues.set(element, animation);
+  animation.onfinish = animation.oncancel = () => { if (cues.get(element) === animation) cues.delete(element); };
+}
+function makeGaugeRow(kind) {
+  const row = node("div", undefined, "gauge");
+  const label = node("span");
+  const track = node("span", undefined, "g-track");
+  track.setAttribute("aria-hidden", "true");
+  const fill = node("span", undefined, "g-fill");
+  track.append(fill);
+  row.append(label, track);
+  return { el: row, label, fill, kind, gauge: null };
+}
+function makeCard(row) {
+  const el = node("article", undefined, "item");
+  el.dataset.item = row.id;
+  const flash = node("span", undefined, "flash");
+  flash.setAttribute("aria-hidden", "true");
+  const title = node("h3");
+  const badge = node("span", undefined, "badge");
+  const region = node("span", undefined, "region");
+  const head = node("div", undefined, "item-head");
+  head.append(title, badge, region);
+  const trend = node("div", undefined, "trend");
+  const spark = svgNode("svg", { class: "spark", viewBox: "0 0 120 30", preserveAspectRatio: "none", role: "img" });
+  const line = svgNode("polyline");
+  const dot = svgNode("circle", { r: 2.6 });
+  spark.append(line, dot);
+  const p95 = makeGaugeRow("p95");
+  trend.append(spark, p95.el);
+  const details = node("details");
+  const summary = node("summary", "Service details");
+  const err = makeGaugeRow("err"), up = makeGaugeRow("up");
+  const meta = node("p", undefined, "meta");
+  const deps = node("div", undefined, "deps");
+  const users = node("p", undefined, "meta");
+  details.append(summary, err.el, up.el, meta, deps, users);
+  const noteEl = node("p", undefined, "note");
+  const byline = node("p", undefined, "byline");
+  const actions = node("div", undefined, "actions");
+  const card = { id: row.id, el, flash, title, badge, region, spark, line, dot, details, meta, deps, users, noteEl, byline, actions,
+    gauges: { p95, err, up }, depButtons: new Map(), depKey: "", sparkKey: "", wasNeed: false, autoOpened: false, expectOpen: undefined, noteLocked: false };
+  const editBtn = editButton("Edit service note", () => openItem(row.id));
+  const ackBtn = editButton("Acknowledge", () => edit({
+    type: "acknowledge", id: row.id, acknowledged: !find(snapshot, row.id)?.acknowledged,
+  }));
+  card.ackBtn = ackBtn;
+  actions.append(editBtn, ackBtn);
+  details.addEventListener("toggle", () => {
+    // Our own open/close is expected once. Anything else is the user's choice.
+    if (card.expectOpen !== undefined && details.open === card.expectOpen) { card.expectOpen = undefined; return; }
+    card.expectOpen = undefined;
+    card.autoOpened = false;
+  });
+  el.append(flash, head, trend, details, noteEl, byline, actions);
+  return card;
+}
+function setOpen(card, open) {
+  if (card.details.open === open) return;
+  card.expectOpen = open;
+  card.details.open = open;
+}
+function updateGauge(part, text, ratio) {
+  if (text === null) { part.el.hidden = true; return; }
+  part.el.hidden = false;
+  if (part.label.textContent !== text) part.label.textContent = text;
+  if (!part.gauge) part.gauge = makeGauge(part.fill, ratio);
+  part.gauge.to(ratio);
+}
+function updateCard(card, row, saved, enteringList) {
+  const shown = shownRow(row);
+  const need = needsAttention(row, saved);
+  card.el.dataset.status = row.status;
+  card.el.classList.toggle("attention", need);
+  card.title.textContent = row.name;
+  const glyph = { healthy: "●", degraded: "▲", down: "■", unknown: "○" }[row.status] ?? "○";
+  card.badge.replaceChildren(node("i", glyph), document.createTextNode(row.status));
+  card.region.textContent = row.region ?? "";
+  // Sparkline from the binding's latency_ms series. The values are data, so it redraws at once.
+  const series = shown.latency_ms;
+  const key = series.join(",");
+  card.spark.parentElement.hidden = !Number.isFinite(row.p95_ms) && !series.length;
+  card.spark.style.visibility = series.length > 1 ? "visible" : "hidden";
+  if (key !== card.sparkKey && series.length > 1) {
+    const lo = Math.min(...series), hi = Math.max(...series), span = Math.max(hi - lo, 1);
+    const pts = series.map((v, i) => [(i / (series.length - 1)) * 120, 27 - ((v - lo) / span) * 24]);
+    card.line.setAttribute("points", pts.map(p => p.map(n => n.toFixed(1)).join(",")).join(" "));
+    card.dot.setAttribute("cx", pts.at(-1)[0].toFixed(1));
+    card.dot.setAttribute("cy", pts.at(-1)[1].toFixed(1));
+    card.spark.setAttribute("aria-label", `Latency, last ${series.length} samples, low ${lo} ms, high ${hi} ms`);
+    if (card.sparkKey) cue(card.spark, [{ opacity: 0.35 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
+    card.sparkKey = key;
+  }
+  const finite = value => Number.isFinite(value);
+  updateGauge(card.gauges.p95, finite(shown.p95_ms) ? `p95 ${fmt(shown.p95_ms)} ms` : null, finite(shown.p95_ms) ? shown.p95_ms / 300 : 0);
+  updateGauge(card.gauges.err, finite(shown.error_rate_percent) ? `Errors ${fmt(shown.error_rate_percent)}%` : null, finite(shown.error_rate_percent) ? shown.error_rate_percent / 5 : 0);
+  updateGauge(card.gauges.up, finite(shown.uptime_percent) ? `Uptime ${fmt(shown.uptime_percent)}%` : null, finite(shown.uptime_percent) ? (shown.uptime_percent - 95) / 5 : 0);
+  card.meta.textContent = row.version ? `Version ${row.version}` : (finite(row.p95_ms) || finite(row.error_rate_percent) || finite(row.uptime_percent) ? "" : "No metrics for this service.");
+  card.meta.hidden = !card.meta.textContent;
+  // Dependency buttons double as the keyboard route to selecting a map line.
+  const deps = row.depends_on.filter(id => id !== row.id);
+  const depKey = deps.join(",");
+  if (depKey !== card.depKey) {
+    card.depKey = depKey;
+    card.depButtons.clear();
+    card.deps.replaceChildren();
+    if (deps.length) card.deps.append(node("span", "Depends on", "meta"));
+    for (const dep of deps) {
+      const button = action(`→ ${services.find(s => s.id === dep)?.name ?? dep}`, () => selectEdge(`${row.id}>${dep}`));
+      button.dataset.edge = `${row.id}>${dep}`;
+      button.setAttribute("aria-pressed", "false");
+      card.depButtons.set(dep, button);
+      card.deps.append(button);
+    }
+  }
+  const usedBy = services.filter(other => other.depends_on.includes(row.id)).map(other => other.name);
+  card.users.textContent = usedBy.length ? `Used by ${usedBy.join(", ")}` : "";
+  card.users.hidden = !usedBy.length;
+  // Attention: open details once when a problem appears, close only what we opened.
+  if (need && !card.wasNeed) {
+    if (!card.details.open) { card.autoOpened = true; setOpen(card, true); } else card.autoOpened = false;
+  } else if (!need && card.wasNeed && card.autoOpened) {
+    card.autoOpened = false;
+    setOpen(card, false);
+  }
+  card.wasNeed = need;
+  // The team note stays sealed until the problem is acknowledged.
+  const locked = need && Boolean(text(saved?.note));
+  card.noteEl.classList.toggle("locked", locked);
+  card.noteEl.textContent = locked ? "A team note is waiting. Acknowledge this service to read it."
+    : text(saved?.note) || "No team note";
+  if (card.noteLocked && !locked && !enteringList) cue(card.noteEl, [{ opacity: 0, translate: "0 8px" }, { opacity: 1, translate: "0 0" }], { duration: 320, easing: "cubic-bezier(.2,.7,.2,1)" });
+  card.noteLocked = locked;
+  const by = [saved?.acknowledged && `Acknowledged by ${who(saved.acknowledgedBy)}`,
+    text(saved?.note) && saved?.author && !locked && `Note by ${who(saved.author)}`].filter(Boolean);
+  card.byline.textContent = by.join(" · ");
+  card.byline.hidden = !by.length;
+  card.ackBtn.textContent = saved?.acknowledged ? "Clear acknowledgement" : "Acknowledge";
+}
+function syncChildren(container, elements) {
+  elements.forEach((element, i) => {
+    if (container.children[i] !== element) container.insertBefore(element, container.children[i] ?? null);
+  });
+  while (container.children.length > elements.length) container.lastElementChild.remove();
+}
+function allRows() {
+  const rows = new Map(services.map(row => [row.id, row]));
+  for (const item of snapshot.items) {
+    if (!rows.has(item.id)) rows.set(item.id, { id: item.id, name: item.id, status: "unknown", latency_ms: [], depends_on: [] });
+  }
+  return [...rows.values()];
+}
 function render() {
   const filter = $("#service-filter").value;
   const order = $("#service-order").value;
-  const rows = new Map(services.map(row => [row.id, row]));
-  for (const item of snapshot.items) {
-    if (!rows.has(item.id)) rows.set(item.id, { id: item.id, name: item.id, status: "unknown" });
-  }
-  const filtered = Array.from(rows.values()).filter(row => filter === "All" || row.status === filter);
-  filtered.sort((a, b) => order === "Latency"
+  const rows = allRows();
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const visible = rows.filter(row => filter === "All" || row.status === filter);
+  visible.sort((a, b) => order === "Latency"
     ? (b.p95_ms ?? -1) - (a.p95_ms ?? -1) : a.name.localeCompare(b.name));
-  $("#new-item").hidden = !rows.size;
-  const items = $("#items");
-  items.replaceChildren();
-  if (!filtered.length) items.append(node("p", "No matching services.", "empty"));
-  for (const service of filtered) {
-    const saved = find(snapshot, service.id);
-    const article = node("article", undefined, "item");
-    article.dataset.item = service.id;
-    article.append(node("h3", service.name), node("p", `${service.status}${service.region ? ` · ${service.region}` : ""}`));
-    const details = node("details");
-    details.append(node("summary", "Service details"), node("p", [
-      service.version && `Version ${service.version}`,
-      Number.isFinite(service.p95_ms) && `p95 ${service.p95_ms} ms`,
-      Number.isFinite(service.error_rate_percent) && `Errors ${service.error_rate_percent}%`,
-      Number.isFinite(service.uptime_percent) && `Uptime ${service.uptime_percent}%`,
-    ].filter(Boolean).join(" · ") || "No metrics for this service."));
-    const actions = node("div", undefined, "actions");
-    actions.append(editButton("Edit service note", () => openItem(service.id)),
-      editButton(saved?.acknowledged ? "Clear acknowledgement" : "Acknowledge", () => edit({
-        type: "acknowledge", id: service.id, acknowledged: !saved?.acknowledged,
-      })));
-    article.append(details, node("p", text(saved?.note) || "No team note"), actions);
-    items.append(article);
+  // Unacknowledged problems stay visible whatever the filter says.
+  const pinned = rows.filter(row => needsAttention(row, find(snapshot, row.id)))
+    .sort((a, b) => (b.status === "down") - (a.status === "down") || a.name.localeCompare(b.name));
+  const pinnedIds = new Set(pinned.map(row => row.id));
+  const listed = visible.filter(row => !pinnedIds.has(row.id));
+  const present = new Set([...pinned, ...listed].map(row => row.id));
+  const focus = document.activeElement;
+  for (const [id, card] of cards) {
+    if (!present.has(id)) {          // filtered away: its gauges leave the clock with the element
+      for (const part of Object.values(card.gauges)) if (part.gauge) clock.drop(part.gauge);
+      cues.get(card.flash)?.cancel();
+      card.el.remove();
+      cards.delete(id);
+    }
   }
+  for (const row of [...pinned, ...listed]) {
+    let card = cards.get(row.id);
+    const fresh = !card;
+    if (fresh) { card = makeCard(row); cards.set(row.id, card); }
+    updateCard(card, row, find(snapshot, row.id), fresh);
+    if (fresh && hasRendered) cue(card.el, [{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out" });
+  }
+  hasRendered = true;
+  $("#attention").hidden = !pinned.length;
+  syncChildren($("#attention-items"), pinned.map(row => cards.get(row.id).el));
+  const list = $("#items");
+  const els = listed.map(row => cards.get(row.id).el);
+  if (!els.length) {
+    const empty = list.querySelector(".empty") ?? node("p", undefined, "empty");
+    empty.textContent = pinned.length ? "No other matching services." : "No matching services.";
+    els.push(empty);
+  }
+  syncChildren(list, els);
+  if (focus?.isConnected && document.activeElement !== focus) focus.focus({ preventScroll: true });
+  $("#new-item").hidden = !rows.length;
+  // Counts are exact text, set at once.
+  const count = status => rows.filter(row => row.status === status).length;
+  $("#fleet-summary").replaceChildren(...[
+    [rows.length, "services"], [count("healthy"), "healthy"], [count("degraded"), "degraded"], [count("down"), "down"],
+  ].filter(([n, label], i) => i < 2 || n).map(([n, label]) => node("span", `${n} ${label}`)));
+  $("#attention-status").textContent = pinned.length
+    ? `${pinned.length} ${pinned.length === 1 ? "service needs" : "services need"} attention: ${pinned.map(row => row.name).join(", ")}.` : "";
+  renderMap(visible, byId);
+  const told = [];
+  for (const [id, by] of recent) {
+    const card = cards.get(id);
+    if (card) cue(card.flash, [{ opacity: 0.95 }, { opacity: 0 }], { duration: 1400, easing: "ease-out" });
+    told.push(`${byId.get(id)?.name ?? id} updated by ${by}.`);
+  }
+  if (told.length) $("#activity-status").textContent = told.join(" ");
+  recent = new Map();
+  applySelection();
 }
+let hasRendered = false;
 function csvRows(items) {
   const rows = new Map(services.map(row => [row.id, row]));
   for (const item of items) {
@@ -527,6 +1119,7 @@ function csvRows(items) {
 }
 async function readServices() {
   const status = $("#tool-status");
+  const seq = ++sourceSeq;
   try {
     const client = window.artifact?.data;
     const ready = await client?.ready;
@@ -535,13 +1128,16 @@ async function readServices() {
       return;
     }
     const result = await client.query("service-status", "status");
+    if (seq !== sourceSeq) return;     // a newer refresh already won
     services = asArray(result?.rows).slice(0, 250).filter(row => row &&
       typeof row.id === "string" && typeof row.name === "string" &&
-      ["healthy", "degraded", "down", "unknown"].includes(row.status));
+      ["healthy", "degraded", "down", "unknown"].includes(row.status))
+      .map(row => ({ ...row, latency_ms: asArray(row.latency_ms).filter(Number.isFinite).slice(-48),
+        depends_on: asArray(row.depends_on).filter(id => typeof id === "string") }));
     status.textContent = `${services.length} services from the status binding`;
     refreshScreen();
   } catch (_) {
-    status.textContent = "Disconnected · The status query could not load metrics.";
+    if (seq === sourceSeq) status.textContent = "Disconnected · The status query could not load metrics.";
   }
 }
 
@@ -705,12 +1301,28 @@ function refreshScreen() {
   syncControls();
 }
 
+/* Animate from data, not from clicks: compare each snapshot with the last one
+   by item ID and remember who changed what. A teammate's edit and our own go
+   through the same path, attributed to the handle stored in the record. */
+function diffSnapshot(next) {
+  if (!hasValue) { hasValue = true; return; }
+  const before = new Map(snapshot.items.map(item => [item.id, item]));
+  for (const item of next.items) {
+    const old = before.get(item.id);
+    if (!old || old.acknowledged !== item.acknowledged || old.note !== item.note) {
+      const handle = old?.acknowledged !== item.acknowledged ? item.acknowledgedBy : item.author;
+      recent.set(item.id, who(handle ?? item.activity?.at(-1)?.actor));
+    }
+  }
+}
+
 const state = StarterState.open({
   key: KEY,
   scope: "org",
   migrate,
   apply,
   onValue({ value, revision }) {
+    diffSnapshot(value);
     snapshot = value;
     document.body.dataset.revision = revision;
     refreshScreen();
@@ -735,6 +1347,10 @@ $("#export-csv").onclick = () => {
   if (!editable) return;
   parent.postMessage({ type: "download:csv", filename: `${SLUG}.csv`, rows: csvRows(snapshot.items) }, "*");
 };
+reduceQuery.addEventListener("change", () => {
+  if (reduced()) for (const card of cards.values()) for (const part of Object.values(card.gauges)) part.gauge?.to(part.gauge.target);
+});
+wireMap();
 
 (async () => {
   try {
@@ -758,8 +1374,13 @@ $("#export-csv").onclick = () => {
 
 $("#service-filter").onchange = refreshScreen;
 $("#service-order").onchange = refreshScreen;
+$("#sample-variation").onchange = event => {
+  variation = event.target.checked;
+  $("#variation-note").hidden = !variation;
+  refreshScreen();
+};
 readServices();
-$("#refresh-metrics").onclick = readServices;
+$("#refresh-metrics").onclick = () => { refreshCount++; readServices(); };
 </script>
 </body>
 </html>

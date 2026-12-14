@@ -20,6 +20,7 @@
       --soft: light-dark(#ede9fb, #37304c);
       --line: light-dark(#d3d8e4, #48465d);
       --edge: light-dark(#8490a4, #8c84a4);
+      --replay: light-dark(#0b6a60, #6fdccb);
     }
     :root[data-theme="light"] { color-scheme: light; }
     :root[data-theme="dark"] { color-scheme: dark; }
@@ -57,7 +58,22 @@
     #clock { font: 700 1.1rem/1.3 ui-monospace, monospace; font-variant-numeric: tabular-nums; padding: .4rem; color: var(--accent); background: var(--soft); border-radius: .35rem; }
     .progress { width: 100%; height: .8rem; margin: .45rem 0 0; accent-color: var(--accent); }
     #state-mode { margin-top: .25rem; font-size: .89rem; }
-    .steps { list-style: none; counter-reset: step; margin: .7rem 0 0; padding: 0; }
+    .steps { list-style: none; counter-reset: step; margin: 0; padding: 0; }
+    /* Progress rail. The wrapper owns the rail; JS sets --top/--len from the measured node centres.
+       Each step has a node (real progress) and a smaller replay node. Fills only use transform. */
+    .steps-wrap { position: relative; margin: .7rem 0 0 2.3rem; }
+    .rail { position: absolute; left: -2.3rem; top: var(--top, 0); height: var(--len, 0); width: 0; pointer-events: none; }
+    .rail i { position: absolute; top: 0; bottom: 0; border-radius: 2px; }
+    .rail .base { left: .42rem; width: 4px; margin-left: -2px; background: var(--line); }
+    .rail .fill { left: .42rem; width: 4px; margin-left: -2px; background: var(--accent); transform-origin: 50% 0; transform: scaleY(0); transition: transform .5s cubic-bezier(.2,.7,.2,1); }
+    .rail .rbase { left: 1.5rem; width: 2px; margin-left: -1px; background: var(--line); }
+    .rail .rfill { left: 1.5rem; width: 2px; margin-left: -1px; background: var(--replay); transform-origin: 50% 0; transform: scaleY(0); }
+    .node, .rnode { position: absolute; border-radius: 50%; pointer-events: none; }
+    .node { left: -2.3rem; top: .95rem; width: .9rem; height: .9rem; border: 2px solid var(--edge); background: var(--surface); transition: background-color .25s, border-color .25s; }
+    .rnode { left: -1.3rem; top: 1.1rem; width: .6rem; height: .6rem; border: 2px solid var(--line); background: var(--surface); }
+    .steps li[data-done] .node { background: var(--accent); border-color: var(--accent); }
+    .steps li[data-rdone] .rnode { background: var(--replay); border-color: var(--replay); }
+    .steps li[data-rnow] { box-shadow: inset 3px 0 var(--replay); }
     .steps li { counter-increment: step; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .2rem .6rem; padding: .65rem 0; border-top: 1px solid var(--line); }
     .steps li:target { background: var(--soft); }
     .steps strong::before { content: counter(step) '. '; color: var(--accent); }
@@ -69,6 +85,15 @@
     .history { list-style: none; padding: 0 !important; }
     .history li + li { padding-top: .4rem; margin-top: .4rem; border-top: 1px solid var(--line); }
     .history time { display: block; color: var(--muted); font-size: .85rem; }
+    /* Past runs as compact timelines: each segment's flex weight is its step duration. */
+    .run { margin-top: .4rem; }
+    .seg { display: flex; gap: 2px; list-style: none; padding: 0; margin: 0 0 .4rem; height: .9rem; }
+    .history .seg li { display: block; padding: 0; margin: 0; border: 0; min-width: 3px; border-radius: 2px; background: var(--edge); }
+    .history .seg li.slow { background: var(--accent); }
+    .history .seg li[data-played] { background: var(--replay); }
+    .sr { color: var(--ink); background: var(--surface); position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .replay-now { color: var(--muted); font-size: .85rem; min-height: 1.3em; margin-top: .35rem; }
+    @media (prefers-reduced-motion: reduce) { .rail .fill, .node { transition: none; } }
     #state-problem { margin-top: .6rem; padding: .65rem; background: var(--soft); border-inline-start: 3px solid var(--accent); }
     #state-problem p, #state-problem ul { margin: .35rem 0; }
     @media (max-width: 47rem) { .layout { grid-template-columns: minmax(0, 1fr); } }
@@ -100,6 +125,8 @@
         <button type="button" id="reload-progress">Reload progress</button>
         <button type="button" id="dismiss-review" hidden>Dismiss review</button>
       </div>
+      <div class="steps-wrap" id="steps-wrap">
+      <div class="rail" id="rail" aria-hidden="true"><i class="base"></i><i class="fill" id="rail-fill"></i><i class="rbase"></i><i class="rfill" id="rail-rfill"></i></div>
       <ol class="steps">
         <li id="step-announce" data-artifact-node="step-announce"><input type="checkbox" id="done-announce" data-step="announce" disabled><div><label for="done-announce"><strong>Announce the maintenance window</strong></label><p>Confirm the approved window with the on-call operator and support.</p></div></li>
         <li id="step-pause" data-artifact-node="step-pause"><input type="checkbox" id="done-pause" data-step="pause" disabled><div><label for="done-pause"><strong>Pause incoming changes</strong></label><p>Use the staging maintenance procedure. Confirm the write queue is empty.</p></div></li>
@@ -110,6 +137,8 @@
         <li id="step-smoke" data-artifact-node="step-smoke"><input type="checkbox" id="done-smoke" data-step="smoke" disabled><div><label for="done-smoke"><strong>Open the library and one artifact</strong></label><p>Confirm a staging test account can open the library and a known artifact.</p></div></li>
         <li id="step-resume" data-artifact-node="step-resume"><input type="checkbox" id="done-resume" data-step="resume" disabled><div><label for="done-resume"><strong>Resume writes and report the result</strong></label><p>Close the maintenance window after normal health checks return.</p></div></li>
       </ol>
+      </div>
+      <p id="replay-status" class="muted" role="status" hidden></p>
       <noscript><p>Enable JavaScript to use the timer and record progress.</p></noscript>
     </section>
     <aside class="sidebar" aria-label="Runbook notes">
@@ -132,10 +161,10 @@
       </section>
       <section class="panel" id="sample-history" data-artifact-node="sample-history" aria-labelledby="history-heading">
         <h2 id="history-heading">Sample run history</h2>
-        <p class="muted">Illustrative records from the release log.</p>
+        <p class="muted">Illustrative records from the release log. Replay a run to watch its steps travel down the checklist rail.</p>
         <ul class="history">
-          <li><strong>v1.32.0</strong> · 8/8 steps <time datetime="2026-11-09">9 Nov 2026 · 14 min</time></li>
-          <li><strong>v1.31.2</strong> · 8/8 steps <time datetime="2026-10-28">28 Oct 2026 · 22 min</time></li>
+          <li data-run="v1.32.0"><strong>v1.32.0</strong> · 8/8 steps <time datetime="2026-11-09">9 Nov 2026 · 14 min</time></li>
+          <li data-run="v1.31.2"><strong>v1.31.2</strong> · 8/8 steps <time datetime="2026-10-28">28 Oct 2026 · 22 min</time></li>
         </ul>
       </section>
     </aside>
@@ -553,11 +582,13 @@
       input.disabled = false;
       if (input.checked) complete++;
     }
+    markDone(value);
     byId('step-count').textContent = `${complete} of ${steps.size} steps complete`;
     progress.max = steps.size;
     progress.value = complete;
     if (complete === steps.size) pauseTimer();
     if (!problem.hidden) renderReview();
+    layoutRail();
   }
 
   function reportProblem(error, attempted) {
@@ -611,6 +642,7 @@
     steps.values().next().value.focus();
   });
   for (const [id, input] of steps) input.addEventListener('change', async () => {
+    stopReplay(true);
     const edit = { type: 'check', id, checked: input.checked };
     if (offline) {
       render(apply(current, edit));
@@ -658,6 +690,185 @@
     renderClock();
   });
   loadProgress();
+
+  // ---- Progress rail and run replay ---------------------------------------
+  // The rail is a cue over the real checklist. Real progress (the checkboxes, the count and the
+  // saved value) is never touched by the code below; replay only draws on its own layer.
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const stepIds = [...steps.keys()];
+  const wrap = byId('steps-wrap');
+  const rail = byId('rail');
+  const fill = byId('rail-fill');
+  const rfill = byId('rail-rfill');
+  const rows = stepIds.map(id => byId(`step-${id}`));
+  for (const row of rows) {
+    const node = document.createElement('span'); node.className = 'node'; node.setAttribute('aria-hidden', 'true');
+    const rnode = document.createElement('span'); rnode.className = 'rnode'; rnode.setAttribute('aria-hidden', 'true');
+    row.style.position = 'relative';
+    row.prepend(node, rnode);
+  }
+  const nodes = rows.map(row => row.querySelector('.node'));
+  let ys = [];            // node centres, relative to the rail's top
+  let railLen = 0;
+  let lastDone = -1;      // highest completed step; the fill is anchored to its node
+  let firstRender = true;
+  const popped = new WeakMap();
+
+  function layoutRail() {
+    const box = wrap.getBoundingClientRect().top;
+    const centres = nodes.map(n => { const r = n.getBoundingClientRect(); return r.top - box + r.height / 2; });
+    if (!centres.length || !centres[0]) return;
+    rail.style.setProperty('--top', `${centres[0]}px`);
+    railLen = centres[centres.length - 1] - centres[0];
+    rail.style.setProperty('--len', `${railLen}px`);
+    ys = centres.map(y => y - centres[0]);
+    setFill();
+    if (replay) drawReplay(replay.at);
+  }
+  function setFill() {
+    const y = lastDone < 0 ? 0 : ys[lastDone] ?? 0;
+    fill.style.transform = `scaleY(${railLen ? y / railLen : 0})`;
+  }
+  // Mark completed steps and cue the nodes that just completed. A teammate's or a restored edit
+  // takes the same path, because this runs for every snapshot.
+  function markDone(value) {
+    stepIds.forEach((id, i) => {
+      const done = value.items.includes(id);
+      const was = rows[i].hasAttribute('data-done');
+      rows[i].toggleAttribute('data-done', done);
+      if (done && !was && !firstRender && !reduce.matches && nodes[i].animate) {
+        popped.get(nodes[i])?.cancel();
+        const cue = nodes[i].animate([{ transform: 'scale(1)' }, { transform: 'scale(1.7)', offset: .4 }, { transform: 'scale(1)' }], { duration: 420, easing: 'ease-out' });
+        popped.set(nodes[i], cue);
+        cue.onfinish = cue.oncancel = () => { if (popped.get(nodes[i]) === cue) popped.delete(nodes[i]); };
+      }
+    });
+    lastDone = stepIds.reduce((hi, id, i) => value.items.includes(id) ? i : hi, -1);
+    firstRender = false;
+    setFill();
+  }
+  new ResizeObserver(layoutRail).observe(wrap);
+
+  // Sample run records: seconds per step, same order as the checklist.
+  const runs = {
+    'v1.32.0': [60, 90, 120, 60, 240, 90, 120, 60],
+    'v1.31.2': [90, 150, 180, 90, 360, 150, 210, 90],
+  };
+  const stepName = i => rows[i].querySelector('strong').textContent;
+  const minutes = s => s >= 60 ? `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}` : `${s} s`;
+  const statusEl = byId('replay-status');
+  const buttons = new Map();
+  for (const li of document.querySelectorAll('[data-run]')) {
+    const version = li.dataset.run, secs = runs[version];
+    const slowest = secs.indexOf(Math.max(...secs));
+    const wrapRun = document.createElement('div'); wrapRun.className = 'run';
+    const list = document.createElement('ol'); list.className = 'seg'; list.setAttribute('aria-label', `${version} step durations`);
+    secs.forEach((s, i) => {
+      const seg = document.createElement('li');
+      seg.style.flex = `${s} 1 0`;
+      if (i === slowest) seg.className = 'slow';
+      const label = document.createElement('span'); label.className = 'sr';
+      label.textContent = `${stepName(i)}: ${minutes(s)}`;
+      seg.title = label.textContent;
+      seg.append(label);
+      list.append(seg);
+    });
+    const button = document.createElement('button'); button.type = 'button';
+    button.textContent = 'Replay'; button.setAttribute('aria-label', `Replay ${version}`);
+    button.addEventListener('click', () => replay && replay.version === version && !replay.done ? stopReplay() : startReplay(version));
+    buttons.set(version, { button, list });
+    wrapRun.append(list, button); li.append(wrapRun);
+  }
+
+  let replay = null;  // { version, secs, cum, total, started, at, done, raf }
+  const REPLAY_MS = 5000;   // a whole run plays in five seconds, whatever its real length
+
+  function setButtons() {
+    for (const [version, { button }] of buttons) {
+      const active = replay && replay.version === version;
+      button.textContent = active ? (replay.done ? 'Replay again' : 'Stop replay') : 'Replay';
+      button.setAttribute('aria-label', `${button.textContent} ${version}`);
+    }
+  }
+  // Draw the replay layer at time t (seconds of the recorded run).
+  function drawReplay(t) {
+    const { secs, cum } = replay;
+    let pos = 0, reached = -1;
+    for (let i = 0; i < secs.length; i++) {
+      if (t >= cum[i]) reached = i;
+    }
+    const next = reached + 1;
+    if (reached >= 0) pos = ys[reached] ?? 0;
+    if (next < secs.length && reached >= 0 && ys[next] !== undefined) {
+      const frac = (t - cum[reached]) / (cum[next] - cum[reached]);
+      pos = ys[reached] + (ys[next] - ys[reached]) * frac;
+    }
+    rfill.style.transform = `scaleY(${railLen ? Math.min(1, pos / railLen) : 0})`;
+    rows.forEach((row, i) => {
+      row.toggleAttribute('data-rdone', i <= reached);
+      row.toggleAttribute('data-rnow', i === Math.min(reached + 1, secs.length - 1) && !replay.done);
+    });
+    const list = buttons.get(replay.version).list;
+    [...list.children].forEach((seg, i) => seg.toggleAttribute('data-played', i <= reached));
+    const at = Math.min(reached + 1, secs.length - 1);
+    if (replay.shown !== at && !replay.done) {
+      replay.shown = at;
+      replay.now.textContent = `Step ${at + 1} of ${secs.length}: ${stepName(at)} (${minutes(secs[at])})`;
+    }
+  }
+  function finishSummary() {
+    const { version, secs, total } = replay;
+    const slow = secs.indexOf(Math.max(...secs));
+    statusEl.textContent = `Replay of ${version}: ${secs.length} steps in ${minutes(total)}. Slowest was ${stepName(slow)} at ${minutes(secs[slow])}.`;
+  }
+  function frame(now) {
+    if (!replay || replay.done) return;
+    const progress = Math.min(1, (now - replay.started) / REPLAY_MS);
+    replay.at = progress * replay.total;
+    drawReplay(replay.at);
+    if (progress >= 1) endReplay(); else replay.raf = requestAnimationFrame(frame);
+  }
+  function endReplay() {
+    replay.done = true;
+    replay.at = replay.total;
+    drawReplay(replay.total);
+    replay.now.textContent = '';
+    finishSummary();
+    setButtons();
+  }
+  function startReplay(version) {
+    stopReplay(true);
+    const secs = runs[version];
+    const cum = []; let total = 0;
+    for (const s of secs) { total += s; cum.push(total); }
+    // cum[i] is when step i finishes; its node lights then
+    statusEl.hidden = false;
+    statusEl.textContent = `Replaying ${version}.`;
+    let nowEl = byId('replay-now');
+    if (!nowEl) { nowEl = document.createElement('p'); nowEl.id = 'replay-now'; nowEl.className = 'replay-now'; nowEl.setAttribute('aria-hidden', 'true'); statusEl.after(nowEl); }
+    replay = { version, secs, cum, total, at: 0, done: false, shown: -1, now: nowEl, started: 0, raf: 0 };
+    if (reduce.matches) { endReplay(); return; }  // no movement: jump to the end state and its text summary
+    replay.started = performance.now();
+    drawReplay(0);
+    replay.raf = requestAnimationFrame(frame);
+    setButtons();
+  }
+  // Cancel the running replay and clear its layer. Real progress is untouched.
+  function stopReplay(silent) {
+    if (!replay) return;
+    cancelAnimationFrame(replay.raf);
+    const version = replay.version;
+    buttons.get(version).list.querySelectorAll('[data-played]').forEach(n => n.removeAttribute('data-played'));
+    rows.forEach(r => { r.removeAttribute('data-rdone'); r.removeAttribute('data-rnow'); });
+    rfill.style.transform = 'scaleY(0)';
+    byId('replay-now')?.replaceChildren();
+    replay = null;
+    statusEl.hidden = true;
+    statusEl.textContent = '';
+    setButtons();
+  }
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && replay) stopReplay(); });
+  layoutRail();
 </script>
 </body>
 </html>

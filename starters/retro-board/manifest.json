@@ -50,24 +50,120 @@
               "title": "Handoffs went smoothly",
               "lane": "Went well",
               "votes": [
-                "sample-teammate"
-              ]
+                "sample-teammate",
+                "priya"
+              ],
+              "activity": []
+            },
+            {
+              "id": "pairing",
+              "title": "Pairing cut review time",
+              "lane": "Went well",
+              "votes": [
+                "marcus",
+                "dana",
+                "priya"
+              ],
+              "activity": []
+            },
+            {
+              "id": "demos",
+              "title": "Friday demos kept stakeholders close",
+              "lane": "Went well",
+              "votes": [
+                "dana"
+              ],
+              "activity": []
+            },
+            {
+              "id": "oncall",
+              "title": "On-call handover notes were thorough",
+              "lane": "Went well",
+              "votes": [],
+              "activity": []
             },
             {
               "id": "alerts",
               "title": "Too many duplicate alerts",
               "lane": "Improve",
-              "votes": []
+              "votes": [
+                "marcus",
+                "priya",
+                "dana",
+                "sample-teammate"
+              ],
+              "activity": []
+            },
+            {
+              "id": "scope",
+              "title": "Scope changed mid-sprint",
+              "lane": "Improve",
+              "votes": [
+                "dana",
+                "priya"
+              ],
+              "activity": []
+            },
+            {
+              "id": "flaky",
+              "title": "Flaky end-to-end tests block merges",
+              "lane": "Improve",
+              "votes": [
+                "priya",
+                "marcus",
+                "sample-teammate"
+              ],
+              "activity": []
+            },
+            {
+              "id": "docs",
+              "title": "Setup docs drift from the real setup",
+              "lane": "Improve",
+              "votes": [],
+              "activity": []
             },
             {
               "id": "checklist",
               "title": "Write a release checklist",
               "lane": "Action",
-              "votes": []
+              "votes": [
+                "priya",
+                "marcus"
+              ],
+              "owner": "marcus",
+              "activity": []
+            },
+            {
+              "id": "dedupe",
+              "title": "Dedupe alerts at the gateway",
+              "lane": "Action",
+              "votes": [
+                "dana"
+              ],
+              "owner": "priya",
+              "activity": []
+            },
+            {
+              "id": "quarantine",
+              "title": "Quarantine flaky tests",
+              "lane": "Action",
+              "votes": [],
+              "activity": []
             }
           ]
         }
       }
-    ]
+    ],
+    "teammate": {
+      "key": "retro",
+      "item_id": "scope",
+      "patch": {
+        "votes": [
+          "dana",
+          "priya",
+          "sample-teammate"
+        ]
+      }
+    }
   }
 }
