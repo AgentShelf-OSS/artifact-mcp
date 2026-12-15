@@ -5,8 +5,9 @@
     var decision=reviewArrowDecision({view:reviewView,deck:deckMain.ready},e.key);
     if(decision==='deck'){e.preventDefault();reviewDeckKey(e.key);return;}
     if(decision!=='artifact') return;
-    if(e.key==='ArrowLeft'&&prevId){location.href='/'+prevId;}
-    if(e.key==='ArrowRight'&&nextId){location.href='/'+nextId;}
+    var direction=e.key==='ArrowLeft'?'prev':'next';
+    var link=document.querySelector('.vwork-nav a[rel="'+direction+'"]');
+    if(link){e.preventDefault();location.href=link.href;}
   });
 
   var R={favorite:Number(shellConfig.favorite)||0,vote:Number(shellConfig.vote)||0};

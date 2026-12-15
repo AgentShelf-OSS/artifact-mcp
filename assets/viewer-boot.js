@@ -19,8 +19,12 @@
 // Animate the new content once, after its sandboxed frame is ready. Normal
 // links still own navigation, including Back, modified clicks and redirects.
 (function () {
+  if (window.top !== window) return;
+  const expanded = new URLSearchParams(location.search).get('view') === 'expanded';
+  if (expanded) document.documentElement.dataset.viewerView = 'expanded';
+
   const from = window.navigation?.activation?.from?.url || document.referrer;
-  if (!from || window.top !== window || location.search) return;
+  if (!from || (location.search && !expanded)) return;
   const previous = new URL(from);
   if (previous.origin !== location.origin || previous.pathname === location.pathname) return;
 

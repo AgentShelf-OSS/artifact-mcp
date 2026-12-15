@@ -304,6 +304,8 @@ async fn long_document(t: Ctx) -> Result<(), Error> {
     page.keyboard().press("Escape").await?;
     view(&page, "expanded").await?;
     settled_section(&page, "motion").await?;
+    // Escape from the focused artifact also collapses Expanded.
+    inner.locator("#motion h2").click().await?;
     page.keyboard().press("Escape").await?;
     view(&page, "review").await?;
 
@@ -590,6 +592,11 @@ async fn check_layout(page: &Page, actions: &str, label: &str) -> Result<(), Err
 async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
     let identity = enroll(&t, "review-layouts-with-a-long-identity@example.test").await?;
     let key = t.publisher_key().await?;
+    // Fill all six Studio slots so the narrow desktop check can detect clipping.
+    for title in ["Trail map", "Launch plans", "Weather", "Signal studies"] {
+        t.publish(&key, title, LONG_DOCUMENT, Some("Guides"))
+            .await?;
+    }
     let row = t
         .publish(&key, "Field notes", LONG_DOCUMENT, Some("Guides"))
         .await?;
@@ -850,6 +857,66 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
             <= dimensions["width"].as_f64().unwrap_or(0.0) + 1.0,
         "Studio navigation overflowed: {dimensions}"
     );
+    // Recent items fit their own width and follow the guidance without overlap.
+    expect(&page.locator("#vrecent-list a"))
+        .to_have_count(6)
+        .await?;
+    for width in [1024, 768, 390, 320] {
+        page.set_viewport(width, 844, 1.0).await?;
+        expect(&page.locator("#vguide")).to_be_visible().await?;
+        expect(&page.locator("#vrecent")).to_be_visible().await?;
+        assert_eq!(
+            page.evaluate(
+                r#"(() => {
+                const list = document.querySelector('#vrecent-list');
+                const story = document.querySelector('#vstory').getBoundingClientRect();
+                const recent = document.querySelector('#vrecent').getBoundingClientRect();
+                return list.scrollWidth <= list.clientWidth + 1 && story.bottom <= recent.top + 1;
+            })()"#
+            )
+            .await?,
+            json!(true),
+            "recent items clipped at {width}px"
+        );
+    }
+
+    page.evaluate("document.querySelector('#vdesk').scrollTop = 1000")
+        .await?;
+    let arrows = ".vwork-nav a[rel=prev],.vwork-nav a[rel=next]";
+    check_layout(&page, &format!("{ACTIONS},{arrows}"), "phone navigation").await?;
+    page.locator("#vexpand").click().await?;
+    view(&page, "expanded").await?;
+    check_layout(
+        &page,
+        &format!("{EXPANDED_ACTIONS},{arrows}"),
+        "expanded phone navigation",
+    )
+    .await?;
+    assert_eq!(
+        page.evaluate("document.querySelector('#vdesk').scrollTop")
+            .await?,
+        json!(0)
+    );
+    let next = page.locator(".vwork-nav a[rel=next]");
+    let target = next.get_attribute("href").await?.expect("next link");
+    assert!(target.ends_with("?view=expanded"), "{target}");
+    let next_id = target.trim_start_matches('/').split('?').next().unwrap();
+    next.click().await?;
+    expect(&page.locator("#shell-config"))
+        .to_have_attribute("data-artifact-id", json!(next_id).to_string())
+        .await?;
+    view(&page, "expanded").await?;
+    page.locator("#vcollapse").focus().await?;
+    page.keyboard().press("ArrowLeft").await?;
+    expect(&page.locator("#shell-config"))
+        .to_have_attribute("data-artifact-id", json!(sibling_id).to_string())
+        .await?;
+    view(&page, "expanded").await?;
+    page.locator("#vcollapse").click().await?;
+    view(&page, "review").await?;
+    assert!(!page.url().contains("view=expanded"));
+    page.set_viewport(1440, 900, 1.0).await?;
+
     // Guidance can be dismissed and stays dismissed for this browser.
     page.get_by_role(Role::new("button").exact_name("Dismiss review guidance"))
         .click()
