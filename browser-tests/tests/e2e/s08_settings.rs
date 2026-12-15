@@ -226,6 +226,9 @@ async fn publisher_key_once(t: Ctx) -> Result<(), Error> {
     page.goto(&format!("/settings#tab=keys&org={}", t.org))
         .await?;
     page.locator("#open-key-issue").click().await?;
+    expect(&page.locator("#key-issue-dialog:modal"))
+        .to_be_visible()
+        .await?;
     page.locator("#name").fill(&client_id).await?;
     expect(&page.locator("#org"))
         .to_have_value(t.org.as_str())
@@ -253,6 +256,15 @@ async fn publisher_key_once(t: Ctx) -> Result<(), Error> {
         .to_have_text("Copied")
         .await?;
     assert_eq!(page.evaluate("window.copiedIssuedKey").await?, true);
+    page.keyboard().press("Escape").await?;
+    expect(&page.locator("#key-issue-dialog"))
+        .to_be_hidden()
+        .await?;
+    assert_eq!(
+        page.evaluate("Boolean(document.querySelector('#secret').textContent)")
+            .await?,
+        false
+    );
     page.locator("#settings-tab-organizations").click().await?;
     assert_eq!(
         page.evaluate("Boolean(document.querySelector('#secret').textContent)")
@@ -310,7 +322,10 @@ async fn key_metadata_edit(t: Ctx) -> Result<(), Error> {
         .click()
         .await?;
 
-    let editor = page.locator(".key-edit-row");
+    let editor = page.locator(".key-edit-dialog");
+    expect(&page.locator(".key-edit-dialog:modal"))
+        .to_be_visible()
+        .await?;
     expect(&editor).to_be_visible().await?;
     expect(&editor.get_by_text(regex(format!("organization {org}"), "")))
         .to_be_visible()
@@ -373,7 +388,7 @@ async fn key_metadata_edit(t: Ctx) -> Result<(), Error> {
         .get_by_role(Role::new("button").exact_name("Manage"))
         .click()
         .await?;
-    expect(&page.locator(r#".key-edit-row input[name="ownerEmail"]"#))
+    expect(&page.locator(r#".key-edit-dialog input[name="ownerEmail"]"#))
         .to_have_value(owner_email.as_str())
         .await
 }
@@ -481,6 +496,9 @@ async fn webhook_add_delete(t: Ctx) -> Result<(), Error> {
     .await?;
     let panel = page.locator(&format!(r#"[data-notification-org="{}"]"#, t.org));
     page.locator("#open-webhook-add").click().await?;
+    expect(&panel.locator(".webhook-add-dialog:modal"))
+        .to_be_visible()
+        .await?;
     panel
         .locator(r#"[name="label"]"#)
         .fill("Synthetic release rule")
@@ -494,7 +512,7 @@ async fn webhook_add_delete(t: Ctx) -> Result<(), Error> {
         response.url.ends_with(&expected) && response.status == 200
     });
     panel
-        .get_by_role(Role::new("button").name("Add webhook"))
+        .get_by_role(Role::new("button").exact_name("Add webhook"))
         .click()
         .await?;
     let added = page.response_text(&added.await?).await?;
@@ -748,6 +766,7 @@ async fn connection_credential_picker(t: Ctx) -> Result<(), Error> {
     let version = stored["version"].clone();
 
     // A new reference offers only the managed variables, never other process variables.
+    page.locator("#conn-detail-close").click().await?;
     page.get_by_role(Role::new("button").name("New connection"))
         .click()
         .await?;
@@ -961,22 +980,31 @@ async fn check_organization_scope(t: &Fixture) -> Result<(), Error> {
                 panel.locator("#key-all-organizations").click().await?;
                 expect(&other).to_be_visible().await?;
                 row.locator(".key-edit").click().await?;
-                expect(&panel.locator(".key-edit-row"))
+                expect(&panel.locator(".key-edit-dialog"))
                     .to_be_visible()
                     .await?;
+                panel.locator(".key-edit-close").click().await?;
                 panel.locator("#open-key-issue").click().await?;
+                expect(&panel.locator("#key-issue-dialog:modal"))
+                    .to_be_visible()
+                    .await?;
                 expect(&panel.locator("#org"))
                     .to_have_value(secondary.as_str())
                     .await?;
+                panel.locator("#key-issue-close").click().await?;
             }
             "notifications" => {
                 let delivery = panel.locator("[data-notification-org]:not([hidden])");
                 expect(&delivery).to_contain_text("Design updates").await?;
                 panel.locator("#open-webhook-add").click().await?;
+                expect(&panel.locator(".webhook-add-dialog:modal"))
+                    .to_be_visible()
+                    .await?;
                 delivery
                     .locator(r#"[name="url"]"#)
                     .fill("https://example.invalid/draft")
                     .await?;
+                delivery.locator(".webhook-add-close").click().await?;
             }
             "connections" => {
                 let peer = panel.locator(&format!(r#"[data-connection-id="{secondary}-metrics"]"#));
@@ -989,10 +1017,15 @@ async fn check_organization_scope(t: &Fixture) -> Result<(), Error> {
                 expect(&panel.locator("#conn-title"))
                     .to_have_text(format!("{secondary}-metrics"))
                     .await?;
+                panel.locator("#conn-detail-close").click().await?;
                 panel.locator("#conn-new").click().await?;
+                expect(&panel.locator("#conn-detail-dialog:modal"))
+                    .to_be_visible()
+                    .await?;
                 expect(&panel.locator("#conn-org"))
                     .to_have_value(secondary.as_str())
                     .await?;
+                panel.locator("#conn-detail-close").click().await?;
             }
             _ => unreachable!(),
         }
@@ -1015,7 +1048,7 @@ async fn check_organization_scope(t: &Fixture) -> Result<(), Error> {
                     .await?;
             }
             "keys" => {
-                expect(&panel.locator(".key-edit-row"))
+                expect(&panel.locator(".key-edit-dialog"))
                     .to_have_count(0)
                     .await?;
                 expect(&panel.locator("#key-issue")).to_be_hidden().await?;
@@ -1131,7 +1164,7 @@ async fn check_views_and_capture(t: &Fixture, page: &Page, org: &str) -> Result<
     for layout in ["library", "studio"] {
         for theme in ["light", "dark"] {
             if layout == "studio" && theme == "light" {
-                page.locator("#workspace-rail [data-open-appearance]")
+                page.locator("#workspace-rail [data-open-personal]")
                     .press("Enter")
                     .await?;
                 page.locator("#account-appearance input[value=library]")
@@ -1146,7 +1179,7 @@ async fn check_views_and_capture(t: &Fixture, page: &Page, org: &str) -> Result<
                 expect(&page.locator("html"))
                     .to_have_attribute("data-workspace-layout", "studio")
                     .await?;
-                page.locator("#account-appearance [data-ui=back-to-work]")
+                page.locator("#account-appearance [data-personal-back]")
                     .press("Enter")
                     .await?;
                 expect(&page.locator("#settings-content"))

@@ -8,7 +8,7 @@
     return '<div class="vhist-item'+(isCurrent?' current':'')+'">'+
       '<div class="vh-m"><strong>v'+r.revision+'</strong>'+(isCurrent?'<span class="vh-cur">current</span>':'<span class="vh-when">'+fesc(when)+'</span>')+'</div>'+
       '<div class="vh-t">'+fesc(r.title)+'<span class="vh-size">'+kb(r.bytes)+'</span></div>'+
-      '<div class="vh-actions">'+(isCurrent?'':'<a class="vh-view" href="'+view+'" target="_blank" rel="noopener">View</a><button class="vh-restore" type="button" data-rev="'+r.revision+'">Restore</button>')+'</div>'+
+      '<div class="vh-actions">'+(isCurrent?'':'<a class="vh-view" href="'+view+'" target="_blank" rel="noopener">View</a><button class="vh-compare" type="button" data-rev="'+r.revision+'">Compare</button><button class="vh-restore" type="button" data-rev="'+r.revision+'">Restore</button>')+'</div>'+
     '</div>';
   }
   function histLoad(){
@@ -24,6 +24,7 @@
   }
   function histOpen(open){if(open)inspectorOpen('history',histToggle);else inspectorClosePanel();}
   if(histList){histList.addEventListener('click',async function(e){
+    var compare=e.target.closest('.vh-compare');if(compare){reviewCompareOpen(compare,Number(compare.getAttribute('data-rev')));return;}
     var b=e.target.closest('.vh-restore');if(!b)return;
     var rev=b.getAttribute('data-rev');
     if(!await window.ArtifactDialogs.confirm({title:'Restore revision',subject:'Version '+rev,message:'This creates a new revision at the same URL. All existing revisions will remain available.',action:'Restore revision'}))return;

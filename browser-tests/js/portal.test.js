@@ -398,6 +398,20 @@ test("the library template links the site manifest and the generic Home Screen t
   }
 });
 
+test("gallery destinations keep feedback read state explicit and expose Browse and Folder pages", async () => {
+  const template = await readText("templates/gallery.html");
+  const notifications = await readText("assets/portal/00-prelude-notifications.js");
+  const filters = await readText("assets/portal/02-filters-sort.js");
+  assert.match(template, /href="\/\?browse=1&amp;inbox=1"/);
+  assert.match(template, /id="feedback-inbox"/);
+  assert.match(template, /id="notif-seen"[^>]*>Mark all read/);
+  assert.match(template, /id="folders-page"/);
+  assert.match(template, /data-gallery-folders/);
+  assert.match(notifications, /notifSeen\.addEventListener\("click", markNotificationsSeen\)/);
+  assert.doesNotMatch(notifications, /notifToggle\.addEventListener/);
+  assert.match(filters, /url\.searchParams\.get\("folders"\) === "1"/);
+});
+
 test("manifest and service worker assets match the Web Push contract", async () => {
   const manifest = JSON.parse(await readText("assets/manifest.webmanifest"));
   assert.equal(manifest.start_url, "/");

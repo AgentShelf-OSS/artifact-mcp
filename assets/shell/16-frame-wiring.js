@@ -25,23 +25,34 @@
     };
   }
 
-  var devicesDialog = document.getElementById('viewer-devices');
+  var devicesPage = document.getElementById('viewer-devices');
   let geoPermission = null;
   let geoPermissionLabel = 'unknown';
   let permissionGeneration = 0;
   function paintViewerDevices() {
-    if (!devicesDialog?.open) return;
+    if (!devicesPage || devicesPage.hidden) return;
     const push = reminderBroker.status(), cast = castBridge?.getStatus();
     const labels = viewerDeviceLabels({
       geo:geoBroker.status(), geoPermission:geoPermissionLabel,
       push, native:nativeBroker.status(), csv:csvBroker?.status(), cast,
     });
-    devicesDialog.querySelector('[data-device-guidance="push"]').hidden =
-      push.permission === 'denied' || !(push.enabled || push.needsInstall);
-    devicesDialog.querySelector('[data-device-guidance="csv"]').hidden = !csvBroker;
-    devicesDialog.querySelector('[data-device-guidance="cast"]').hidden =
+    const listen = devicesPage.querySelector('#viewer-devices-listen');
+    listen.disabled = !nativeReader?.canListen();
+    listen.title = listen.disabled ? 'Listening is unavailable for this artifact.' : '';
+    devicesPage.querySelector('#device-forget').hidden = !geoBroker.status().remembered;
+    devicesPage.querySelector('[data-device-guidance="geo"]').textContent = geoPermissionLabel === 'denied'
+      ? 'Location is blocked. Allow it in your browser settings to share your location.'
+      : 'When asked, you can share once or allow future requests for this artifact only.';
+    const reminder = devicesPage.querySelector('#device-reminders');
+    const state = reminderBellState(push);
+    reminder.hidden = !push.enabled || state === 'blocked';
+    reminder.textContent = state === 'on' ? 'Turn off reminders' : 'Turn on reminders';
+    devicesPage.querySelector('[data-device-guidance="push"]').textContent =
+      state === 'install' ? reminderMessages.needs_install : state === 'blocked' ? reminderMessages.permission_denied :
+      !push.enabled ? reminderMessages.disabled : '';
+    devicesPage.querySelector('[data-device-guidance="cast"]').hidden =
       !cast || ['unsupported', 'unavailable'].includes(cast.state);
-    for (const field of devicesDialog.querySelectorAll('[data-device-status]')) {
+    for (const field of devicesPage.querySelectorAll('[data-device-status]')) {
       field.textContent = labels[field.dataset.deviceStatus];
     }
   }
@@ -60,26 +71,54 @@
     geoPermission?.addEventListener('change', paintGeoPermission);
     paintGeoPermission();
   }
-  if (devicesDialog && moreMenu) {
-    const trigger = moreMenu.querySelector('[aria-controls="viewer-devices"]');
-    function openDevices() {
+  if (devicesPage && moreMenu) {
+    const main = devicesPage.closest('.artifact-workspace-main');
+    const back = devicesPage.querySelector('#viewer-devices-back');
+    const art = devicesPage.querySelector('#viewer-devices-art');
+    let opener, previousScroll;
+    function openDevices(event) {
+      opener = event?.currentTarget.closest('#vreader-panel') ? event.currentTarget : moreToggle;
+      previousScroll = main.scrollTop;
       closeMore(true);
-      devicesDialog.showModal();
+      devicesPage.hidden = false;
+      main.scrollTop = 0;
+      back.focus({preventScroll:true});
+      if (!historicalView && !art.hasAttribute('src') && document.documentElement.dataset.workspaceLayout === 'studio') {
+        art.onload = () => { art.hidden = false; };
+        art.src = art.dataset.src;
+      }
       void readGeoPermission(++permissionGeneration);
       reminderBroker.load().then(paintViewerDevices);
     }
-    trigger.addEventListener('click', openDevices);
-    if (requestedPanel === 'devices') { moreToggle.focus(); openDevices(); }
-    document.getElementById('vreader-devices')?.addEventListener('click', openDevices);
-    devicesDialog.addEventListener('keydown', event => {
-      if (event.key === 'Escape') event.stopPropagation();
-    });
-    devicesDialog.addEventListener('close', () => {
-      if (devicesDialog.open) return;
+    function leaveDevices(destination) {
       permissionGeneration++;
       geoPermission?.removeEventListener('change', paintGeoPermission);
       geoPermission = null;
+      devicesPage.hidden = true;
+      main.scrollTop = destination === 'return' ? previousScroll : 0;
+      const fromReader = opener !== moreToggle;
+      if (destination === 'listen') {
+        if (fromReader) document.getElementById('vreader-minimize').focus();
+        else moreMenu.querySelector('[data-reader-menu="full"]').click();
+      } else if (destination === 'artifact' && fromReader) {
+        document.getElementById('vreader-minimize').click();
+      } else opener.focus({preventScroll:true});
+    }
+    document.querySelectorAll('[aria-controls="viewer-devices"]').forEach(trigger => trigger.addEventListener('click', openDevices));
+    devicesPage.querySelector('#viewer-devices-listen').addEventListener('click', () => leaveDevices('listen'));
+    back.addEventListener('click', () => leaveDevices('artifact'));
+    devicesPage.querySelector('#device-reminders').addEventListener('click', reminderToggle);
+    devicesPage.querySelector('#device-forget').addEventListener('click', () => {
+      geoBroker.forget();
+      paintViewerDevices();
     });
+    devicesPage.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      leaveDevices('return');
+    });
+    if (requestedPanel === 'devices') openDevices();
   }
   window.addEventListener('message',function(event){
     if(!frame||event.source!==frame.contentWindow)return;var data=event.data;if(!data||typeof data!=='object')return;
@@ -128,5 +167,15 @@
   if(fbForm)fbForm.addEventListener('submit',function(e){e.preventDefault();var text=(fbBody.value||'').trim();if(!text){fbHint.textContent='Write something first.';fbHint.classList.add('error');return;}var btn=fbForm.querySelector('.vfb-send');btn.disabled=true;fbHint.classList.remove('error');fbHint.textContent='Sending…';sendFeedback(text,null,draftAnchor).then(function(d){appendFeedback(d);fbBody.value='';draftAnchor=null;fbHint.textContent='Sent to the author.';}).catch(function(err){fbHint.textContent=err.message||'Could not send feedback.';fbHint.classList.add('error');}).finally(function(){btn.disabled=false;});});
   fbList.addEventListener('submit',function(e){var form=e.target.closest('.vfb-reply-form');if(!form)return;e.preventDefault();var input=form.querySelector('textarea'),text=(input.value||'').trim(),button=form.querySelector('button');if(!text)return;button.disabled=true;sendFeedback(text,form.getAttribute('data-parent-id')).then(function(d){appendFeedback(d);input.value='';}).catch(function(err){fbHint.textContent=err.message||'Could not send reply.';fbHint.classList.add('error');}).finally(function(){button.disabled=false;});});
   function forgetPin(id){var marker=document.getElementById('vanchor-'+id);if(marker)marker.remove();delete pinById[id];pins=pins.filter(function(pin){return pin.id!==id;});invalidateAnchorPayload();}
-  fbList.addEventListener('click',function(e){var copy=e.target.closest('[data-copy-prompt]');if(copy){var copyId=copy.getAttribute('data-copy-prompt'),copyRow=feedbackRows.find(function(row){return String(row.id)===copyId;});if(copyRow)copyAnchorPrompt(copyRow,false,copy);return;}var button=e.target.closest('[data-feedback-action]');if(!button)return;var item=button.closest('.vfb-item[data-id]'),id=item&&item.getAttribute('data-id'),action=button.getAttribute('data-feedback-action');if(!id)return;button.disabled=true;var url='/'+artifactId+'/feedback/'+encodeURIComponent(id)+(action==='resolve'?'/resolve':'');fetch(url,{method:action==='resolve'?'POST':'DELETE'}).then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||'Could not update feedback');return d;});}).then(function(){if(action==='resolve'){if(!item.classList.contains('resolved')){item.classList.add('resolved');updateCount(-1);}var resolve=item.querySelector('.vfb-resolve');if(resolve)resolve.remove();var stamp=item.querySelector('.vfb-m span:last-child');if(stamp&&!stamp.querySelector('.vfb-res'))stamp.insertAdjacentHTML('beforeend',' &middot; <span class="vfb-res">Resolved</span>');return;}var thread=item.closest('.vfb-thread');var isTop=!!(thread&&item===feedbackItems[thread.getAttribute('data-thread-id')]);var items=isTop?[].slice.call(thread.querySelectorAll('.vfb-item[data-id]')):[item];items.forEach(function(node){var nodeId=node.getAttribute('data-id');if(!node.classList.contains('resolved'))updateCount(-1);forgetPin(nodeId);delete feedbackItems[nodeId];});if(isTop&&thread){delete feedbackThreads[thread.getAttribute('data-thread-id')];thread.remove();}else item.remove();if(!fbList.querySelector('.vfb-thread'))fbList.innerHTML='<div class="vfb-empty">No feedback yet. Leave the first note for the author.</div>';requestRepaint();}).catch(function(err){fbHint.textContent=err.message||'Could not update feedback.';fbHint.classList.add('error');button.disabled=false;});});
+  fbList.addEventListener('click',async function(e){var copy=e.target.closest('[data-copy-prompt]');if(copy){var copyId=copy.getAttribute('data-copy-prompt'),copyRow=feedbackRows.find(function(row){return String(row.id)===copyId;});if(copyRow)copyAnchorPrompt(copyRow,false,copy);return;}var button=e.target.closest('[data-feedback-action]');if(!button)return;var item=button.closest('.vfb-item[data-id]'),id=item&&item.getAttribute('data-id'),action=button.getAttribute('data-feedback-action');if(!id)return;
+    if(action==='delete'){
+      const thread = item.closest('.vfb-thread');
+      const withReplies = thread && thread.dataset.threadId === id && thread.querySelector('.vfb-replies .vfb-item');
+      const confirmed = await window.ArtifactDialogs.confirm({
+        title:'Delete this comment?', subject:withReplies ? 'This comment and its replies' : 'This comment',
+        message:'This action cannot be undone.', action:'Delete comment', danger:true,
+      });
+      if(!confirmed || !item.isConnected)return;
+    }
+    button.disabled=true;var url='/'+artifactId+'/feedback/'+encodeURIComponent(id)+(action==='resolve'?'/resolve':'');fetch(url,{method:action==='resolve'?'POST':'DELETE'}).then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||'Could not update feedback');return d;});}).then(function(){if(action==='resolve'){if(!item.classList.contains('resolved')){item.classList.add('resolved');updateCount(-1);}var resolve=item.querySelector('.vfb-resolve');if(resolve)resolve.remove();var stamp=item.querySelector('.vfb-m span:last-child');if(stamp&&!stamp.querySelector('.vfb-res'))stamp.insertAdjacentHTML('beforeend',' &middot; <span class="vfb-res">Resolved</span>');return;}var thread=item.closest('.vfb-thread');var isTop=!!(thread&&item===feedbackItems[thread.getAttribute('data-thread-id')]);var items=isTop?[].slice.call(thread.querySelectorAll('.vfb-item[data-id]')):[item];items.forEach(function(node){var nodeId=node.getAttribute('data-id');if(!node.classList.contains('resolved'))updateCount(-1);forgetPin(nodeId);delete feedbackItems[nodeId];});if(isTop&&thread){delete feedbackThreads[thread.getAttribute('data-thread-id')];thread.remove();}else item.remove();if(!fbList.querySelector('.vfb-thread'))fbList.innerHTML='<div class="vfb-empty">No feedback yet. Leave the first note for the author.</div>';requestRepaint();}).catch(function(err){fbHint.textContent=err.message||'Could not update feedback.';fbHint.classList.add('error');button.disabled=false;});});
 

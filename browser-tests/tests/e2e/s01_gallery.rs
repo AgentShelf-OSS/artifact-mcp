@@ -154,16 +154,50 @@ async fn phone_dark_gallery(t: Ctx) -> Result<(), Error> {
     assert!(scroll_width <= client_width + 1.0, "{dimensions}");
     assert!(min_height(&dimensions) >= 44.0, "{dimensions}");
     let bell = page.locator("#notif-toggle");
+    expect(&bell)
+        .to_have_attribute("href", "/?browse=1&inbox=1")
+        .await?;
     bell.click().await?;
-    let panel = page.locator("#notif-panel");
-    expect(&panel).to_be_visible().await?;
-    let bounds = panel.bounding_box().await?.expect("notification panel");
+    expect(&page.locator("#feedback-inbox"))
+        .to_be_visible()
+        .await?;
+    expect(&page.get_by_role(Role::new("heading").exact_name("Feedback inbox")))
+        .to_be_visible()
+        .await?;
+    let bounds = page
+        .locator(".feedback-inbox")
+        .bounding_box()
+        .await?
+        .expect("feedback inbox");
     assert!(
         bounds.x >= 0.0 && bounds.x + bounds.width <= client_width,
         "{bounds:?}"
     );
-    page.keyboard().press("Escape").await?;
-    expect(&bell).to_be_focused().await?;
+    expect(&page.locator("#notif-seen")).to_be_visible().await?;
+    assert!(
+        !page
+            .requests()
+            .iter()
+            .any(|request| request.url.ends_with("/notifications/seen"))
+    );
+    page.goto("/?browse=1&folders=1").await?;
+    expect(&page.locator("#folders-page"))
+        .to_be_visible()
+        .await?;
+    expect(&page.locator("[data-folder-view=reel]"))
+        .to_have_attribute("aria-pressed", "true")
+        .await?;
+    page.locator("[data-folder-view=sheets]").click().await?;
+    expect(&page.locator("[data-folder-view=sheets]"))
+        .to_have_attribute("aria-pressed", "true")
+        .await?;
+    page.locator("#folders-page .inbox-back").click().await?;
+    expect(&page.locator("#folders-page"))
+        .to_be_hidden()
+        .await?;
+    expect(&page.locator("#page-title"))
+        .to_have_text("Browse artifacts")
+        .await?;
     Ok(())
 }
 
@@ -213,7 +247,28 @@ async fn toolbar_filters(t: Ctx) -> Result<(), Error> {
     page.keyboard().press("Escape").await?;
     expect(&view).to_be_focused().await?;
     page.keyboard().press("/").await?;
-    expect(&page.get_by_role("searchbox")).to_be_focused().await
+    expect(&page.get_by_role("searchbox"))
+        .to_be_focused()
+        .await?;
+
+    page.locator("[data-gallery-browse]").click().await?;
+    expect(&page.locator("#page-title"))
+        .to_have_text("Browse artifacts")
+        .await?;
+    page.locator(r#"[data-filter-view="favorites"]"#)
+        .click()
+        .await?;
+    expect(&page.locator("#page-title"))
+        .to_have_text("Favorites")
+        .await?;
+    page.locator("[data-gallery-folders]").click().await?;
+    expect(&page.locator("#folders-page"))
+        .to_be_visible()
+        .await?;
+    expect(&page.locator("[data-folder-view=reel]"))
+        .to_have_attribute("aria-pressed", "true")
+        .await?;
+    Ok(())
 }
 
 async fn reset_clears_filters(t: Ctx) -> Result<(), Error> {
@@ -449,6 +504,10 @@ async fn organization_scopes_categories(t: Ctx) -> Result<(), Error> {
     card.get_by_role(Role::new("button").exact_name("Move"))
         .click()
         .await?;
+    expect(&page.locator("#move-copy"))
+        .to_contain_text("public share links will be revoked")
+        .await?;
+    page.locator("#move-confirm").click().await?;
     expect(
         &page
             .locator(&format!(r#".card[data-org="{destination}"]"#))
@@ -752,7 +811,8 @@ async fn panel_navigation(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#inspector-feedback"))
         .to_be_visible()
         .await?;
-    page.locator(".vhome").click().await?;
+    page.keyboard().press("Escape").await?;
+    expect(&card).to_be_visible().await?;
     expect(&page.get_by_role("searchbox"))
         .to_have_value("Panel link fixture")
         .await?;
@@ -1582,6 +1642,12 @@ async fn large_previews_and_history(
     page.keyboard().press("Enter").await?;
     wait_for_path(&page, &format!("/{}", fixture.ids[0])).await?;
     assert!(page.url().contains("panel=history"), "{}", page.url());
+    expect(&page.locator("#vinspector.is-sheet[aria-modal=true]"))
+        .to_be_visible()
+        .await?;
+    page.keyboard().press("Escape").await?;
+    wait_for_path(&page, "/").await?;
+    expect(&history).to_be_focused().await?;
     Ok(())
 }
 
@@ -1859,7 +1925,7 @@ async fn choose_layout(page: &Page, opener: &str, layout: &str) -> Result<(), Er
     expect(&page.locator(".appearance-sync [role=status]"))
         .to_have_text("Appearance saved.")
         .await?;
-    dialog.locator("[data-ui=back-to-work]").click().await?;
+    dialog.locator("[data-personal-back]").click().await?;
     expect(&dialog).to_be_hidden().await
 }
 

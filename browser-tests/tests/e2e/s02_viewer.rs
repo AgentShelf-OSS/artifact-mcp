@@ -1003,6 +1003,43 @@ async fn history_after_update(t: Ctx) -> Result<(), Error> {
     expect(&page.get_by_role(Role::new("link").exact_name("View")))
         .to_have_attribute("href", retained.as_str())
         .await?;
+    let compare = page.locator(".vh-compare[data-rev='1']");
+    expect(&compare).to_be_visible().await?;
+    compare.click().await?;
+    expect(&page.locator("#vcompare-bar"))
+        .to_be_visible()
+        .await?;
+    expect(&page.locator("#vcompare-revision"))
+        .to_have_value("1")
+        .await?;
+    expect(&page.locator("#vcompare-frame"))
+        .to_have_attribute("src", retained.as_str())
+        .await?;
+    page.locator("#vcompare-close").click().await?;
+    expect(&page.locator("#vcompare-bar"))
+        .to_be_hidden()
+        .await?;
+    expect(&compare).to_be_focused().await?;
+    page.locator("#vpresent").click().await?;
+    expect(&page.locator("html"))
+        .to_have_attribute("data-viewer-view", "present")
+        .await?;
+    page.locator("#vpresent-exit").click().await?;
+    expect(&page.locator("#vinspector"))
+        .to_have_class(regex("open", ""))
+        .await?;
+    let docked = page
+        .locator("#vinspector")
+        .evaluate("node => !node.classList.contains('is-sheet')", Value::Null)
+        .await?;
+    assert_eq!(
+        docked,
+        Value::Bool(true),
+        "Present must restore the direct history layout"
+    );
+    expect(&page.locator("#tab-history"))
+        .to_have_attribute("aria-selected", "true")
+        .await?;
     let raw = t.request().get(&retained).await?;
     assert_eq!(raw.status, 200);
     assert!(raw.text().contains("<h1>v1</h1>"));
@@ -1038,6 +1075,21 @@ async fn feedback_panel_links(t: Ctx) -> Result<(), Error> {
     assert_eq!(feedback.status, 201);
     let feedback = feedback.json();
     let feedback_id = feedback["id"].as_str().expect("feedback ID");
+    page.reload().await?;
+    let item = page.locator(&format!(".vfb-item[data-id=\"{feedback_id}\"]"));
+    let delete = item.get_by_role(Role::new("button").exact_name("Delete"));
+    delete.click().await?;
+    let confirm = page.locator("dialog.artifact-confirm-dialog");
+    expect(&confirm).to_be_visible().await?;
+    expect(&confirm.get_by_role(Role::new("heading").exact_name("Delete this comment?")))
+        .to_be_visible()
+        .await?;
+    confirm
+        .get_by_role(Role::new("button").exact_name("Cancel"))
+        .click()
+        .await?;
+    expect(&confirm).to_be_hidden().await?;
+    expect(&item).to_be_visible().await?;
     page.goto(&format!(
         "/{id}?panel=history&feedback={}",
         encode_component(feedback_id)

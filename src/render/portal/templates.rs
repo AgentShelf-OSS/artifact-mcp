@@ -280,6 +280,7 @@ pub(super) struct ShellTemplate<'a> {
     pub(super) next_id_literal: String,
     pub(super) bundle_raw_prefix_literal: String,
     pub(super) version_query_literal: String,
+    pub(super) thumbnail_src: String,
     pub(super) viewer_email_literal: String,
     pub(super) viewer_email: String,
     pub(super) viewer_id_literal: String,

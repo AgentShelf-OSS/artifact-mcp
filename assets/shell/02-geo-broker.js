@@ -35,7 +35,7 @@
         else send('geo:error',{requestId:id,reason:'declined'});
       },function(){asking=false;send('geo:error',{requestId:id,reason:'declined'});});
     }
-    return {status:status,handle:function(event){
+    return {status:status,forget:function(){forget();ready();},handle:function(event){
       if(event.source!==options.frame())return false;
       var data=event.data;
       if(!data||typeof data!=='object'||Array.isArray(data)||typeof data.type!=='string'||!data.type.startsWith('geo:'))return false;

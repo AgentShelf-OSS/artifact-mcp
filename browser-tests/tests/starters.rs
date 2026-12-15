@@ -263,8 +263,11 @@ async fn catalog_filters_restore_on_back_and_prompt_uses_edits_and_keyboard() ->
     page.locator("#starter-edit-inputs").click().await?;
     expect(&topic).to_have_value("Product launch board").await?;
     topic.fill("Release plan {{sources}}").await?;
-    page.get_by_role(Role::new("button").exact_name("Review prompt"))
-        .click()
+    expect(&page.locator("dialog[open]"))
+        .to_have_count(0)
+        .await?;
+    expect(&page.locator("#starter-prompt-sample"))
+        .to_be_visible()
         .await?;
     assert!(
         text.input_value()

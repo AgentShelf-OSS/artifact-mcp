@@ -8,6 +8,8 @@
 
   function updateVisibility(card, control) {
     var nextHidden = card.dataset.hidden !== "1";
+    var visibilityDialog = document.getElementById("visibility-dialog");
+    if (visibilityDialog && visibilityDialog.open) visibilityDialog.close("confirm");
     control.disabled = true;
     jsonRequest("/" + card.dataset.id + "/visibility", {
       method: "POST",
@@ -30,6 +32,62 @@
       control.disabled = false;
     });
   }
+
+  var visibilityCard = null;
+  var visibilityTrigger = null;
+  var visibilityDialog = document.getElementById("visibility-dialog");
+  var visibilityConfirm = document.getElementById("visibility-confirm");
+  var visibilityTitle = document.getElementById("visibility-title");
+  function openVisibility(card, trigger) {
+    if (!visibilityDialog) return;
+    visibilityCard = card;
+    visibilityTrigger = trigger;
+    var title = card.querySelector(".card-title").textContent.trim();
+    visibilityTitle.textContent = "Hide " + title + "?";
+    visibilityDialog.showModal();
+    visibilityDialog.querySelector(".visibility-cancel").focus();
+  }
+  if (visibilityDialog) visibilityDialog.addEventListener("close", function () {
+    if (visibilityTrigger && visibilityTrigger.isConnected) visibilityTrigger.focus();
+    visibilityCard = null;
+    visibilityTrigger = null;
+    if (visibilityConfirm) { visibilityConfirm.disabled = false; visibilityConfirm.textContent = "Hide artifact"; }
+  });
+  if (visibilityConfirm) visibilityConfirm.addEventListener("click", function () {
+    if (!visibilityCard) return;
+    var trigger = visibilityTrigger;
+    visibilityConfirm.disabled = true;
+    visibilityConfirm.textContent = "Saving…";
+    updateVisibility(visibilityCard, trigger);
+  });
+
+  var moveDialog = document.getElementById("move-dialog");
+  var moveConfirmButton = document.getElementById("move-confirm");
+  var moveError = document.getElementById("move-error");
+  var pendingMove = null;
+  if (moveDialog) moveDialog.addEventListener("close", function () {
+    pendingMove = null;
+    moveConfirmButton.disabled = false;
+    moveConfirmButton.textContent = "Move artifact";
+  });
+  if (moveConfirmButton) moveConfirmButton.addEventListener("click", function () {
+    var move = pendingMove;
+    if (!move || !move.card || !move.card.isConnected) return;
+    var card = move.card;
+    var destination = move.destination;
+    var destinationCategory = card.querySelector(".category-menu").value;
+    moveConfirmButton.disabled = true;
+    moveConfirmButton.textContent = "Moving…";
+    moveError.textContent = "";
+    requestMove(card, destination, destinationCategory).then(function () {
+      moveDialog.close("moved");
+    }).catch(function (error) {
+      moveConfirmButton.disabled = false;
+      moveConfirmButton.textContent = "Move artifact";
+      moveError.textContent = error.message || "Could not move artifact";
+      moveConfirmButton.focus();
+    });
+  });
 
   function updateFavorite(card, control) {
     var nextFavorite = card.dataset.fav !== "1";
@@ -85,8 +143,6 @@
   }
 
   document.addEventListener("click", function (event) {
-    if (notifPanel && !notifPanel.hidden && !event.target.closest(".notif-wrap")) openNotifications(false);
-
     var more = event.target.closest('[data-action="more"]');
     if (more) {
       openMenu(more);
@@ -102,7 +158,8 @@
     if (!card) return;
     var visibility = event.target.closest('[data-action="visibility"]');
     if (visibility) {
-      updateVisibility(card, visibility);
+      if (card.dataset.hidden === "1") updateVisibility(card, visibility);
+      else openVisibility(card, visibility);
       return;
     }
     var favorite = event.target.closest('[data-action="favorite"]');
@@ -131,14 +188,13 @@
       return;
     }
     var moveYes = event.target.closest(".move-yes");
-    if (moveYes) {
+    if (moveYes && moveDialog) {
       var destination = moveYes.closest(".move-confirm").dataset.destination;
-      var destinationCategory = card.querySelector(".category-menu").value;
-      moveYes.disabled = true;
-      requestMove(card, destination, destinationCategory).catch(function (error) {
-        moveYes.disabled = false;
-        toast(error.message || "Could not move artifact");
-      });
+      pendingMove = {card:card, destination:destination};
+      moveDialog.querySelector("#move-context").textContent = card.querySelector(".card-title").textContent.trim() + " · " + card.dataset.org + " → " + destination;
+      moveError.textContent = "";
+      moveDialog.showModal();
+      moveDialog.querySelector(".move-cancel").focus();
     }
   });
 

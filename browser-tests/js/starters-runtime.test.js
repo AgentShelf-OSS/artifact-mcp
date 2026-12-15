@@ -142,7 +142,7 @@ test("prompt review preserves manual text until regeneration and copies the edit
         data-starter-template="{{topic}} | {{audience}} | {{sources}}" data-example-topic="Pick a queue">
         <button data-use-starter>Use</button>
       </div>
-      <dialog id="starter-prompt">
+      <section id="starter-prompt" hidden><a id="starter-prompt-sample"></a>
         <h2 id="starter-prompt-title"></h2><button id="starter-prompt-close">Close</button>
         <form id="starter-prompt-form">
           <p id="starter-prompt-summary"></p>
@@ -154,7 +154,7 @@ test("prompt review preserves manual text until regeneration and copies the edit
           <textarea id="starter-prompt-text"></textarea><p id="starter-copy-status"></p>
           <button id="starter-edit-inputs">Edit inputs</button><button id="starter-copy-prompt">Copy</button>
         </section>
-      </dialog>`;
+      </section>`;
     let copied;
     runInNewContext(promptScript, {
       document: doc, navigator: { clipboard: { async writeText(text) { copied = text; } } },
@@ -174,6 +174,7 @@ test("prompt review preserves manual text until regeneration and copies the edit
     await Promise.resolve();
     assert.equal(copied, "My edited prompt");
     get("[name=topic]").value = "Use {{sources}} literally";
+    get("[name=topic]").dispatchEvent(new Event("input", {bubbles:true}));
     get("[type=submit]").click();
     assert.ok(get("#starter-prompt-text").value.startsWith("Use {{sources}} literally |"));
   } finally {

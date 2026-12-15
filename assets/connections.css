@@ -207,3 +207,26 @@
   .conn-directory .org-list-button[aria-current=true] { outline: 2px solid Highlight; outline-offset: -2px; }
   .conn-pill::before { border: 1px solid currentColor; }
 }
+
+.conn-editor-dialog {
+  box-sizing: border-box;
+  width: min(1060px, calc(100vw - 28px));
+  max-width: none;
+  max-height: calc(100dvh - 28px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--workspace-line);
+  border-radius: 14px;
+  background: var(--workspace-panel);
+  color: var(--workspace-ink);
+  box-shadow: 0 18px 60px rgb(0 0 0 / .24);
+}
+.conn-editor-dialog::backdrop { background: rgb(4 15 22 / .56); }
+.conn-editor-dialog .conn-detail { margin: 0; border: 0; border-radius: 0; box-shadow: none; }
+.conn-detail-region:has(#conn-detail-dialog:not([open])):not(:has(.conn-status:not(:empty), .conn-error:not([hidden]))) { display: none; }
+.conn-detail-region { display: none; }
+.conn-detail-region:has(.conn-status:not(:empty), .conn-error:not([hidden])) { display: block; }
+@media(max-width:620px) {
+  .conn-editor-dialog { width: calc(100vw - 20px); max-height: calc(100dvh - 20px); border-radius: 12px; }
+}

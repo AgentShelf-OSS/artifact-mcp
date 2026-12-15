@@ -6,7 +6,7 @@
   <a class="brand" href="/" aria-label="{{ app_name }} home" title="{{ site_host }}"><span class="mark" aria-hidden="true">{{ app_brand }}</span><span><strong>{{ app_name }}</strong><small>{{ site_host }}</small></span></a>
   <nav class="access-account" aria-label="Account">
     <span class="access-identity" title="{{ email }}"><strong>{{ email }}</strong><small>{{ role }}</small></span>
-    <a class="go" href="/">Back to work</a>
+    <a class="go" href="{% if look.layout == "studio" %}/?browse=1{% else %}/{% endif %}">Back to work</a>
     <a class="btn" href="/cdn-cgi/access/logout">Sign out</a>
   </nav>
 </header>

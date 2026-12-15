@@ -7,6 +7,12 @@
 }
 
 .library-main :is(.studio-browse-head, .studio-scopes, .studio-search-slot) { display: none; }
+.gallery-browse-route .library-main .studio-browse-head,
+.gallery-browse-route .library-main .studio-scopes { display: flex; }
+.gallery-browse-route .library-main .studio-browse-head { flex-direction: column; align-items: flex-start; gap: 12px; margin-block-end: 12px; }
+.gallery-browse-route[data-workspace-layout="studio"] .library-main .studio-search-slot { display: block; }
+.gallery-browse-route[data-workspace-layout="studio"] .library-main .studio-browse-head { display: grid; }
+.gallery-browse-route .library-main .studio-browse-head .studio-kicker { display: none; }
 .library-main .studio-start-note:empty { display: none; }
 
 /* Studio invitation beside the Library title. It adds no row, so the page keeps its layout.
@@ -172,6 +178,38 @@ html[data-workspace-layout="studio"] .library-main .collection-head h1 {
 .library-main .studio-scope-org { margin-inline-end: 4px; }
 .library-main .studio-scope-org span { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; }
 
+.collection-folders-link { color: inherit; text-decoration: none; }
+.collection-folders-link:hover { color: var(--workspace-accent); }
+.folders-page { margin: 18px 0 24px; }
+.folders-page[hidden] { display: none; }
+.folders-page-heading { display: flex; justify-content: space-between; align-items: end; gap: 16px; margin: 18px 0; }
+.folders-page-heading h2 { margin: 4px 0 0; font: 600 clamp(28px, 3vw, 42px)/1.08 var(--workspace-display); color: var(--workspace-ink); }
+.folders-view-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-block-end: 12px; }
+.folders-view-tabs button { min-height: 40px; padding: 8px 14px; border: 1px solid var(--workspace-line); border-radius: 9px; background: var(--workspace-panel); color: var(--workspace-ink); font: 650 14px/1.2 var(--font-ui, system-ui, sans-serif); cursor: pointer; }
+.folders-view-tabs button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--workspace-accent) 45%, var(--workspace-line)); background: color-mix(in srgb, var(--workspace-accent) 14%, var(--workspace-panel)); }
+.gallery-folders-route .library-main .library-heading,
+.gallery-folders-route .library-main .studio-search-slot,
+.gallery-folders-route .library-main .collection-results > .artifact-grid,
+.gallery-folders-route .library-main .collection-results > .empty { display: none; }
+.gallery-folders-route .library-main .collection-results { display: block; }
+.gallery-folders-route .library-main .collection-surface { display: block; }
+.gallery-folders-route .library-main .collection-tools { display: none; }
+.gallery-inbox-route .library-main :is(#studio-search-slot,#collection-surface,#studio-start-note),
+.gallery-inbox-route .workspace-header .library-search { display: none !important; }
+.gallery-inbox-route .workspace-content.library-main { max-width: 980px; margin-inline: auto; }
+.feedback-inbox { max-width: 900px; margin: 32px auto; padding: clamp(4px, 2vw, 20px); }
+.feedback-inbox[hidden] { display: none; }
+.inbox-back { display: inline-flex; min-height: 40px; align-items: center; color: var(--workspace-ink); text-decoration: none; font: 650 14px var(--font-ui, system-ui, sans-serif); }
+.inbox-heading { display: flex; align-items: end; justify-content: space-between; gap: 20px; margin: 22px 0; }
+.inbox-heading h1 { margin: 4px 0; color: var(--workspace-ink); font: 600 clamp(30px, 4vw, 48px)/1.05 var(--workspace-display); }
+.inbox-heading p:not(.studio-kicker) { margin: 8px 0 0; color: var(--workspace-muted); }
+.inbox-mark-read { min-height: 42px; padding: 8px 14px; border: 1px solid var(--workspace-line); border-radius: 9px; background: var(--workspace-panel); color: var(--workspace-ink); font: 650 14px var(--font-ui, system-ui, sans-serif); cursor: pointer; }
+.inbox-mark-read:disabled { opacity: .65; cursor: default; }
+.inbox-list { overflow: hidden; border: 1px solid var(--workspace-line); border-radius: 12px; background: var(--workspace-panel); }
+.inbox-list .notif-row { padding: 16px; }
+.inbox-list .notif-snippet { white-space: normal; }
+.inbox-list .notif-meta, .inbox-list .notif-snippet { font-size: 13px; }
+
 html[data-workspace-layout="studio"] .library-main .studio-search-slot .library-search {
   display: flex;
   width: 100%;
@@ -203,6 +241,8 @@ html[data-workspace-layout="studio"] .library-main .studio-search-slot .library-
   html[data-workspace-layout="studio"] .library-main .library-heading { padding-block-start: 18px; }
   html[data-workspace-layout="studio"] .library-main .studio-browse-head { gap: 10px; }
   html[data-workspace-layout="studio"] .library-main .studio-search-slot .library-search { min-height: 44px; }
+  .inbox-heading, .folders-page-heading { align-items: stretch; flex-direction: column; }
+  .inbox-mark-read { align-self: flex-start; }
 }
 
 @media (forced-colors: active) {

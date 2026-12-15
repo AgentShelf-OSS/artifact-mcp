@@ -112,10 +112,10 @@
   function reviewPresent(){
     if(reviewView==='present'||reviewTrustedDialogOpen())return;
     var openMode=inspector&&inspector.classList.contains('open')?activeInspector:null;
-    reviewSaved={view:reviewView,inspector:openMode,inspectorFocus:lastInspectorFocus,focus:document.activeElement,pan:reviewStage?reviewStage.scrollLeft:0,zoom:reviewZoom};
+    reviewSaved={view:reviewView,inspector:openMode,inspectorDocked:!!(openMode&&!inspector.classList.contains('is-sheet')),inspectorFocus:lastInspectorFocus,focus:document.activeElement,pan:reviewStage?reviewStage.scrollLeft:0,zoom:reviewZoom};
     closeShellMenus();
     if(commentMode)setCommentMode(false);
-    if(openMode){var keep=lastInspectorFocus;lastInspectorFocus=null;inspectorClosePanel();lastInspectorFocus=keep;}
+    if(openMode)inspectorClosePanel({temporary:true});
     reviewChange('present',function(){if(reviewExit)reviewExit.focus({preventScroll:true});});
   }
   function reviewEndPresent(){
@@ -123,7 +123,7 @@
     var saved=reviewSaved||{view:'review',zoom:100,pan:0};reviewSaved=null;
     reviewChange(saved.view==='expanded'?'expanded':'review',function(){
       reviewSetZoom(saved.zoom||100);if(reviewStage)reviewStage.scrollLeft=saved.pan||0;
-      if(saved.inspector)inspectorOpen(saved.inspector,saved.inspectorFocus);
+      if(saved.inspector)inspectorOpen(saved.inspector,saved.inspectorFocus,saved.inspectorDocked);
       var target=saved.focus;
       setTimeout(function(){
         if(target&&target!==document.body&&reviewVisible(target)){target.focus({preventScroll:true});if(document.activeElement===target)return;}
@@ -217,17 +217,27 @@
     if(compareLayer)compareLayer.style.setProperty('--vcut',cut+'%');
     if(compareReveal)compareReveal.setAttribute('aria-valuetext','Earlier version covers '+cut+'%');
   }
-  function reviewCompareOpen(source){
+  var compareReturnFocus=null,compareReturnInspector=false,compareReturnInspectorSource=null,compareReturnDocked=false;
+  function reviewCompareOpen(source,initialRevision){
     if(!compareFrame)return;
+    compareReturnFocus=source||document.activeElement;
+    compareReturnInspector=!!(inspector&&inspector.classList.contains('open')&&activeInspector==='history');
+    compareReturnInspectorSource=compareReturnInspector?lastInspectorFocus:null;
+    compareReturnDocked=compareReturnInspector&&!inspector.classList.contains('is-sheet');
     closeShellMenus();
     compareLoadRevisions().then(function(rows){
-      if(!rows.length){announce('No earlier versions yet. Each update adds one.',false);return;}
+      if(!rows.length){announce('No earlier versions yet. Each update adds one.',false);compareReturnFocus=null;compareReturnInspector=false;compareReturnInspectorSource=null;return;}
+      if(compareReturnInspector){
+        if(activeInspector!=='history'||!inspector.classList.contains('open'))return;
+        inspectorClosePanel({temporary:true});
+      }
       compareSelect.textContent='';
       rows.forEach(function(row){var option=document.createElement('option');option.value=String(row.revision);option.textContent='v'+row.revision+(row.title?' · '+row.title:'');compareSelect.appendChild(option);});
+      if(initialRevision&&rows.some(function(row){return row.revision===Number(initialRevision);}))compareSelect.value=String(initialRevision);
       compareOpen=true;reviewRoot.dataset.viewerCompare='1';compareBar.hidden=false;compareLayer.hidden=false;
       compareSetReveal(compareReveal.value);compareShow(Number(compareSelect.value));
       compareReveal.focus({preventScroll:true});
-    }).catch(function(error){announce(error.message||'Could not load versions.',true);if(source&&source.focus)source.focus();});
+    }).catch(function(error){announce(error.message||'Could not load versions.',true);if(compareReturnFocus&&compareReturnFocus.focus)compareReturnFocus.focus();});
   }
   function reviewCompareClose(){
     if(!compareOpen)return;
@@ -238,8 +248,17 @@
   if(compareFrame)compareFrame.addEventListener('load',function(){if(!compareOpen||compareFrame.getAttribute('src')==='about:blank')return;deckHello(deckCompare,compareFrame.contentWindow);});
   if(compareSelect)compareSelect.addEventListener('change',function(){compareShow(Number(compareSelect.value));});
   if(compareReveal)compareReveal.addEventListener('input',function(){compareSetReveal(compareReveal.value);});
-  if(compareClose)compareClose.addEventListener('click',function(){reviewCompareClose();if(reviewVisible(reviewPresentButton))reviewPresentButton.focus({preventScroll:true});});
-  document.addEventListener('keydown',function(event){if(event.key==='Escape'&&compareOpen&&!event.defaultPrevented&&event.target&&event.target.closest&&event.target.closest('#vcompare-bar')){event.preventDefault();reviewCompareClose();if(reviewVisible(reviewPresentButton))reviewPresentButton.focus({preventScroll:true});}});
+  function reviewCompareReturnFocus(){
+    var target=compareReturnFocus;
+    if(compareReturnInspector){
+      inspectorOpen('history',compareReturnInspectorSource,compareReturnDocked);
+      setTimeout(function(){if(activeInspector==='history'&&reviewVisible(target))target.focus({preventScroll:true});},0);
+    }else if(reviewVisible(target))target.focus({preventScroll:true});
+    else if(reviewVisible(reviewPresentButton))reviewPresentButton.focus({preventScroll:true});
+    compareReturnFocus=null;compareReturnInspector=false;compareReturnInspectorSource=null;
+  }
+  if(compareClose)compareClose.addEventListener('click',function(){reviewCompareClose();reviewCompareReturnFocus();});
+  document.addEventListener('keydown',function(event){if(event.key==='Escape'&&compareOpen&&!event.defaultPrevented&&event.target&&event.target.closest&&event.target.closest('#vcompare-bar')){event.preventDefault();reviewCompareClose();reviewCompareReturnFocus();}});
 
   // Contextual guidance follows the review state. Dismissing it is a per-browser convenience.
   var REVIEW_GUIDE_KEY='artifact-mcp:review-guidance';
@@ -321,40 +340,70 @@
     var note=document.createElement('p');note.className='vreview-dialog-note';note.textContent='Loading folders in '+reviewOrg+'…';reviewDialogBody.appendChild(note);
     reviewJson('/collections?org='+encodeURIComponent(reviewOrg)+'&include=projection').then(function(body){
       var rows=(Array.isArray(body.collections)?body.collections:[]).filter(function(row){return row&&typeof row.id==='string'&&(!row.org||row.org===reviewOrg);});
-      reviewDialogBody.textContent='';
-      var intro=document.createElement('p');intro.className='vreview-dialog-note';intro.textContent=rows.length?'Filing keeps this artifact, its link and its permissions in place.':'No folders in '+reviewOrg+' yet. Create one from the Library.';reviewDialogBody.appendChild(intro);
-      var list=document.createElement('div');list.className='vreview-folders';reviewDialogBody.appendChild(list);
-      rows.forEach(function(row){
-        var label=document.createElement('label'),input=document.createElement('input'),name=document.createElement('span');
-        input.type='checkbox';input.checked=Array.isArray(row.artifactIds)&&row.artifactIds.map(String).indexOf(artifactId)>=0;input.disabled=row.editable===false;input.setAttribute('data-folder-id',row.id);
-        name.textContent=String(row.name||'Untitled folder');label.appendChild(input);label.appendChild(name);list.appendChild(label);
-        input.addEventListener('change',function(){
-          var checked=input.checked;input.disabled=true;reviewDialogMessage('Saving…');
-          reviewJson('/collections/'+encodeURIComponent(row.id)+'/memberships?org='+encodeURIComponent(row.org||reviewOrg),{method:checked?'POST':'DELETE',body:JSON.stringify({artifactIds:[artifactId]})})
-            .then(function(){reviewDialogMessage((checked?'Added to ':'Removed from ')+name.textContent+'.');})
-            .catch(function(error){input.checked=!checked;reviewDialogMessage(error.message||'Could not update the folder.',true);})
-            .finally(function(){input.disabled=false;});
+      function renderPicker(){
+        reviewDialogBody.textContent='';
+        var intro=document.createElement('p');intro.className='vreview-dialog-note';intro.textContent=rows.length?'Filing keeps this artifact, its link and its permissions in place.':'No folders in '+reviewOrg+' yet. Create one here to file this artifact.';reviewDialogBody.appendChild(intro);
+        var list=document.createElement('div');list.className='vreview-folders';reviewDialogBody.appendChild(list);
+        rows.forEach(function(row){
+          var label=document.createElement('label'),input=document.createElement('input'),name=document.createElement('span');
+          input.type='checkbox';input.checked=Array.isArray(row.artifactIds)&&row.artifactIds.map(String).indexOf(artifactId)>=0;input.disabled=row.editable===false;input.setAttribute('data-folder-id',row.id);
+          name.textContent=String(row.name||'Untitled folder');label.appendChild(input);label.appendChild(name);list.appendChild(label);
+          input.addEventListener('change',function(){
+            var checked=input.checked;input.disabled=true;reviewDialogMessage('Saving…');
+            reviewJson('/collections/'+encodeURIComponent(row.id)+'/memberships?org='+encodeURIComponent(row.org||reviewOrg),{method:checked?'POST':'DELETE',body:JSON.stringify({artifactIds:[artifactId]})})
+              .then(function(){reviewDialogMessage((checked?'Added to ':'Removed from ')+name.textContent+'.');})
+              .catch(function(error){input.checked=!checked;reviewDialogMessage(error.message||'Could not update the folder.',true);})
+              .finally(function(){input.disabled=false;});
+          });
         });
-      });
-      var first=list.querySelector('input:not([disabled])');if(first)first.focus();
+        var actions=document.createElement('div');actions.className='vreview-dialog-actions';
+        var create=document.createElement('button');create.type='button';create.className='vtool';create.textContent='New folder';
+        var done=document.createElement('button');done.type='button';done.className='vtool vguide-primary';done.textContent='Done';
+        create.addEventListener('click',showCreate);done.addEventListener('click',function(){reviewDialog.close('done');});
+        actions.appendChild(create);actions.appendChild(done);reviewDialogBody.appendChild(actions);create.focus();
+      }
+      function showCreate(){
+        reviewDialogBody.textContent='';
+        var intro=document.createElement('p');intro.className='vreview-dialog-note';intro.textContent='Create a folder in '+reviewOrg+' and add this artifact to it.';reviewDialogBody.appendChild(intro);
+        var form=document.createElement('div');form.className='vreview-folder-create';
+        var label=document.createElement('label'),input=document.createElement('input'),actions=document.createElement('div'),cancel=document.createElement('button'),create=document.createElement('button');
+        label.textContent='Folder name';input.type='text';input.name='name';input.maxLength=80;input.required=true;input.autocomplete='off';input.placeholder='e.g. Interface experiments';label.appendChild(input);
+        actions.className='vreview-dialog-actions';cancel.type='button';cancel.className='vtool';cancel.textContent='Cancel';create.type='button';create.className='vtool vguide-primary';create.textContent='Create & file';actions.appendChild(cancel);actions.appendChild(create);form.appendChild(label);form.appendChild(actions);reviewDialogBody.appendChild(form);
+        cancel.addEventListener('click',renderPicker);
+        function saveFolder(){var name=input.value.trim();if(!name){input.focus();return;}create.disabled=true;reviewDialogMessage('Creating folder…');
+          reviewJson('/collections',{method:'POST',body:JSON.stringify({org:reviewOrg,name:name,artifactIds:[artifactId]})})
+            .then(function(){return reviewJson('/collections?org='+encodeURIComponent(reviewOrg)+'&include=projection');})
+            .then(function(result){rows=(Array.isArray(result.collections)?result.collections:[]).filter(function(row){return row&&typeof row.id==='string'&&(!row.org||row.org===reviewOrg);});reviewDialogMessage('Folder created and artifact filed.');renderPicker();})
+            .catch(function(error){create.disabled=false;reviewDialogMessage(error.message||'Could not create folder.',true);});
+        }
+        create.addEventListener('click',saveFolder);input.addEventListener('keydown',function(event){if(event.key==='Enter'){event.preventDefault();saveFolder();}});input.focus();
+      }
+      renderPicker();
     }).catch(function(error){reviewDialogBody.textContent='';reviewDialogMessage(error.message||'Could not load folders.',true);});
   }
   function reviewVisibility(button){
-    var nextHidden=button.getAttribute('data-hidden')!=='1';button.disabled=true;
-    reviewJson('/'+artifactId+'/visibility',{method:'POST',body:JSON.stringify({hidden:nextHidden})}).then(function(body){
+    var nextHidden=button.getAttribute('data-hidden')!=='1';
+    function save(){button.disabled=true;reviewJson('/'+artifactId+'/visibility',{method:'POST',body:JSON.stringify({hidden:nextHidden})}).then(function(body){
       var hidden=!!body.hidden;button.setAttribute('data-hidden',hidden?'1':'0');button.querySelector('span').textContent=hidden?'Unhide':'Hide';
-      announce(hidden?'Artifact hidden from Gallery':'Artifact shown in Gallery',false);
-    }).catch(function(error){announce(error.message||'Could not change visibility',true);}).finally(function(){button.disabled=false;});
+      if(hidden)location.href='/?view=hidden';else announce('Artifact shown in Gallery',false);
+    }).catch(function(error){announce(error.message||'Could not change visibility',true);}).finally(function(){button.disabled=false;});}
+    if(!nextHidden){save();return;}
+    if(!reviewDialogOpen('Hide artifact?',button))return;
+    var copy=document.createElement('p');copy.className='vreview-dialog-note';copy.textContent='It stays accessible from Hidden. Existing public links keep working.';reviewDialogBody.appendChild(copy);
+    var actions=document.createElement('div');actions.className='vreview-dialog-actions';var cancel=document.createElement('button'),confirm=document.createElement('button');
+    cancel.type='button';cancel.className='vtool';cancel.textContent='Cancel';confirm.type='button';confirm.className='vtool vguide-primary';confirm.textContent='Hide artifact';
+    cancel.addEventListener('click',function(){reviewDialog.close('cancel');});confirm.addEventListener('click',function(){reviewDialog.close('confirm');save();});actions.appendChild(cancel);actions.appendChild(confirm);reviewDialogBody.appendChild(actions);cancel.focus();
   }
   function reviewMove(trigger){
     if(!reviewDialogOpen('Move to organization',trigger))return;
+    var warning=document.createElement('p');warning.className='vreview-dialog-note';warning.textContent='Moving clears the publishing key, removes folder memberships and revokes active public links.';reviewDialogBody.appendChild(warning);
     reviewJson('/api/library').then(function(body){
       var orgs=(Array.isArray(body.orgs)?body.orgs:[]).map(function(row){return row&&row.org;}).filter(function(org){return typeof org==='string'&&org&&org!==reviewOrg;});
       if(!orgs.length){reviewDialogMessage('No other organization is available.');return;}
       var label=document.createElement('label'),select=document.createElement('select'),move=document.createElement('button'),category=document.getElementById('vcat-input');
-      label.className='vreview-field';label.textContent='Organization';orgs.forEach(function(org){select.appendChild(new Option(org,org));});label.appendChild(select);
+      label.className='vreview-field';label.textContent='Destination organization';orgs.forEach(function(org){select.appendChild(new Option(org,org));});label.appendChild(select);
       move.type='button';move.className='vtool vguide-primary';move.textContent='Move artifact';reviewDialogBody.appendChild(label);reviewDialogBody.appendChild(move);select.focus();
-      move.addEventListener('click',function(){move.disabled=true;reviewDialogMessage('Moving…');reviewJson('/'+artifactId+'/move',{method:'POST',body:JSON.stringify({org:select.value,category:category?category.value:''})}).then(function(){reviewDialogMessage('Moved to '+select.value+'.');setTimeout(function(){location.reload();},250);}).catch(function(error){move.disabled=false;reviewDialogMessage(error.message||'Could not move the artifact.',true);});});
+      move.addEventListener('click',function(){move.disabled=true;reviewDialogMessage('Moving…');reviewJson('/'+artifactId+'/move',{method:'POST',body:JSON.stringify({org:select.value,category:category?category.value:''})}).then(function(){location.href=reviewRoot.dataset.workspaceLayout==='studio'?'/':'/?browse=1';}).catch(function(error){move.disabled=false;reviewDialogMessage(error.message||'Could not move the artifact.',true);});});
     }).catch(function(error){reviewDialogMessage(error.message||'Could not load organizations.',true);});
   }
   [].slice.call(document.querySelectorAll('[data-review-action]')).forEach(function(button){

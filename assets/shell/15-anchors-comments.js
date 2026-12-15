@@ -24,12 +24,12 @@
   function markerFor(pin){
     var marker=document.getElementById('vanchor-'+pin.id);if(marker)return marker;
     var box=pin.w!==null&&pin.h!==null,label=box?'Pinned section':'Pinned comment',excerpt=pin.body.slice(0,100);marker=document.createElement('button');marker.type='button';marker.id='vanchor-'+pin.id;marker.className='vanchor-marker'+(box?' vanchor-box':'')+(pin.stale?' stale':'');marker.textContent=pin.initial;if(box)marker.setAttribute('data-pin',pin.initial);marker.title=pin.stale?label+' · placed on an older revision':label;marker.setAttribute('aria-label','Open feedback from '+pin.author+': '+excerpt);var preview=document.createElement('span'),previewBody=document.createElement('span');preview.className='vanchor-preview';preview.appendChild(document.createTextNode(pin.author+' · '+relativeAge(pin.createdAt)));previewBody.textContent=excerpt;preview.appendChild(previewBody);marker.appendChild(preview);marker.addEventListener('focus',function(){marker.removeAttribute('data-preview-dismissed');});marker.addEventListener('pointerenter',function(){marker.removeAttribute('data-preview-dismissed');});
-    marker.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();fbOpen(true);var thread=feedbackThreads[pin.id],item=feedbackItems[pin.id];if(thread){if(item){item.classList.add('pin-focus');item.tabIndex=-1;}thread.scrollIntoView({block:'center'});setTimeout(function(){if(item){item.focus();item.classList.remove('pin-focus');}},180);}fbHint.textContent=label+(pin.stale?' · placed on an older revision.':'');});
+    marker.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();inspectorOpen('feedback',marker);var thread=feedbackThreads[pin.id],item=feedbackItems[pin.id];if(thread){if(item){item.classList.add('pin-focus');item.tabIndex=-1;}thread.scrollIntoView({block:'center'});setTimeout(function(){if(item){item.focus();item.classList.remove('pin-focus');}},180);}fbHint.textContent=label+(pin.stale?' · placed on an older revision.':'');});
     overlay.appendChild(marker);return marker;
   }
   function focusFeedback(id){
-    fbOpen(true);var row=feedbackRows.find(function(entry){return String(entry.id)===id;}),item=feedbackItems[id],thread=row&&row.parent_id?feedbackThreads[row.parent_id]:feedbackThreads[id];
-    if(item){item.classList.add('pin-focus');(thread||item).scrollIntoView({block:'center'});setTimeout(function(){item.classList.remove('pin-focus');},2200);}
+    inspectorOpen('feedback',document.getElementById('vfeedback-open'));var row=feedbackRows.find(function(entry){return String(entry.id)===id;}),item=feedbackItems[id],thread=row&&row.parent_id?feedbackThreads[row.parent_id]:feedbackThreads[id];
+    if(item){item.tabIndex=-1;setTimeout(function(){if(activeInspector==='feedback')item.focus({preventScroll:true});},0);item.classList.add('pin-focus');(thread||item).scrollIntoView({block:'center'});setTimeout(function(){item.classList.remove('pin-focus');},2200);}
     var pin=pinById[id];if(pin&&!pin.stale){var marker=markerFor(pin);marker.classList.add('pin-focus');setTimeout(function(){marker.classList.remove('pin-focus');},2200);if(isBundle&&pin.page){frame.src=bundleRawPrefix+pin.page.split('/').map(encodeURIComponent).join('/')+'?anchor=1&reader=1'+versionQuery;}}else if(pin&&fbHint){fbHint.textContent='This anchor belongs to an older revision and is available in its feedback thread only.';}
   }
   var requestedFeedback=new URLSearchParams(window.location.search).get('feedback');
@@ -37,7 +37,12 @@
   else {
     var requestedPanel=new URLSearchParams(window.location.search).get('panel');
     if(['feedback','history','details'].includes(requestedPanel))setTimeout(function(){
-      inspectorOpen(requestedPanel,document.getElementById(requestedPanel==='history'?'vrevision':'vtitle-toggle'),true);
+      // Direct panel links support side-by-side work. A card action returns to its originating grid.
+      try {
+        galleryPanel = sessionStorage.getItem('artifact-card-panel') === location.pathname + location.search && history.length > 1;
+        sessionStorage.removeItem('artifact-card-panel');
+      } catch (_) {}
+      inspectorOpen(requestedPanel,document.getElementById(requestedPanel==='feedback'?'vfeedback-open':'vmore-toggle'),!galleryPanel);
     },0);
   }
   function positionLost(pin){

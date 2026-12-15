@@ -104,7 +104,7 @@ mod portal_characterization_tests {
                 "id=\"collection-title-edit\"",
                 "data-filter-view=\"uncollected\"",
                 "id=\"notif-toggle\"",
-                "id=\"notif-panel\"",
+                "id=\"feedback-inbox\"",
                 "id=\"notif-seen\"",
                 "id=\"theme\"",
                 "data-views=\"12\"",
@@ -129,8 +129,8 @@ mod portal_characterization_tests {
                 digest(admin_html.as_bytes())
             ],
             [
-                "cc23e6c10c12849e7fad480f40bbe62766e07c5f1b81533a8f658869521803a9",
-                "45658d80e42bd3d1ce850bb7a55ac94bf5e165f16d0c509ad9e1aa878e9c57a2",
+                "b75df4b8f36b46938ac0cdcf9bbaa65448366d287b9f8e24d3fb18c786447b83",
+                "bfbaa60c897e49e2188f12a3534318afd5876bd51b2f901a2455c5f46b034f15",
             ]
         );
     }

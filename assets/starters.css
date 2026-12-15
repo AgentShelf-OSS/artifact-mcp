@@ -405,7 +405,12 @@ html[data-workspace-layout="studio"] .starter-tags { display: none; }
 .starter-dialog label { font-size: .84rem; font-weight: 650; }
 .starter-dialog textarea { resize: vertical; }
 .starter-dialog-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.starter-prompt { width: min(940px, calc(100% - 24px)); max-width: none; }
+.starter-workspace:has(> .starter-prompt:not([hidden])) > :not(.starter-prompt,dialog) { display: none; }
+.starter-prompt { width: min(1140px, 100%); max-height: none; overflow: visible; padding: 0; border: 0; background: transparent; }
+.starter-prompt form, .starter-prompt .starter-draft { padding: clamp(14px,2vw,24px); border-radius: 14px; border: 1px solid var(--workspace-line); background: var(--workspace-panel); }
+.starter-prompt nav { margin: 0; }
+.starter-prompt .starter-prompt-header { flex-wrap: wrap; }
+.starter-prompt textarea, .starter-prompt input { width: 100%; min-width: 0; }
 .starter-prompt-header { display: flex; justify-content: space-between; align-items: start; gap: 10px; margin-bottom: 17px; }
 .starter-prompt-header .starter-kind { margin: 0 0 4px; color: var(--workspace-accent); font-size: .66rem; }
 .starter-prompt h2 { font-size: clamp(1.65rem, 3vw, 2.35rem); }

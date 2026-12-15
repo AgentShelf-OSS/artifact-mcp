@@ -1,0 +1,13 @@
+<dialog class="workspace-account-dialog" id="workspace-account-dialog" aria-labelledby="workspace-account-heading">
+  <header class="workspace-account-dialog-head">
+    <div><p>{{ workspace.organization_label() }} &middot; {{ workspace.role_label() }}</p><h2 id="workspace-account-heading">Your account</h2></div>
+    <form method="dialog"><button class="header-link workspace-icon" type="submit" aria-label="Close account">×</button></form>
+  </header>
+  <p class="workspace-account-email">{{ workspace.viewer_email }}</p>
+  <nav aria-label="Account destinations">
+    <button type="button" class="workspace-account-link" data-open-personal>Personal settings <span aria-hidden="true">→</span></button>
+    {% if workspace.connected_apps() %}<a class="workspace-account-link" href="/settings/oauth">Connected apps <span aria-hidden="true">→</span></a>{% endif %}
+    {% if workspace.viewer_is_admin %}<a class="workspace-account-link" href="/settings">Administration <span aria-hidden="true">→</span></a>{% endif %}
+    <a class="workspace-account-link workspace-account-signout" href="/cdn-cgi/access/logout">Sign out <span aria-hidden="true">↗</span></a>
+  </nav>
+</dialog>

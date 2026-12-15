@@ -227,7 +227,9 @@ test("a new Studio start opens the newest visible artifact after the account con
     assert.equal(doc.querySelector('[data-scope-view="all"]').getAttribute("aria-current"), "page");
     await switchLayout(win, doc, "library", "studio");
     assert.equal(doc.querySelector(".workspace-header-content #q") !== null, true);
-    assert.equal(doc.getElementById("page-title").textContent, "All artifacts");
+    // Changing layout preserves the explicit Browse destination.
+    assert.equal(new URL(win.location.href).searchParams.get("browse"), "1");
+    assert.equal(doc.getElementById("page-title").textContent, "Browse artifacts");
   }, { cards: startCards });
 });
 

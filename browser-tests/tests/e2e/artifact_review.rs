@@ -11,7 +11,7 @@ use browser_tests::{
     e2e::{Case, Ctx, Identity, encode_component},
     e2e_case, expect,
     http::Body,
-    poll,
+    poll, regex,
 };
 use serde_json::{Value, json};
 
@@ -253,6 +253,13 @@ async fn long_document(t: Ctx) -> Result<(), Error> {
     page.locator("#vfb-body").fill("Draft on the plate").await?;
     capture(&page, "artifact-review-library-light-1440-expanded.png").await?;
 
+    expect(&page.locator("#vinspector.is-edge[aria-modal=true]"))
+        .to_be_visible()
+        .await?;
+    page.keyboard().press("Escape").await?;
+    expect(&page.locator("#vfeedback-open"))
+        .to_be_focused()
+        .await?;
     // Present hides private chrome and makes it inert, then restores the review exactly.
     page.locator("#vpresent").click().await?;
     view(&page, "present").await?;
@@ -276,13 +283,14 @@ async fn long_document(t: Ctx) -> Result<(), Error> {
     assert_eq!(page.url(), before);
     page.keyboard().press("Escape").await?;
     view(&page, "expanded").await?;
+    expect(&page.locator("#vpresent")).to_be_focused().await?;
+    page.locator("#vfeedback-open").click().await?;
     expect(&page.locator("#vinspector"))
         .to_have_attribute("aria-hidden", "false")
         .await?;
     expect(&page.locator("#vfb-body"))
         .to_have_value("Draft on the plate")
         .await?;
-    expect(&page.locator("#vpresent")).to_be_focused().await?;
     page.locator("#vinspector-close").click().await?;
 
     // Escape that the document leaves unhandled also ends Present.
@@ -674,7 +682,7 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
     let navigation = page.get_by_role(Role::new("button").exact_name("Open navigation"));
     let popover = page.locator(".viewer-nav-popover");
     let primary = popover.get_by_role(Role::new("navigation").exact_name("Primary"));
-    let browse = primary.get_by_role(Role::new("link").exact_name("Browse artifacts"));
+    let browse = primary.get_by_role(Role::new("link").exact_name("All artifacts"));
     let starters = primary.get_by_role(Role::new("link").exact_name("Starters"));
     expect(&popover).to_be_hidden().await?;
     navigation.press("Enter").await?;
@@ -688,7 +696,7 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
     expect(&account).to_have_attribute("title", email).await?;
     let readable = account
         .evaluate(
-            "node => node.offsetHeight < 26 && node.scrollWidth <= node.clientWidth",
+            "node => node.offsetHeight < 26 && (node.scrollWidth <= node.clientWidth || (getComputedStyle(node).textOverflow === 'ellipsis' && getComputedStyle(node).overflow === 'hidden'))",
             Value::Null,
         )
         .await?;
@@ -696,10 +704,13 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
     expect(&popover.locator(".workspace-identity small"))
         .to_have_text("Member")
         .await?;
-    expect(&primary.get_by_role(Role::new("link").exact_name("Sign out")))
+    expect(&popover.locator("[data-open-account]"))
+        .to_be_visible()
+        .await?;
+    expect(&page.locator("#workspace-account-dialog .workspace-account-signout"))
         .to_have_attribute("href", "/cdn-cgi/access/logout")
         .await?;
-    expect(&primary.get_by_role(Role::new("link").exact_name("Settings")))
+    expect(&primary.get_by_role(Role::new("link").exact_name("Administration")))
         .to_have_count(0)
         .await?;
     expect(&browse)
@@ -750,13 +761,24 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
 
     let settings = page.get_by_role(Role::new("button").exact_name("Your settings"));
     settings.press("Enter").await?;
-    let close = page.get_by_role(Role::new("button").exact_name("Close Appearance"));
-    expect(&close).to_be_focused().await?;
-    page.keyboard().press("Escape").await?;
+    let personal = page.locator("[data-ui=personal-settings]");
+    expect(&personal).to_be_visible().await?;
+    let back_to_work = page.locator("[data-personal-back]");
+    expect(&back_to_work).to_be_focused().await?;
+    back_to_work.click().await?;
+    expect(&personal).to_be_hidden().await?;
     expect(&settings).to_be_focused().await?;
+    page.locator("#vmore-toggle").click().await?;
+    page.locator("#vmore-menu [data-action-settings]")
+        .click()
+        .await?;
+    expect(&personal).to_be_visible().await?;
+    expect(&back_to_work).to_be_focused().await?;
+    back_to_work.click().await?;
+    expect(&personal).to_be_hidden().await?;
     navigation.press("Enter").await?;
     starters.press("Enter").await?;
-    expect(&page.locator("h1"))
+    expect(&page.locator("h1:visible"))
         .to_contain_text("Starters")
         .await?;
     assert!(page.url().contains("/starters?catalog=1"), "{}", page.url());
@@ -945,8 +967,12 @@ async fn check_deck_toolbar(page: &Page, layout: &str, expanded: bool) -> Result
         ] {
             page.set_viewport(width, 844, 1.0).await?;
             let listen = if width > 1100 { ",#vreader-toggle" } else { "" };
-            // A modal owns pointer and keyboard input. Expanded mode keeps its docked toolbar.
-            let targets = if !expanded && pane != "closed" {
+            // Both inspector styles are modal. Only Expanded feedback belongs at the edge.
+            let targets = if pane != "closed" {
+                assert_eq!(
+                    page.locator("#vinspector.is-edge").count().await?,
+                    usize::from(expanded && pane == "feedback")
+                );
                 expect(&page.locator(".artifact-workspace-main"))
                     .to_have_attribute("inert", "")
                     .await?;
@@ -986,7 +1012,7 @@ async fn check_deck_toolbar(page: &Page, layout: &str, expanded: bool) -> Result
                 .await?;
             }
         }
-        if !expanded && pane != "closed" {
+        if pane != "closed" {
             page.keyboard().press("Escape").await?;
             let opener = if pane == "feedback" {
                 "#vfeedback-open"
@@ -1001,12 +1027,6 @@ async fn check_deck_toolbar(page: &Page, layout: &str, expanded: bool) -> Result
             )
             .await?;
         }
-    }
-    if expanded {
-        page.keyboard().press("Escape").await?;
-        expect(&page.locator("#vfeedback-open"))
-            .to_be_focused()
-            .await?;
     }
     same_frame(page).await
 }
@@ -1120,8 +1140,30 @@ async fn reader_and_deck(t: Ctx) -> Result<(), Error> {
 
     let devices = page.get_by_role(Role::new("button").exact_name("Device permissions"));
     devices.press("Enter").await?;
-    let close = page.get_by_role(Role::new("button").exact_name("Close device permissions"));
-    expect(&close).to_be_focused().await?;
+    let device_page = page.locator("#viewer-devices");
+    let device_back = page.locator("#viewer-devices-back");
+    expect(&device_page).to_be_visible().await?;
+    expect(&device_back).to_be_focused().await?;
+    let tag = device_page
+        .evaluate("node => node.tagName", Value::Null)
+        .await?;
+    assert_ne!(
+        tag.as_str(),
+        Some("DIALOG"),
+        "Device permissions is a workspace page, not a dialog"
+    );
+    let listen = page.locator("#viewer-devices-listen");
+    expect(&listen).to_be_visible().await?;
+    listen.click().await?;
+    expect(&device_page).to_be_hidden().await?;
+    expect(&page.locator("#vreader-panel"))
+        .to_be_visible()
+        .await?;
+    expect(&page.locator("#vreader-minimize"))
+        .to_be_focused()
+        .await?;
+    devices.press("Enter").await?;
+    expect(&device_page).to_be_visible().await?;
     page.keyboard().press("Escape").await?;
     expect(&devices).to_be_focused().await?;
     page.keyboard().press("Escape").await?;
@@ -1167,7 +1209,21 @@ async fn roles_and_delivery(t: Ctx) -> Result<(), Error> {
         .to_be_visible()
         .await?;
     capture(&page, "artifact-review-library-light-1440-folders.png").await?;
-    page.keyboard().press("Escape").await?;
+    page.get_by_role(Role::new("button").exact_name("New folder"))
+        .click()
+        .await?;
+    expect(&page.get_by_label("Folder name"))
+        .to_be_visible()
+        .await?;
+    page.get_by_role(Role::new("button").exact_name("Cancel"))
+        .click()
+        .await?;
+    expect(&page.get_by_role(Role::new("button").exact_name("New folder")))
+        .to_be_visible()
+        .await?;
+    page.get_by_role(Role::new("button").exact_name("Done"))
+        .click()
+        .await?;
     expect(&dialog).to_be_hidden().await?;
     expect(&page.locator("#vmore-toggle"))
         .to_be_focused()
@@ -1198,9 +1254,48 @@ async fn roles_and_delivery(t: Ctx) -> Result<(), Error> {
     menu.get_by_role(Role::new("menuitem").exact_name("Hide"))
         .click()
         .await?;
-    expect(&menu.get_by_role(Role::new("menuitem").exact_name("Unhide")))
+    let hide_dialog = admin.locator("#vreview-dialog");
+    expect(&hide_dialog).to_be_visible().await?;
+    expect(&hide_dialog.get_by_text(regex("Existing public links keep working", "i")))
         .to_be_visible()
         .await?;
+    hide_dialog
+        .get_by_role(Role::new("button").exact_name("Cancel"))
+        .click()
+        .await?;
+    expect(&hide_dialog).to_be_hidden().await?;
+    admin.locator("#vmore-toggle").click().await?;
+    let menu = admin.locator("#vmore-menu");
+    expect(&menu.get_by_role(Role::new("menuitem").exact_name("Hide")))
+        .to_be_visible()
+        .await?;
+    menu.get_by_role(Role::new("menuitem").exact_name("Move to org"))
+        .click()
+        .await?;
+    expect(&hide_dialog.get_by_text(regex("revokes active public links", "i")))
+        .to_be_visible()
+        .await?;
+    admin.keyboard().press("Escape").await?;
+    expect(&hide_dialog).to_be_hidden().await?;
+    expect(&admin.locator("#vmore-toggle"))
+        .to_be_focused()
+        .await?;
+    admin.locator("#vmore-toggle").click().await?;
+    admin
+        .locator("#vmore-menu")
+        .get_by_role(Role::new("menuitem").exact_name("Hide"))
+        .click()
+        .await?;
+    hide_dialog
+        .get_by_role(Role::new("button").exact_name("Hide artifact"))
+        .click()
+        .await?;
+    let hidden_card = admin.locator(&format!("#artifact-grid .card[data-id=\"{id}\"]"));
+    expect(&hidden_card).to_be_visible().await?;
+    assert!(admin.url().contains("view=hidden"), "{}", admin.url());
+    admin.goto(&format!("/{id}")).await?;
+    admin.locator("#vmore-toggle").click().await?;
+    let menu = admin.locator("#vmore-menu");
     menu.get_by_role(Role::new("menuitem").exact_name("Unhide"))
         .click()
         .await?;

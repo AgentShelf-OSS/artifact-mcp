@@ -545,13 +545,13 @@ async fn connected_apps(t: Ctx) -> Result<(), Error> {
     access.grant_over_http(&peer, &client, &redirect).await?;
     assert!(issued["access_token"].is_string());
 
-    // Appearance → Connected apps is the account route into this page.
+    // Personal settings → Connected apps is the account route into this page.
     let page = t.page_as(member.clone()).await?;
     page.set_viewport(1440, 900, 1.0).await?;
     page.goto(&access.url("/?browse=1")).await?;
-    page.get_by_role(Role::new("button").exact_name("Appearance"))
-        .first()
-        .click()
+    page.locator("[data-open-personal]").first().click().await?;
+    expect(&page.locator("[data-ui=personal-settings]"))
+        .to_be_visible()
         .await?;
     page.locator(r#"#account-appearance [data-ui="connected-apps"]"#)
         .click()
@@ -610,6 +610,16 @@ async fn connected_apps(t: Ctx) -> Result<(), Error> {
             .await?;
         page.reload().await?;
         look(&page, layout, theme).await?;
+        expect(&page.locator(".access-account .go"))
+            .to_have_attribute(
+                "href",
+                if layout == "studio" {
+                    "/?browse=1"
+                } else {
+                    "/"
+                },
+            )
+            .await?;
         responsive(&page, &format!("connected-apps-{layout}-{theme}")).await?;
     }
 
@@ -801,10 +811,7 @@ async fn disabled_server(t: Ctx) -> Result<(), Error> {
     assert_eq!(consent.status, 404);
     let page = t.page_as(identity).await?;
     page.goto("/?browse=1").await?;
-    page.get_by_role(Role::new("button").exact_name("Appearance"))
-        .first()
-        .click()
-        .await?;
+    page.locator("[data-open-personal]").first().click().await?;
     expect(&page.locator("#account-appearance"))
         .to_be_visible()
         .await?;

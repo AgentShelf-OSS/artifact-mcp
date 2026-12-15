@@ -10,6 +10,15 @@
   const byId = id => document.getElementById(id);
   const icon = name => '<svg class="settings-icon" aria-hidden="true"><use href="#settings-icon-'+name+'"></use></svg>';
   const all = selector => [...document.querySelectorAll(selector)];
+  const backToWork = document.querySelector('.settings-back');
+  if (backToWork && document.referrer) {
+    try {
+      const from = new URL(document.referrer);
+      if (from.origin === location.origin && !/^\/(settings|starters|api|cdn-cgi)(\/|$)/.test(from.pathname)) {
+        backToWork.href = from.href;
+      }
+    } catch (_error) {}
+  }
   const main = byId('settings-content');
   const accountName = document.querySelector('.workspace-identity strong');
   if (accountName) accountName.title = accountName.textContent;
@@ -22,6 +31,7 @@
   const details = byId('org-details');
   const search = byId('org-search');
   const newDetail = byId('new-org-detail');
+  const orgCreateDialog = byId('org-create-dialog');
   const noDetail = byId('no-org-detail');
   const orgNew = byId('org-new');
   let accessSyncStatus, pickerLauncher;
@@ -78,6 +88,7 @@
     const changed = orgChanged || active.tab !== next.tab;
     if (changed) {
       contextVersion++;
+      if (orgCreateDialog?.open) orgCreateDialog.close();
       all('.artifact-confirm-dialog[open]').forEach(dialog => dialog.close('cancel'));
       const oldDetail = detail(active.org);
       oldDetail?.querySelectorAll('form').forEach(form => form.reset());
@@ -181,16 +192,22 @@
     all('[data-org-detail]').forEach(card => { card.hidden = true; });
     noDetail.hidden = true;
     newDetail.hidden = false;
+    orgCreateDialog.showModal();
     byId('o-name').focus();
   }
   byId('new-org-trigger').addEventListener('click', openNew);
   all('[data-open-new-org]').forEach(button => button.addEventListener('click', openNew));
-  byId('org-new-cancel').addEventListener('click', () => {
+  function closeNewOrganization() {
     orgNew.reset();
     message(byId('o-err'), '');
+    newDetail.hidden = true;
+    if (orgCreateDialog.open) orgCreateDialog.close();
     showOrg();
     byId('settings-tab-organizations').focus();
-  });
+  }
+  byId('org-new-cancel').addEventListener('click', closeNewOrganization);
+  byId('org-new-close').addEventListener('click', closeNewOrganization);
+  orgCreateDialog.addEventListener('cancel', event => { event.preventDefault(); closeNewOrganization(); });
   function accessSyncNode(){if(!details)return null;if(accessSyncStatus&&accessSyncStatus.isConnected)return accessSyncStatus;accessSyncStatus=document.createElement('p');accessSyncStatus.className='inline-status';accessSyncStatus.id='access-sync-status';accessSyncStatus.setAttribute('role','status');accessSyncStatus.setAttribute('aria-live','polite');(detail(active.org)?.querySelector('[data-org-access-sync]') || details).prepend(accessSyncStatus);return accessSyncStatus;}
   function renderAccessSync(value,bad){var node=accessSyncNode();if(!node)return;var data=value||{},state=data.state||'error',serverMessage=String(data.message||'');if(!serverMessage)serverMessage=state==='disabled'?'Cloudflare email sync is off. Update Cloudflare Access policies yourself when you change organization membership.':state==='pending'?'Email changes are waiting to sync to Cloudflare.':state==='synced'?'Email access is in sync with Cloudflare.':'Cloudflare email sync status is unavailable.';node.dataset.state=state;node.textContent=(/^(explicit email|cloudflare|email|membership)/i.test(serverMessage)?'':'Email sync: ')+serverMessage+' Other Access policies may still grant access to removed members.';node.style.color=(bad||state==='error')?'var(--danger)':'';}
   function refreshAccessSync(){if(document.visibilityState&&document.visibilityState!=='visible'&&accessSyncStatus)return;fetch('/settings/access-sync').then(function(res){if(res.status===404)return {ok:false,status:404,data:{}};return json(res);}).then(function(r){if(r.ok){renderAccessSync(r.data,false);return;}if(r.status===404){renderAccessSync({state:'disabled',message:'This server does not provide automatic Cloudflare email sync; manage access manually.'},false);return;}renderAccessSync({state:'error',message:'The automatic Cloudflare email sync status is unavailable right now.'},true);}).catch(function(){renderAccessSync({state:'error',message:'The automatic Cloudflare email sync status is unavailable right now.'},true);});}
@@ -304,7 +321,7 @@
   const keySearch = byId('key-search'), keyStatus = byId('key-status-filter');
   const keyAll = byId('key-all-organizations'), keys = byId('keys');
   const ownerRecords = byId('key-owner-records'), keyWorkspace = byId('keys-workspace');
-  const issue = byId('key-issue'), issueButton = byId('open-key-issue');
+  const issue = byId('key-issue'), issueDialog = byId('key-issue-dialog'), issueButton = byId('open-key-issue');
   const keyForm = byId('key-form');
   function keyVisible(row) {
     const query = keySearch.value.trim().toLowerCase();
@@ -318,7 +335,7 @@
     rows.forEach(row => {
       row.hidden = !keyVisible(row);
       if (!row.hidden) visible++;
-      if (row.hidden && row.nextElementSibling?.matches('.key-edit-row')) closeKeyEditor(false);
+      if (row.hidden && document.querySelector('.key-edit-dialog')?._keyRow === row) closeKeyEditor(false);
     });
     byId('key-empty').hidden = visible > 0;
     const count = byId('key-result-count');
@@ -337,13 +354,17 @@
   }
   function showIssue(show) {
     issue.hidden = !show;
+    if (show && !issueDialog.open) issueDialog.showModal();
+    else if (!show && issueDialog.open) issueDialog.close();
     issueButton.setAttribute('aria-expanded', String(show));
     if (show) byId('name').focus();
   }
   issueButton.addEventListener('click', () => {
-    if (!issue.hidden) clearSecret();
-    showIssue(issue.hidden);
+    if (issueDialog.open) { clearSecret(); showIssue(false); }
+    else showIssue(true);
   });
+  byId('key-issue-close').addEventListener('click', () => { clearSecret(); showIssue(false); issueButton.focus(); });
+  issueDialog.addEventListener('cancel', event => { event.preventDefault(); clearSecret(); showIssue(false); });
   let revealVersion = 0;
   function clearSecret() {
     revealVersion++;
@@ -388,9 +409,9 @@
   function refreshKeyOwner(row){var cell=row.querySelector('.key-owner-value'),owner=row.dataset.owner||'';if(cell)cell.innerHTML=owner?esc(owner):'<span class="dim">Not assigned</span>';}
   function refreshKeySearch(row){refreshKeyOwner(row);row.dataset.search=[row.dataset.id,keyLabel(row),row.dataset.org,row.querySelector('.key-role').textContent.trim(),row.dataset.owner||''].join(' ').toLowerCase();}
   function closeKeyEditor(focus) {
-    const editor = keys.querySelector('.key-edit-row');
+    const editor = document.querySelector('.key-edit-dialog');
     if (!editor) return;
-    const trigger = editor.previousElementSibling?.querySelector('.key-edit');
+    const trigger = editor._keyRow?.querySelector('.key-edit');
     trigger?.setAttribute('aria-expanded','false');
     trigger?.removeAttribute('aria-controls');
     const record = editor.querySelector('.owner-record');
@@ -399,32 +420,34 @@
       record.querySelector('.owner-form').reset();
       ownerRecords.append(record);
     }
-    keys.closest('.table-wrap')?.classList.remove('editing-key');
+    if (editor.open) editor.close();
     editor.remove();
     if (focus) trigger?.focus();
   }
   function openKeyEditor(button) {
     const row = button.closest('tr[data-id]');
-    const current = keys.querySelector('.key-edit-row');
-    if (current?.previousElementSibling === row) {
+    const current = document.querySelector('.key-edit-dialog');
+    if (current?._keyRow === row) {
       closeKeyEditor(true);
       return;
     }
     closeKeyEditor(false);
     const {id, org, created, status, owner} = row.dataset;
     const role = row.querySelector('.key-role').textContent.trim();
-    const editor = document.createElement('tr'), panelId = 'key-editor-'+id;
+    const editor = document.createElement('dialog'), panelId = 'key-editor-'+id;
     const roleOptions = ['author','reader','collaborator'].map(value =>
       '<option value="'+value+'"'+(value===role?' selected':'')+'>'+value[0].toUpperCase()+value.slice(1)+'</option>').join('');
-    editor.className = 'key-edit-row';
-    editor.innerHTML = '<td colspan="4"><section class="key-edit-panel" id="'+esc(panelId)+'" aria-label="Edit '+esc(id)+'">'+
-      '<div class="key-edit-head"><div><h3>'+esc(id)+'</h3><p><strong>Locked:</strong> key ID and organization <code>'+esc(org)+'</code></p><p>'+(status==='revoked'?'Revoked':'Active')+(created?' · Created '+esc(created):'')+'</p></div>'+
+    editor.className = 'key-edit-dialog settings-editor-dialog';
+    editor.setAttribute('aria-labelledby',panelId+'-title');
+    editor._keyRow = row;
+    editor.innerHTML = '<section class="key-edit-panel" id="'+esc(panelId)+'">'+
+      '<div class="key-edit-head"><div><h3 id="'+esc(panelId)+'-title">'+esc(id)+'</h3><p><strong>Locked:</strong> key ID and organization <code>'+esc(org)+'</code></p><p>'+(status==='revoked'?'Revoked':'Active')+(created?' · Created '+esc(created):'')+'</p></div>'+
       '<button class="key-edit-close" type="button" aria-label="Close key editor">×</button></div>'+
       '<form class="key-edit-form"><div class="key-edit-grid">'+
       '<label><span>Publisher label</span><input name="label" maxlength="60" value="'+esc(keyLabel(row))+'" autocomplete="off"><small>Shown on future artifact cards.</small></label>'+
       '<label><span>Role</span><select name="role">'+roleOptions+'</select><small>Capability changes take effect immediately.</small></label>'+
       '<label><span>Artifact owner</span><input name="ownerEmail" type="email" value="'+esc(owner||'')+'" placeholder="person@example.com" autocomplete="off"><small>Must belong to '+esc(org)+'; blank means service key.</small></label>'+
-      '</div><div class="key-edit-actions"><button class="primary-button" type="submit">Save changes</button><button class="secondary-button key-edit-cancel" type="button">Cancel</button><p class="key-edit-status" role="status" aria-live="polite"></p></div></form></section></td>';
+      '</div><div class="key-edit-actions"><button class="primary-button" type="submit">Save changes</button><button class="secondary-button key-edit-cancel" type="button">Cancel</button><p class="key-edit-status" role="status" aria-live="polite"></p></div></form></section>';
     const record = ownerRecords.querySelector('[data-key-owner-id="'+CSS.escape(id)+'"]');
     if (record) {
       const ownership = document.createElement('details');
@@ -436,20 +459,23 @@
       });
       editor.querySelector('.key-edit-panel').append(ownership);
     }
-    row.insertAdjacentElement('afterend',editor);
-    keys.closest('.table-wrap')?.classList.add('editing-key');
+    keyWorkspace.append(editor);
+    editor.addEventListener('cancel', event => { event.preventDefault(); closeKeyEditor(true); });
+    editor.addEventListener('click', event => {
+      if (event.target.closest('.key-edit-cancel,.key-edit-close')) closeKeyEditor(true);
+    });
+    editor.showModal();
     button.setAttribute('aria-expanded','true');
     button.setAttribute('aria-controls',panelId);
     editor.querySelector('input[name="label"]').focus();
   }
-  keys.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && event.target.closest('.key-edit-row')) {
-      event.preventDefault();
-      closeKeyEditor(true);
+  keyWorkspace.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && event.target.closest('.key-edit-dialog')) {
+      event.preventDefault(); closeKeyEditor(true);
     }
   });
-  if(keys)keys.addEventListener('click',async function(e){var edit=e.target.closest('.key-edit');if(edit){openKeyEditor(edit);return;}if(e.target.closest('.key-edit-cancel')||e.target.closest('.key-edit-close')){closeKeyEditor(true);return;}var b=e.target.closest('.revoke');if(!b)return;var tr=b.closest('tr'),id=tr.dataset.id,version=contextVersion;if(!await window.ArtifactDialogs.confirm({title:'Revoke publisher key',subject:id,message:'This client will stop publishing within one minute. This key cannot be reactivated.',action:'Revoke key',danger:true})||version!==contextVersion)return;b.disabled=true;request('/settings/keys/'+encodeURIComponent(id)+'/revoke',{method:'POST',headers:{accept:'application/json'}}).then(function(r){if(r.data.revoked){if(version===contextVersion&&tr.nextElementSibling?.matches('.key-edit-row'))closeKeyEditor(false);tr.querySelector('.key-edit').textContent='Details';tr.classList.add('revoked');tr.dataset.status='revoked';tr.querySelector('.status').innerHTML='<span class="pill off"><span></span>Revoked</span>';b.remove();refreshKeyCounts(tr.dataset.org);filterKeys();}else{b.disabled=false;if(version===contextVersion)window.ArtifactDialogs.notice(r.data.error||'Could not revoke key');}}).catch(function(){b.disabled=false;if(version===contextVersion)window.ArtifactDialogs.notice('Network error. The key was not revoked. Try again.');});});
-  if(keys)keys.addEventListener('submit',function(e){var editorForm=e.target.closest('.key-edit-form');if(!editorForm)return;e.preventDefault();var editor=editorForm.closest('.key-edit-row'),row=editor.previousElementSibling,id=row.dataset.id,save=editorForm.querySelector('button[type="submit"]'),status=editorForm.querySelector('.key-edit-status'),payload={label:editorForm.elements.label.value,role:editorForm.elements.role.value,ownerEmail:editorForm.elements.ownerEmail.value};message(status,'');save.disabled=true;request('/settings/keys/'+encodeURIComponent(id),{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}).then(function(r){save.disabled=false;if(!r.ok){message(status,r.data.error||'Could not save key',true);return;}var d=r.data;row.querySelector('.key-label').innerHTML=d.label?esc(d.label):'<span class="dim">Not labeled</span>';row.querySelector('.key-role').textContent=d.role;row.dataset.owner=d.ownerEmail||'';refreshKeySearch(row);editorForm.elements.label.value=d.label||'';editorForm.elements.role.value=d.role;editorForm.elements.ownerEmail.value=d.ownerEmail||'';var card=document.querySelector('[data-key-owner-id="'+CSS.escape(id)+'"]');if(card){var ownerInput=card.querySelector('.owner-form input');ownerInput.defaultValue=ownerInput.value=d.ownerEmail||'';card.querySelector('.owner-current').textContent=d.ownerEmail?'Human-owned author key: '+d.ownerEmail:'Intentionally unowned service key';if(editor.isConnected){clearBackfill(card);ownerRecordStatus(card,'Binding synchronized from the key editor. Future publishes only.');}}message(status,'Saved. New publisher metadata applies to future publishes.');}).catch(function(){save.disabled=false;message(status,'Network error — changes were not saved.',true);});});
+  if(keys)keys.addEventListener('click',async function(e){var edit=e.target.closest('.key-edit');if(edit){openKeyEditor(edit);return;}if(e.target.closest('.key-edit-cancel')||e.target.closest('.key-edit-close')){closeKeyEditor(true);return;}var b=e.target.closest('.revoke');if(!b)return;var tr=b.closest('tr'),id=tr.dataset.id,version=contextVersion;if(!await window.ArtifactDialogs.confirm({title:'Revoke publisher key',subject:id,message:'This client will stop publishing within one minute. This key cannot be reactivated.',action:'Revoke key',danger:true})||version!==contextVersion)return;b.disabled=true;request('/settings/keys/'+encodeURIComponent(id)+'/revoke',{method:'POST',headers:{accept:'application/json'}}).then(function(r){if(r.data.revoked){if(version===contextVersion&&document.querySelector('.key-edit-dialog')?._keyRow===tr)closeKeyEditor(false);tr.querySelector('.key-edit').textContent='Details';tr.classList.add('revoked');tr.dataset.status='revoked';tr.querySelector('.status').innerHTML='<span class="pill off"><span></span>Revoked</span>';b.remove();refreshKeyCounts(tr.dataset.org);filterKeys();}else{b.disabled=false;if(version===contextVersion)window.ArtifactDialogs.notice(r.data.error||'Could not revoke key');}}).catch(function(){b.disabled=false;if(version===contextVersion)window.ArtifactDialogs.notice('Network error. The key was not revoked. Try again.');});});
+  keyWorkspace.addEventListener('submit',function(e){var editorForm=e.target.closest('.key-edit-form');if(!editorForm)return;e.preventDefault();var editor=editorForm.closest('.key-edit-dialog'),row=editor._keyRow,id=row.dataset.id,save=editorForm.querySelector('button[type="submit"]'),status=editorForm.querySelector('.key-edit-status'),payload={label:editorForm.elements.label.value,role:editorForm.elements.role.value,ownerEmail:editorForm.elements.ownerEmail.value};message(status,'');save.disabled=true;request('/settings/keys/'+encodeURIComponent(id),{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}).then(function(r){save.disabled=false;if(!r.ok){message(status,r.data.error||'Could not save key',true);return;}var d=r.data;row.querySelector('.key-label').innerHTML=d.label?esc(d.label):'<span class="dim">Not labeled</span>';row.querySelector('.key-role').textContent=d.role;row.dataset.owner=d.ownerEmail||'';refreshKeySearch(row);editorForm.elements.label.value=d.label||'';editorForm.elements.role.value=d.role;editorForm.elements.ownerEmail.value=d.ownerEmail||'';var card=document.querySelector('[data-key-owner-id="'+CSS.escape(id)+'"]');if(card){var ownerInput=card.querySelector('.owner-form input');ownerInput.defaultValue=ownerInput.value=d.ownerEmail||'';card.querySelector('.owner-current').textContent=d.ownerEmail?'Human-owned author key: '+d.ownerEmail:'Intentionally unowned service key';if(editor.isConnected){clearBackfill(card);ownerRecordStatus(card,'Binding synchronized from the key editor. Future publishes only.');}}message(status,'Saved. New publisher metadata applies to future publishes.');}).catch(function(){save.disabled=false;message(status,'Network error — changes were not saved.',true);});});
   function ownerRecord(key){var owner=key.ownerEmail||'';return '<article class="owner-record" data-key-owner-id="'+esc(key.clientId)+'" data-key-org="'+esc(key.org)+'"><div><strong>'+esc(key.clientId)+'</strong><span>'+esc(key.org)+' · future publishes only</span></div><form class="owner-form"><label>Artifact owner email<input type="email" value="'+esc(owner)+'" placeholder="person@example.com" autocomplete="off"></label><button class="secondary-button" type="submit">Save owner</button></form><p class="owner-current">'+(owner?'Human-owned author key: '+esc(owner):'Intentionally unowned service key')+'</p><button class="backfill-preview secondary-button" type="button">Preview ownership update</button><div class="backfill-result" hidden><p>Only currently null owners matching this exact key and organization are eligible. Existing owners are never overwritten.</p><strong class="backfill-count"></strong><button class="backfill-confirm primary-button" type="button" hidden>Confirm backfill</button><button class="backfill-cancel secondary-button" type="button">Cancel preview</button></div><p class="inline-status" role="status" aria-live="polite"></p></article>';}
   function ownerRecordStatus(card,text,bad){message(card.querySelector('.inline-status'),text,bad);}
   function ownerValue(card){return card.querySelector('.owner-form input').value.trim();}
@@ -472,7 +498,7 @@
     const card = form.closest('.owner-record');
     const button = form.querySelector('button');
     const owner = ownerValue(card);
-    const editor = card.closest('.key-edit-row');
+    const editor = card.closest('.key-edit-dialog');
     const current = () => editor.isConnected;
     button.disabled = true;
     clearBackfill(card);
@@ -567,6 +593,8 @@
     if (form) {
       form.reset();
       form.hidden = true;
+      const dialog = form.closest('dialog');
+      if (dialog?.open) dialog.close();
     }
     delivery?.querySelectorAll('details[open]').forEach(details => { details.open = false; });
     message(delivery?.querySelector('.inline-status'), '');
@@ -586,17 +614,39 @@
       const form = notificationPanel(org)?.querySelector('.webhook-add');
       if (form) notificationAdd.setAttribute('aria-controls',form.id);
       else notificationAdd.removeAttribute('aria-controls');
-      notificationAdd.setAttribute('aria-expanded',String(Boolean(form && !form.hidden)));
+      notificationAdd.setAttribute('aria-expanded',String(Boolean(form?.closest('dialog')?.open)));
     }
     if (load && org) loadDiscussionPanel(org);
+  }
+  // Keep request feedback in the active dialog so it is visible and announced.
+  function openWebhookDialog(dialog) {
+    const panel = dialog.closest('[data-notification-org]');
+    const status = panel.querySelector('.webhook-status');
+    message(status, '');
+    dialog.append(status);
+    dialog.addEventListener('close', () => panel.append(status), {once:true});
+    dialog.showModal();
   }
   notificationAdd?.addEventListener('click', () => {
     const form = notificationPanel(active.org)?.querySelector('.webhook-add');
     if (!form) return;
-    form.hidden = !form.hidden;
-    notificationAdd.setAttribute('aria-expanded',String(!form.hidden));
-    if (form.hidden) form.reset();
-    else form.querySelector('[name="label"]').focus();
+    const dialog = form.closest('dialog');
+    if (dialog.open) { dialog.close(); return; }
+    form.hidden = false;
+    openWebhookDialog(dialog);
+    notificationAdd.setAttribute('aria-expanded','true');
+    form.querySelector('[name="label"]').focus();
+  });
+  all('.webhook-add-dialog').forEach(dialog => {
+    const form = dialog.querySelector('.webhook-add');
+    dialog.addEventListener('click', event => {
+      if (event.target.closest('.webhook-add-close')) dialog.close();
+    });
+    dialog.addEventListener('cancel', event => { event.preventDefault(); dialog.close(); });
+    dialog.addEventListener('close', () => {
+      form.reset(); form.hidden = true;
+      notificationAdd?.setAttribute('aria-expanded','false');
+    });
   });
   function discussionPanel(org){return document.querySelector('[data-discussion-org="'+CSS.escape(org)+'"]');}
   function discussionStatus(panel,text,bad){var status=panel&&panel.querySelector('.discussion-status');message(status,text,bad);}
@@ -807,9 +857,9 @@
     row.dataset.id = webhook.id;
     row.innerHTML = '<summary><span class="registry-identity"><span class="settings-stamp">'+icon('bell')+'</span><span><strong>'+esc(webhook.label||'Discord webhook')+'</strong><small><code>'+esc(webhook.url)+'</code></small><span class="webhook-event-summary" data-webhook-events></span></span></span>'+
       '<span class="pill" data-webhook-state></span><span class="secondary-button disclosure-action">Manage</span></summary>'+
-      '<div class="webhook-controls"><div class="wh-group"><small>Artifacts</small>'+events.slice(0,4).map(eventButton).join('')+'</div>'+
+      '<dialog class="settings-editor-dialog webhook-manage-dialog" aria-label="Manage webhook"><header class="settings-editor-header"><div><p class="detail-kicker">Delivery rule</p><h2>Manage webhook</h2></div><button class="secondary-button webhook-close" type="button" aria-label="Close webhook settings">×</button></header><div class="webhook-controls"><div class="wh-group"><small>Artifacts</small>'+events.slice(0,4).map(eventButton).join('')+'</div>'+
       '<div class="wh-group"><small>Feedback</small>'+events.slice(4).map(eventButton).join('')+'</div>'+
-      '<div class="webhook-actions"><button class="wh-test secondary-button" type="button">Test</button><button class="wh-remove secondary-button" type="button" aria-label="Remove webhook">Remove</button></div></div>';
+      '<div class="webhook-actions"><button class="wh-test secondary-button" type="button">Test</button><button class="wh-remove secondary-button" type="button" aria-label="Remove webhook">Remove</button></div></div></dialog>';
     renderWebhookEvents(row, webhook.events);
     return row;
   }
@@ -856,7 +906,7 @@
       adjustWebhookTotal(1,org);
       if (version === contextVersion) {
         form.reset();
-        form.hidden = true;
+        form.closest('dialog')?.close();
         notificationAdd.setAttribute('aria-expanded','false');
         notificationAdd.focus();
         message(status,'Webhook added.');
@@ -868,6 +918,17 @@
     }
   });
   discussionPanels?.addEventListener('click', async event => {
+    const summary = event.target.closest('.webhook > summary');
+    if (summary) {
+      event.preventDefault();
+      const row = summary.closest('.webhook'), dialog = row.querySelector('.webhook-manage-dialog');
+      row.open = true;
+      openWebhookDialog(dialog);
+      dialog.addEventListener('close', () => { row.open = false; summary.focus(); }, {once:true});
+      return;
+    }
+    const closeDialog = event.target.closest('.webhook-close');
+    if (closeDialog) { closeDialog.closest('dialog').close(); return; }
     const button = event.target.closest('.wh-event,.wh-test,.wh-remove');
     if (!button) return;
     const panel = button.closest('[data-notification-org]'), org = panel.dataset.notificationOrg;
@@ -896,6 +957,7 @@
         say(result.data.error||'Could not complete the webhook action.',true);
       } else if (remove) {
         removeDiscussionWebhookOption(org,webhook.dataset.id);
+        panel.append(status);
         webhook.remove();
         panel.querySelector('.webhook-empty').hidden = Boolean(panel.querySelector('.webhook'));
         adjustWebhookTotal(-1,org);

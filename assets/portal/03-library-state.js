@@ -3,6 +3,12 @@
   document.addEventListener("click", function (event) {
     var artifactLink = event.target.closest(".card a[href]");
     if (!artifactLink || artifactLink.hasAttribute("download") || /\/raw\//.test(artifactLink.pathname || "")) return;
+    if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && ["history","details","feedback"].includes(new URLSearchParams(artifactLink.search).get("panel"))) {
+      const card = artifactLink.closest(".card");
+      const source = artifactLink.matches(".card-history,.card-review") ? artifactLink.classList.contains("card-history") ? ".card-history" : ".card-review" : "[data-action=more]";
+      history.replaceState({...history.state, panelCard:card.dataset.id, panelSource:source}, "");
+      try { sessionStorage.setItem("artifact-card-panel", artifactLink.pathname + artifactLink.search); } catch (_error) {}
+    }
     saveLibraryState();
     try { sessionStorage.setItem("artifact-library-return", "1"); } catch (_error) {}
   }, true);
@@ -10,6 +16,14 @@
   // A browser Back can revive this document from bfcache without rerunning restoreLibraryState.
   // Its DOM already has the prior library state, so discard the one-shot marker immediately.
   window.addEventListener("pageshow", function (event) {
+    const state = history.state;
+    if (state?.panelCard) {
+      const card = Array.from(document.querySelectorAll(".card")).find(row => row.dataset.id === state.panelCard);
+      const source = card?.querySelector(state.panelSource);
+      requestAnimationFrame(() => source?.focus({preventScroll:true}));
+      const {panelCard, panelSource, ...rest} = state;
+      history.replaceState(rest, "");
+    }
     if (!event.persisted) return;
     try { sessionStorage.removeItem("artifact-library-return"); } catch (_error) {}
   });
@@ -100,12 +114,6 @@
       }
       // Let the topmost native dialog handle Escape before the underlying menu.
       if (document.querySelector("dialog[open]")) return;
-      if (notifPanel && !notifPanel.hidden) {
-        event.preventDefault();
-        openNotifications(false);
-        notifToggle.focus();
-        return;
-      }
       var openMenu = document.querySelector(".card-menu:not([hidden])");
       if (openMenu) {
         event.preventDefault();

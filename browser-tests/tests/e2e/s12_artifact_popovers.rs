@@ -74,14 +74,6 @@ async fn check_and_close(page: &Page, card: &Locator<'_>) -> Result<(), Error> {
     expect(&card.locator("dialog.card-menu:modal"))
         .to_be_visible()
         .await?;
-    menu.locator(".menu-settings").click().await?;
-    expect(&page.locator("#account-appearance:modal"))
-        .to_be_visible()
-        .await?;
-    page.keyboard().press("Escape").await?;
-    expect(&menu.locator(".menu-settings"))
-        .to_be_focused()
-        .await?;
     let card_id = card.get_attribute("data-id").await?.unwrap_or_default();
     let action_count = menu.locator(".menu-grid .menu-item").count().await?;
     assert!(
@@ -107,7 +99,13 @@ async fn check_and_close(page: &Page, card: &Locator<'_>) -> Result<(), Error> {
     menu.locator("[data-menu-back]").click().await?;
     page.keyboard().press("Escape").await?;
     expect(&menu).to_be_hidden().await?;
-    expect(&trigger).to_be_focused().await
+    expect(&trigger).to_be_focused().await?;
+    let (menu, _) = open_menu(card).await?;
+    menu.locator("[data-open-personal]").click().await?;
+    expect(&menu).to_be_hidden().await?;
+    expect(&page.locator(r#"[data-ui="personal-settings"]"#))
+        .to_be_visible()
+        .await
 }
 
 async fn main_menu(t: Ctx) -> Result<(), Error> {

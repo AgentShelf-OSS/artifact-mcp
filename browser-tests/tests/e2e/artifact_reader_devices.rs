@@ -1,4 +1,4 @@
-//! Signed-in viewer journeys for the compact reader and its device status panel.
+//! Signed-in viewer journeys for the compact reader and its Device permissions page.
 
 use std::path::Path;
 
@@ -278,9 +278,30 @@ async fn device_states(t: Ctx) -> Result<(), Error> {
         trigger.focus().await?;
         expect(&trigger).to_be_focused().await?;
         trigger.press("Enter").await?;
-        let dialog = page.locator("#viewer-devices");
-        expect(&dialog).to_be_visible().await?;
-        let close = dialog.locator("button");
+        let devices = page.locator("#viewer-devices");
+        expect(&devices).to_be_visible().await?;
+        let thumbnail = devices
+            .locator("#viewer-devices-art")
+            .get_attribute("data-src")
+            .await?
+            .unwrap_or_default();
+        assert!(
+            thumbnail
+                .split("?v=")
+                .nth(1)
+                .and_then(|value| value.strip_suffix("&view=gallery720"))
+                .is_some_and(
+                    |digest| digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit())
+                )
+        );
+        let close = devices.locator("#viewer-devices-back");
+        expect(&devices.locator(".viewer-devices-list > section"))
+            .to_have_count(5)
+            .await?;
+        expect(&page.locator("dialog[open]"))
+            .to_have_count(0)
+            .await?;
+        expect(&page.locator("#vdesk")).to_be_hidden().await?;
         expect(&close).to_be_focused().await?;
         for (field, label) in [
             ("geo", "Ask when requested"),
@@ -289,12 +310,12 @@ async fn device_states(t: Ctx) -> Result<(), Error> {
             ("csv", "No download requested"),
             ("cast", "Unavailable for this artifact"),
         ] {
-            expect(&dialog.locator(&format!("[data-device-status={field}]")))
+            expect(&devices.locator(&format!("[data-device-status={field}]")))
                 .to_have_text(label)
                 .await?;
         }
-        assert_eq!(dialog.evaluate(
-            "dialog => dialog.scrollWidth <= dialog.clientWidth && document.documentElement.scrollWidth <= innerWidth",
+        assert_eq!(devices.evaluate(
+            "devices => devices.scrollWidth <= devices.clientWidth && document.documentElement.scrollWidth <= innerWidth",
             Value::Null,
         ).await?, json!(true));
         capture(
@@ -303,7 +324,7 @@ async fn device_states(t: Ctx) -> Result<(), Error> {
         )
         .await?;
         close.press("Escape").await?;
-        expect(&dialog).to_be_hidden().await?;
+        expect(&devices).to_be_hidden().await?;
         expect(&more).to_be_focused().await?;
     }
     Ok(())

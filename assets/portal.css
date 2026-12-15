@@ -194,6 +194,8 @@ svg{width:1.1rem;height:1.1rem;fill:none;stroke:currentColor;stroke-width:1.8;st
 .move-yes{color:var(--danger)}
 .share-dialog,.delete-dialog,.category-dialog{width:min(560px,calc(100vw - 2rem));padding:0;border:1px solid var(--line);border-radius:9px;background:var(--paper);color:var(--ink);box-shadow:0 28px 80px rgba(0,0,0,.34)}
 .share-dialog::backdrop,.delete-dialog::backdrop,.category-dialog::backdrop{background:rgba(14,21,29,.58);backdrop-filter:blur(2px)}
+.visibility-dialog,.move-dialog{width:min(560px,calc(100vw - 2rem));padding:0;border:1px solid var(--line);border-radius:9px;background:var(--paper);color:var(--ink);box-shadow:0 28px 80px rgba(0,0,0,.34)}
+.visibility-dialog::backdrop,.move-dialog::backdrop{background:rgba(14,21,29,.58);backdrop-filter:blur(2px)}
 .dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;padding:1rem 1.1rem .85rem;border-bottom:1px solid var(--line)}
 .dialog-head h2{margin:.15rem 0 0;font:600 1.35rem var(--font-display)}
 .dialog-head .eyebrow{margin:0}
@@ -425,6 +427,8 @@ kbd,code,.pid,.mono{font-family:var(--font-mono)}
 /* Dialogs */
 .share-dialog,.delete-dialog,.category-dialog{border:1px solid var(--line);border-radius:16px;background:var(--paper);box-shadow:0 24px 60px -20px rgba(10,14,18,.45)}
 .share-dialog::backdrop,.delete-dialog::backdrop,.category-dialog::backdrop{background:rgba(10,14,18,.45);backdrop-filter:blur(2px)}
+.visibility-dialog,.move-dialog{border:1px solid var(--line);border-radius:16px;background:var(--paper);box-shadow:0 24px 60px -20px rgba(10,14,18,.45)}
+.visibility-dialog::backdrop,.move-dialog::backdrop{background:rgba(10,14,18,.45);backdrop-filter:blur(2px)}
 .dialog-head h2{font:650 18px/1.3 var(--font-ui);letter-spacing:-.01em}
 .dialog-close{width:32px;height:32px;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--ink-2);font:20px/1 var(--font-ui)}
 .dialog-close:hover{background:var(--ground-2);color:var(--ink)}
