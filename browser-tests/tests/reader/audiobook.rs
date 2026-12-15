@@ -690,7 +690,7 @@ pub async fn view_continuity_and_fallback(t: ReaderCtx) -> Result<String, Error>
     page.locator("[name=workspace-color][value=light]")
         .check()
         .await?;
-    page.locator("#account-appearance .appearance-close")
+    page.locator("#account-appearance [data-personal-back]")
         .press("Enter")
         .await?;
     condition(&page, "() => document.documentElement.dataset.workspaceLayout === 'studio' && document.documentElement.dataset.theme === 'light'").await?;
