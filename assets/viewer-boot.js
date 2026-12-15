@@ -16,20 +16,9 @@
   };
 })();
 
-// Only viewer pages opt into browser-managed navigation snapshots. Keep the
-// previous paint over the new shell until its sandboxed frame has loaded.
+// Animate the new content once, after its sandboxed frame is ready. Normal
+// links still own navigation, including Back, modified clicks and redirects.
 (function () {
-  // A second click during arrival should go straight to its destination.
-  window.addEventListener('pageswap', event => {
-    if (!event.viewTransition) return;
-    const stage = document.getElementById('vstage');
-    if (document.documentElement.dataset.viewerArrival || stage?.getAnimations().length) {
-      // Skipping before the snapshot is ready rejects the browser's ready promise.
-      event.viewTransition.ready.catch(() => {});
-      event.viewTransition.skipTransition();
-    }
-  });
-
   const from = window.navigation?.activation?.from?.url || document.referrer;
   if (!from || window.top !== window || location.search) return;
   const previous = new URL(from);
