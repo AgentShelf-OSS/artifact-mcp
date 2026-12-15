@@ -217,6 +217,21 @@ async fn responsive(t: Ctx) -> Result<(), Error> {
             expect(&page.locator("#vreader-panel"))
                 .to_be_visible()
                 .await?;
+            let speed_lines = page
+                .evaluate(
+                    r#"(() => {
+                        const label = document.querySelector('#vreader-rate').labels[0];
+                        const range = document.createRange();
+                        range.selectNodeContents(label.firstChild);
+                        return range.getClientRects().length;
+                    })()"#,
+                )
+                .await?;
+            assert_eq!(
+                speed_lines,
+                json!(1),
+                "Speed label at {layout} {theme} {width}"
+            );
             if [390, 1440].contains(&width) {
                 capture(
                     &page,
