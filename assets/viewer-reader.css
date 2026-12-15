@@ -49,6 +49,10 @@
   border-color: var(--workspace-solid);
 }
 .artifact-workspace .vreader-inline-read { color: #fff; }
+/* Leave space for the reader while voice and recording discovery runs. */
+@media (min-width: 901px) {
+  .artifact-workspace .vbar [data-workspace-slot="review-listen"] { min-width: 96px; }
+}
 .artifact-workspace .vreader-mini .vreader-target { margin: 0 0 4px; }
 .vreader-mini-more { display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px; }
 .vreader-mini-more details { min-width: 0; }

@@ -290,6 +290,53 @@ test("early state handshake accepts only the artifact frame and drains once", as
   assert.equal(window.__artifactMcpStateBoot, undefined);
 });
 
+test("viewer arrival waits for its own frame, respects reduced motion and releases stalled loads", async () => {
+  const boot = await readText("assets/viewer-boot.js");
+  function visit(reduced = false, from = "/previous") {
+    const location = new URL("https://example.test/current");
+    const window = { addEventListener() {} };
+    window.top = window;
+    const frame = {}, dataset = {}, moves = [];
+    let load, timeout;
+    const document = {
+      referrer: new URL(from, location).href,
+      documentElement: { dataset },
+      addEventListener(type, fn) { if (type === "load") load = fn; },
+      removeEventListener(type, fn) { if (type === "load" && fn === load) load = null; },
+      getElementById(id) {
+        return id === "vframe" ? frame : {
+          animate(frames, timing) { moves.push([id, frames[0].transform, timing.duration]); }
+        };
+      }
+    };
+    runInNewContext(boot, {
+      window, document, location, URL,
+      matchMedia: () => ({ matches: reduced }),
+      setTimeout(fn) { timeout = fn; },
+      clearTimeout() { timeout = null; }
+    });
+    return { dataset, moves, fire: (target = frame) => load?.({ target }), expire: () => timeout?.() };
+  }
+  const normal = visit();
+  normal.fire({});
+  assert.equal(normal.dataset.viewerArrival, "waiting");
+  normal.fire();
+  normal.expire();
+  assert.equal(normal.dataset.viewerArrival, undefined);
+  assert.deepEqual(normal.moves, [["vstage", "translateY(6px)", 320], ["vguide", "translateY(6px)", 280]]);
+  const stalled = visit();
+  stalled.expire();
+  stalled.fire();
+  assert.equal(stalled.dataset.viewerArrival, undefined);
+  assert.equal(stalled.moves.length, 2);
+  const reduced = visit(true);
+  reduced.fire();
+  assert.equal(reduced.dataset.viewerArrival, undefined);
+  assert.deepEqual(reduced.moves, []);
+  assert.equal(visit(false, "/current").dataset.viewerArrival, undefined);
+  assert.equal(visit(false, "https://another.test/from").dataset.viewerArrival, undefined);
+});
+
 test("discussion status loads on demand and caches a successful response", async () => {
   let calls = 0, resolve;
   const shell = shellBrokerHarness(null, { fetchImpl: () => { calls += 1; return new Promise((done) => { resolve = done; }); } });
