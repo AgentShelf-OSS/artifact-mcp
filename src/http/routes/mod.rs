@@ -2,6 +2,7 @@
 
 pub mod actions;
 pub mod admin;
+pub(crate) mod appearance;
 pub mod artifact;
 pub mod collections;
 pub mod data;

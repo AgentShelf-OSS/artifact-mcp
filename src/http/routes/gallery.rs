@@ -19,6 +19,11 @@ use crate::{
     security::access::{AccessPolicy, AuthorizedArtifact, resolve_for_viewer},
 };
 
+mod workspace_entry;
+
+use super::appearance::workspace_account;
+use crate::ports::collections::WorkspaceLayout;
+
 const HTML_CONTENT_TYPE: &str = "text/html; charset=utf-8";
 const NOTIFICATION_LIMIT: usize = 30;
 /// Most recent artifacts listed per organization in the native media library (ADR-0019).
@@ -99,7 +104,7 @@ pub(crate) fn found_redirect(location: &str, noindex: bool) -> Result<Response, 
     Ok(response)
 }
 
-async fn gallery(State(deps): State<AppDeps>, headers: HeaderMap) -> Response {
+async fn gallery(State(deps): State<AppDeps>, uri: OriginalUri, headers: HeaderMap) -> Response {
     let viewer = match deps.viewer_identity.resolve(&headers).await {
         Ok(viewer) => viewer,
         Err(error) => return error.into_response(),
@@ -110,7 +115,7 @@ async fn gallery(State(deps): State<AppDeps>, headers: HeaderMap) -> Response {
     {
         return AppError::RateLimited.into_response();
     }
-    match gallery_result(&deps, viewer, &headers).await {
+    match gallery_result(&deps, viewer, &headers, uri.0.query()).await {
         Ok(response) => response,
         Err(error) => {
             let mut response = error.into_response();
@@ -126,6 +131,7 @@ async fn gallery_result(
     deps: &AppDeps,
     viewer: Viewer,
     headers: &HeaderMap,
+    query: Option<&str>,
 ) -> Result<Response, AppError> {
     if !AccessPolicy::is_signed_in(&viewer) {
         let body = deps.pages.not_signed_in()?;
@@ -133,6 +139,18 @@ async fn gallery_result(
     }
 
     let sections = gallery_sections(deps, &viewer).await?;
+    let account = workspace_account(deps, &viewer).await;
+    if account.appearance.workspace_layout == WorkspaceLayout::Studio
+        && query.is_none_or(str::is_empty)
+        && let Some(id) = workspace_entry::studio_entry(&sections)
+    {
+        let mut response = found_redirect(&format!("/{id}"), false)?;
+        response.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        );
+        return Ok(response);
+    }
     let orgs = sections
         .iter()
         .map(|section| section.org.clone())
@@ -174,6 +192,7 @@ async fn gallery_result(
     let org_categories = deps.admin.categories_for_orgs(&orgs).await?;
 
     let body = deps.pages.gallery(&GalleryView {
+        account,
         viewer,
         sections,
         reactions,
@@ -428,7 +447,9 @@ pub(crate) async fn authorized_shell(
             .config
             .cast_ids
             .contains(&(artifact.meta().id.0.clone(), artifact.meta().revision));
+    let account = workspace_account(deps, &viewer).await;
     let body = deps.pages.shell(&ShellView {
+        account,
         artifact,
         navigation,
         reaction: Reaction {

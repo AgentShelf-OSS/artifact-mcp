@@ -118,7 +118,14 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
         &[],
     )
     .await?;
-    wait(14_000).await;
+    // A resumed stream can start after the beginning of the block. Wait for 15 seconds
+    // actually played in this stream so the rewind stays within its decoded audio.
+    page.wait_for_function_with_timeout(
+        "() => Number(document.querySelector('.vreader').dataset.playedSamples) >= 15.5 * 24000",
+        &[],
+        Duration::from_secs(25),
+    )
+    .await?;
     page.locator("#vreader-play").click().await?;
     let before_rewind = parse(&checkpoint(&page).await?);
     let request_count = page.evaluate("__pocket.requests.length").await?;

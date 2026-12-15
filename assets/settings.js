@@ -11,9 +11,13 @@
   const icon = name => '<svg class="settings-icon" aria-hidden="true"><use href="#settings-icon-'+name+'"></use></svg>';
   const all = selector => [...document.querySelectorAll(selector)];
   const main = byId('settings-content');
+  const accountName = document.querySelector('.workspace-identity strong');
+  if (accountName) accountName.title = accountName.textContent;
   const tabs = all('[data-admin-tab]');
   const panelsByTab = all('[data-workspace]');
   const orgDialog = byId('settings-org-dialog');
+  const directory = byId('settings-org-directory');
+  const directorySlot = byId('settings-directory-slot');
   const orgList = byId('org-list');
   const details = byId('org-details');
   const search = byId('org-search');
@@ -87,9 +91,11 @@
     active = next;
     main.dataset.settingsOrg = next.org;
     main.dataset.settingsTab = next.tab;
+    byId('settings-heading').textContent = selectedTab.textContent.trim();
+    if (!orgDialog.open) placeDirectory();
+    all('[data-delivery-scope],[data-delivery-boundary]').forEach(node => { node.hidden = !next.org; });
     const label = selectedOrg?.dataset.orgLabel || '';
     all('[data-settings-org-name]').forEach(node => { node.textContent = label || 'No organizations'; });
-    all('[data-settings-org-context]').forEach(node => { node.textContent = label ? ' for '+label : ''; });
     refreshScopeColor(next.org);
     all('[data-org-select]').forEach(button => button.setAttribute('aria-current', String(button === selectedOrg)));
     tabs.forEach(button => {
@@ -136,6 +142,12 @@
     buttons.forEach(button => { button.hidden = !button.textContent.toLowerCase().includes(query); });
     byId('org-no-match').hidden = !buttons.length || buttons.some(button => !button.hidden);
   }
+  function placeDirectory() {
+    const parent = active.tab === 'organizations' ? directorySlot : orgDialog;
+    if (directory.parentElement === parent) return;
+    if (parent === directorySlot) parent.append(directory);
+    else parent.querySelector('.settings-dialog-header').after(directory);
+  }
   search.addEventListener('input', filterOrganizations);
   all('[data-settings-org-picker]').forEach(button => button.addEventListener('click', () => {
     const drawer = byId('workspace-drawer');
@@ -143,6 +155,7 @@
     if (drawer?.open) drawer.close();
     search.value = '';
     filterOrganizations();
+    orgDialog.querySelector('.settings-dialog-header').after(directory);
     orgDialog.showModal();
     search.focus();
   }));
@@ -152,13 +165,15 @@
     orgDialog.close();
   });
   orgDialog.addEventListener('close', () => {
-    if (!orgDialog.open && !newDetail.contains(document.activeElement)) pickerLauncher?.focus({preventScroll:true});
+    if (orgDialog.open) return;
+    placeDirectory();
+    if (!newDetail.contains(document.activeElement)) pickerLauncher?.focus({preventScroll:true});
   });
   orgList.addEventListener('click', event => {
     const button = event.target.closest('[data-org-select]');
     if (!button) return;
     showTab(active.tab, button.dataset.orgSelect);
-    orgDialog.close();
+    if (orgDialog.open) orgDialog.close();
   });
   function openNew() {
     if (orgDialog.open) orgDialog.close();
@@ -269,6 +284,7 @@
       const mark = card.querySelector('.org-profile-mark');
       const accent = saved || mark.dataset.autoColor;
       mark.style.setProperty('--profile-color',accent);
+      orgButton(org).querySelector('.directory-mark').style.setProperty('--profile-color',accent);
       all('.org-tag[data-org="'+CSS.escape(org)+'"]').forEach(tag => tag.style.setProperty('--org-k',accent));
       for (const preset of card.querySelectorAll('.org-preset')) {
         preset.setAttribute('aria-pressed',String(preset.dataset.orgColor === saved.toLowerCase()));
@@ -314,7 +330,7 @@
     const profileCount = detail(org)?.querySelector('[data-org-key-count]');
     if (profileCount) {
       profileCount.textContent = count;
-      orgButton(org).querySelector('small').textContent = org + ' · ' + count + (count === 1 ? ' key' : ' keys');
+      orgButton(org).querySelector('[data-directory-key-count]').textContent = count + (count === 1 ? ' key' : ' keys');
     }
     byId('active-key-total').textContent = rows.length;
     byId('revoked-key-total').textContent = keys.querySelectorAll('[data-status="revoked"]').length;
@@ -324,11 +340,15 @@
     issueButton.setAttribute('aria-expanded', String(show));
     if (show) byId('name').focus();
   }
-  issueButton.addEventListener('click', () => showIssue(issue.hidden));
+  issueButton.addEventListener('click', () => {
+    if (!issue.hidden) clearSecret();
+    showIssue(issue.hidden);
+  });
+  let revealVersion = 0;
   function clearSecret() {
+    revealVersion++;
     byId('reveal').classList.remove('show');
     byId('secret').textContent = '';
-    byId('usage').textContent = '';
     byId('copy-guidance').hidden = true;
   }
   function resetKeyContext(orgChanged, nextOrg) {
@@ -351,18 +371,18 @@
   [keySearch,keyStatus,keyAll].forEach(control => {
     control.addEventListener(control === keySearch ? 'input' : 'change', filterKeys);
   });
-  keyForm.addEventListener('submit',function(e){e.preventDefault();var gen=document.getElementById('gen'),err=document.getElementById('err'),name=document.getElementById('name'),org=document.getElementById('org'),label=document.getElementById('label'),role=document.getElementById('role');const version=contextVersion;message(err,'');gen.disabled=true;request('/settings/keys',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({clientId:name.value,org:org.value,label:label.value,role:role.value,ownerEmail:(document.getElementById('owner-email')||{}).value||''})}).then(function(r){gen.disabled=false;if(!r.ok){if(version===contextVersion)message(err,r.data.error||'Could not create key',true);return;}var d=r.data,secret=document.getElementById('secret'),reveal=document.getElementById('reveal');if(version===contextVersion){secret.textContent=d.secret;document.getElementById('usage').textContent='client_id: '+d.clientId+'\norg: '+d.org+'\nrole: '+d.role+'\n\nMCP url: http://localhost:3480/mcp\nHeader: Authorization: Bearer '+d.secret;reveal.classList.add('show');reveal.focus();}var tr=document.createElement('tr'),owner=d.ownerEmail||'';tr.dataset.id=d.clientId;tr.dataset.org=d.org;tr.dataset.owner=owner;tr.dataset.status='active';tr.dataset.search=[d.clientId,d.label,d.org,d.role,owner].join(' ').toLowerCase();tr.dataset.created=(d.created_at||'').slice(0,10);tr.innerHTML=
-      '<td><div class="registry-identity"><span class="settings-stamp">'+icon('key')+'</span><div><strong class="key-label">'+(d.label?esc(d.label):'<span class="dim">Not labeled</span>')+'</strong><small class="key-role">'+esc(d.role)+'</small><small class="org-tag registry-org" data-org="'+esc(d.org)+'" style="--org-k:'+(detail(d.org)?.querySelector('.org-profile-mark').style.getPropertyValue('--profile-color')||color(d.org))+'"><span class="org-keyline"></span>'+esc(d.org)+'</small></div></div></td>'+
+  keyForm.addEventListener('submit',function(e){e.preventDefault();var gen=document.getElementById('gen'),err=document.getElementById('err'),name=document.getElementById('name'),org=document.getElementById('org'),label=document.getElementById('label'),role=document.getElementById('role');clearSecret();const version=revealVersion;message(err,'');gen.disabled=true;request('/settings/keys',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({clientId:name.value,org:org.value,label:label.value,role:role.value,ownerEmail:(document.getElementById('owner-email')||{}).value||''})}).then(function(r){gen.disabled=false;if(!r.ok){if(version===revealVersion)message(err,r.data.error||'Could not create key',true);return;}var d=r.data,secret=document.getElementById('secret'),reveal=document.getElementById('reveal');if(version===revealVersion){secret.textContent=d.secret;reveal.classList.add('show');reveal.focus();}var tr=document.createElement('tr'),owner=d.ownerEmail||'';tr.dataset.id=d.clientId;tr.dataset.org=d.org;tr.dataset.owner=owner;tr.dataset.status='active';tr.dataset.search=[d.clientId,d.label,d.org,d.role,owner].join(' ').toLowerCase();tr.dataset.created=(d.created_at||'').slice(0,10);tr.innerHTML=
+      '<td><div class="registry-identity"><span class="settings-stamp">'+icon('key')+'</span><div><strong class="key-label">'+(d.label?esc(d.label):'<span class="dim">Not labeled</span>')+'</strong><small><span class="key-role">'+esc(d.role)+'</span> · <code>'+esc(d.clientId)+'</code></small><small class="org-tag registry-org" data-org="'+esc(d.org)+'" style="--org-k:'+(detail(d.org)?.querySelector('.org-profile-mark').style.getPropertyValue('--profile-color')||color(d.org))+'"><span class="org-keyline"></span>'+esc(d.org)+'</small></div></div></td>'+
       '<td data-label="Owner" class="key-owner"><span class="key-owner-value">'+(owner?esc(owner):'<span class="dim">Not assigned</span>')+'</span><small>Artifact owner</small></td>'+
       '<td data-label="Status" class="status"><span class="pill on"><span></span>Active</span></td><td class="right"><button class="key-edit" type="button" aria-expanded="false">Manage</button><button class="revoke" type="button">Revoke</button></td>';keys.insertBefore(tr,keys.firstChild);
     ownerRecords.insertAdjacentHTML('beforeend', ownerRecord(d));
     refreshKeyCounts(d.org);
     filterKeys();
-    if (version===contextVersion) {
+    if (version===revealVersion) {
       keyForm.reset();
       org.value = active.org;
     }
-  }).catch(function(){gen.disabled=false;if(version===contextVersion)message(err,'Network error — the key was not created.',true);});});
+  }).catch(function(){gen.disabled=false;if(version===revealVersion)message(err,'Network error — the key was not created.',true);});});
   var copy=document.getElementById('copy');if(copy)copy.addEventListener('click',function(){var secret=document.getElementById('secret'),guidance=document.getElementById('copy-guidance'),b=this;if(!navigator.clipboard){guidance.hidden=false;secret.focus();return;}navigator.clipboard.writeText(secret.textContent).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy secret';},1400);}).catch(function(){guidance.hidden=false;secret.focus();});});
   function keyLabel(row){return row.querySelector('.key-label .dim')?'':row.querySelector('.key-label').textContent.trim();}
   function refreshKeyOwner(row){var cell=row.querySelector('.key-owner-value'),owner=row.dataset.owner||'';if(cell)cell.innerHTML=owner?esc(owner):'<span class="dim">Not assigned</span>';}
@@ -422,6 +442,12 @@
     button.setAttribute('aria-controls',panelId);
     editor.querySelector('input[name="label"]').focus();
   }
+  keys.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && event.target.closest('.key-edit-row')) {
+      event.preventDefault();
+      closeKeyEditor(true);
+    }
+  });
   if(keys)keys.addEventListener('click',async function(e){var edit=e.target.closest('.key-edit');if(edit){openKeyEditor(edit);return;}if(e.target.closest('.key-edit-cancel')||e.target.closest('.key-edit-close')){closeKeyEditor(true);return;}var b=e.target.closest('.revoke');if(!b)return;var tr=b.closest('tr'),id=tr.dataset.id,version=contextVersion;if(!await window.ArtifactDialogs.confirm({title:'Revoke publisher key',subject:id,message:'This client will stop publishing within one minute. This key cannot be reactivated.',action:'Revoke key',danger:true})||version!==contextVersion)return;b.disabled=true;request('/settings/keys/'+encodeURIComponent(id)+'/revoke',{method:'POST',headers:{accept:'application/json'}}).then(function(r){if(r.data.revoked){if(version===contextVersion&&tr.nextElementSibling?.matches('.key-edit-row'))closeKeyEditor(false);tr.querySelector('.key-edit').textContent='Details';tr.classList.add('revoked');tr.dataset.status='revoked';tr.querySelector('.status').innerHTML='<span class="pill off"><span></span>Revoked</span>';b.remove();refreshKeyCounts(tr.dataset.org);filterKeys();}else{b.disabled=false;if(version===contextVersion)window.ArtifactDialogs.notice(r.data.error||'Could not revoke key');}}).catch(function(){b.disabled=false;if(version===contextVersion)window.ArtifactDialogs.notice('Network error. The key was not revoked. Try again.');});});
   if(keys)keys.addEventListener('submit',function(e){var editorForm=e.target.closest('.key-edit-form');if(!editorForm)return;e.preventDefault();var editor=editorForm.closest('.key-edit-row'),row=editor.previousElementSibling,id=row.dataset.id,save=editorForm.querySelector('button[type="submit"]'),status=editorForm.querySelector('.key-edit-status'),payload={label:editorForm.elements.label.value,role:editorForm.elements.role.value,ownerEmail:editorForm.elements.ownerEmail.value};message(status,'');save.disabled=true;request('/settings/keys/'+encodeURIComponent(id),{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}).then(function(r){save.disabled=false;if(!r.ok){message(status,r.data.error||'Could not save key',true);return;}var d=r.data;row.querySelector('.key-label').innerHTML=d.label?esc(d.label):'<span class="dim">Not labeled</span>';row.querySelector('.key-role').textContent=d.role;row.dataset.owner=d.ownerEmail||'';refreshKeySearch(row);editorForm.elements.label.value=d.label||'';editorForm.elements.role.value=d.role;editorForm.elements.ownerEmail.value=d.ownerEmail||'';var card=document.querySelector('[data-key-owner-id="'+CSS.escape(id)+'"]');if(card){var ownerInput=card.querySelector('.owner-form input');ownerInput.defaultValue=ownerInput.value=d.ownerEmail||'';card.querySelector('.owner-current').textContent=d.ownerEmail?'Human-owned author key: '+d.ownerEmail:'Intentionally unowned service key';if(editor.isConnected){clearBackfill(card);ownerRecordStatus(card,'Binding synchronized from the key editor. Future publishes only.');}}message(status,'Saved. New publisher metadata applies to future publishes.');}).catch(function(){save.disabled=false;message(status,'Network error — changes were not saved.',true);});});
   function ownerRecord(key){var owner=key.ownerEmail||'';return '<article class="owner-record" data-key-owner-id="'+esc(key.clientId)+'" data-key-org="'+esc(key.org)+'"><div><strong>'+esc(key.clientId)+'</strong><span>'+esc(key.org)+' · future publishes only</span></div><form class="owner-form"><label>Artifact owner email<input type="email" value="'+esc(owner)+'" placeholder="person@example.com" autocomplete="off"></label><button class="secondary-button" type="submit">Save owner</button></form><p class="owner-current">'+(owner?'Human-owned author key: '+esc(owner):'Intentionally unowned service key')+'</p><button class="backfill-preview secondary-button" type="button">Preview ownership update</button><div class="backfill-result" hidden><p>Only currently null owners matching this exact key and organization are eligible. Existing owners are never overwritten.</p><strong class="backfill-count"></strong><button class="backfill-confirm primary-button" type="button" hidden>Confirm backfill</button><button class="backfill-cancel secondary-button" type="button">Cancel preview</button></div><p class="inline-status" role="status" aria-live="polite"></p></article>';}
@@ -574,8 +600,66 @@
   });
   function discussionPanel(org){return document.querySelector('[data-discussion-org="'+CSS.escape(org)+'"]');}
   function discussionStatus(panel,text,bad){var status=panel&&panel.querySelector('.discussion-status');message(status,text,bad);}
-  function renderDiscussionConnection(panel,value){if(!panel)return;var credential=value&&value.credential,configured=credential==='configured'||!!(value&&value.configured),fallback=credential==='fallback'||!!(value&&value.fallback),summary=panel.querySelector('[data-discussion-connection]'),form=panel.querySelector('.discussion-config'),actions=panel.querySelector('.discussion-actions'),save=form.querySelector('button[type="submit"]'),enabled=!!(value&&value.enabled),toggle=form.querySelector('[name="enabled"]'),recovery=value&&value.recovery||{};if(toggle)toggle.checked=enabled;var threadStatus=panel.querySelector('[data-thread-status]');if(threadStatus){threadStatus.textContent=enabled?'Enabled':'Off';threadStatus.className='pill '+(enabled?'on':'off');}summary.textContent=configured?'Organization credential configured.':fallback?'Deployment fallback is in use. Save an organization credential to retire it.':'No organization credential is configured.';if(value&&value.degraded)summary.textContent+=' Discord access needs attention.';save.textContent=configured?'Save policy / rotate credential':'Save credential and policy';actions.hidden=!(configured||fallback);var recoveryText=panel.querySelector('[data-recovery-status]');if(recoveryText)recoveryText.textContent=recovery.state==='recovering'?'Historical notification recovery is running.':recovery.state==='ambiguous'?'Some older notifications have ambiguous matches; run recovery again to select the newest exact match.':recovery.state==='not_found'?'Some older notifications could not be recovered. They remain in Artifact MCP.':recovery.pending?'Historical recovery queued for '+recovery.pending+' artifact'+(recovery.pending===1?'':'s')+'.':'Historical recovery uses the newest selected-webhook notification with the exact canonical artifact URL.';}
-  function renderDiscussionDestination(panel,value){if(!panel)return;var form=panel.querySelector('.discussion-destination-config'),select=form&&form.querySelector('[name="webhookId"]'),label=form&&form.querySelector('[name="label"]'),remove=form&&form.querySelector('.discussion-destination-remove'),status=form&&form.querySelector('[data-discussion-destination]'),configured=!!(value&&value.configured);if(select)select.value='';if(configured&&select&&value.webhookId){var option=[].slice.call(select.options).filter(function(item){return item.value===value.webhookId;})[0];if(option)select.value=value.webhookId;}if(label)label.value=configured?value.label||'':'';if(remove)remove.hidden=!configured;if(status)status.textContent=configured?'Verified notification-thread destination configured.':'No notification-thread destination selected.';}
+  const recoveryDescription = 'Recovery looks for the newest notification from the selected webhook that contains the exact canonical artifact URL.';
+  function renderRecovery(panel, recovery = {}) {
+    const status = panel.querySelector('[data-recovery-status]');
+    const states = {
+      recovering: 'Historical notification recovery is running.',
+      ambiguous: 'Some older notifications have ambiguous matches.',
+      not_found: 'Some older notifications could not be recovered. Their discussions stay local.',
+      permission_denied: 'Discord denied access to notification history.',
+      rate_limited: 'Discord limited requests for notification history.',
+      degraded: 'Some notification history could not be checked.',
+      unavailable: 'Discord notification history is unavailable.'
+    };
+    const pending = recovery.pending;
+    const count = pending > 0 ? pending+' pending '+(pending === 1 ? 'artifact.' : 'artifacts.') : '';
+    status.textContent = [states[recovery.state], count].filter(Boolean).join(' ') || recoveryDescription;
+  }
+
+  function updateRecoveryAvailability(panel) {
+    panel.querySelector('.discussion-recover').disabled = panel.dataset.destinationVerified !== 'true';
+  }
+
+  function renderDiscussionConnection(panel, value) {
+    const configured = value.credential === 'configured';
+    const fallback = value.credential === 'fallback';
+    const enabled = Boolean(value.enabled);
+    const form = panel.querySelector('.discussion-config');
+    const summary = panel.querySelector('[data-discussion-connection]');
+    const threadStatus = panel.querySelector('[data-thread-status]');
+    form.elements.enabled.checked = enabled;
+    threadStatus.textContent = enabled ? 'Enabled' : 'Off';
+    threadStatus.className = 'pill '+(enabled ? 'on' : 'off');
+    summary.textContent = configured ? 'Organization credential configured.' :
+      fallback ? 'Deployment fallback is in use. Save an organization credential to retire it.' :
+      'No organization credential is configured.';
+    if (value.degraded) summary.textContent += ' Discord access needs attention.';
+    form.querySelector('button[type="submit"]').textContent = configured ? 'Save policy / rotate credential' : 'Save credential and policy';
+    panel.querySelector('.discussion-actions').hidden = !(configured || fallback);
+    panel.querySelector('.discussion-remove').hidden = !configured;
+    renderRecovery(panel, value.recovery);
+    updateRecoveryAvailability(panel);
+  }
+
+  function renderDiscussionDestination(panel, value) {
+    const form = panel.querySelector('.discussion-destination-config');
+    const select = form.elements.webhookId;
+    const remove = form.querySelector('.discussion-destination-remove');
+    const status = form.querySelector('[data-discussion-destination]');
+    const option = [...select.options].find(item => item.value === value.webhookId);
+    const configured = Boolean(value.configured);
+    const verified = configured && value.strategy === 'notification_thread' && Boolean(value.webhookId);
+    select.value = verified && option ? value.webhookId : '';
+    form.elements.label.value = configured ? value.label || '' : '';
+    remove.hidden = !configured;
+    status.textContent = verified ?
+      'Notification-thread destination: '+[option?.textContent || value.webhookId, value.destination].filter(Boolean).join(' · ') :
+      configured ? 'A discussion destination is configured without a verified notification webhook. '+(value.destination || '') :
+      'No notification-thread destination selected.';
+    panel.dataset.destinationVerified = String(verified);
+    updateRecoveryAvailability(panel);
+  }
   async function loadDiscussionPanel(org) {
     const panel = discussionPanel(org), version = contextVersion;
     const base = '/settings/orgs/'+encodeURIComponent(org);
@@ -589,17 +673,32 @@
       threadStatus.className = 'pill off';
     }
     panel.querySelector('.discussion-actions').hidden = true;
+    renderDiscussionDestination(panel, {configured:false});
+    panel.querySelector('[data-discussion-destination]').textContent = 'Checking notification-thread destination…';
+    renderRecovery(panel);
     try {
       const [threading,destination] = await Promise.all([request(base+'/discord-threading'),request(base+'/discord-discussion')]);
       if (!current()) return;
       const errors = [];
       if (threading.ok) renderDiscussionConnection(panel,threading.data);
-      else errors.push(threading.data.error||'Could not load Discord threading settings.');
+      else {
+        threadStatus.textContent = 'Unavailable';
+        panel.querySelector('[data-discussion-connection]').textContent = 'Credential status unavailable.';
+        errors.push(threading.data.error||'Could not load Discord threading settings.');
+      }
       if (destination.ok) renderDiscussionDestination(panel,destination.data);
-      else errors.push(destination.data.error||'Could not load the Discord destination.');
+      else {
+        panel.querySelector('[data-discussion-destination]').textContent = 'Destination status unavailable.';
+        errors.push(destination.data.error||'Could not load the Discord destination.');
+      }
       discussionStatus(panel,errors.join(' '),errors.length>0);
     } catch (_error) {
-      if (current()) discussionStatus(panel,'Could not load Discord threading settings.',true);
+      if (current()) {
+        threadStatus.textContent = 'Unavailable';
+        panel.querySelector('[data-discussion-connection]').textContent = 'Credential status unavailable.';
+        panel.querySelector('[data-discussion-destination]').textContent = 'Destination status unavailable.';
+        discussionStatus(panel,'Could not load Discord threading settings.',true);
+      }
     } finally {
       if (current() || active.org !== org || active.tab !== 'notifications') controls.forEach(button => { button.disabled = false; });
     }
@@ -643,13 +742,19 @@
     }
   });
   discussionPanels?.addEventListener('click', async event => {
-    const button = event.target.closest('.discussion-test,.discussion-remove,.discussion-recover,.discussion-destination-remove');
+    const button = event.target.closest('.discussion-test,.discussion-remove,.discussion-recover,.discussion-destination-remove,.discussion-refresh');
     if (!button) return;
     const panel = button.closest('[data-discussion-org]'), org = panel.dataset.discussionOrg;
     const version = contextVersion;
     const destination = button.matches('.discussion-destination-remove');
     const remove = destination || button.matches('.discussion-remove');
     const recover = button.matches('.discussion-recover');
+    const refresh = button.matches('.discussion-refresh');
+    if (recover && !await window.ArtifactDialogs.confirm({
+      title:'Recover historical notifications', subject:org,
+      message:recoveryDescription+' Unmatched discussions stay local. Recovery leaves existing notification cards in place.',
+      action:'Queue recovery'
+    })) return;
     if (remove && !await window.ArtifactDialogs.confirm({
       title:destination?'Remove discussion destination':'Remove discussion credential',
       subject:org,
@@ -657,8 +762,9 @@
       action:destination?'Remove destination':'Remove credential', danger:true
     })) return;
     if (version !== contextVersion) return;
-    const resource = destination?'discussion':remove?'threading':recover?'threading/recovery':'threading/test';
-    const options = remove?{method:'DELETE'}:{method:'POST',headers:{'content-type':'application/json'},body:'{}'};
+    const resource = destination?'discussion':(remove||refresh)?'threading':recover?'threading/recovery':'threading/test';
+    const options = refresh ? {method:'GET'} : remove ? {method:'DELETE'} :
+      {method:'POST',headers:{'content-type':'application/json'},body:'{}'};
     button.disabled = true;
     try {
       const result = await request(discussionPath(org,resource),options);
@@ -672,8 +778,15 @@
         renderDiscussionConnection(panel,{credential:'missing',enabled:false,recovery:{state:'idle',pending:0}});
         discussionStatus(panel,'Organization credential removed.');
         panel.querySelector('[name="botToken"]').focus();
+      } else if (recover) {
+        const queued = result.data.queued;
+        discussionStatus(panel,queued === true ? 'Historical recovery queued. Refresh recovery status to check progress.' :
+          'No additional artifacts queued for recovery.');
+      } else if (refresh) {
+        renderRecovery(panel, result.data.recovery);
+        discussionStatus(panel,'Recovery status refreshed.');
       } else {
-        discussionStatus(panel,recover?'Historical recovery queued. It will not post replacement notification cards.':'Credential and destination test completed.');
+        discussionStatus(panel,'Credential test completed.');
       }
     } catch (_error) {
       if (version === contextVersion) discussionStatus(panel,'Network error. Could not confirm the Discord action.',true);
@@ -692,12 +805,30 @@
     };
     row.className = 'webhook';
     row.dataset.id = webhook.id;
-    row.innerHTML = '<summary><span class="registry-identity"><span class="settings-stamp">'+icon('bell')+'</span><span><strong>'+esc(webhook.label||'Discord webhook')+'</strong><small><code>'+esc(webhook.url)+'</code></small></span></span>'+
-      '<span class="pill on"><span></span>Configured</span><span class="secondary-button disclosure-action">Manage</span></summary>'+
+    row.innerHTML = '<summary><span class="registry-identity"><span class="settings-stamp">'+icon('bell')+'</span><span><strong>'+esc(webhook.label||'Discord webhook')+'</strong><small><code>'+esc(webhook.url)+'</code></small><span class="webhook-event-summary" data-webhook-events></span></span></span>'+
+      '<span class="pill" data-webhook-state></span><span class="secondary-button disclosure-action">Manage</span></summary>'+
       '<div class="webhook-controls"><div class="wh-group"><small>Artifacts</small>'+events.slice(0,4).map(eventButton).join('')+'</div>'+
       '<div class="wh-group"><small>Feedback</small>'+events.slice(4).map(eventButton).join('')+'</div>'+
       '<div class="webhook-actions"><button class="wh-test secondary-button" type="button">Test</button><button class="wh-remove secondary-button" type="button" aria-label="Remove webhook">Remove</button></div></div>';
+    renderWebhookEvents(row, webhook.events);
     return row;
+  }
+  function renderWebhookEvents(row, events) {
+    const subscribed = [];
+    for (const button of row.querySelectorAll('.wh-event')) {
+      const enabled = events.includes(button.dataset.event);
+      button.classList.toggle('on', enabled);
+      button.setAttribute('aria-pressed', String(enabled));
+      if (enabled) {
+        const chip = document.createElement('span');
+        chip.textContent = button.dataset.event;
+        subscribed.push(chip);
+      }
+    }
+    row.querySelector('[data-webhook-events]').replaceChildren(...subscribed);
+    const state = row.querySelector('[data-webhook-state]');
+    state.className = 'pill '+(subscribed.length ? 'on' : 'off');
+    state.replaceChildren(document.createElement('span'), subscribed.length ? 'Enabled' : 'Paused');
   }
   discussionPanels?.addEventListener('submit', async event => {
     const form = event.target.closest('.webhook-add');
@@ -773,11 +904,7 @@
       } else if (test) {
         say('Test sent to this webhook.');
       } else {
-        for (const eventButton of events) {
-          const enabled = result.data.events.includes(eventButton.dataset.event);
-          eventButton.classList.toggle('on',enabled);
-          eventButton.setAttribute('aria-pressed',String(enabled));
-        }
+        renderWebhookEvents(webhook, result.data.events);
         syncDiscussionWebhookOption(org,result.data);
         say('Delivery events saved.');
       }

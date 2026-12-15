@@ -47,6 +47,10 @@ pub(crate) fn router() -> Router<AppDeps> {
             "/settings/data-sources/{id}/impact",
             get(data_source_impact),
         )
+        .route(
+            "/settings/data-sources/{id}/binding-candidates",
+            get(binding_candidates),
+        )
         .route("/settings/data-sources/{id}/test", post(test_data_source))
         .route(
             "/settings/data-bindings/{artifact_id}",

@@ -294,7 +294,7 @@ async fn discussion_fetched_once(t: Ctx) -> Result<(), Error> {
         .await?;
     assert_eq!(requests(), 0);
     page.locator("#vtitle-toggle").click().await?;
-    page.locator("[data-inspector-open=\"details\"]")
+    page.locator("#vtitle-menu [data-inspector-open=\"details\"]")
         .click()
         .await?;
     poll(
@@ -309,7 +309,7 @@ async fn discussion_fetched_once(t: Ctx) -> Result<(), Error> {
         .await?;
     page.locator("#vinspector-close").click().await?;
     page.locator("#vtitle-toggle").click().await?;
-    page.locator("[data-inspector-open=\"details\"]")
+    page.locator("#vtitle-menu [data-inspector-open=\"details\"]")
         .click()
         .await?;
     assert_eq!(requests(), 1);

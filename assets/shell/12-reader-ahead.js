@@ -26,7 +26,7 @@
     }
     function fillAhead() {
       clearTimeout(aheadTimer); aheadTimer = null;
-      if (captureActive || aheadFrom < 0 || aheadFrom !== position || !queue.length) return;
+      if (captureActive || recordedMode() || !availableVoices.length || aheadFrom < 0 || aheadFrom !== position || !queue.length) return;
       const wait = aheadRetryAt - Date.now();
       if (wait > 0) { aheadTimer = setTimeout(fillAhead, wait); return; }
       let bytes = 0;
@@ -64,7 +64,7 @@
       return work;
     }
     // RAVEN trial uses complete paragraph WAVs while its live-stream buzzing is investigated.
-    function streamingVoice(entry = queue[position]) { return /^(qwen_|pocket_)/.test(voiceFor(entry)); }
+    function streamingVoice(entry = queue[position]) { return !recordedMode() && /^(qwen_|pocket_)/.test(voiceFor(entry)); }
     // Voice roles can change engine between blocks, so prefetch the way each block will play.
     function prefetch(index) { if (streamingVoice(queue[index]) && ensureAudioContext()) fetchStream(index, true).catch(() => {}); else synth(index, true).catch(() => {}); }
     // A read-ahead stream is read to the end so its worker slot is released, then replayed from memory.
@@ -182,9 +182,7 @@
           }
           if (current >= 0 && current !== state.highlightedWord) {
             const word = state.words[current]; state.highlightedWord = current; get('replay').disabled = replaySentenceStart() === null;
-            const mapped = pronunciationRange(entry.pronunciation,entry.textOffset+word.textStart,entry.textOffset+word.textEnd);
-            if (mapped && entry.sourceText.length <= 3000) send('reader:word', {id:entry.id, text:entry.sourceText, offset:entry.sourceOffset, start:mapped.start-entry.sourceOffset, end:mapped.end-entry.sourceOffset});
-            else send('reader:highlight',{id:entry.id});
+            highlightSpokenWord(entry, word.textStart, word.textEnd);
           }
         }
         state.highlightFrame = requestAnimationFrame(highlightPlayback);
@@ -338,17 +336,24 @@
         throw error;
       }
     }
+    function highlightSpokenWord(entry, start, end) {
+      const mapped = pronunciationRange(entry.pronunciation, entry.textOffset + start, entry.textOffset + end);
+      if (mapped && entry.sourceText.length <= 3000) send('reader:word', {id:entry.id, text:entry.sourceText, offset:entry.sourceOffset, start:mapped.start-entry.sourceOffset, end:mapped.end-entry.sourceOffset});
+      else send('reader:highlight',{id:entry.id});
+    }
     async function playLoaded() {
       if (captureActive) return;
-      audio.volume = Math.min(1, Math.pow(10, voiceGain(voiceFor(queue[position])) / 20));
-      const pause = pauseBefore(queue[position], queue[position - 1], position === 0 && continuationPause); if (position === 0) continuationPause = false;
+      const token = epoch;
+      audio.volume = recording ? 1 : Math.min(1, Math.pow(10, voiceGain(voiceFor(queue[position])) / 20));
+      const pause = recording ? 0 : pauseBefore(queue[position], queue[position - 1], position === 0 && continuationPause); if (position === 0) continuationPause = false;
       if (pause && !audio.currentTime) await new Promise(resolve => { pauseTimer = setTimeout(() => { pauseTimer = null; resolve(); }, pause); });
-      if (!wants || captureActive) return;
+      if (token !== epoch || !wants || captureActive) return;
       try { await audio.play(); }
-      catch (_) { wants = false; status('Press Play to start audio.'); paint(); }
+      catch (_) { if (token === epoch && wants) { wants = false; status('Press Play to start audio.'); paint(); } }
     }
     async function loadCurrent(retry = 0) {
       if (captureActive || loading) return;
+      if (!recordedMode() && !availableVoices.length) { stop('Live voices are unavailable.', true); return; }
       if (checkSleep()) return; armSleep();
       const token = epoch, index = position;
       if (previewEnd !== null && index >= previewEnd) {
@@ -362,6 +367,11 @@
       playbackConfig = {voice, mode, style:get('style').value, custom:get('custom').value};
       loading = true; send('reader:highlight', {id:queue[index].id}); status('Preparing audio…'); paint();
       try {
+        if (recordedMode()) {
+          try { await loadRecording(token, index); }
+          catch (_) { if (token === epoch) recordingFailed(); }
+          return;
+        }
         if (streamingVoice(queue[index]) && ensureAudioContext()) {
           const streamed = await streamCurrent(index);
           if (streamed) return;
@@ -399,16 +409,17 @@
       const scopeKey = !nextChapter && ['view','detail','section'].includes(mode) ? restartScopeKey : '';
       const intended = wants; stop(nextChapter ? 'Opening next chapter…' : 'Reading page…'); wants = intended; previewRequested = preview; continuationPause = !!nextChapter;
       extraction = 'read-' + (++serial);
-      send(nextChapter ? 'reader:next' : 'reader:extract', { requestId: extraction, mode: nextChapter ? 'page' : mode, scopeKey });
+      send(nextChapter ? 'reader:next' : 'reader:extract', { requestId: extraction, mode: nextChapter ? 'page' : mode, scopeKey, ...(recordedMode() ? {openBook:true} : {}) });
       extractionTimer = setTimeout(() => { if (extraction) stop('Could not read this page. Press Play to retry.', false, 'Could not read this page'); }, 5000); paint();
     }
     function placePanel() { get('panel').style.top = innerWidth <= 760 ? (document.querySelector('.vbar').getBoundingClientRect().bottom + 6) + 'px' : ''; }
     get('toggle').onclick = () => { setPlayerView('compact'); get('mini-play').focus(); };
-    get('minimize').onclick = () => { setPlayerView('compact'); get('expand').focus(); };
-    get('expand').onclick = () => { setPlayerView('full'); get('minimize').focus(); };
+    get('minimize').onclick = closeSettings;
+    get('expand').onclick = () => openSettings(get('expand'));
     get('mini-play').onclick = () => get('play').click();
     get('mini-resume').onclick = () => get('resume').click();
     get('mini-rewind').onclick = () => get('rewind').click();
+    get('mini-replay').onclick = () => get('replay').click();
     get('mini-next').onclick = () => get('next').click();
     get('mini-close').onclick = () => { stop(); cancelSleep(); setPlayerView('closed'); get('toggle').focus(); };
     get('outline').onchange = paint;
@@ -422,8 +433,9 @@
       if (clickedTarget) { jumpTo({ordinal:clickedTarget.ordinal,fingerprint:clickedTarget.fingerprint}); if (event.currentTarget === get('inline-read')) get(compact ? 'mini-play' : 'play').focus(); }
     };
     function readDetails(target) {
-      if (captureActive) return;
+      if (captureActive || !availableVoices.length) return;
       if (!target || typeof target.scopeKey !== 'string' || !target.scopeKey || target.scopeKey.length > 500) return;
+      if (recordedMode()) announceNarration('Details use live voices.');
       stop('Opening details…'); mode = 'detail'; get('mode').value = mode; wants = true;
       const context = streamingVoice() ? ensureAudioContext() : null; if (context?.state === 'suspended') context.resume().catch(() => {});
       extraction = 'read-' + (++serial);
@@ -435,7 +447,7 @@
     if (commentToggle) new MutationObserver(() => { pickMode(); if (commentMode) clearTarget(); paint(); }).observe(commentToggle, {attributes:true,attributeFilter:['aria-pressed']});
     new ResizeObserver(() => { placePanel(); placeTargetAction(); }).observe(document.querySelector('.vbar'));
     window.addEventListener('resize', placeTargetAction);
-    document.addEventListener('keydown', event => { if (event.key === 'Escape' && !get('panel').hidden) { setPlayerView(queue.length || extraction ? 'compact' : 'closed'); get('toggle').focus(); } });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape' && !get('panel').hidden && !event.defaultPrevented) closeSettings(); });
     get('play').onclick = () => {
       if (captureActive) return;
       try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) {}
@@ -457,6 +469,11 @@
     get('sleep').onchange = () => { sleepDeadline = 0; sleepBoundary = null; if (wants || loaded >= 0) armSleep(); checkSleep(); };
     get('replay').onclick = () => {
       const start = replaySentenceStart();
+      if (recording && start !== null) {
+        seekRecording(recording.cues[position].startMs / 1000 + start);
+        if (!wants) get('play').click();
+        return;
+      }
       if (start === null || !stream?.seekTo(start)) return;
       stream.highlightedWord = -1;
       wants = true;
@@ -465,6 +482,7 @@
       status(readingMessage()); savePlace(); paint();
     };
     get('rewind').onclick = () => {
+      if (seekRecording(audio.currentTime - 15)) return;
       let target = position, offset = mediaOffset() - 15;
       while (offset < 0 && target > 0 && durations.has(target - 1)) offset += durations.get(--target);
       offset = Math.max(0, offset);

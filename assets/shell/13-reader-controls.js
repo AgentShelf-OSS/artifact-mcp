@@ -1,7 +1,97 @@
+    const seek = get('seek');
+    let seekBlock = null;
+    function seekLimit() {
+      if (captureActive || loaded !== position || loaded < 0 || extraction) return 0;
+      if (recording) return recording.duration;
+      if (stream) return Math.max(0, stream.received / 24000 - 0.05);
+      return Number.isFinite(audio.duration) ? Math.max(0, audio.duration - 0.05) : 0;
+    }
+    function timeLabel(seconds) {
+      const value = Math.floor(Math.max(0, seconds));
+      return Math.floor(value / 60) + ':' + String(value % 60).padStart(2, '0');
+    }
+    function paintSeek() {
+      if (!compact || !readerVisible()) return;
+      const limit = seekLimit();
+      const start = recording ? recording.cues[0].startMs / 1000 : stream?.baseOffset || 0;
+      seek.disabled = limit - start < 0.1;
+      seek.parentElement.hidden = seek.disabled;
+      if (seek.disabled) return;
+      seek.setAttribute('aria-label', recording ? 'Position in chapter' : 'Position in current audio block');
+      seek.min = start;
+      seek.max = limit;
+      if (!currentSeek(seekBlock)) seek.value = Math.min(limit, recording ? audio.currentTime : mediaOffset());
+      seek.setAttribute('aria-valuetext', timeLabel(Number(seek.value)) + (recording ? ' of ' + timeLabel(limit) : ''));
+      get('seek-time').textContent = timeLabel(Number(seek.value));
+      get('seek-end').textContent = timeLabel(limit);
+    }
+    function seekTarget() { return {epoch, recording, position}; }
+    function currentSeek(target) {
+      return target && target.epoch === epoch && target.recording === recording && (recording || target.position === position);
+    }
+    seek.addEventListener('pointerdown', () => { seekBlock = seekTarget(); });
+    seek.addEventListener('input', () => {
+      seekBlock ??= seekTarget();
+      paintSeek();
+    });
+    seek.addEventListener('change', () => {
+      const block = seekBlock;
+      seekBlock = null;
+      const limit = seekLimit();
+      if (!currentSeek(block) || !limit) { paintSeek(); return; }
+      const offset = Math.min(limit, Number(seek.value));
+      if (seekRecording(offset)) return;
+      if (stream) {
+        if (!stream.seekTo(offset)) { paintSeek(); return; }
+        stream.highlightedWord = -1;
+      } else {
+        audio.currentTime = offset;
+      }
+      savePlace(); placeSync.flush(); paint();
+    });
+    for (const event of ['blur','pointercancel']) seek.addEventListener(event, () => { seekBlock = null; paintSeek(); });
+    get('mini-forward').onclick = () => get('forward').click();
+    get('mini-close').addEventListener('click', () => {
+      if (!toggle.getClientRects().length) moreToggle.focus();
+    });
+    menuGroup.addEventListener('click', event => {
+      const view = event.target.dataset.readerMenu;
+      if (!view || !enabled || captureActive) return;
+      closeMore(false);
+      if (view === 'full') { openSettings(moreToggle); return; }
+      setPlayerView(view);
+      const control = get('mini-play');
+      (control.disabled ? get('expand') : control).focus();
+    });
+    // Settings Escape stays inside the reader even when the viewer itself is expanded.
+    readerPanel.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault(); event.stopPropagation();
+      get('minimize').click();
+    });
+    let restoreSettings = false;
+    new MutationObserver(() => {
+      if (document.documentElement.dataset.viewerView === 'present') {
+        restoreSettings ||= !readerPanel.hidden;
+        readerPanel.hidden = true;
+      } else if (restoreSettings) {
+        restoreSettings = false;
+        readerPanel.hidden = false;
+      }
+      pickMode(); placeTargetAction(); paintSeek();
+    }).observe(document.documentElement, {attributes:true, attributeFilter:['data-viewer-view']});
+    new ResizeObserver(placeTargetAction).observe(frame);
+    // HTML audio reports timeupdate; Web Audio streams use the reader's existing clock.
+    audio.addEventListener('timeupdate', paintSeek);
+    audio.addEventListener('loadedmetadata', paintSeek);
+    const seekClock = setInterval(() => { if (stream && wants) paintSeek(); }, 500);
+    window.addEventListener('pagehide', event => { if (!event.persisted) clearInterval(seekClock); });
+
     // Mirror of rewind: seek within the current block when its audio is there, otherwise carry the
     // remainder into the following blocks (known durations first, then text-length estimates).
     function forward(seconds) {
       if (captureActive || !queue.length || extraction || position >= queue.length) return;
+      if (seekRecording(audio.currentTime + seconds)) return;
       let target = position, offset = mediaOffset() + seconds;
       if (stream && loaded === position) {
         const received = stream.received / 24000;
@@ -22,6 +112,7 @@
       const saved = savedPlace(); if (!saved) return;
       stop('Restoring saved place…'); restoring = saved;
       voice = saved.voice; get('voice').value = voice; get('rate').value = saved.rate; mode = saved.mode; get('mode').value = mode;
+      if (!recordableScope(mode) && recordingRoot) announceNarration('This scope uses live voices.');
       if (['calm','neutral','expressive','default','custom'].includes(saved.style)) get('style').value = saved.style;
       if (typeof saved.custom === 'string') get('custom').value = saved.custom.slice(0,500);
       updateStyle(); wants = true;
@@ -38,10 +129,26 @@
       let target = position;
       if (direction > 0) { while (target < queue.length && queue[target].block === block) target++; }
       else { target = Math.max(0, position - 1); while (target > 0 && queue[target - 1].block === queue[target].block) target--; }
+      if (recording && target < queue.length && previewEnd === null && mayContinue(target) &&
+          seekRecording(recording.cues[target].startMs / 1000)) {
+        if (!wants) get('play').click();
+        return;
+      }
       stop('Preparing audio…', true); position = target; wants = true; loadCurrent();
     }
     get('prev').onclick = () => skip(-1); get('next').onclick = () => skip(1);
-    get('mode').onchange = () => { stop(); restartScopeKey = ''; mode = get('mode').value; };
+    get('mode').onchange = () => {
+      const nextMode = get('mode').value;
+      if (!availableVoices.length && !recordableScope(nextMode)) { get('mode').value = mode; return; }
+      const wasRecorded = recordedMode();
+      stop();
+      restartScopeKey = ''; mode = nextMode;
+      if (wasRecorded !== recordedMode()) {
+        const message = recordedMode() ? 'This scope uses the recorded audiobook.' : 'This scope uses live voices.';
+        status(message); announceNarration(message);
+      }
+      updateStyle();
+    };
     get('voice').onchange = () => { voice = get('voice').value; savePreferences(); stop('Voice changed'); updateStyle(); const save = get('voice-save'); if (save) { const saved = favoriteVoices().includes(voice); save.textContent = saved ? 'Saved voice' : 'Save this voice'; save.setAttribute('aria-pressed', String(saved)); } };
     get('style').onchange = styleChanged;
     get('custom').oninput = styleChanged;
@@ -55,7 +162,7 @@
     get('rate').onchange = () => { savePreferences(); const value = Number(get('rate').value); audio.playbackRate = value; if (stream && !pitchReady && value !== 1) {
         const offset = mediaOffset(), playing = wants; stop('Preparing audio…', true); pendingSeek = offset; wants = playing; loadCurrent();
       } else if (stream && stream.changeRate) stream.changeRate(value); paint(); };
-    audio.onerror = () => { if (audio.getAttribute('src')) stop('Could not play audio. Press Play to retry.', false, 'Audio playback failed'); };
+    audio.onerror = () => { if (recording) { recordingFailed(); return; } if (audio.getAttribute('src')) stop('Could not play audio. Press Play to retry.', false, 'Audio playback failed'); };
     frame.addEventListener('load', () => { stop(); restartScopeKey = ''; clearTarget(); outlineRequest = ''; clearTimeout(outlineTimer); get('outline').replaceChildren(new Option('Loading sections…','')); get('outline').disabled = true; ready = false; send('reader:hello'); paint(); });
     window.addEventListener('message', event => {
       if (event.source !== frame.contentWindow || !event.data || typeof event.data !== 'object') return;
@@ -78,7 +185,7 @@
         if (!readerVisible() || commentMode || !Number.isInteger(data.ordinal) || data.ordinal < 0 || data.ordinal >= 5000 || typeof data.fingerprint !== 'string' || data.fingerprint.length > 100 || typeof data.label !== 'string' || typeof data.scopeKey !== 'string' || data.scopeKey.length > 500) return;
         targetGeometry = null; clickedTarget = {ordinal:data.ordinal,fingerprint:data.fingerprint,scopeKey:data.scopeKey,detailAvailable:data.detailAvailable === true};
         get('target-label').textContent = get('mini-target-label').textContent = data.label.slice(0,160);
-        get('target').hidden = get('mini-target').hidden = false; get('target-details').hidden = !clickedTarget.detailAvailable; paint(); return;
+        get('target').hidden = get('mini-target').hidden = false; get('target-details').hidden = !clickedTarget.detailAvailable || !availableVoices.length; paint(); return;
       }
       if (data.type === 'reader:outline' && outlineRequest && data.requestId === outlineRequest) {
         clearTimeout(outlineTimer); outlineRequest = '';
@@ -89,7 +196,7 @@
         renderCast(data.cast);
         chapterOrder = data.chapters.map(item => item.index);
         if (typeof nativeBroker !== 'undefined' && nativeBroker && nativeBroker.mirrorChapters) nativeBroker.mirrorChapters(data.chapters.map(item => item.label));
-        detailTargets = data.details || [];
+        detailTargets = availableVoices.length ? data.details || [] : [];
         const select = get('outline'); select.replaceChildren(new Option('Choose a section…',''));
         for (const [items, prefix, label, key] of [[data.chapters,'chapter','Chapters','index'],[data.sections,'section',data.chapters.length ? 'On this page' : 'Sections','ordinal']]) {
           if (!items.length) continue;
@@ -113,17 +220,8 @@
       if (!Array.isArray(data.blocks) || data.blocks.length > 5000 || data.blocks.some(b => !b || typeof b.id !== 'string' || b.id.length > 80 || typeof b.text !== 'string' || (total += b.text.length) > 500000)) { stop('This page returned too much text.', false, 'This page is too long to read'); return; }
       renderCast(data.cast);
       const saved = restoring; restoring = null;
-      queue = data.blocks.flatMap((b, index) => {
-        let cursor = 0;
-        const pronunciation = pronunciationPlan(b.text,b.pronunciations);
-        return chunks(pronunciation.text, voiceFor({role:b.role})).map((text, chunk) => {
-          const textOffset = pronunciation.text.indexOf(text, cursor);
-          cursor = textOffset < 0 ? pronunciation.text.length : textOffset + text.length;
-          const source = pronunciationRange(pronunciation,textOffset,textOffset+text.length);
-          const sourceOffset = source?.start || 0, sourceText = source ? b.text.slice(source.start,source.end) : '';
-          return {id:b.id, text, textOffset, pronunciation, sourceOffset, sourceText, block:index, ordinal:Number.isInteger(b.ordinal) ? b.ordinal : index, chunk, pause:['heading','scene','segment','none','short','long'].includes(b.pause) ? b.pause : '', role:cast && typeof b.role === 'string' && cast.roles.some(role => role.id === b.role) ? b.role : cast?.default || '', sectionLabel:typeof b.sectionLabel === 'string' ? b.sectionLabel.slice(0,120) : '', sectionEndOrdinal:Number.isInteger(b.sectionEndOrdinal) ? b.sectionEndOrdinal : data.blocks.length - 1};
-        });
-      });
+      sourceBlocks = data.blocks;
+      queue = narrationQueue(sourceBlocks);
       if (queue.reduce((size,entry)=>size+entry.text.length,0) > 500000) { stop('This page returned too much spoken text.', false, 'This page is too long to read'); return; }
       if (typeof data.scopeKey !== 'string' || data.scopeKey.length > 500) { stop('This reading scope is invalid.', false, 'Could not read this page'); return; }
       readerScopeKey = restartScopeKey = data.scopeKey; contentFingerprint = typeof data.fingerprint === 'string' && data.fingerprint.length <= 100 ? data.fingerprint : ''; queueKey = checkpointKey();

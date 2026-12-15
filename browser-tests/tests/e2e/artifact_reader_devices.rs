@@ -1,0 +1,295 @@
+//! Signed-in viewer journeys for the compact reader and its device status panel.
+
+use std::path::Path;
+
+use browser_tests::{
+    Error, Page, Response,
+    e2e::{Case, Ctx, Identity, encode_component},
+    e2e_case, expect,
+    http::Body,
+};
+use serde_json::{Value, json};
+
+const SPEC: &str = "artifact-reader-devices";
+const DOCUMENT: &str = r#"<!doctype html><main><h1>Field observations</h1>
+<section><h2>North ridge</h2><p id="ridge">The sun rose above the ridge at six.</p></section>
+<section><h2>South overlook</h2><p>Clouds prevented further observations.</p></section>
+</main>"#;
+
+pub fn cases() -> Vec<Case> {
+    vec![
+        e2e_case!(
+            SPEC,
+            "keeps compact reader and review controls reachable",
+            responsive
+        ),
+        e2e_case!(
+            SPEC,
+            "reports independent device states for an admin and a viewer",
+            device_states
+        ),
+    ]
+}
+
+async fn viewer(t: &Ctx, email: &str) -> Result<Identity, Error> {
+    let response = t
+        .api(
+            "POST",
+            &format!("/settings/orgs/{}/emails", encode_component(&t.org)),
+            Some(json!({"email":email})),
+        )
+        .await?;
+    assert_eq!(response.status, 200, "{}", response.text());
+    Ok(Identity::email(email))
+}
+
+async fn publish(t: &Ctx) -> Result<String, Error> {
+    let key = t.publisher_key().await?;
+    let row = t
+        .publish(&key, "Field observations", DOCUMENT, None)
+        .await?;
+    Ok(row["id"].as_str().expect("published artifact id").into())
+}
+
+async fn appearance(t: &Ctx, identity: &Identity, layout: &str, theme: &str) -> Result<(), Error> {
+    let response = t
+        .request_as(identity)
+        .send(
+            "PATCH",
+            "/api/me/appearance",
+            Some(Body::Json(json!({
+                "workspaceLayout":layout, "libraryTheme":theme, "studioTheme":theme,
+                "studioDiscoveryDismissed":true
+            }))),
+            &[
+                ("X-Artifact-Mutation", "1"),
+                ("Sec-Fetch-Site", "same-origin"),
+            ],
+        )
+        .await?;
+    assert_eq!(response.status, 200, "{}", response.text());
+    Ok(())
+}
+
+async fn capture(page: &Page, name: &str) -> Result<(), Error> {
+    page.evaluate("document.fonts.ready.then(() => true)")
+        .await?;
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ui-evidence");
+    let png = page.screenshot().await?;
+    std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::write(dir.join(name), png))
+        .map_err(|error| Error::Protocol(format!("{}: {error}", dir.display())))
+}
+
+async fn check_controls(
+    page: &Page,
+    expanded: bool,
+    width: u32,
+    context: &str,
+) -> Result<(), Error> {
+    let failures = page.call(
+        r#"({expanded, width}) => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+          const selectors = ['.vreact.fav', '#vcomment-toggle', '#vfeedback-open', '#vpush-toggle',
+            '#vshare-toggle', '#vmore-toggle', '#vpresent', expanded ? '#vcollapse' : '#vexpand',
+            '#vreader-mini-play', '#vreader-mini-forward', '#vreader-expand', '#vreader-mini-close'];
+          if (width > 1100) selectors.push('#vreader-toggle');
+          const failures = [];
+          for (const selector of selectors) {
+            const element = document.querySelector(selector);
+            const box = element.getBoundingClientRect();
+            const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+            if (box.width === 0 || box.x < 0 || box.right > innerWidth + .5 ||
+                (width <= 760 && box.height < 44) ||
+                !element.contains(hit)) failures.push([selector, box.toJSON(), hit?.id]);
+          }
+          if (document.documentElement.scrollWidth > innerWidth) failures.push('page overflow');
+          resolve(failures);
+        })))"#,
+        &[json!({"expanded":expanded, "width":width})],
+    ).await?;
+    assert_eq!(
+        failures,
+        json!([]),
+        "{context} {width} expanded={expanded}: {failures}"
+    );
+    Ok(())
+}
+
+async fn responsive(t: Ctx) -> Result<(), Error> {
+    let identity = viewer(&t, "reader-layout@example.test").await?;
+    let id = publish(&t).await?;
+    let page = t.page_as(identity.clone()).await?;
+    // Only the operator integrations are stubbed. The signed-in shell, frame, reader bridge,
+    // notification broker and layout persistence run through the application.
+    page.route_glob(&format!("**/{id}/speech/voices"), |route| async move {
+        route
+            .fulfill(Response::json(
+                200,
+                &json!({"enabled":true,"voices":[{"id":"fixture_voice","name":"Fixture Voice"}]}),
+            ))
+            .await
+    })
+    .await?;
+    page.route_glob("**/push/config", |route| async move {
+        route
+            .fulfill(Response::json(
+                200,
+                &json!({"enabled":true,"vapid_public_key":"AQ"}),
+            ))
+            .await
+    })
+    .await?;
+    page.route_glob(&format!("**/{id}/push"), |route| async move {
+        route
+            .fulfill(Response::json(200, &json!({"opted_in":false})))
+            .await
+    })
+    .await?;
+    for (layout, theme) in [
+        ("library", "light"),
+        ("library", "dark"),
+        ("studio", "light"),
+        ("studio", "dark"),
+    ] {
+        appearance(&t, &identity, layout, theme).await?;
+        for width in [320, 390, 768, 1024, 1440] {
+            page.set_viewport(width, 844, 1.0).await?;
+            page.goto(&format!("/{id}")).await?;
+            expect(&page.locator("html"))
+                .to_have_attribute("data-theme", theme)
+                .await?;
+            expect(&page.locator("#vpush-toggle"))
+                .to_be_visible()
+                .await?;
+            if width > 1100 {
+                page.locator("#vreader-toggle").click().await?;
+            } else {
+                page.locator("#vmore-toggle").click().await?;
+                page.locator("[data-reader-menu=compact]").click().await?;
+            }
+            expect(&page.locator("#vreader-mini-play"))
+                .to_be_enabled()
+                .await?;
+            check_controls(&page, false, width, layout).await?;
+            if [320, 1440].contains(&width) {
+                capture(
+                    &page,
+                    &format!("artifact-reader-devices-{layout}-{theme}-{width}-player.png"),
+                )
+                .await?;
+            }
+            page.locator("#vreader-sections summary")
+                .press("Enter")
+                .await?;
+            expect(&page.locator("#vreader-outline"))
+                .to_be_enabled()
+                .await?;
+            assert!(
+                page.locator("#vreader-outline").evaluate(
+                    "select => [...select.options].some(option => option.textContent.includes('South overlook'))",
+                    Value::Null,
+                ).await? == json!(true)
+            );
+            page.locator("#vreader-sections summary")
+                .press("Enter")
+                .await?;
+            page.locator("#vexpand").click().await?;
+            expect(&page.locator("html"))
+                .to_have_attribute("data-viewer-view", "expanded")
+                .await?;
+            check_controls(&page, true, width, layout).await?;
+            if width == 390 {
+                capture(
+                    &page,
+                    &format!("artifact-reader-devices-{layout}-{theme}-{width}-expanded.png"),
+                )
+                .await?;
+            }
+            page.locator("#vreader-expand").press("Enter").await?;
+            expect(&page.locator("#vreader-minimize"))
+                .to_be_focused()
+                .await?;
+            assert_eq!(
+                page.evaluate("document.activeElement.matches(':focus-visible')")
+                    .await?,
+                json!(true)
+            );
+            expect(&page.locator("#vreader-panel"))
+                .to_be_visible()
+                .await?;
+            if [390, 1440].contains(&width) {
+                capture(
+                    &page,
+                    &format!("artifact-reader-devices-{layout}-{theme}-{width}-settings.png"),
+                )
+                .await?;
+            }
+            page.locator("#vreader-minimize").press("Escape").await?;
+            expect(&page.locator("#vreader-expand"))
+                .to_be_focused()
+                .await?;
+            expect(&page.locator("html"))
+                .to_have_attribute("data-viewer-view", "expanded")
+                .await?;
+            page.locator("#vmore-toggle").press("Enter").await?;
+            page.locator("[data-reader-menu=full]")
+                .press("Enter")
+                .await?;
+            expect(&page.locator("#vreader-minimize"))
+                .to_be_focused()
+                .await?;
+            page.locator("#vreader-minimize").press("Escape").await?;
+            expect(&page.locator("#vmore-toggle"))
+                .to_be_focused()
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+async fn device_states(t: Ctx) -> Result<(), Error> {
+    let identity = viewer(&t, "reader-permissions@example.test").await?;
+    let id = publish(&t).await?;
+    for (identity, role, width) in [(identity, "viewer", 320), (Identity::Admin, "admin", 1440)] {
+        let page = t.page_as(identity).await?;
+        page.set_viewport(width, 844, 1.0).await?;
+        page.goto(&format!("/{id}")).await?;
+        expect(&page.locator("#vdelete-trigger"))
+            .to_have_count(usize::from(role == "admin"))
+            .await?;
+        let more = page.locator("#vmore-toggle");
+        more.press("Home").await?;
+        let trigger = page.locator("#vmore-menu [aria-controls=viewer-devices]");
+        trigger.focus().await?;
+        expect(&trigger).to_be_focused().await?;
+        trigger.press("Enter").await?;
+        let dialog = page.locator("#viewer-devices");
+        expect(&dialog).to_be_visible().await?;
+        let close = dialog.locator("button");
+        expect(&close).to_be_focused().await?;
+        for (field, label) in [
+            ("geo", "Ask when requested"),
+            ("push", "Unavailable"),
+            ("native", "Android app unavailable"),
+            ("csv", "No download requested"),
+            ("cast", "Unavailable for this artifact"),
+        ] {
+            expect(&dialog.locator(&format!("[data-device-status={field}]")))
+                .to_have_text(label)
+                .await?;
+        }
+        assert_eq!(dialog.evaluate(
+            "dialog => dialog.scrollWidth <= dialog.clientWidth && document.documentElement.scrollWidth <= innerWidth",
+            Value::Null,
+        ).await?, json!(true));
+        capture(
+            &page,
+            &format!("artifact-reader-devices-{role}-{width}-permissions.png"),
+        )
+        .await?;
+        close.press("Escape").await?;
+        expect(&dialog).to_be_hidden().await?;
+        expect(&more).to_be_focused().await?;
+    }
+    Ok(())
+}

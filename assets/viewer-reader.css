@@ -1,0 +1,142 @@
+/* The player stays in normal flow above the same artifact frame in either layout. */
+.artifact-workspace [data-workspace-slot="player"] {
+  padding-inline: var(--workspace-gutter);
+}
+.artifact-workspace .vreader {
+  display: block;
+  color: var(--workspace-ink);
+  --bg: var(--workspace-bg);
+  --panel: var(--workspace-panel);
+  --txt: var(--workspace-ink);
+  --dim: var(--workspace-muted);
+  --line: var(--workspace-line);
+  --brass: var(--workspace-ink);
+}
+.artifact-workspace .vreader[hidden],
+.artifact-workspace #vreader-toggle[hidden],
+.artifact-workspace .vreader [hidden] { display: none; }
+
+.artifact-workspace .vreader-mini {
+  position: static;
+  width: auto;
+  margin-block: 2px 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 12px;
+  background: var(--workspace-panel);
+  box-shadow: none;
+  accent-color: var(--workspace-solid);
+}
+
+.artifact-workspace .vreader-mini-row { flex-wrap: wrap; gap: 4px; }
+.artifact-workspace .vreader-mini-info { padding: 0 6px; overflow-wrap: anywhere; }
+.artifact-workspace .vreader-mini-info .vreader-kicker { color: var(--workspace-muted); }
+.artifact-workspace .vreader-mini-info strong { font-size: .9rem; }
+.artifact-workspace .vreader.is-recorded #vreader-mini-status { font-size: .75rem; font-weight: 500; }
+.artifact-workspace .vreader-mini .vreader-play,
+.artifact-workspace .vreader-mini .vreader-play:hover:not(:disabled),
+.artifact-workspace .vreader-panel .vreader-play {
+  color: var(--workspace-inverse);
+  background: var(--workspace-solid);
+  border-color: var(--workspace-solid);
+}
+.artifact-workspace .vreader-inline-read { color: #fff; }
+.artifact-workspace .vreader-mini .vreader-target { margin: 0 0 4px; }
+.vreader-mini-more { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 0 12px; }
+.vreader-mini-more details { min-width: 0; }
+.vreader-mini-more details[open] { flex: 1 1 100%; }
+.vreader-mini-more summary { min-height: 44px; line-height: 44px; font-size: .8rem; cursor: pointer; }
+.vreader-mini-more details > label { display: block; margin: 6px 0; font-size: .78rem; }
+.vreader-mini-more details > button { float: inline-end; }
+.vreader-mini-more .vreader-navigator-row { padding-bottom: 6px; clear: both; }
+.vreader-seek { display: flex; align-items: center; gap: 8px; font-size: .75rem; font-variant-numeric: tabular-nums; }
+.vreader-seek input { flex: 1; min-width: 0; min-height: 44px; }
+
+.artifact-workspace .vreader-panel {
+  inset-inline: auto 0;
+  top: 0;
+  max-height: max(180px, min(640px, calc(100dvh - 240px)));
+  z-index: 12;
+  border-color: var(--workspace-line);
+  scroll-padding-top: 195px;
+  scrollbar-gutter: stable;
+}
+#vreader-devices { margin-block-start: 12px; }
+.artifact-workspace .vreader-head strong { font: 520 24px/1.15 var(--workspace-display); }
+.vreader-settings label:has(#vreader-narration) { grid-column: 1 / -1; }
+
+@media (max-width: 1100px) {
+  /* Listen stays in More so the review row has room for the deck and browser notification bell. */
+  .artifact-workspace [data-workspace-slot="review-listen"] { display: none; }
+}
+@media (max-width: 760px) {
+  .artifact-workspace [data-workspace-slot="player"] { padding-inline: 8px; }
+  .artifact-workspace .vreader-panel {
+    inset: auto 8px max(8px, env(safe-area-inset-bottom)) !important;
+    max-height: min(68dvh, 580px);
+  }
+  .artifact-workspace .vreader-playback { position: static; }
+  .artifact-workspace .vreader-panel { scroll-padding: 12px; }
+  .artifact-workspace .vreview-tools .vpush-toggle { min-width: 44px; min-height: 44px; }
+}
+@media (max-width: 440px) {
+  .artifact-workspace .vreview-tools { flex-wrap: wrap; justify-content: flex-start; }
+  .artifact-workspace .vreader-mini-info { flex: 1 0 100%; }
+  .artifact-workspace .vreader-mini-row > button { flex: 0 0 auto; }
+}
+
+.viewer-devices {
+  width: min(680px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--workspace-line);
+  border-radius: 16px;
+  background: var(--workspace-panel);
+  color: var(--workspace-ink);
+  box-shadow: 0 16px 54px rgb(0 0 0 / .24);
+}
+.viewer-devices::backdrop { background: rgb(0 0 0 / .48); }
+.viewer-devices-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 12px;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--workspace-line);
+  background: var(--workspace-panel);
+}
+.viewer-devices h2 { margin: 0 0 4px; font: 530 25px/1.15 var(--workspace-display); }
+.viewer-devices h3 { margin: 0 0 10px; font: 600 .96rem/1.3 var(--font-ui); }
+.viewer-devices p { margin: 0; color: var(--workspace-muted); font: .82rem/1.5 var(--font-ui); }
+.viewer-devices p + dl, .viewer-devices dl + p, .viewer-devices p + p { margin-top: 8px; }
+.viewer-devices-head button { width: 44px; min-height: 44px; font-size: 20px; }
+.viewer-devices-list { display: grid; gap: 8px; padding: 12px 18px 18px; }
+.viewer-devices section { min-width: 0; padding: 12px; border: 1px solid var(--workspace-line); border-radius: 10px; }
+.viewer-devices dl {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(0,1.25fr);
+  gap: 6px 12px;
+  margin: 0;
+  font: .82rem/1.4 var(--font-ui);
+}
+.viewer-devices dd { margin: 0; color: var(--workspace-muted); overflow-wrap: anywhere; }
+
+/* On a wide viewer, use the contextual column for settings and keep the actual
+   artifact visible beside it. The frame stays mounted when the panel closes. */
+@media (min-width: 1101px) {
+  .artifact-workspace:not(:has(#vinspector.open)) .artifact-workspace-main:has(.vreader-panel:not([hidden])) .vdesk {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline-end: calc(var(--workspace-gutter) + 478px);
+  }
+  .artifact-workspace:not(:has(#vinspector.open)) .artifact-workspace-main:has(.vreader-panel:not([hidden])) .vstory { display: none; }
+}
+@media (min-width: 680px) {
+  html[data-workspace-layout="studio"] .viewer-devices-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  html[data-workspace-layout="studio"] .viewer-devices-list section:nth-child(3) { grid-row: span 2; }
+}

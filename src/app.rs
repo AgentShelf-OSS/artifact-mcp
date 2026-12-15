@@ -75,4 +75,7 @@ pub fn build_router(deps: AppDeps) -> Router {
             ingress,
             http::ingress::admit,
         ))
+        .layer(middleware::from_fn(
+            http::routes::appearance::private_response,
+        ))
 }

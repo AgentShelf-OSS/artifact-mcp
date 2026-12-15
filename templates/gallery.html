@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="{{ crate::render::portal::assets::GALLERY_STYLE.path }}">
   <link rel="preload" as="script" href="{{ crate::render::portal::assets::GALLERY_JS.path }}">
   <noscript><style>
-    .library-main .card .actions > button { display: none; }
+    .library-main .card .label button[data-action] { display: none; }
     .library-main .card .actions noscript { display: grid; gap: 4px; font-size: 12px; }
     @media (max-width: 910px) {
       .workspace-shell .workspace-layout > .workspace-rail { display: block; position: static; height: auto; border: 0; }
@@ -61,19 +61,37 @@
         </a>{% endfor %}{% endif %}</div>
         </section>
       </div>
+      <a class="library-starter" href="/starters?catalog=1" data-ui="use-starter" title="Use a starter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg><span>Use a starter</span></a>
 {% endblock %}
 {% block content %}
 <div id="collection-config" hidden data-viewer-email="{{ workspace.viewer_email }}" data-viewer-org="{{ viewer_org }}" data-viewer-admin="{% if viewer_is_admin %}1{% else %}0{% endif %}"></div>
     <div class="library-heading">
       <section class="collection-head" aria-labelledby="page-title">
+        <div class="studio-browse-head" data-ui="studio-browse">
+          <a class="studio-return" href="/" data-ui="studio-return"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"></path></svg><span>Studio</span></a>
+          <p class="studio-kicker" id="studio-kicker">{% if viewer_is_admin %}All organizations{% else %}{{ viewer_org }}{% endif %}</p>
+        </div>
         <div class="library-title">
           <h1 id="page-title" tabindex="-1">All artifacts</h1>
           <span class="count" id="count" role="status" aria-live="polite" aria-atomic="true"><span aria-hidden="true">{{ total }}</span><span class="sr-only">{{ total }} of {{ total }} shown</span></span>
+          {% if !workspace.discovery_dismissed() %}<div class="studio-discovery library-discovery" data-ui="studio-discovery" role="group" aria-label="Studio layout">
+            <button type="button" data-open-appearance aria-haspopup="dialog" aria-controls="account-appearance" aria-describedby="studio-discovery-copy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3a6 6 0 0 0 6 6 6 6 0 0 0-6 6 6 6 0 0 0-6-6 6 6 0 0 0 6-6Zm9 9a4 4 0 0 0 4 4 4 4 0 0 0-4 4 4 4 0 0 0-4-4 4 4 0 0 0 4-4Z"></path></svg>Try Studio</button>
+            <span id="studio-discovery-copy">Open one artifact at a time, with more room to review.</span>
+            <button type="button" data-dismiss-studio aria-label="Dismiss Studio suggestion">×</button>
+          </div>{% endif %}
           <button id="collection-title-edit" class="header-link collection-title-edit" type="button" aria-label="Edit folder" title="Edit folder" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5M4 20l5-1 11-11a2 2 0 0 0-4-4L5 15l-1 5Z"></path></svg>
           </button>
         </div>
       </section>
+      <div class="studio-scopes" role="group" aria-label="Browse scope" data-ui="studio-scopes">
+        {% if viewer_is_admin %}<button type="button" class="studio-scope studio-scope-org" data-studio-org aria-haspopup="dialog" aria-controls="workspace-drawer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 4 9 5 9-5M3 16l9 5 9-5"></path></svg><span id="studio-org-label">All organizations</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button>{% endif %}
+        <a class="studio-scope" href="/?browse=1" data-scope-view="all">All artifacts</a>
+        <a class="studio-scope" href="/?browse=1&amp;view=favorites" data-scope-view="favorites">Favorites</a>
+        <a class="studio-scope" href="/?browse=1&amp;view=review" data-scope-view="review">{% if viewer_is_admin %}Needs review{% else %}My needs-work votes{% endif %}</a>
+        {% if viewer_is_admin %}<a class="studio-scope" href="/?browse=1&amp;view=hidden" data-scope-view="hidden">Hidden</a>{% endif %}
+        <a class="studio-scope" href="/?browse=1&amp;collectionStatus=uncollected" data-scope-view="uncollected">Unfiled</a>
+      </div>
       <section class="collection-tools" aria-label="Artifact library controls">
         <div class="library-filters">
           <button id="library-filters-toggle" class="library-tool-button" type="button" aria-label="Filters" aria-controls="library-filter-panel" aria-expanded="false" hidden>
@@ -99,6 +117,8 @@
       </section>
     </div>
 
+    <div class="studio-search-slot" id="studio-search-slot"></div>
+    <p class="studio-start-note" id="studio-start-note" role="status"></p>
     <section id="collection-surface" class="collection-surface" aria-label="Collections" hidden><p class="collection-status" role="status"></p></section>
     <section class="collection-results" aria-label="Artifact results">
       <span id="org-category-data" hidden data-json="{{ org_category_json }}" data-can-create="{% if viewer_is_admin %}1{% else %}0{% endif %}"></span>
@@ -114,25 +134,26 @@
               <span class="format-badge {% if card.is_bundle %}bundle{% else %}single{% endif %}">{% if card.is_bundle %}Bundle{% else %}HTML{% endif %}</span>
             </div>
             <div class="label">
-              <div class="card-overline"><span class="org-tag"><span class="org-dot"></span><span><span class="card-organization">{{ card.org }} · </span>{{ card.category_label }}</span><span class="hidden-tag">Hidden</span></span><time datetime="{{ card.updated_datetime }}">{{ card.updated_label }}</time></div>
+              <div class="card-overline"><span class="org-tag"><span class="org-dot"></span><span><span class="card-organization">{{ card.org }} · </span>{{ card.category_label }}</span><span class="hidden-tag">Hidden</span></span><button class="act save{% if card.favorite %} active{% endif %}" data-action="favorite" type="button" title="{% if card.favorite %}Remove from favorites{% else %}Save to favorites{% endif %}" aria-pressed="{% if card.favorite %}true{% else %}false{% endif %}" aria-label="{% if card.favorite %}Remove{% else %}Save{% endif %} {{ card.title }} {% if card.favorite %}from{% else %}to{% endif %} favorites">{{ icons.heart }}<span>{% if card.favorite %}Favorited{% else %}Favorite{% endif %}</span></button></div>
               <h3 class="card-title"><a href="/{{ card.id }}">{{ card.title }}</a></h3>
               {% if card.has_description %}<p class="desc">{{ card.description }}</p>{% else %}<p class="desc desc-empty">No description supplied.</p>{% endif %}
               <div class="facts">
-                <span><span class="fact-label">Published by</span>{{ card.who }}</span>
-                <span><a class="card-history" href="/{{ card.id }}?panel=history" aria-label="v{{ card.revision }} version history for {{ card.title }}">v{{ card.revision }}</a></span>
-                <span><span class="fact-label">Format</span>{% if card.is_bundle %}Multi-file{% else %}{{ card.bytes_label }}{% endif %}</span>
-                {% if card.has_views %}<span class="view-badge" title="{{ card.unique_viewers }} unique viewer{% if card.unique_viewers_plural %}s{% endif %}">{{ icons.eye }} {{ card.views }} views</span>{% endif %}
-                {% if card.show_admin && card.sentiment_favorites + card.sentiment_up + card.sentiment_down > 0 %}<div class="sentiment" aria-label="Aggregate reactions: {{ card.sentiment_favorites }} favorites, {{ card.sentiment_up }} positive, {{ card.sentiment_down }} negative">
+                {% if card.has_views %}<span class="view-badge" title="{{ card.unique_viewers }} unique viewer{% if card.unique_viewers_plural %}s{% endif %}">{{ card.views }} {% if card.views == 1 %}view{% else %}views{% endif %}</span>{% endif %}
+                {% if card.show_admin && card.sentiment_favorites + card.sentiment_up + card.sentiment_down > 0 %}<div class="sentiment" role="group" aria-label="Aggregate reactions: {{ card.sentiment_favorites }} favorites, {{ card.sentiment_up }} positive, {{ card.sentiment_down }} negative">
                   <span title="Favorites">{{ icons.heart }}{{ card.sentiment_favorites }}</span><span title="Positive votes">{{ icons.up }}{{ card.sentiment_up }}</span><span title="Negative votes">{{ icons.down }}{{ card.sentiment_down }}</span>
                 </div>{% else if card.vote > 0 %}<span class="your-vote positive">Approved</span>{% else if card.vote < 0 %}<span class="your-vote negative">Needs work</span>{% endif %}
+                <span class="card-format"><span class="fact-label">Format </span>{% if card.is_bundle %}Multi-file{% else %}{{ card.bytes_label }}{% endif %}</span>
               </div>
-              <div class="card-review-slot">{% if card.needs_review %}<a class="card-review" href="/{{ card.id }}?panel=feedback" aria-label="{% if card.show_admin %}Needs review{% else %}Needs work{% endif %} for {{ card.title }}. Open feedback."><span>{% if card.show_admin %}Needs review{% else %}Needs work{% endif %}</span></a>{% endif %}</div>
-              <div class="actions">
-                <button class="act save{% if card.favorite %} active{% endif %}" data-action="favorite" type="button" title="{% if card.favorite %}Remove from favorites{% else %}Save to favorites{% endif %}" aria-pressed="{% if card.favorite %}true{% else %}false{% endif %}" aria-label="{% if card.favorite %}Remove{% else %}Save{% endif %} {{ card.title }} {% if card.favorite %}from{% else %}to{% endif %} favorites">{{ icons.heart }}<span>{% if card.favorite %}Favorited{% else %}Favorite{% endif %}</span></button>
-                <button class="act share" data-action="share" type="button" aria-label="Share {{ card.title }}" title="Share">{{ icons.share }}<span>Share</span></button>
-                <button class="act icon-act more" data-action="more" type="button" aria-label="More actions for {{ card.title }}" title="More actions" aria-expanded="false" aria-controls="card-menu-{{ card.id }}">{{ icons.more }}</button>
-                <div class="card-menu" id="card-menu-{{ card.id }}" data-ui="card-menu"{% if card.can_manage %} data-can-manage{% endif %} hidden></div>
-                <noscript><a href="/{{ card.id }}?panel=history">History</a>{% if !card.is_bundle %} <a href="/raw/{{ card.id }}?download" download>Download HTML</a>{% endif %}</noscript>
+              <div class="card-footer">
+                <a class="card-history" href="/{{ card.id }}?panel=history" aria-label="v{{ card.revision }} version history for {{ card.title }}">v{{ card.revision }}</a>
+                <span class="card-byline"><span class="fact-label">Published by </span>{{ card.who }}<span aria-hidden="true"> · </span><time datetime="{{ card.updated_datetime }}">{{ card.updated_label }}</time></span>
+                <div class="card-review-slot">{% if card.needs_review %}<a class="card-review" href="/{{ card.id }}?panel=feedback" aria-label="{% if card.show_admin %}Needs review{% else %}Needs work{% endif %} for {{ card.title }}. Open feedback."><span>{% if card.show_admin %}Needs review{% else %}Needs work{% endif %}</span></a>{% endif %}</div>
+                <div class="actions">
+                  <button class="act share" data-action="share" type="button" aria-label="Share {{ card.title }}" title="Share">{{ icons.share }}<span>Share</span></button>
+                  <button class="act icon-act more" data-action="more" type="button" aria-label="More actions for {{ card.title }}" title="More actions" aria-expanded="false" aria-controls="card-menu-{{ card.id }}">{{ icons.more }}</button>
+                  <div class="card-menu" id="card-menu-{{ card.id }}" data-ui="card-menu"{% if card.can_manage %} data-can-manage{% endif %} hidden></div>
+                  <noscript><a href="/{{ card.id }}?panel=history">History</a>{% if !card.is_bundle %} <a href="/raw/{{ card.id }}?download" download>Download HTML</a>{% endif %}</noscript>
+                </div>
               </div>
             </div>
           </article>{% endfor %}
@@ -140,6 +161,10 @@
         <div class="empty" id="empty"{% if total != 0 %} hidden{% endif %}>
           <h2 id="empty-title">No artifacts have been published yet.</h2>
           <p id="empty-copy">Published artifacts will appear here automatically.</p>
+          <div class="empty-actions">
+            <button class="empty-action" type="button" data-empty-action="reset" hidden>Clear filters</button>
+            {% if total == 0 %}<a class="empty-action" href="/starters?catalog=1" data-empty-action="starters">Use a starter</a>{% endif %}
+          </div>
         </div>
     </section>
 

@@ -382,7 +382,8 @@ test("shell rejects non-http(s) outbound hrefs before rendering a confirmation",
 });
 
 test("viewer shell template links the web app manifest and touch icon and carries the bell and prompt region", async () => {
-  const template = await readText("templates/artifact-shell.html");
+  // The review toolbar is an included partial of the viewer shell.
+  const template = (await readText("templates/artifact-shell.html")) + (await readText("templates/artifact-viewer-review.html"));
   for (const fragment of ['<link rel="manifest" href="/{{ artifact_id }}/manifest.webmanifest" crossorigin="use-credentials">', '<meta name="apple-mobile-web-app-title" content="{{ install_name }}">', '<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">', 'id="vpush-toggle"', 'id="vpush-banner"', 'id="vpush-reason"', 'id="vpush-enable"', 'id="vpush-dismiss"']) {
     assert.ok(template.includes(fragment), `viewer shell template keeps ${fragment}`);
   }

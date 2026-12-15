@@ -2,6 +2,8 @@
 // Copyright 2026 Neil Blackman
 //! `visibility & tenancy`, from `playwright/tests/07-tenancy.spec.mjs`.
 
+use std::path::Path;
+
 use browser_tests::e2e::{Case, Ctx, Identity, encode_component, unique_suffix};
 use browser_tests::http::Body;
 use browser_tests::{Error, Locator, Page, Role, e2e_case, expect, regex};
@@ -68,8 +70,11 @@ async fn hide_and_unhide(t: Ctx) -> Result<(), Error> {
 }
 
 async fn nonexistent_and_concealed(t: Ctx) -> Result<(), Error> {
+    const MISSING: &str = "/zzzznotreal99";
+    const TITLE: &str = "Private tenancy fixture";
+
     // invariant 3: existence must not leak. Both must be the same 404 shape.
-    let missing = t.request().get("/zzzznotreal99").await?;
+    let missing = t.request().get(MISSING).await?;
     assert_eq!(missing.status, 404);
     let missing_api = t.request().get("/zzzznotreal99/shares").await?;
     assert_eq!(missing_api.status, 404);
@@ -78,6 +83,89 @@ async fn nonexistent_and_concealed(t: Ctx) -> Result<(), Error> {
         "{}",
         missing_api.text()
     );
+
+    let key = t.publisher_key().await?;
+    let artifact = t
+        .publish(&key, TITLE, "<h1>Tenant fixture</h1>", None)
+        .await?;
+    let concealed = format!("/{}", artifact["id"].as_str().expect("artifact ID"));
+    assert_eq!(t.request().get(&concealed).await?.status, 200);
+    for identity in [
+        Identity::Anonymous,
+        Identity::email("nobody@outsider.example"),
+    ] {
+        let client = t.request_as(&identity);
+        let absent = client.get(MISSING).await?;
+        let foreign = client.get(&concealed).await?;
+        assert_eq!(absent.status, 404);
+        assert_eq!(foreign.status, absent.status);
+        assert_eq!(foreign.body, absent.body);
+        assert!(!foreign.text().contains(TITLE));
+        for header in ["content-type", "cache-control", "etag"] {
+            assert_eq!(foreign.header(header), absent.header(header), "{header}");
+        }
+    }
+
+    for theme in ["light", "dark"] {
+        let page = t.page().await?;
+        page.command(
+            "Emulation.setEmulatedMedia",
+            json!({"features": [{"name": "prefers-color-scheme", "value": theme}]}),
+        )
+        .await?;
+        let response = page.goto(MISSING).await?.expect("missing link response");
+        assert_eq!(response.status, 404);
+        expect(&page.locator(r#"main[data-ui="not-found"]"#))
+            .to_be_visible()
+            .await?;
+        expect(&page.get_by_role(Role::new("heading").level(1)))
+            .to_have_text("We couldn’t open that artifact")
+            .await?;
+        expect(&page.locator("#gateway-message"))
+            .to_have_text("It may have been deleted, or the link is no longer valid.")
+            .await?;
+        assert_eq!(
+            page.evaluate("getComputedStyle(document.documentElement).colorScheme")
+                .await?,
+            theme
+        );
+
+        for width in [1440, 1024, 768, 390, 320] {
+            page.set_viewport(width, 900, 1.0).await?;
+            let fits = page
+                .evaluate(
+                    r#"(() => {
+                      const root = document.documentElement;
+                      const button = document.querySelector('.go').getBoundingClientRect();
+                      return root.scrollWidth <= root.clientWidth && button.left >= 0 &&
+                          button.right <= root.clientWidth && button.height >= 44;
+                    })()"#,
+                )
+                .await?;
+            assert!(fits.as_bool().unwrap_or(false), "{theme} at {width}px");
+            if width == 320 || width == 1440 {
+                page.evaluate("document.fonts.ready.then(() => true)")
+                    .await?;
+                let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ui-evidence");
+                let png = page.screenshot().await?;
+                std::fs::create_dir_all(&dir)
+                    .and_then(|()| {
+                        std::fs::write(dir.join(format!("missing-page-{theme}-{width}.png")), png)
+                    })
+                    .map_err(|error| Error::Protocol(format!("{}: {error}", dir.display())))?;
+            }
+        }
+
+        let recovery = page.get_by_role(Role::new("link").exact_name("Back to artifacts"));
+        expect(&recovery).to_have_attribute("href", "/").await?;
+        page.keyboard().press("Tab").await?;
+        expect(&recovery).to_be_focused().await?;
+        let root = format!("{}/", t.base_url());
+        let navigation =
+            page.wait_for_request(move |request| request.is_navigation && request.url == root);
+        page.keyboard().press("Enter").await?;
+        navigation.await?;
+    }
     Ok(())
 }
 

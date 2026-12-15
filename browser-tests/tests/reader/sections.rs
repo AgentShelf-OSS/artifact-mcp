@@ -58,6 +58,41 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
         {"part": "Part One", "title": "Chapter 2", "blocks": [{"t": "p", "s": "Second chapter text."}]},
     ]});
     let toc_script = "document.addEventListener('click',function(e){var go=e.target.closest('[data-go]');if(!go)return;e.preventDefault();var i=+go.getAttribute('data-go'),c=CH[i];var cover=document.getElementById('cover');if(!cover)return;cover.outerHTML='<article id=\"article\"><header class=\"ch-head\"><div class=\"part\">'+c.part+'</div><h1>'+c.title+'</h1></header><p data-p=\"0\">'+c.blocks[0].s+'</p></article>';});document.getElementById('t-contents').addEventListener('click',function(){document.querySelector('.toc').hidden=false;});";
+    // On a narrow display the toolbar shortcut is hidden. Listen should open
+    // the chapter through the cover before extracting its first passage.
+    frame
+        .set_content(&format!(
+            r#"<script id="book" type="application/json">{book}</script>
+<button id="t-contents" hidden>Contents</button>
+<button id="t-menu" onclick="document.getElementById('tabs').hidden=false">Menu</button>
+<div id="tabs" hidden><button data-tab="contents" onclick="document.querySelector('.toc').hidden=false">Contents</button></div>
+<div class="toc" hidden><a data-go="1" id="other">Two</a></div>
+<main id="cover"><button data-go="0">Start reading</button></main>
+<script>window.CH = JSON.parse(document.getElementById("book").textContent).chapters;</script>
+<script>{ereader}</script><script>{toc_script}</script><script>{bridge}</script>"#
+        ))
+        .await?;
+    post(
+        &page,
+        json!({"type":"reader:extract", "requestId":"open", "mode":"page", "openBook":true}),
+    )
+    .await?;
+    wait(150).await;
+    if !find(&messages, "reader:content", "open")
+        .is_some_and(|message| message["chapter"]["index"] == json!(0))
+    {
+        return Err(fail("recorded reader failed to open from the narrow cover"));
+    }
+    let jumped = frame
+        .evaluate(
+            "() => { document.querySelector('#other').onclick = () => window.clicked = true; return window.__artifactEreader.seek(1) && window.clicked; }",
+            Value::Null,
+        )
+        .await?;
+    if jumped != json!(true) {
+        return Err(fail("narrow chapter picker did not open the menu"));
+    }
+    messages.lock().unwrap().clear();
     frame
         .set_content(&format!(
             "<script id=\"book\" type=\"application/json\">{book}</script><button id=\"t-contents\" data-panel=\"contents\">Contents</button><div class=\"toc\" hidden><a href=\"#\" data-go=\"0\">One</a><a href=\"#\" data-go=\"1\">Two</a></div><main id=\"cover\"><h1>Cover</h1><p>Cover text.</p></main><script>{ereader}</script><script>{toc_script}</script><script>{bridge}</script>"

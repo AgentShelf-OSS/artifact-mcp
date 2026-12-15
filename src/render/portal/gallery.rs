@@ -36,6 +36,7 @@ pub(super) fn gallery_template<'a>(
             &view.viewer,
             WorkspaceSection::Artifacts,
             identity_color,
+            view.account,
         ),
         icons: ICONS,
         viewer_is_admin: collection.is_admin,

@@ -104,7 +104,14 @@
           }
         }
         if (validCheckpoint(value)) {
-          if (!Array.from(get('voice').options).some(o => o.value === value.voice)) {
+          if (recordingRoot && narrationSource === 'recorded' && recordableScope(value.mode)) {
+            if (value.recordingRevision !== recordingRevision) { value.chunk = 0; value.offset = 0; }
+            value.voice = voice;
+          } else if (!availableVoices.length) {
+            return null;
+          } else if (value.recorded || value.recordingRevision !== undefined) {
+            value.voice = voice; value.chunk = 0; value.offset = 0;
+          } else if (!Array.from(get('voice').options).some(o => o.value === value.voice)) {
             const fallback = Array.from(get('voice').options).find(o => o.value === 'pocket_alba');
             if (!fallback) return null;
             // Different voices can use different chunks and timings. Keep the paragraph.
@@ -116,6 +123,7 @@
     }
     function refreshSaved() { get('resume').hidden = !savedPlace(); get('resume').disabled = !ready || !enabled || !!extraction; get('mini-resume').hidden = get('resume').hidden || !!queue.length || !!extraction; get('mini-resume').disabled = get('resume').disabled; }
     function mediaOffset() {
+      if (recording && loaded === position) return Math.max(0, audio.currentTime - recording.cues[position].startMs / 1000);
       if (!stream) return loaded === position ? audio.currentTime || 0 : pendingSeek;
       let offset = stream.baseOffset;
       for (const f of stream.frames) offset += f.played ? f.buffer.duration : Math.min(f.buffer.duration, f.offset + (f.source ? Math.max(0, audioContext.currentTime - f.start - (stream.latency || 0)) * f.rate : 0));
@@ -137,7 +145,8 @@
       }
       const at = Math.min(position, queue.length), starts = progressCache.starts, total = starts[queue.length];
       const within = at < queue.length ? Math.min(Math.max(0, mediaOffset()), Math.max(0, starts[at + 1] - starts[at])) : 0;
-      const result = {position:Math.min(total, starts[at] + within), duration:total};
+      const result = recording ? {position:Math.min(recording.duration, audio.currentTime), duration:recording.duration} :
+        {position:Math.min(total, starts[at] + within), duration:total};
       const chapterAt = chapter && Number.isInteger(chapter.index) ? chapterOrder.indexOf(chapter.index) : -1;
       if (chapterAt >= 0) result.chapterIndex = chapterAt;
       return result;
@@ -154,6 +163,7 @@
       if (!entry || !queueKey || !contentFingerprint || (playbackConfig?.mode || mode) === 'selection' || previewEnd !== null || previewRequested || restoring || loaded !== position) return;
       try {
         const checkpoint = {version:2, fingerprint:contentFingerprint, ordinal:entry.ordinal, chunk:entry.chunk, offset:mediaOffset(), start:scopeStart, end:scopeEnd, chapterIndex:chapter?.index, voice:playbackConfig?.voice || voice, rate:get('rate').value, mode:playbackConfig?.mode || mode, scopeKey:readerScopeKey, style:playbackConfig?.style || get('style').value, custom:playbackConfig?.custom ?? get('custom').value};
+        if (recording) { checkpoint.recorded = true; checkpoint.recordingRevision = recordingRevision; }
         let stored = null; try { stored = JSON.parse(localStorage.getItem(queueKey) || 'null'); } catch (_) {}
         if (!stored || stored.version !== 2 || !stored.scopes || typeof stored.scopes !== 'object') stored = {version:2, current:null, scopes:{}};
         const scopeId = checkpoint.mode + '\u0000' + checkpoint.scopeKey;
@@ -188,7 +198,7 @@
     };
     let previewEnd = null, previewStart = 0, previewRequested = false;
     let cast = null, roleVoices = {}, characterVoices = true, availableVoices = [], voiceGains = new Map(), preferences = {}, pendingCast;
-    function supportsStyle(chosenVoice = voice) { return chosenVoice === 'qwen_ryan' || chosenVoice === 'qwen_aiden'; }
+    function supportsStyle(chosenVoice = voice) { return !recordedMode() && (chosenVoice === 'qwen_ryan' || chosenVoice === 'qwen_aiden'); }
     function instructions(chosenVoice = voice) { return supportsStyle(chosenVoice) ? (get('style').value === 'custom' ? get('custom').value.trim() : readingStyles[get('style').value] || '') : ''; }
     function speechBody(text, chosenVoice) {
       const body = { text, voice: chosenVoice };
@@ -215,7 +225,7 @@
       if (saved && ['natural','short','off'].includes(saved.pauses)) get('pauses').value = saved.pauses;
     } catch (_) {}
     function savePreferences() {
-      try { localStorage.setItem('artifact-reader-preferences', JSON.stringify({...preferences, voice, rate: get('rate').value, pauses:get('pauses').value})); } catch (_) {}
+      try { localStorage.setItem('artifact-reader-preferences', JSON.stringify({...preferences, voice:voice || savedVoice, rate: get('rate').value, pauses:get('pauses').value})); } catch (_) {}
     }
     function defaultRoleVoices(nextCast, voices, mainVoice) {
       const ids = voices.map(item => typeof item === 'string' ? item : item.id).filter(Boolean), result = {};
@@ -259,7 +269,7 @@
     }
     function renderCast(nextCast) {
       // Role defaults depend on the voice list; wait for it rather than saving empty choices.
-      if (nextCast && !availableVoices.length) { pendingCast = nextCast; return; }
+      if (nextCast && !availableVoices.length && !recordingRoot) { pendingCast = nextCast; return; }
       pendingCast = undefined;
       const signatureOf = value => value ? JSON.stringify(value) : '';
       if (cast && signatureOf(validCast(nextCast)) === signatureOf(cast)) return;
@@ -299,11 +309,19 @@
       while (previewEnd < queue.length && queue[previewEnd].block === block) previewEnd++;
     }
     const send = (type, fields) => postToFrame(type, fields);
-    function status(text) { get('status').textContent = text; get('mini-status').textContent = text; get('mini-status').title = text; }
+    function status(text) {
+      get('status').textContent = text;
+      const chapterSuffix = recording && chapter ? ' · ' + chapter.label : '';
+      const compactStatus = chapterSuffix && text.endsWith(chapterSuffix) ? text.slice(0, -chapterSuffix.length) : text;
+      get('mini-status').textContent = compactStatus;
+      get('mini-status').title = compactStatus;
+    }
+    function announceNarration(text) { get('narration-status').textContent = text; }
     function readingMessage() {
       const entry = queue[position];
       const label = chapter?.label || entry?.sectionLabel || (entry ? 'block ' + (entry.ordinal + 1) : '');
       const role = cast && entry?.role ? cast.roles.find(item => item.id === entry.role) : null;
+      if (recording) return (wants ? 'Playing' : 'Paused') + (label ? ' · ' + label : '');
       const roleText = role ? role.label + ' · ' + (availableVoices.find(item => item.id === voiceFor(entry))?.name || voiceFor(entry)) : '';
       return (wants ? 'Reading' : 'Paused') + (roleText ? ' · ' + roleText : label ? ' · ' + label : '');
     }

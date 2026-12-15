@@ -93,6 +93,7 @@ fn gallery_renders_fixed_clock_state_and_escapes_hostile_metadata() {
         unread: true,
     };
     let view = GalleryView {
+        account: Default::default(),
         viewer: Viewer {
             email: Some(EmailAddress::from("viewer@example.test")),
             org: Some(artifact.org.clone()),
@@ -177,6 +178,7 @@ fn settings_renders_management_surfaces_without_trusting_runtime_values() {
         key_count: 1,
     };
     let view = SettingsView {
+        account: Default::default(),
         viewer: Viewer {
             email: Some(EmailAddress::from(format!("admin+{attack}@example.test"))),
             org: Some(OrgId::from("admin")),
@@ -288,6 +290,7 @@ fn viewer_shell_uses_the_single_js_encoder_and_exact_opaque_origin_sandbox() {
         external_deleted_at: None,
     };
     let view = ShellView {
+        account: Default::default(),
         artifact: authorized,
         navigation: ArtifactNavigation {
             previous_id: Some(ArtifactId::from("newer123456")),
@@ -360,11 +363,20 @@ fn viewer_shell_uses_the_single_js_encoder_and_exact_opaque_origin_sandbox() {
     assert!(html.contains("id=\"vtitle-toggle\""));
     assert!(html.contains("id=\"vtitle-menu\" role=\"menu\""));
     assert!(html.contains("id=\"vcomment-toggle\""));
-    assert!(html.contains("id=\"vcomment-toggle\" type=\"button\" title=\"Comment on a place\" aria-label=\"Comment on a place\" aria-pressed=\"false\"><svg"));
-    assert!(!html.contains("id=\"vcomment-toggle\" type=\"button\" title=\"Comment on a place\" aria-label=\"Comment on a place\" aria-pressed=\"false\">▣"));
+    assert!(html.contains("id=\"vcomment-toggle\" type=\"button\" title=\"Pin a note to a place in the artifact\" aria-pressed=\"false\"><svg"));
+    assert!(html.contains("<span>Pin a note</span></button>"));
+    assert!(html.contains("id=\"vexpand\" type=\"button\" aria-pressed=\"false\""));
+    assert!(html.contains("id=\"vpresent\" type=\"button\""));
+    assert!(html.contains("id=\"vcompare-frame\" title=\""));
+    assert!(html.contains(
+        "sandbox=\"allow-scripts\" referrerpolicy=\"no-referrer\" tabindex=\"-1\"></iframe>"
+    ));
+    // The comparison frame stays empty until a viewer opens Compare.
+    let compare = &html[html.find("id=\"vcompare-frame\"").expect("compare frame")..];
+    assert!(!compare[..compare.find("</iframe>").expect("compare frame end")].contains(" src="));
     assert!(html.contains("id=\"vshare-toggle\""));
     assert!(html.contains("id=\"vmore-menu\" role=\"menu\""));
-    assert!(html.contains("aria-label=\"Back to artifact library\""));
+    assert!(html.contains("title=\"Back to artifact library\""));
     assert!(html.contains("role=\"menuitemcheckbox\""));
     assert!(html.contains("aria-checked=\"true\""));
 }
@@ -405,6 +417,7 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
     let feedback = parity_feedback(attack);
     let shell = renderer
         .shell(&ShellView {
+            account: Default::default(),
             artifact: authorized,
             navigation: ArtifactNavigation {
                 previous_id: Some(ArtifactId::from("newer123456")),
@@ -458,6 +471,7 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
     uncategorized.category = String::new();
     uncategorized.body_sha256 = String::new();
     let gallery_view = GalleryView {
+        account: Default::default(),
         viewer,
         sections: vec![
             OrgArtifacts {
@@ -496,6 +510,7 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
         .expect("Rust gallery parity fixture");
     let admin_gallery = renderer
         .gallery(&GalleryView {
+            account: Default::default(),
             viewer: Viewer {
                 is_admin: true,
                 ..gallery_view.viewer.clone()

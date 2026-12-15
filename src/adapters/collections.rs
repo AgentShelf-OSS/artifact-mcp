@@ -2,12 +2,13 @@
 
 use crate::{
     error::AppError,
+    model::EmailAddress,
     persistence::{collections::CollectionStore, db::DbPool},
     ports::{
         BoxFuture,
         collections::{
-            Collection, CollectionActor, CollectionService, CollectionUpdate, GalleryPreferences,
-            MembershipDiff, NewCollection,
+            AppearancePatch, Collection, CollectionActor, CollectionService, CollectionUpdate,
+            GalleryPreferences, MembershipDiff, NewCollection, ViewerAppearance,
         },
     },
     security::audit::{AuditAccess, MutationAudit},
@@ -151,5 +152,19 @@ impl CollectionService for ProductionCollections {
         preferences: GalleryPreferences,
     ) -> BoxFuture<'a, Result<GalleryPreferences, AppError>> {
         Box::pin(async move { self.store.save_preferences(actor, preferences).await })
+    }
+    fn appearance<'a>(
+        &'a self,
+        email: &'a EmailAddress,
+    ) -> BoxFuture<'a, Result<ViewerAppearance, AppError>> {
+        Box::pin(async move { self.store.appearance(email).await })
+    }
+
+    fn patch_appearance<'a>(
+        &'a self,
+        email: &'a EmailAddress,
+        patch: AppearancePatch,
+    ) -> BoxFuture<'a, Result<ViewerAppearance, AppError>> {
+        Box::pin(async move { self.store.patch_appearance(email, patch).await })
     }
 }

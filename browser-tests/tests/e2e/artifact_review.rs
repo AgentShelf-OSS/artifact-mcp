@@ -1,0 +1,1197 @@
+//! Case registration for artifact review and presentation.
+//!
+//! These journeys sign in with isolated identities and set their initial layout and theme
+//! explicitly. They prove that Expand, Present, compare and slide navigation change only the
+//! trusted chrome: the mounted frame, its document, drafts and reading place stay intact.
+
+use std::path::Path;
+
+use browser_tests::{
+    Error, Page, Response, Role,
+    e2e::{Case, Ctx, Identity, encode_component},
+    e2e_case, expect,
+    http::Body,
+    poll,
+};
+use serde_json::{Value, json};
+
+const SPEC: &str = "artifact-review";
+const LONG_DOCUMENT: &str = include_str!("../fixtures/artifact-viewer/long-document.html");
+const DECK: &str = include_str!("../fixtures/artifact-viewer/deck.html");
+const ACTIONS: &str = "#vtitle-toggle,.vreact.fav,#vcomment-toggle,#vfeedback-open,#vshare-toggle,#vmore-toggle,#vexpand,#vpresent";
+const EXPANDED_ACTIONS: &str = "#vcollapse,.vreact.fav,#vcomment-toggle,#vfeedback-open,#vshare-toggle,#vmore-toggle,#vpresent";
+
+pub fn cases() -> Vec<Case> {
+    vec![
+        e2e_case!(
+            SPEC,
+            "expands and presents a long document in the same mounted frame",
+            long_document
+        ),
+        e2e_case!(
+            SPEC,
+            "drives an opted-in deck, compares revisions and ignores unsafe messages",
+            deck_and_compare
+        ),
+        e2e_case!(
+            SPEC,
+            "keeps every review action reachable from 320 to 1440 in both layouts and themes",
+            responsive_layouts
+        ),
+        e2e_case!(
+            SPEC,
+            "keeps role parity and standalone raw, history and public delivery",
+            roles_and_delivery
+        ),
+        e2e_case!(
+            SPEC,
+            "keeps one direct Library or Browse return at every width",
+            back_returns
+        ),
+        e2e_case!(
+            SPEC,
+            "keeps the deck, notifications, inspector and reader settings reachable",
+            reader_and_deck
+        ),
+    ]
+}
+
+async fn enroll(t: &Ctx, email: &str) -> Result<Identity, Error> {
+    let reply = t
+        .api(
+            "POST",
+            &format!("/settings/orgs/{}/emails", encode_component(&t.org)),
+            Some(json!({"email": email})),
+        )
+        .await?;
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    Ok(Identity::email(email))
+}
+
+async fn appearance(t: &Ctx, identity: &Identity, value: Value) -> Result<(), Error> {
+    let reply = t
+        .request_as(identity)
+        .send(
+            "PATCH",
+            "/api/me/appearance",
+            Some(Body::Json(value)),
+            &[
+                ("X-Artifact-Mutation", "1"),
+                ("Sec-Fetch-Site", "same-origin"),
+            ],
+        )
+        .await?;
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    Ok(())
+}
+
+async fn capture(page: &Page, name: &str) -> Result<(), Error> {
+    // Let fonts load and panel transitions settle before the capture.
+    page.evaluate(
+        "document.fonts.ready.then(() => new Promise(resolve => setTimeout(() => resolve(true), 260)))",
+    )
+    .await?;
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ui-evidence");
+    let png = page.screenshot().await?;
+    std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::write(dir.join(name), png))
+        .map_err(|error| Error::Protocol(format!("{}: {error}", dir.display())))
+}
+
+async fn view(page: &Page, expected: &str) -> Result<(), Error> {
+    expect(&page.locator("html"))
+        .to_have_attribute("data-viewer-view", expected)
+        .await
+}
+
+/// Mark the mounted frame and count its loads and raw requests from here on.
+async fn watch_frame(page: &Page) -> Result<(), Error> {
+    page.evaluate(
+        "(() => { const frame = document.querySelector('#vframe'); window.reviewFrame = frame; window.reviewLoads = 0; frame.addEventListener('load', () => { window.reviewLoads += 1; }); return true; })()",
+    )
+    .await?;
+    Ok(())
+}
+
+async fn same_frame(page: &Page) -> Result<(), Error> {
+    assert_eq!(
+        page.evaluate(
+            "({ same: document.querySelector('#vframe') === window.reviewFrame, parent: document.querySelector('#vframe').parentElement.id, loads: window.reviewLoads })"
+        )
+        .await?,
+        json!({"same": true, "parent": "vstage", "loads": 0})
+    );
+    Ok(())
+}
+
+fn raw_requests(page: &Page, id: &str) -> usize {
+    let prefix = format!("/raw/{id}");
+    page.requests()
+        .iter()
+        .filter(|request| request.url.contains(&prefix) && !request.url.contains("/rev/"))
+        .count()
+}
+
+async fn guest_section(page: &Page) -> Result<Value, Error> {
+    page.frame_locator("#vframe")
+        .locator("body")
+        .evaluate(
+            "body => { const win = body.ownerDocument.defaultView; const node = body.ownerDocument.elementFromPoint(win.innerWidth / 2, 4); const section = node && node.closest('section,header'); return section ? section.id : ''; }",
+            Value::Null,
+        )
+        .await
+}
+
+/// Wait until the guest document shows `section` at the top of its viewport, then check that the
+/// viewer recorded the same place. The sandboxed frame may run in its own process and learn its
+/// new size after the viewer's restore message, so the helper settles asynchronously; the value
+/// itself must still match exactly.
+async fn settled_section(page: &Page, section: &str) -> Result<(), Error> {
+    poll(
+        &format!("the guest document shows #{section} at the top"),
+        || guest_section(page),
+        |value| value == section,
+    )
+    .await?;
+    poll(
+        &format!("the viewer records #{section} as the reading place"),
+        || page.evaluate("document.documentElement.dataset.viewerSection || ''"),
+        |value| value == section,
+    )
+    .await?;
+    Ok(())
+}
+
+async fn long_document(t: Ctx) -> Result<(), Error> {
+    let identity = enroll(&t, "review-reader@example.test").await?;
+    appearance(
+        &t,
+        &identity,
+        json!({"workspaceLayout": "library", "libraryTheme": "light", "studioTheme": "dark"}),
+    )
+    .await?;
+    let key = t.publisher_key().await?;
+    let row = t
+        .publish(&key, "Field notes", LONG_DOCUMENT, Some("Guides"))
+        .await?;
+    let id = row["id"].as_str().expect("published id").to_owned();
+    let page = t.page_as(identity.clone()).await?;
+    page.set_viewport(1440, 920, 1.0).await?;
+    page.goto(&format!("/{id}")).await?;
+    view(&page, "review").await?;
+    let inner = page.frame_locator("#vframe");
+    inner
+        .locator("#field-note")
+        .fill("Fennel near the gate")
+        .await?;
+    let sentinel = inner.locator("body").get_attribute("data-sentinel").await?;
+    assert!(sentinel.is_some());
+    expect(&page.locator("#vdeck-nav")).to_be_hidden().await?;
+    expect(&page.locator("#vguide-title"))
+        .to_have_text("Review this artifact")
+        .await?;
+    capture(&page, "artifact-review-library-light-1440-normal.png").await?;
+
+    // Anchored feedback saved in review belongs to the current revision and survives Present.
+    page.locator("#vcomment-toggle").click().await?;
+    expect(&page.locator("#vguide-title"))
+        .to_have_text("Point to the detail")
+        .await?;
+    inner
+        .locator("body")
+        .evaluate(
+            "() => parent.postMessage({ type: 'anchor:picked', version: 2, kind: 'element', path: '#botanical-plate > h2', nodeId: 'botanical-plate', quote: 'Botanical plate', x: 0.2, y: 0.3, approx: false }, '*')",
+            Value::Null,
+        )
+        .await?;
+    let composer = page.locator("#vanchor-composer");
+    expect(&composer).to_be_visible().await?;
+    composer
+        .get_by_label("Anchored feedback")
+        .fill("Measure the tallest clump.")
+        .await?;
+    composer
+        .get_by_role(Role::new("button").name("Add comment"))
+        .click()
+        .await?;
+    expect(&composer.get_by_role(Role::new("button").name("Saved")))
+        .to_be_disabled()
+        .await?;
+    page.keyboard().press("Escape").await?;
+    expect(&composer).to_be_hidden().await?;
+    expect(&page.locator("#vguide-title"))
+        .to_have_text("1 open note")
+        .await?;
+    expect(&page.locator("#vfeedback-open .vfb-count"))
+        .to_have_text("1")
+        .await?;
+    watch_frame(&page).await?;
+    let requests = raw_requests(&page, &id);
+    inner
+        .locator("#botanical-plate")
+        .evaluate("node => { node.scrollIntoView({ block: 'start' }); node.ownerDocument.defaultView.scrollBy(0, 40); return true; }", Value::Null)
+        .await?;
+    assert_eq!(guest_section(&page).await?, json!("botanical-plate"));
+
+    // Expand with the keyboard. Comments stay available beside the larger artifact.
+    page.locator("#vexpand").focus().await?;
+    page.keyboard().press("Enter").await?;
+    view(&page, "expanded").await?;
+    expect(&page.locator("#vcollapse")).to_be_focused().await?;
+    expect(&page.locator(".artifact-workspace-header"))
+        .to_be_hidden()
+        .await?;
+    expect(&page.locator("#vstory")).to_be_hidden().await?;
+    expect(&page.locator("#vcomment-toggle"))
+        .to_be_visible()
+        .await?;
+    settled_section(&page, "botanical-plate").await?;
+    page.locator("#vfeedback-open").click().await?;
+    expect(&page.locator("#vinspector"))
+        .to_have_attribute("aria-hidden", "false")
+        .await?;
+    page.locator("#vfb-body").fill("Draft on the plate").await?;
+    capture(&page, "artifact-review-library-light-1440-expanded.png").await?;
+
+    // Present hides private chrome and makes it inert, then restores the review exactly.
+    page.locator("#vpresent").click().await?;
+    view(&page, "present").await?;
+    expect(&page.locator("#vpresent-exit"))
+        .to_be_focused()
+        .await?;
+    expect(&page.locator(".vbar")).to_be_hidden().await?;
+    expect(&page.locator(".vbar"))
+        .to_have_attribute_present("inert")
+        .await?;
+    expect(&page.locator("#vinspector")).to_be_hidden().await?;
+    expect(&page.locator("#vanchor-overlay"))
+        .to_be_hidden()
+        .await?;
+    expect(&page.locator(".vshow-deck")).to_be_hidden().await?;
+    settled_section(&page, "botanical-plate").await?;
+    capture(&page, "artifact-review-library-light-1440-presented.png").await?;
+    // An ordinary document keeps its keys; the host does not browse away.
+    let before = page.url();
+    page.keyboard().press("ArrowRight").await?;
+    assert_eq!(page.url(), before);
+    page.keyboard().press("Escape").await?;
+    view(&page, "expanded").await?;
+    expect(&page.locator("#vinspector"))
+        .to_have_attribute("aria-hidden", "false")
+        .await?;
+    expect(&page.locator("#vfb-body"))
+        .to_have_value("Draft on the plate")
+        .await?;
+    expect(&page.locator("#vpresent")).to_be_focused().await?;
+    page.locator("#vinspector-close").click().await?;
+
+    // Escape that the document leaves unhandled also ends Present.
+    page.locator("#vpresent").click().await?;
+    view(&page, "present").await?;
+    inner
+        .locator("#motion")
+        .evaluate("node => { node.scrollIntoView({ block: 'start' }); node.ownerDocument.defaultView.scrollBy(0, 30); return true; }", Value::Null)
+        .await?;
+    inner.locator("#motion h2").click().await?;
+    page.keyboard().press("Escape").await?;
+    view(&page, "expanded").await?;
+    settled_section(&page, "motion").await?;
+    page.keyboard().press("Escape").await?;
+    view(&page, "review").await?;
+
+    same_frame(&page).await?;
+    assert_eq!(raw_requests(&page, &id), requests);
+    assert_eq!(
+        inner.locator("body").get_attribute("data-sentinel").await?,
+        sentinel
+    );
+    expect(&page.locator("#vfb-list .vfb-thread"))
+        .to_have_count(1)
+        .await?;
+    expect(&page.locator("#vfb-list .vfb-anchor-state"))
+        .to_have_text("Pinned comment")
+        .await?;
+    expect(&inner.locator("#field-note"))
+        .to_have_value("Fennel near the gate")
+        .await?;
+
+    // Narrow Expand offers zoom and pan without reloading the document.
+    page.set_viewport(390, 844, 1.0).await?;
+    page.locator("#vexpand").click().await?;
+    view(&page, "expanded").await?;
+    let zoom = page.get_by_role(Role::new("button").exact_name("Zoom in"));
+    zoom.click().await?;
+    expect(&page.locator("#vzoom-level"))
+        .to_have_text("125%")
+        .await?;
+    let widths = page
+        .evaluate("({ frame: document.querySelector('#vframe').getBoundingClientRect().width, stage: document.querySelector('#vstage').clientWidth })")
+        .await?;
+    assert!(
+        widths["frame"].as_f64().expect("frame width")
+            > widths["stage"].as_f64().expect("stage width") * 1.2,
+        "{widths}"
+    );
+    page.evaluate("document.querySelector('#vstage').scrollLeft = 60")
+        .await?;
+    capture(&page, "artifact-review-library-light-390-expanded-zoom.png").await?;
+    page.locator("#vpresent").click().await?;
+    view(&page, "present").await?;
+    capture(&page, "artifact-review-library-light-390-presented.png").await?;
+    page.locator("#vpresent-exit").click().await?;
+    view(&page, "expanded").await?;
+    expect(&page.locator("#vzoom-level"))
+        .to_have_text("125%")
+        .await?;
+    assert_eq!(
+        page.evaluate("document.querySelector('#vstage').scrollLeft")
+            .await?,
+        json!(60)
+    );
+    same_frame(&page).await?;
+    Ok(())
+}
+
+async fn deck_and_compare(t: Ctx) -> Result<(), Error> {
+    let identity = enroll(&t, "review-presenter@example.test").await?;
+    appearance(
+        &t,
+        &identity,
+        json!({"workspaceLayout": "studio", "libraryTheme": "light", "studioTheme": "dark"}),
+    )
+    .await?;
+    let key = t.publisher_key().await?;
+    let first = DECK.replace("92 tonnes", "84 tonnes");
+    let row = t
+        .publish(&key, "Energy report", &first, Some("Reports"))
+        .await?;
+    let id = row["id"].as_str().expect("published id").to_owned();
+    let updated = t
+        .mcp_call(&key, "update_artifact", json!({"id": id, "html": DECK}))
+        .await?;
+    assert!(updated.ok(), "{}", updated.status);
+
+    let page = t.page_as(identity.clone()).await?;
+    page.set_viewport(1440, 920, 1.0).await?;
+    page.goto(&format!("/{id}")).await?;
+    expect(&page.locator("html"))
+        .to_have_attribute("data-workspace-layout", "studio")
+        .await?;
+    let position = page.locator("#vdeck-position");
+    expect(&position).to_have_text("Slide 1 / 5").await?;
+    let inner = page.frame_locator("#vframe");
+    inner
+        .locator("#deck-note")
+        .fill("Open with the headline")
+        .await?;
+    let sentinel = inner.locator("body").get_attribute("data-sentinel").await?;
+    watch_frame(&page).await?;
+    let requests = raw_requests(&page, &id);
+
+    // Host controls and the deck's own controls stay in step.
+    page.get_by_role(Role::new("button").exact_name("Next slide"))
+        .first()
+        .click()
+        .await?;
+    expect(&position).to_have_text("Slide 2 / 5").await?;
+    inner.locator("#author-next").click().await?;
+    expect(&position).to_have_text("Slide 3 / 5").await?;
+    expect(&inner.locator("#tonnes"))
+        .to_have_text("92 tonnes")
+        .await?;
+    page.locator("#vpresent").focus().await?;
+    page.keyboard().press("ArrowLeft").await?;
+    expect(&position).to_have_text("Slide 2 / 5").await?;
+    page.keyboard().press("ArrowRight").await?;
+    expect(&position).to_have_text("Slide 3 / 5").await?;
+    capture(&page, "artifact-review-studio-dark-1440-deck.png").await?;
+
+    // Stale, malformed and out-of-range messages from the frame change nothing.
+    inner
+        .locator("body")
+        .evaluate(
+            "body => { const parent = body.ownerDocument.defaultView.parent; for (const message of [{ type: 'artifact-deck:state', version: 1, instance: 'stale', index: 0, count: 5 }, { type: 'artifact-deck:state', version: 2, instance: 'stale', index: 1, count: 5 }, { type: 'artifact-deck:state', version: 1, index: 9, count: 5 }, { type: 'view:position', requestId: '<bad>', y: 1, section: 'x' }]) parent.postMessage(message, '*'); return true; }",
+            Value::Null,
+        )
+        .await?;
+    page.evaluate("new Promise(resolve => setTimeout(() => resolve(true), 150))")
+        .await?;
+    expect(&position).to_have_text("Slide 3 / 5").await?;
+
+    // Present keeps the audience's slide when the review returns.
+    page.locator("#vpresent").click().await?;
+    view(&page, "present").await?;
+    expect(&page.locator(".vshow-deck")).to_be_visible().await?;
+    page.keyboard().press("ArrowRight").await?;
+    expect(&page.locator(".vshow-deck .vdeck-position"))
+        .to_have_text("Slide 4 / 5")
+        .await?;
+    capture(&page, "artifact-review-studio-dark-1440-presented-deck.png").await?;
+    page.keyboard().press("Escape").await?;
+    view(&page, "review").await?;
+    expect(&position).to_have_text("Slide 4 / 5").await?;
+    expect(&page.locator("#vpresent")).to_be_focused().await?;
+    expect(&inner.locator("#deck-note"))
+        .to_have_value("Open with the headline")
+        .await?;
+    page.get_by_role(Role::new("button").exact_name("Previous slide"))
+        .first()
+        .click()
+        .await?;
+    expect(&position).to_have_text("Slide 3 / 5").await?;
+
+    // Compare v1 in its own sandboxed frame. Only its scoped deck handshake follows the review.
+    page.locator("#vmore-toggle").click().await?;
+    page.get_by_role(Role::new("menuitem").exact_name("Compare versions"))
+        .click()
+        .await?;
+    let reveal = page.locator("#vcompare-reveal");
+    expect(&reveal).to_be_focused().await?;
+    let compare = page.locator("#vcompare-frame");
+    expect(&compare)
+        .to_have_attribute("src", format!("/raw/{id}/rev/1").as_str())
+        .await?;
+    expect(&compare)
+        .to_have_attribute("sandbox", "allow-scripts")
+        .await?;
+    let earlier = page.frame_locator("#vcompare-frame");
+    expect(&earlier.locator("#tonnes"))
+        .to_have_text("84 tonnes")
+        .await?;
+    expect(&earlier.locator("#author-position"))
+        .to_have_text("3 / 5")
+        .await?;
+    reveal.press("ArrowLeft").await?;
+    reveal.press("ArrowLeft").await?;
+    expect(&reveal)
+        .to_have_attribute("aria-valuetext", "Earlier version covers 48%")
+        .await?;
+    expect(&page.locator("#vguide-title"))
+        .to_have_text("What changed?")
+        .await?;
+    // The comparison frame cannot drive the review deck or any other bridge.
+    earlier
+        .locator("body")
+        .evaluate(
+            "body => { const parent = body.ownerDocument.defaultView.parent; parent.postMessage({ type: 'view:escape' }, '*'); parent.postMessage({ type: 'state:get', key: 'x' }, '*'); return true; }",
+            Value::Null,
+        )
+        .await?;
+    capture(&page, "artifact-review-studio-dark-1440-compared.png").await?;
+    expect(&position).to_have_text("Slide 3 / 5").await?;
+    expect(&inner.locator("#tonnes"))
+        .to_have_text("92 tonnes")
+        .await?;
+    page.locator("#vcompare-close").click().await?;
+    expect(&page.locator("#vcompare-layer"))
+        .to_be_hidden()
+        .await?;
+    // History delivery stays the unchanged revision without the viewer helper.
+    let history = t
+        .request_as(&identity)
+        .get(&format!("/raw/{id}/rev/1"))
+        .await?;
+    assert_eq!(history.status, 200);
+    assert!(history.text().contains("84 tonnes"));
+    assert!(!history.text().contains("view:escape"));
+
+    same_frame(&page).await?;
+    assert_eq!(raw_requests(&page, &id), requests);
+    assert_eq!(
+        inner.locator("body").get_attribute("data-sentinel").await?,
+        sentinel
+    );
+
+    page.set_viewport(390, 844, 1.0).await?;
+    capture(&page, "artifact-review-studio-dark-390-deck.png").await?;
+    Ok(())
+}
+
+async fn check_layout(page: &Page, actions: &str, label: &str) -> Result<(), Error> {
+    let result = page.call(
+        r#"async selectors => {
+          const inspector = document.querySelector('#vinspector');
+          await Promise.all(inspector.getAnimations().map(animation => animation.finished));
+          await document.fonts.ready;
+          const width = document.documentElement.clientWidth;
+          const missing = [];
+          const targets = [];
+          const overlaps = [];
+          for (const selector of selectors.split(',')) {
+            const node = document.querySelector(selector);
+            const box = node?.getBoundingClientRect();
+            const hit = box && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+            if (!box || !(box.width > 0 && box.height > 0 && box.x >= -.5 && box.right <= width + .5 &&
+                box.y >= 0 && box.bottom <= innerHeight && node.contains(hit))) {
+              missing.push({selector, box: box?.toJSON(), hit: hit?.id});
+            } else if (width <= 760 && (box.height < 44 || box.width < 44)) {
+              missing.push({selector, box: box.toJSON()});
+            }
+            if (!box?.width || !box.height) continue;
+            for (const [other, rect] of targets) {
+              if (Math.min(box.right, rect.right) - Math.max(box.left, rect.left) > 1 &&
+                  Math.min(box.bottom, rect.bottom) - Math.max(box.top, rect.top) > 1) {
+                overlaps.push([other, selector]);
+              }
+            }
+            targets.push([selector, box]);
+          }
+          const bar = document.querySelector('.vbar');
+          const overflowingLabels = [];
+          for (const button of bar.querySelectorAll('.vreview-tools button')) {
+            const box = button.getBoundingClientRect();
+            if (!box.width || !box.height) continue;
+            const textNodes = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+            const range = document.createRange();
+            for (let text = textNodes.nextNode(); text; text = textNodes.nextNode()) {
+              if (!text.textContent.trim()) continue;
+              const style = getComputedStyle(text.parentElement);
+              if (style.clip !== 'auto' || style.clipPath !== 'none') continue;
+              range.selectNodeContents(text);
+              const label = range.getBoundingClientRect();
+              if (label.width && (label.left < box.left - 1 || label.right > box.right + 1)) {
+                overflowingLabels.push({button: button.id, label: text.textContent.trim()});
+              }
+            }
+          }
+          const barOverflow = bar.scrollWidth - bar.clientWidth;
+          const edge = bar.getBoundingClientRect().right;
+          const beyondBar = barOverflow > 1 ? [...bar.querySelectorAll('*')].flatMap(node => {
+            const bounds = node.getBoundingClientRect();
+            return bounds.width && bounds.right > edge ? [[node.id || node.className, bounds.right]] : [];
+          }) : [];
+          return {missing, overlaps, overflowingLabels, overflow: document.documentElement.scrollWidth - width,
+                  bar: barOverflow, beyondBar};
+        }"#,
+        &[json!(actions)],
+    ).await?;
+    assert_eq!(result["missing"], json!([]), "{label} {result}");
+    assert_eq!(result["overlaps"], json!([]), "{label} {result}");
+    assert_eq!(result["overflowingLabels"], json!([]), "{label} {result}");
+    assert!(
+        result["overflow"].as_i64().unwrap_or(99) <= 1,
+        "{label} {result}"
+    );
+    assert!(
+        result["bar"].as_i64().unwrap_or(99) <= 1,
+        "{label} {result}"
+    );
+    Ok(())
+}
+
+async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
+    let identity = enroll(&t, "review-layouts-with-a-long-identity@example.test").await?;
+    let key = t.publisher_key().await?;
+    let row = t
+        .publish(&key, "Field notes", LONG_DOCUMENT, Some("Guides"))
+        .await?;
+    let id = row["id"].as_str().expect("published id").to_owned();
+    let page = t.page_as(identity.clone()).await?;
+    for layout in ["library", "studio"] {
+        for theme in ["light", "dark"] {
+            appearance(
+                &t,
+                &identity,
+                json!({"workspaceLayout": layout, "libraryTheme": theme, "studioTheme": theme}),
+            )
+            .await?;
+            for width in [320, 390, 768, 1024, 1440] {
+                page.set_viewport(width, 900, 1.0).await?;
+                page.goto(&format!("/{id}")).await?;
+                expect(&page.locator("html"))
+                    .to_have_attribute("data-theme", theme)
+                    .await?;
+                expect(&page.frame_locator("#vframe").locator("#field-note"))
+                    .to_be_visible()
+                    .await?;
+                if layout == "library" {
+                    let nav = if width <= 910 {
+                        "#workspace-nav-toggle"
+                    } else {
+                        "#viewer-nav-toggle"
+                    };
+                    check_layout(&page, &format!("{ACTIONS},.vhome,.vsettings,{nav},.studio-discovery button:first-child,[data-dismiss-studio]"), &format!("{layout} {theme} {width}")).await?;
+                } else {
+                    check_layout(&page, ACTIONS, &format!("{layout} {theme} {width}")).await?;
+                }
+                if [320, 390, 1440].contains(&width) {
+                    capture(
+                        &page,
+                        &format!("viewer-library-width-{layout}-{theme}-{width}-normal.png"),
+                    )
+                    .await?;
+                }
+                page.locator("#vexpand").click().await?;
+                view(&page, "expanded").await?;
+                check_layout(
+                    &page,
+                    EXPANDED_ACTIONS,
+                    &format!("{layout} {theme} {width} expanded"),
+                )
+                .await?;
+                page.locator("#vcollapse").click().await?;
+                view(&page, "review").await?;
+            }
+        }
+    }
+    appearance(&t, &identity, json!({"workspaceLayout": "library"})).await?;
+    page.set_viewport(1440, 900, 1.0).await?;
+    page.goto(&format!("/{id}")).await?;
+    let stage = page
+        .evaluate(
+            "(() => { const f = document.querySelector('#vframe').getBoundingClientRect(); const context = document.querySelector('#vstory').getBoundingClientRect(); return { left: f.left, width: f.width, right: f.right, bottom: f.bottom, viewport: innerHeight, context: context.left, contextWidth: context.width, rails: document.querySelectorAll('.workspace-rail').length }; })()",
+        )
+        .await?;
+    let measure = |key: &str| stage[key].as_f64().expect("layout dimension");
+    assert_eq!(stage["rails"], json!(0), "{stage}");
+    assert!(
+        measure("left") <= 48.0 && measure("width") >= 920.0,
+        "{stage}"
+    );
+    assert!(
+        measure("context") > measure("right") && measure("contextWidth") >= 360.0,
+        "{stage}"
+    );
+    assert!(measure("viewport") - measure("bottom") <= 24.0, "{stage}");
+
+    let navigation = page.get_by_role(Role::new("button").exact_name("Open navigation"));
+    let popover = page.locator(".viewer-nav-popover");
+    let primary = popover.get_by_role(Role::new("navigation").exact_name("Primary"));
+    let browse = primary.get_by_role(Role::new("link").exact_name("Browse artifacts"));
+    let starters = primary.get_by_role(Role::new("link").exact_name("Starters"));
+    expect(&popover).to_be_hidden().await?;
+    navigation.press("Enter").await?;
+    expect(&popover).to_be_visible().await?;
+    expect(&popover.get_by_role(Role::new("link").exact_name("Artifact Index home")))
+        .to_be_visible()
+        .await?;
+    let account = popover.locator(".workspace-identity strong");
+    let email = "review-layouts-with-a-long-identity@example.test";
+    expect(&account).to_have_text(email).await?;
+    expect(&account).to_have_attribute("title", email).await?;
+    let readable = account
+        .evaluate(
+            "node => node.offsetHeight < 26 && node.scrollWidth <= node.clientWidth",
+            Value::Null,
+        )
+        .await?;
+    assert_eq!(readable, json!(true), "desktop identity must fit");
+    expect(&popover.locator(".workspace-identity small"))
+        .to_have_text("Member")
+        .await?;
+    expect(&primary.get_by_role(Role::new("link").exact_name("Sign out")))
+        .to_have_attribute("href", "/cdn-cgi/access/logout")
+        .await?;
+    expect(&primary.get_by_role(Role::new("link").exact_name("Settings")))
+        .to_have_count(0)
+        .await?;
+    expect(&browse)
+        .to_have_attribute("href", "/?browse=1")
+        .await?;
+    expect(&starters)
+        .to_have_attribute("href", "/starters?catalog=1")
+        .await?;
+    page.keyboard().press("Tab").await?; // Configured application brand.
+    page.keyboard().press("Tab").await?;
+    expect(&browse).to_be_focused().await?;
+    capture(&page, "artifact-review-library-1440-navigation.png").await?;
+    page.keyboard().press("Escape").await?;
+    expect(&popover).to_be_hidden().await?;
+    expect(&navigation).to_be_focused().await?;
+
+    navigation.press("Enter").await?;
+    page.locator("#vexpand").press("Enter").await?;
+    view(&page, "expanded").await?;
+    page.locator("#vcollapse").press("Enter").await?;
+    view(&page, "review").await?;
+    expect(&popover).to_be_hidden().await?;
+
+    // A resize moves the same navigation into the drawer and keeps focus reachable.
+    navigation.press("Enter").await?;
+    browse.focus().await?;
+    page.set_viewport(390, 844, 1.0).await?;
+    let mobile = page.locator("#workspace-nav-toggle");
+    expect(&mobile).to_be_focused().await?;
+    mobile.press("Enter").await?;
+    expect(&page.locator("#workspace-nav-close"))
+        .to_be_focused()
+        .await?;
+    expect(
+        &page
+            .locator("#workspace-drawer")
+            .get_by_role(Role::new("link").exact_name("Artifact Index home")),
+    )
+    .to_be_visible()
+    .await?;
+    expect(&page.locator("#workspace-drawer [data-ui=nav-starters]"))
+        .to_be_visible()
+        .await?;
+    page.keyboard().press("Escape").await?;
+    expect(&mobile).to_be_focused().await?;
+    page.set_viewport(1440, 900, 1.0).await?;
+    expect(&popover).to_be_hidden().await?;
+
+    let settings = page.get_by_role(Role::new("button").exact_name("Your settings"));
+    settings.press("Enter").await?;
+    let close = page.get_by_role(Role::new("button").exact_name("Close Appearance"));
+    expect(&close).to_be_focused().await?;
+    page.keyboard().press("Escape").await?;
+    expect(&settings).to_be_focused().await?;
+    navigation.press("Enter").await?;
+    starters.press("Enter").await?;
+    expect(&page.locator("h1"))
+        .to_contain_text("Starters")
+        .await?;
+    assert!(page.url().contains("/starters?catalog=1"), "{}", page.url());
+
+    // Studio lists recent artifacts from the authorized library API.
+    appearance(&t, &identity, json!({"workspaceLayout": "studio"})).await?;
+    page.goto(&format!("/{id}")).await?;
+    expect(&page.locator(&format!("#vrecent-list a[href=\"/{id}\"]")))
+        .to_have_attribute("aria-current", "page")
+        .await?;
+    // Guidance can be dismissed and stays dismissed for this browser.
+    page.get_by_role(Role::new("button").exact_name("Dismiss review guidance"))
+        .click()
+        .await?;
+    expect(&page.locator("#vguide")).to_be_hidden().await?;
+    page.reload().await?;
+    expect(&page.locator("#vguide")).to_be_hidden().await?;
+    Ok(())
+}
+
+/// Assert that `selector` is on screen, at least `min` pixels square, and that a click at its
+/// centre reaches it rather than a sheet, banner or header laid over it.
+async fn back_target(page: &Page, selector: &str, min: f64, label: &str) -> Result<(), Error> {
+    let result = page
+        .evaluate(&format!(
+            "(() => {{ const node = document.querySelector('{selector}'); if (!node) return {{ missing: true }}; const box = node.getBoundingClientRect(); const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2); return {{ width: box.width, height: box.height, left: box.left, right: box.right, top: box.top, bottom: box.bottom, viewWidth: document.documentElement.clientWidth, viewHeight: innerHeight, hit: !!hit && (hit === node || node.contains(hit)), hitNode: hit ? (hit.id || hit.className || hit.tagName) : null, text: node.textContent.trim() }}; }})()"
+        ))
+        .await?;
+    let number = |key: &str| result[key].as_f64().unwrap_or(f64::NAN);
+    assert_eq!(result["hit"], json!(true), "{label} {result}");
+    assert!(
+        number("width") >= min && number("height") >= min,
+        "{label} {result}"
+    );
+    assert!(
+        number("left") >= -0.5
+            && number("top") >= -0.5
+            && number("right") <= number("viewWidth") + 0.5
+            && number("bottom") <= number("viewHeight") + 0.5,
+        "{label} {result}"
+    );
+    assert!(
+        !result["text"].as_str().unwrap_or("").is_empty(),
+        "{label} {result}"
+    );
+    Ok(())
+}
+
+async fn back_returns(t: Ctx) -> Result<(), Error> {
+    let identity = enroll(&t, "review-back@example.test").await?;
+    let key = t.publisher_key().await?;
+    let row = t
+        .publish(&key, "Return route notes", LONG_DOCUMENT, Some("Guides"))
+        .await?;
+    let id = row["id"].as_str().expect("published id").to_owned();
+    let page = t.page_as(identity.clone()).await?;
+    enable_reader(&page, &id).await?;
+    // Library returns through its Back link; Studio through the app bar's Browse link. Each
+    // layout shows exactly one of them, so the return is never duplicated.
+    for (layout, back, other) in [
+        (
+            "library",
+            ".vhome",
+            ".artifact-workspace-header .workspace-browse",
+        ),
+        (
+            "studio",
+            ".artifact-workspace-header .workspace-browse",
+            ".vhome",
+        ),
+    ] {
+        appearance(
+            &t,
+            &identity,
+            json!({"workspaceLayout": layout, "libraryTheme": "light", "studioTheme": "dark"}),
+        )
+        .await?;
+        for (width, height) in [
+            (320, 844),
+            (390, 844),
+            (390, 350),
+            (768, 1024),
+            (900, 320),
+            (910, 700),
+            (1024, 768),
+            (1440, 900),
+        ] {
+            page.set_viewport(width, height, 1.0).await?;
+            page.goto(&format!("/{id}")).await?;
+            expect(&page.locator("html"))
+                .to_have_attribute("data-workspace-layout", layout)
+                .await?;
+            expect(&page.locator(back)).to_be_visible().await?;
+            expect(&page.locator(other)).to_be_hidden().await?;
+            let min = if width <= 760 { 44.0 } else { 34.0 };
+            back_target(&page, back, min, &format!("{layout} {width}x{height}")).await?;
+            if height <= 350 {
+                page.locator("#vmore-toggle").press("ArrowDown").await?;
+                expect(&page.locator("[data-reader-menu=compact]"))
+                    .to_be_visible()
+                    .await?;
+                page.keyboard().press("Escape").await?;
+                expect(&page.locator("#vmore-menu")).to_be_hidden().await?;
+                let visible = page
+                    .frame_locator("#vframe")
+                    .locator("#cover h1")
+                    .evaluate("heading => ({ bottom: heading.getBoundingClientRect().bottom, height: heading.ownerDocument.defaultView.innerHeight })", Value::Null)
+                    .await?;
+                let frame_height = visible["height"].as_f64().expect("frame viewport height");
+                assert!(
+                    frame_height >= 160.0 && visible["bottom"].as_f64().unwrap() <= frame_height,
+                    "{layout} {width}x{height} {visible}"
+                );
+            }
+            if [(320, 844), (390, 350), (900, 320)].contains(&(width, height)) {
+                capture(
+                    &page,
+                    &format!("artifact-review-{layout}-{width}x{height}-return.png"),
+                )
+                .await?;
+            }
+        }
+
+        // Keyboard: the return is a real link that Enter follows.
+        page.set_viewport(390, 350, 1.0).await?;
+        page.goto(&format!("/{id}")).await?;
+        page.locator(back).focus().await?;
+        expect(&page.locator(back)).to_be_focused().await?;
+        page.keyboard().press("Enter").await?;
+        expect(&page.locator("#q")).to_be_visible().await?;
+        assert!(!page.url().contains(&id), "{layout} {}", page.url());
+
+        // Pointer: a short desktop window still reaches the return.
+        page.set_viewport(900, 320, 1.0).await?;
+        page.goto(&format!("/{id}")).await?;
+        page.locator(back).click().await?;
+        expect(&page.locator("#q")).to_be_visible().await?;
+        assert!(!page.url().contains(&id), "{layout} {}", page.url());
+    }
+    Ok(())
+}
+
+async fn enable_reader(page: &Page, id: &str) -> Result<(), Error> {
+    // Stub the operator capability only. The real viewer, authorization, reader and frame run.
+    page.route_glob(&format!("**/{id}/speech/voices"), |route| async move {
+        route
+            .fulfill(Response::json(
+                200,
+                &json!({"enabled":true,"voices":[{"id":"fixture_voice","name":"Fixture Voice"}]}),
+            ))
+            .await
+    })
+    .await
+}
+
+const DECK_AND_BELL: &str =
+    "#vpush-toggle,#vdeck-nav [data-deck-step='-1'],#vdeck-nav [data-deck-step='1']";
+
+async fn check_deck_toolbar(page: &Page, layout: &str, expanded: bool) -> Result<(), Error> {
+    let (mode, actions) = if expanded {
+        ("expanded", EXPANDED_ACTIONS)
+    } else {
+        ("review", ACTIONS)
+    };
+    for pane in ["closed", "feedback", "share"] {
+        match pane {
+            "feedback" => page.locator("#vfeedback-open").click().await?,
+            "share" => page.locator("#vshare-toggle").click().await?,
+            _ => {}
+        }
+        if pane != "closed" {
+            expect(&page.locator(&format!("#inspector-{pane}")))
+                .to_be_visible()
+                .await?;
+        }
+        for width in [
+            320, 390, 460, 601, 640, 760, 768, 1024, 1101, 1152, 1200, 1280, 1321, 1366, 1440,
+        ] {
+            page.set_viewport(width, 844, 1.0).await?;
+            let listen = if width > 1100 { ",#vreader-toggle" } else { "" };
+            check_layout(
+                page,
+                &format!("{actions},{DECK_AND_BELL}{listen}"),
+                &format!("{layout} {width} {mode} {pane}"),
+            )
+            .await?;
+            if expanded && pane == "closed" && [320, 390, 460, 768, 1024].contains(&width) {
+                page.locator("#vdeck-nav [data-deck-step='1']")
+                    .click()
+                    .await?;
+                expect(&page.locator("#vdeck-position"))
+                    .to_have_text("Slide 2 / 5")
+                    .await?;
+                page.locator("#vdeck-nav [data-deck-step='-1']")
+                    .click()
+                    .await?;
+                expect(&page.locator("#vdeck-position"))
+                    .to_have_text("Slide 1 / 5")
+                    .await?;
+            }
+            if matches!(
+                (mode, pane, width),
+                ("review", "closed", 601)
+                    | ("review", "share", 390 | 768 | 1024)
+                    | ("review", "feedback", 1200 | 1440)
+                    | ("expanded", "feedback", 1152)
+            ) {
+                capture(
+                    page,
+                    &format!("viewer-library-width-{layout}-{mode}-{width}-{pane}.png"),
+                )
+                .await?;
+            }
+        }
+    }
+    page.keyboard().press("Escape").await?;
+    expect(&page.locator("#vfeedback-open"))
+        .to_be_focused()
+        .await?;
+    same_frame(page).await
+}
+
+async fn reader_and_deck(t: Ctx) -> Result<(), Error> {
+    let identity = enroll(&t, "review-deck-reader@example.test").await?;
+    let key = t.publisher_key().await?;
+    let row = t
+        .publish(&key, "Energy report", DECK, Some("Reports"))
+        .await?;
+    let id = row["id"].as_str().expect("published id");
+    let page = t.page_as(identity.clone()).await?;
+    enable_reader(&page, id).await?;
+    page.route_glob("**/push/config", |route| async move {
+        route
+            .fulfill(Response::json(
+                200,
+                &json!({"enabled":true,"vapid_public_key":"AQ"}),
+            ))
+            .await
+    })
+    .await?;
+    page.route_glob(&format!("**/{id}/push"), |route| async move {
+        route
+            .fulfill(Response::json(200, &json!({"opted_in":false})))
+            .await
+    })
+    .await?;
+
+    for layout in ["library", "studio"] {
+        appearance(
+            &t,
+            &identity,
+            json!({"workspaceLayout":layout,"libraryTheme":"light","studioTheme":"dark","studioDiscoveryDismissed":true}),
+        )
+        .await?;
+        page.set_viewport(320, 844, 1.0).await?;
+        page.goto(&format!("/{id}")).await?;
+        expect(&page.locator("#vdeck-nav")).to_be_visible().await?;
+        expect(&page.locator("#vpush-toggle"))
+            .to_be_visible()
+            .await?;
+        watch_frame(&page).await?;
+        check_layout(
+            &page,
+            &format!("{ACTIONS},{DECK_AND_BELL}"),
+            &format!("{layout} 320 before opening Listen"),
+        )
+        .await?;
+        page.locator("#vmore-toggle").click().await?;
+        page.locator("[data-reader-menu=compact]").click().await?;
+        expect(&page.locator("#vreader-mini-play"))
+            .to_be_enabled()
+            .await?;
+        check_deck_toolbar(&page, layout, false).await?;
+
+        page.locator("#vreader-mini-close").click().await?;
+        page.locator("#vreader-toggle").click().await?;
+        expect(&page.locator("#vreader-mini-play"))
+            .to_be_enabled()
+            .await?;
+        page.locator("#vexpand").click().await?;
+        view(&page, "expanded").await?;
+        check_deck_toolbar(&page, layout, true).await?;
+        page.locator("#vcollapse").click().await?;
+        view(&page, "review").await?;
+        same_frame(&page).await?;
+    }
+
+    appearance(&t, &identity, json!({"workspaceLayout": "library"})).await?;
+    page.set_viewport(1440, 900, 1.0).await?;
+    page.goto(&format!("/{id}")).await?;
+    expect(&page.locator("#vreader-toggle"))
+        .to_be_visible()
+        .await?;
+    watch_frame(&page).await?;
+    page.locator("#vreader-toggle").press("Enter").await?;
+    let settings = page.get_by_role(Role::new("button").exact_name("Reader settings"));
+    settings.press("Enter").await?;
+    expect(&page.locator("#vreader-minimize"))
+        .to_be_focused()
+        .await?;
+    let widths = page.evaluate("({ frame: document.querySelector('#vframe').getBoundingClientRect().toJSON(), panel: document.querySelector('#vreader-panel').getBoundingClientRect().toJSON() })").await?;
+    let edge = |part: &str, key: &str| widths[part][key].as_f64().expect("layout dimension");
+    assert!(
+        edge("frame", "width") >= 840.0 && edge("frame", "right") <= edge("panel", "left"),
+        "{widths}"
+    );
+    assert!(
+        edge("panel", "right") <= 1440.0 && edge("panel", "bottom") <= 900.0,
+        "{widths}"
+    );
+    capture(
+        &page,
+        "viewer-library-width-library-1440-reader-settings.png",
+    )
+    .await?;
+
+    let devices = page.get_by_role(Role::new("button").exact_name("Device permissions"));
+    devices.press("Enter").await?;
+    let close = page.get_by_role(Role::new("button").exact_name("Close device permissions"));
+    expect(&close).to_be_focused().await?;
+    page.keyboard().press("Escape").await?;
+    expect(&devices).to_be_focused().await?;
+    page.keyboard().press("Escape").await?;
+    expect(&settings).to_be_focused().await?;
+    same_frame(&page).await?;
+    Ok(())
+}
+
+async fn roles_and_delivery(t: Ctx) -> Result<(), Error> {
+    let member = enroll(&t, "review-member@example.test").await?;
+    appearance(
+        &t,
+        &member,
+        json!({"workspaceLayout": "library", "libraryTheme": "light"}),
+    )
+    .await?;
+    let key = t.publisher_key().await?;
+    let row = t
+        .publish(&key, "Energy report", DECK, Some("Reports"))
+        .await?;
+    let id = row["id"].as_str().expect("published id").to_owned();
+
+    // An organization viewer reviews and files, but cannot hide, move or delete.
+    let page = t.page_as(member.clone()).await?;
+    page.set_viewport(1440, 920, 1.0).await?;
+    page.goto(&format!("/{id}")).await?;
+    page.locator("#vmore-toggle").click().await?;
+    let menu = page.locator("#vmore-menu");
+    expect(&menu.get_by_role(Role::new("menuitem").exact_name("Folders")))
+        .to_be_visible()
+        .await?;
+    for hidden in [
+        "Hide from gallery",
+        "Move to organization",
+        "Delete artifact",
+    ] {
+        expect(&menu.get_by_role(Role::new("menuitem").exact_name(hidden)))
+            .to_have_count(0)
+            .await?;
+    }
+    menu.get_by_role(Role::new("menuitem").exact_name("Folders"))
+        .click()
+        .await?;
+    let dialog = page.locator("#vreview-dialog");
+    expect(&dialog).to_be_visible().await?;
+    expect(&page.locator("#vreview-dialog .vreview-dialog-note"))
+        .to_be_visible()
+        .await?;
+    capture(&page, "artifact-review-library-light-1440-folders.png").await?;
+    page.keyboard().press("Escape").await?;
+    expect(&dialog).to_be_hidden().await?;
+    expect(&page.locator("#vmore-toggle"))
+        .to_be_focused()
+        .await?;
+
+    // The administrator sees management actions in the same viewer.
+    let admin = t.page().await?;
+    admin.set_viewport(1440, 920, 1.0).await?;
+    admin.goto(&format!("/{id}")).await?;
+    admin
+        .get_by_role(Role::new("button").exact_name("Open navigation"))
+        .press("Enter")
+        .await?;
+    expect(&admin.locator("#workspace-nav [data-ui=nav-administration]"))
+        .to_have_attribute("href", "/settings")
+        .await?;
+    expect(&admin.locator("#workspace-nav .workspace-identity small"))
+        .to_have_text("Admin")
+        .await?;
+    admin.keyboard().press("Escape").await?;
+    admin.locator("#vmore-toggle").click().await?;
+    let menu = admin.locator("#vmore-menu");
+    for visible in [
+        "Hide from gallery",
+        "Move to organization",
+        "Delete artifact",
+    ] {
+        expect(&menu.get_by_role(Role::new("menuitem").exact_name(visible)))
+            .to_be_visible()
+            .await?;
+    }
+    menu.get_by_role(Role::new("menuitem").exact_name("Hide from gallery"))
+        .click()
+        .await?;
+    expect(&menu.get_by_role(Role::new("menuitem").exact_name("Show in gallery")))
+        .to_be_visible()
+        .await?;
+    menu.get_by_role(Role::new("menuitem").exact_name("Show in gallery"))
+        .click()
+        .await?;
+    expect(&menu.get_by_role(Role::new("menuitem").exact_name("Hide from gallery")))
+        .to_be_visible()
+        .await?;
+
+    // Only the signed-in viewer representation carries the view helper.
+    let viewer = t
+        .request_as(&member)
+        .get(&format!("/raw/{id}?anchor=1&reader=1"))
+        .await?;
+    assert!(viewer.text().contains("view:escape"));
+    let raw = t.request_as(&member).get(&format!("/raw/{id}")).await?;
+    assert_eq!(raw.status, 200);
+    assert!(!raw.text().contains("view:escape"));
+    assert!(raw.text().contains("artifact-deck:hello"));
+    let share = t
+        .api(
+            "POST",
+            &format!("/{id}/share"),
+            Some(json!({"expires": "24h"})),
+        )
+        .await?;
+    assert_eq!(share.status, 200, "{}", share.text());
+    let body = share.json();
+    let token = body["token"]
+        .as_str()
+        .or_else(|| body["share"]["token"].as_str())
+        .expect("share token")
+        .to_owned();
+    let public = t.request().get(&format!("/s/{token}")).await?;
+    assert_eq!(public.status, 200);
+    assert!(!public.text().contains("view:escape"));
+
+    // A standalone deck keeps its own controls.
+    let standalone = t.page_as(member).await?;
+    standalone.goto(&format!("/raw/{id}")).await?;
+    standalone.locator("#author-next").click().await?;
+    expect(&standalone.locator("#author-position"))
+        .to_have_text("2 / 5")
+        .await?;
+    standalone.keyboard().press("ArrowRight").await?;
+    expect(&standalone.locator("#author-position"))
+        .to_have_text("3 / 5")
+        .await?;
+    Ok(())
+}

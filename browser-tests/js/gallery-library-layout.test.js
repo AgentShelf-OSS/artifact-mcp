@@ -132,3 +132,243 @@ test("visible previews resize at display density and release the extra bitmap of
     host.remove();
   }
 });
+
+test("gallery adds the Studio invitation, Browse scope links and search slot without duplicating navigation", async () => {
+  const [template, css] = await Promise.all([
+    readText("templates/gallery.html"),
+    readText("assets/gallery-workspace.css"),
+  ]);
+  // The invitation sits in the title row so it never shifts the library or its popovers.
+  assert.match(template, /<span class="count" id="count"[\s\S]*?<\/span><\/span>\s*{% if !workspace\.discovery_dismissed\(\) %}<div class="studio-discovery library-discovery" data-ui="studio-discovery" role="group" aria-label="Studio layout">/);
+  assert.match(template, /data-ui="studio-discovery"[^>]*>\s*<button type="button" data-open-appearance[^>]*aria-describedby="studio-discovery-copy">[\s\S]*?Try Studio<\/button>/);
+  assert.match(template, /<button type="button" data-dismiss-studio aria-label="Dismiss Studio suggestion">/);
+  assert.match(template, /<a class="studio-return" href="\/" data-ui="studio-return">/);
+  assert.match(template, /role="group" aria-label="Browse scope" data-ui="studio-scopes"/);
+  for (const view of ["all", "favorites", "review", "uncollected"]) {
+    assert.match(template, new RegExp(`data-scope-view="${view}"`));
+  }
+  assert.match(template, /{% if viewer_is_admin %}<a class="studio-scope"[^>]*data-scope-view="hidden"/);
+  assert.match(template, /{% if viewer_is_admin %}<button type="button" class="studio-scope studio-scope-org" data-studio-org/);
+  // Studio links must not reuse the navigation's selectors, which tests and handlers expect once.
+  const scopes = template.slice(template.indexOf('data-ui="studio-scopes"'), template.indexOf('<section class="collection-tools"'));
+  assert.doesNotMatch(scopes, /data-filter-view|id="org-filter"/);
+  assert.match(template, /<div class="studio-search-slot" id="studio-search-slot"><\/div>/);
+  assert.match(template, /data-empty-action="reset" hidden>Clear filters/);
+  assert.match(template, /{% if total == 0 %}<a class="empty-action" href="\/starters\?catalog=1" data-empty-action="starters">/);
+  assert.match(css, /\.library-main :is\(\.studio-browse-head, \.studio-scopes, \.studio-search-slot\) \{ display: none; \}/);
+  assert.match(css, /html\[data-workspace-layout="studio"\] \.library-main \.studio-scopes \{ display: flex; \}/);
+});
+
+async function withGallery(run, { layout = "library", path = "/", cards = [], appearance = "studio" } = {}) {
+  const frame = document.createElement("iframe");
+  frame.src = "/__harness__/blank.html";
+  const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+  document.body.append(frame);
+  await loaded;
+  const script = await readParts("assets/portal");
+  try {
+    const win = frame.contentWindow;
+    const doc = win.document;
+    doc.documentElement.dataset.workspaceLayout = layout;
+    doc.body.innerHTML = `<header><div class="workspace-header-content"><label class="search library-search"><input id="q" type="search"></label></div>
+      <button id="workspace-nav-toggle" hidden>Menu</button></header>
+      <nav><a data-ui="nav-artifacts" href="/"><span>All artifacts</span><small></small></a>
+        <a data-filter-view="favorites" href="/?view=favorites"><span>Favorites</span><small></small></a>
+        <a data-filter-view="review" href="/?view=review"><span>Needs review</span><small></small></a>
+        <a data-filter-view="uncollected" href="/?collectionStatus=uncollected"><span>Unfiled</span><small></small></a></nav>
+      <main><a class="studio-return" href="/" data-ui="studio-return">Studio</a><p id="studio-kicker">alpha</p>
+        <h1 id="page-title" tabindex="-1">All artifacts</h1><span id="count"><span></span><span></span></span>
+        <a data-scope-view="all" href="/?browse=1">All artifacts</a><a data-scope-view="favorites" href="/?browse=1&view=favorites">Favorites</a>
+        <select id="sort"><option value="recent">Last updated</option><option value="views">Most viewed</option><option value="title">Title</option></select>
+        <div id="studio-search-slot"></div><p id="studio-start-note" role="status"></p>
+        <div id="artifact-grid" data-layout="grid">${cards.map(card => `<article class="card" data-id="${card.id}" data-org="alpha" data-category="" data-hidden="${card.hidden ? 1 : 0}" data-fav="${card.fav ? 1 : 0}" data-vote="0" data-needs-review="0" data-q="${card.id}" data-updated="${card.updated}" data-views="0"><h3 class="card-title">${card.id}</h3></article>`).join("")}</div>
+        <div id="empty" hidden><h2 id="empty-title"></h2><p id="empty-copy"></p><button data-empty-action="reset" hidden>Clear filters</button><a data-empty-action="starters" hidden>Use a starter</a></div>
+        <div class="toast" id="toast"></div></main>
+      <dialog id="account-appearance"><button>Back to work</button></dialog>
+      <div class="workspace-identity"><strong> appearance-owner@example.test </strong><small>Member</small></div>`;
+    win.history.replaceState(null, "", path);
+    const requests = [];
+    win.fetch = url => {
+      requests.push(String(url));
+      return Promise.resolve({ ok: true, json: async () => ({ workspaceLayout: appearance }) });
+    };
+    const navigated = [];
+    win.eval(script.replace(/location\.assign\(/g, "window.__assign("));
+    win.__assign = url => navigated.push(url);
+    await run({ win, doc, requests, navigated });
+  } finally {
+    frame.remove();
+  }
+}
+
+async function switchLayout(win, doc, layout, previousLayout) {
+  doc.documentElement.dataset.workspaceLayout = layout;
+  doc.dispatchEvent(new win.CustomEvent("workspace-layout-change", { detail: { layout, previousLayout } }));
+  const dialog = doc.getElementById("account-appearance");
+  dialog.showModal();
+  dialog.close();
+  for (let i = 0; i < 20; ++i) await new Promise(resolve => setTimeout(resolve, 5));
+}
+
+const startCards = [
+  { id: "older", updated: "2026-12-01T10:00:00Z" },
+  { id: "newestHidden", updated: "2026-12-03T10:00:00Z", hidden: true },
+  { id: "tieb", updated: "2026-12-02T10:00:00Z" },
+  { id: "tiea", updated: "2026-12-02T10:00:00Z" },
+];
+
+test("a new Studio start opens the newest visible artifact after the account confirms Studio", async () => {
+  await withGallery(async ({ win, doc, requests, navigated }) => {
+    await switchLayout(win, doc, "studio", "library");
+    assert.deepEqual(navigated, ["/tiea"]);
+    assert.ok(requests.includes("/api/me/appearance"));
+    assert.equal(doc.getElementById("page-title").textContent, "Browse artifacts");
+    assert.equal(doc.querySelector("#studio-search-slot #q") !== null, true);
+    assert.equal(doc.querySelector('[data-scope-view="all"]').getAttribute("aria-current"), "page");
+    await switchLayout(win, doc, "library", "studio");
+    assert.equal(doc.querySelector(".workspace-header-content #q") !== null, true);
+    assert.equal(doc.getElementById("page-title").textContent, "All artifacts");
+  }, { cards: startCards });
+});
+
+test("explicit destinations, unsaved choices and empty scopes stay on Studio Browse", async () => {
+  await withGallery(async ({ win, doc, navigated }) => {
+    await switchLayout(win, doc, "studio", "library");
+    assert.deepEqual(navigated, []);
+    assert.match(win.location.search, /browse=1/);
+    assert.match(win.location.search, /view=favorites/);
+    assert.equal(doc.getElementById("page-title").textContent, "Favorites");
+    assert.equal(doc.querySelector('[data-scope-view="favorites"]').getAttribute("aria-current"), "page");
+  }, { path: "/?view=favorites", cards: startCards });
+
+  await withGallery(async ({ win, doc, navigated }) => {
+    await switchLayout(win, doc, "studio", "library");
+    await new Promise(resolve => setTimeout(resolve, 400));
+    assert.deepEqual(navigated, []);
+  }, { cards: startCards, appearance: "library" });
+
+  await withGallery(async ({ win, doc, navigated }) => {
+    await switchLayout(win, doc, "studio", "library");
+    assert.deepEqual(navigated, []);
+    assert.equal(doc.activeElement, doc.getElementById("page-title"));
+    assert.match(doc.getElementById("studio-start-note").textContent, /Every artifact here is hidden/);
+  }, { cards: [{ id: "onlyHidden", updated: "2026-12-01T10:00:00Z", hidden: true }] });
+
+  await withGallery(async ({ doc }) => {
+    assert.equal(doc.getElementById("empty").hidden, false);
+    assert.equal(doc.getElementById("empty-title").textContent, "No artifacts here yet");
+    assert.equal(doc.querySelector('[data-empty-action="starters"]').hidden, false);
+    assert.equal(doc.querySelector('[data-empty-action="reset"]').hidden, true);
+  }, { layout: "studio", path: "/?browse=1" });
+});
+
+test("a filtered empty result offers Clear filters and the Studio return has an accessible name", async () => {
+  await withGallery(async ({ win, doc }) => {
+    const search = doc.getElementById("q");
+    search.value = "nothing matches";
+    search.dispatchEvent(new win.Event("input"));
+    const reset = doc.querySelector('[data-empty-action="reset"]');
+    assert.equal(reset.hidden, false);
+    assert.equal(doc.getElementById("empty-title").textContent, "No matching artifacts");
+    reset.click();
+    assert.equal(search.value, "");
+    assert.equal(doc.activeElement, search);
+    assert.equal(doc.getElementById("empty").hidden, true);
+    assert.equal(doc.querySelector('[data-ui="studio-return"]').getAttribute("aria-label"), "Back to Studio");
+  }, { layout: "studio", path: "/?browse=1", cards: startCards });
+});
+
+test("grid cards carry the full card hierarchy and the Library offers the starter catalogue", async () => {
+  const [template, css] = await Promise.all([
+    readText("templates/gallery.html"),
+    readText("assets/gallery-workspace.css"),
+  ]);
+  const label = template.slice(template.indexOf('<div class="label">'), template.indexOf("</article>{% endfor %}"));
+  // Organization and category with the favorite, then title, description, facts and the footer.
+  const order = ['class="card-overline"', 'data-action="favorite"', 'class="card-title"', 'class="desc', 'class="facts"',
+    'class="view-badge"', 'class="card-format"', 'class="card-footer"', 'class="card-history"', 'class="card-byline"',
+    "<time ", 'class="card-review-slot"', 'class="actions"', 'data-action="share"', 'data-action="more"'];
+  let at = -1;
+  for (const marker of order) {
+    const next = label.indexOf(marker, at + 1);
+    assert.ok(next > at, `${marker} follows the previous card part`);
+    at = next;
+  }
+  assert.match(label, /class="card-history" href="\/{{ card.id }}\?panel=history" aria-label="v{{ card.revision }} version history for {{ card.title }}">v{{ card.revision }}<\/a>/);
+  assert.match(label, /{% if card.show_admin && card.sentiment_favorites \+ card.sentiment_up \+ card.sentiment_down > 0 %}<div class="sentiment" role="group"/);
+  assert.match(label, /{% else if card.vote > 0 %}<span class="your-vote positive">Approved<\/span>{% else if card.vote < 0 %}<span class="your-vote negative">Needs work<\/span>/);
+  assert.match(template, /\.library-main \.card \.label button\[data-action\] \{ display: none; \}/);
+  assert.match(template, /{% block header_feedback %}[\s\S]*?<a class="library-starter" href="\/starters\?catalog=1" data-ui="use-starter" title="Use a starter">[\s\S]*?<span>Use a starter<\/span><\/a>\s*{% endblock %}/);
+  // The grid no longer hides the description and facts that portal.css hid on every grid.
+  assert.match(css, /\.library-main \.artifact-grid\[data-layout\] > \.card \.label > \.desc \{\s*display: -webkit-box;/);
+  assert.match(css, /\.library-main \.artifact-grid\[data-layout\] > \.card \.label > \.facts \{\s*display: flex;/);
+  assert.match(css, /\.workspace-shell \.workspace-account \.workspace-identity > strong \{\s*overflow: hidden;\s*text-overflow: ellipsis;\s*white-space: nowrap;/);
+});
+
+test("the shortened account email keeps its full value as a tooltip", async () => {
+  await withGallery(async ({ doc }) => {
+    const identity = doc.querySelector(".workspace-identity > strong");
+    assert.equal(identity.title, "appearance-owner@example.test");
+    assert.equal(identity.textContent.trim(), "appearance-owner@example.test");
+  });
+});
+
+test("the artifact grid offers Compact and Large previews and Large keeps two desktop columns", async () => {
+  const [toolbar, css] = await Promise.all([
+    readText("assets/collection-toolbar.js"),
+    readText("assets/gallery-workspace.css"),
+  ]);
+  assert.match(css, /@media \(min-width: 761px\) \{\s*html\[data-collection-density="large"\] \.library-main \.artifact-grid:not\(\[data-layout="list"\]\) \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\); \}/);
+  const frame = document.createElement("iframe");
+  frame.src = "/__harness__/blank.html";
+  const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+  document.body.append(frame);
+  await loaded;
+  try {
+    const win = frame.contentWindow;
+    const doc = win.document;
+    doc.body.innerHTML = `<input id="q"><select id="sort"><option value="recent">Last updated</option></select>
+      <select id="category-filter"><option value="all">All</option></select>
+      <section class="collection-tools"><div class="library-filters"><button id="library-filters-toggle" hidden>Filters</button>
+        <div id="library-filter-panel"></div></div><div class="layout-toggle"><button data-layout="grid">Grid</button><button data-layout="list">List</button></div>
+        <button data-reset-filters>Clear</button></section>
+      <div id="collection-config" hidden></div><div id="collection-surface"></div>
+      <div id="artifact-grid" data-layout="grid"></div>`;
+    const state = { view: "all", selected: null, preferences: { previewSize: "compact" }, projectionReady: true };
+    const density = [];
+    win.ArtifactPortal = { getLibraryState: () => ({ q: "", category: "all", sort: "recent" }), saveLibraryState() {} };
+    win.ArtifactCollections = {
+      getState: () => state,
+      setDensity: value => { density.push(value); state.preferences.previewSize = value; },
+      setView() {},
+      setLayout() {},
+      launchCreate() {},
+    };
+    win.eval(toolbar);
+    const row = doc.getElementById("library-view-size");
+    const sync = () => win.CollectionToolbar.sync();
+    // The artifact library itself offers the preview size; it no longer waits for Shelf or Ribbons.
+    assert.equal(row.hidden, false);
+    assert.equal(row.closest("#library-view-menu") !== null, true);
+    doc.querySelector('[data-preview-size="large"]').click();
+    assert.deepEqual(density, ["large"]);
+    sync();
+    assert.equal(doc.querySelector('[data-preview-size="large"]').getAttribute("aria-pressed"), "true");
+    assert.equal(doc.querySelector('[data-preview-size="compact"]').getAttribute("aria-pressed"), "false");
+    // List has no grid previews, so the row stays only while folder previews are shown.
+    doc.getElementById("artifact-grid").dataset.layout = "list";
+    doc.querySelector('.layout-toggle [data-layout="list"]').click();
+    assert.equal(row.hidden, true);
+    state.view = "ribbons";
+    sync();
+    assert.equal(row.hidden, false);
+    state.selected = "folder-1";
+    sync();
+    assert.equal(row.hidden, true);
+    doc.getElementById("artifact-grid").dataset.layout = "grid";
+    sync();
+    assert.equal(row.hidden, false);
+  } finally {
+    frame.remove();
+  }
+});

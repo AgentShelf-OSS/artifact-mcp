@@ -1106,3 +1106,131 @@ async fn an_administrator_all_organizations_grant_reads_every_organization_only(
     .await
     .expect("runtime");
 }
+
+fn csp(reply: &Reply) -> String {
+    reply
+        .headers
+        .get(header::CONTENT_SECURITY_POLICY)
+        .expect("CSP")
+        .to_str()
+        .expect("CSP text")
+        .to_owned()
+}
+
+/// Every OAuth page inlines its styles and scripts under the restrictive page policy.
+fn assert_self_contained(reply: &Reply) {
+    let policy = csp(reply);
+    assert!(
+        policy.starts_with(
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'"
+        )
+    );
+    assert!(policy.contains("frame-ancestors 'none'"));
+    assert!(no_store(&reply.headers));
+    let html = reply.text();
+    assert!(!html.contains("<link rel=\"stylesheet\""));
+    assert!(!html.contains("<script src"));
+    assert!(!html.contains("<img"));
+}
+
+async fn save_appearance(router: &Router, email: &str, value: Value) {
+    let reply = send(
+        router,
+        Request::patch("/api/me/appearance")
+            .header("cf-access-authenticated-user-email", email)
+            .header("sec-fetch-site", "same-origin")
+            .header("x-artifact-mutation", "1")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(value.to_string()))
+            .expect("appearance request"),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text());
+}
+
+async fn grants_page(router: &Router, email: Option<&str>) -> Reply {
+    let mut request = Request::get("/settings/oauth");
+    if let Some(email) = email {
+        request = request.header("cf-access-authenticated-user-email", email);
+    }
+    send(router, request.body(Body::empty()).expect("grants request")).await
+}
+
+#[tokio::test]
+async fn access_pages_follow_the_account_appearance_and_list_only_the_viewers_grants() {
+    let temp = TempDir::new();
+    runtime::run_with_bind(
+        config(&temp.0, true),
+        Arc::new(Observer),
+        |_, _, router| async move {
+            save_appearance(
+                &router,
+                "alice@acme.test",
+                json!({"workspaceLayout": "studio", "studioTheme": "light"}),
+            )
+            .await;
+            let client = register(&router, "client_secret_post").await;
+            let client_id = client["client_id"].as_str().expect("id");
+
+            // Consent uses Alice's saved Studio theme; Bob keeps the default Library layout.
+            let alice = consent(&router, client_id, "alice@acme.test", "artifacts:read").await;
+            assert_eq!(alice.status, StatusCode::OK);
+            assert_self_contained(&alice);
+            assert!(csp(&alice).contains("form-action 'self' http://127.0.0.1:47123"));
+            let html = alice.text();
+            assert!(html.contains(r#"<html lang="en" data-workspace-layout="studio" data-theme="light""#));
+            assert!(html.contains(r#"value="deny" formnovalidate"#));
+            assert!(html.contains("Signed in as <strong>alice@acme.test</strong>"));
+            assert!(html.contains("<code class=\"oauth-origin\">http://127.0.0.1:47123</code>"));
+            let bob = consent(&router, client_id, "bob@acme.test", "artifacts:read").await;
+            assert!(bob.text().contains(
+                r#"<html lang="en" data-workspace-layout="library" data-theme="" data-library-theme="" data-studio-theme="""#
+            ));
+
+            // Alice's grant appears only on Alice's Connected apps page.
+            let code = authorize(&router, client_id, "alice@acme.test", "artifacts:read", None).await;
+            exchange_post(&router, &client, &code).await;
+            let alice_grants = grants_page(&router, Some("alice@acme.test")).await;
+            assert_eq!(alice_grants.status, StatusCode::OK);
+            assert_self_contained(&alice_grants);
+            assert!(csp(&alice_grants).contains("form-action 'self';"));
+            let html = alice_grants.text();
+            assert!(html.contains(r#"data-workspace-layout="studio" data-theme="light""#));
+            assert!(html.contains("data-grant-id="));
+            assert!(html.contains("Read artifacts, collections, revisions and data bindings"));
+            assert!(html.contains("<small>Member</small>"));
+            let bob_grants = grants_page(&router, Some("bob@acme.test")).await;
+            assert_eq!(bob_grants.status, StatusCode::OK);
+            let html = bob_grants.text();
+            assert!(html.contains("No apps are connected"));
+            assert!(!html.contains("data-grant-id="));
+
+            // Errors keep their status, stay on this origin and never read an anonymous account.
+            let anonymous = grants_page(&router, None).await;
+            assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+            assert_self_contained(&anonymous);
+            let html = anonymous.text();
+            assert!(html.starts_with("<!doctype html><html lang=\"en\"><head>"));
+            assert!(html.contains("Sign in required"));
+            assert!(!html.contains("href=\"/settings/oauth\""));
+            let malformed = send(
+                &router,
+                Request::get("/oauth/authorize?client_id=a&client_id=b")
+                    .header("cf-access-authenticated-user-email", "alice@acme.test")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await;
+            assert_eq!(malformed.status, StatusCode::BAD_REQUEST);
+            assert!(malformed.headers.get(header::LOCATION).is_none());
+            assert_self_contained(&malformed);
+            let html = malformed.text();
+            assert!(html.contains(r#"data-workspace-layout="studio" data-theme="light""#));
+            assert!(html.contains("This request cannot continue"));
+            assert!(html.contains("href=\"/settings/oauth\""));
+            Ok(())
+        },
+    )
+    .await
+    .expect("runtime");
+}

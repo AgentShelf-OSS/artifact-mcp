@@ -41,6 +41,7 @@ mod portal_characterization_tests {
         let renderer = AskamaPageRenderer::with_fixed_clock(&AppConfig::default(), 1_767_232_800);
         let artifact = meta("artifact1234", "acme", "Reports");
         let member = GalleryView {
+            account: Default::default(),
             viewer: Viewer {
                 email: Some(EmailAddress::from("viewer@example.test")),
                 org: Some(OrgId::from("acme")),
@@ -95,7 +96,7 @@ mod portal_characterization_tests {
             for hook in [
                 "data-ui=\"app-frame\"",
                 "data-ui=\"nav-artifacts\" aria-current=\"page\"",
-                "href=\"/starters?catalog=1\"",
+                "href=\"/starters?catalog=1\" data-ui=\"nav-starters\"",
                 "id=\"stage\"",
                 "id=\"workspace-status\"",
                 "id=\"workspace-folders\"",
@@ -109,6 +110,9 @@ mod portal_characterization_tests {
                 "data-views=\"12\"",
                 "href=\"/artifact1234?panel=feedback\"",
                 "v3 version history for Title artifact1234",
+                "href=\"/starters?catalog=1\" data-ui=\"use-starter\"",
+                "class=\"card-footer\"",
+                "class=\"card-byline\"",
             ] {
                 assert_eq!(html.matches(hook).count(), 1, "{hook}");
             }
@@ -125,8 +129,8 @@ mod portal_characterization_tests {
                 digest(admin_html.as_bytes())
             ],
             [
-                "c89e74b9d5063feb535d5f89e3d13669a44d08abedefe523f6d1db7f43ed4211",
-                "b2f8c42b54f3965350ece81d82367228abe86e648db5c2cbca14decbbdde4ba8",
+                "1cb993824c839badba40bf47338309a0cca8efebe24361c0ab32dbf36ef82b0f",
+                "7164b7f2ed3d05561a0efc57febd298ed2caa15786cfad12eccbbb2521dd5ecb",
             ]
         );
     }
@@ -173,6 +177,7 @@ mod portal_characterization_tests {
             external_deleted_at: None,
         };
         let view = ShellView {
+            account: Default::default(),
             artifact: authorized,
             navigation: crate::render::view_models::ArtifactNavigation {
                 previous_id: Some(ArtifactId::from("previous")),
@@ -198,7 +203,7 @@ mod portal_characterization_tests {
         };
         assert_eq!(
             digest(renderer.shell(&view).expect("bundle shell").as_bytes()),
-            "a10ce6e8b27f53404658cf93506281595c4575a5c59c24b801275e6cf9cadc69"
+            include_str!("shell.sha256").trim()
         );
     }
 }

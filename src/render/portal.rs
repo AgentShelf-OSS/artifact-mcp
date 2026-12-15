@@ -92,8 +92,10 @@ const COLLECTION_CSS: TrustedStatic =
     TrustedStatic::new(include_str!("../../assets/collections.css"));
 const COLLECTION_SCRIPT: TrustedStatic =
     TrustedStatic::new(include_str!("../../assets/collections.js"));
-pub(super) const THEME_BOOT: TrustedStatic =
-    TrustedStatic::new(include_str!("../../assets/theme-boot.js"));
+// Standalone pages share this script. Its bytes, including the newline, affect the missing-page ETag.
+pub(super) const THEME_BOOT: TrustedStatic = TrustedStatic::new(
+    "(function(){try{var t=localStorage.getItem('artifact-theme');if(t)document.documentElement.dataset.theme=t;}catch(e){}})();\n",
+);
 const NOT_FOUND_CSS: TrustedStatic = TrustedStatic::new(include_str!("../../assets/not-found.css"));
 const NOT_SIGNED_IN_CSS: TrustedStatic =
     TrustedStatic::new(include_str!("../../assets/not-signed-in.css"));

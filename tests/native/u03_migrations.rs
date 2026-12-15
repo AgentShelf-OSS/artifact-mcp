@@ -575,6 +575,7 @@ fn migration_ledger_records_the_frozen_versions_and_names() {
         (40, "artifact-keys".to_owned()),
         (41, "oauth-authorization-server".to_owned()),
         (42, "artifact-starter-attribution".to_owned()),
+        (43, "viewer-appearance".to_owned()),
     ];
     assert_eq!(recorded_migrations(&conn), expected);
     assert_eq!(

@@ -1,0 +1,246 @@
+import { test, assert, readText, readShell, runInNewContext } from "./harness.js";
+
+const shell = await readShell();
+const start = shell.indexOf("  // Viewer review protocol.");
+const end = shell.indexOf("  // End viewer review protocol.", start);
+assert.ok(start > 0 && end > start, "the shell carries the viewer review protocol");
+const raw = runInNewContext(
+  shell.slice(start, end) + "\n({ parseDeckMessage, deckGoMessage, parseViewPosition, reviewArrowDecision, reviewDeckTarget })",
+  {},
+);
+// Results cross from the sandbox realm; compare them as plain data.
+const plain = (value) => (value === null || value === undefined ? value : JSON.parse(JSON.stringify(value)));
+const protocol = Object.fromEntries(Object.entries(raw).map(([name, fn]) => [name, (...args) => plain(fn(...args))]));
+const frameView = await readText("assets/viewer-frame-view.js");
+const template = await readText("templates/artifact-shell.html");
+const review = await readText("templates/artifact-viewer-review.html");
+const css = await readText("assets/viewer-review.css");
+
+test("deck state requires the current version and instance with bounded integers", () => {
+  const { parseDeckMessage } = protocol;
+  assert.deepEqual(parseDeckMessage({ type: "artifact-deck:state", version: 1, instance: "a1", index: 2, count: 5 }, "a1"), { kind: "state", index: 2, count: 5 });
+  assert.deepEqual(parseDeckMessage({ type: "artifact-deck:ready", version: 1 }, ""), { kind: "ready" });
+  for (const message of [
+    { type: "artifact-deck:state", version: 1, instance: "old", index: 0, count: 5 },
+    { type: "artifact-deck:state", version: 2, instance: "a1", index: 0, count: 5 },
+    { type: "artifact-deck:state", version: 1, instance: "a1", index: 5, count: 5 },
+    { type: "artifact-deck:state", version: 1, instance: "a1", index: -1, count: 5 },
+    { type: "artifact-deck:state", version: 1, instance: "a1", index: 0.5, count: 5 },
+    { type: "artifact-deck:state", version: 1, instance: "a1", index: 0, count: 0 },
+    { type: "artifact-deck:state", version: 1, instance: "a1", index: 0, count: 1001 },
+    { type: "artifact-deck:state", version: 1, instance: "a1", index: "1", count: 5 },
+    { type: "artifact-deck:go", version: 1, instance: "a1", index: 1 },
+    { type: "artifact-deck:ready", version: "1" },
+    ["artifact-deck:state"],
+    null,
+  ]) assert.equal(parseDeckMessage(message, "a1"), null, JSON.stringify(message));
+  assert.equal(parseDeckMessage({ type: "artifact-deck:state", version: 1, instance: "", index: 0, count: 1 }, ""), null);
+});
+
+test("go-to commands are clamped to the reported deck", () => {
+  const { deckGoMessage } = protocol;
+  assert.deepEqual(deckGoMessage("a1", 9, 5), { type: "artifact-deck:go", version: 1, instance: "a1", index: 4 });
+  assert.deepEqual(deckGoMessage("a1", -3, 5), { type: "artifact-deck:go", version: 1, instance: "a1", index: 0 });
+  assert.deepEqual(deckGoMessage("a1", 2.7, 5), { type: "artifact-deck:go", version: 1, instance: "a1", index: 2 });
+  assert.equal(deckGoMessage("", 1, 5), null);
+  assert.equal(deckGoMessage("a1", Number.NaN, 5), null);
+  assert.equal(deckGoMessage("a1", 1, 0), null);
+});
+
+test("view positions accept only bounded request IDs and sections", () => {
+  const { parseViewPosition } = protocol;
+  assert.deepEqual(parseViewPosition({ type: "view:position", requestId: "v3", y: 640, section: "plate", restored: true }), { requestId: "v3", y: 640, section: "plate", restored: true });
+  assert.equal(parseViewPosition({ type: "view:position", requestId: "<x>", y: 1, section: "" }), null);
+  assert.equal(parseViewPosition({ type: "view:position", requestId: "v1", y: Infinity, section: "" }), null);
+  assert.equal(parseViewPosition({ type: "view:position", requestId: "v1", y: 1, section: "x".repeat(129) }), null);
+  assert.equal(parseViewPosition({ type: "view:escape" }), null);
+});
+
+test("one arrow decision covers review, decks and Present", () => {
+  const { reviewArrowDecision, reviewDeckTarget } = protocol;
+  assert.equal(reviewArrowDecision({ view: "review", deck: false }, "ArrowRight"), "artifact");
+  assert.equal(reviewArrowDecision({ view: "expanded", deck: false }, "ArrowLeft"), "artifact");
+  assert.equal(reviewArrowDecision({ view: "present", deck: false }, "ArrowRight"), "none");
+  assert.equal(reviewArrowDecision({ view: "review", deck: true }, "ArrowRight"), "deck");
+  assert.equal(reviewArrowDecision({ view: "present", deck: true }, "End"), "deck");
+  assert.equal(reviewArrowDecision({ view: "review", deck: false }, "Home"), "none");
+  assert.equal(reviewArrowDecision({ view: "present", deck: true }, "Escape"), "none");
+  assert.equal(reviewDeckTarget("Home", 3, 5), 0);
+  assert.equal(reviewDeckTarget("End", 1, 5), 4);
+  assert.equal(reviewDeckTarget("ArrowLeft", 1, 5), 0);
+  assert.equal(reviewDeckTarget("ArrowRight", 1, 5), 2);
+});
+
+function frameHarness({ scrollY = 0 } = {}) {
+  const listeners = {};
+  const posted = [];
+  const parent = { postMessage: (message, origin) => posted.push({ message: JSON.parse(JSON.stringify(message)), origin }) };
+  const section = { id: "plate", tagName: "SECTION", parentElement: null, isConnected: true, getBoundingClientRect: () => ({ top: -100, height: 400 }) };
+  const box = { top: -20, height: 100 };
+  const block = { id: "", tagName: "P", parentElement: section, isConnected: true, getBoundingClientRect: () => ({ ...box }) };
+  const scrolls = [];
+  const window = {
+    scrollY,
+    innerWidth: 800,
+    addEventListener: (type, listener) => { listeners[type] = listener; },
+    getComputedStyle: () => ({ display: "block" }),
+    scrollBy: (x, y) => { scrolls.push([x, y]); box.top -= y; window.scrollY += y; },
+  };
+  window.parent = parent;
+  const document = { body: {}, documentElement: {}, elementFromPoint: () => block };
+  runInNewContext(frameView, { window, document });
+  return {
+    posted,
+    scrolls,
+    box,
+    window,
+    fire(type, event = {}) { listeners[type](event); },
+    send(data, source = parent) { listeners.message({ source, data }); },
+    key(key, defaultPrevented = false) { listeners.keydown({ key, defaultPrevented }); },
+  };
+}
+
+test("the guest view helper keeps a reading place and reports unhandled Escape", () => {
+  const h = frameHarness({ scrollY: 900 });
+  h.send({ type: "view:hold", requestId: "v1" });
+  assert.deepEqual(h.posted.at(-1), { message: { type: "view:position", requestId: "v1", y: 900, section: "plate" }, origin: "*" });
+  h.box.top = 60;
+  h.send({ type: "view:restore", requestId: "v2" });
+  assert.deepEqual(h.scrolls, [[0, 80]]);
+  assert.deepEqual(h.posted.at(-1).message, { type: "view:position", requestId: "v2", y: 980, section: "plate", restored: true });
+  h.key("Escape");
+  assert.deepEqual(h.posted.at(-1).message, { type: "view:escape" });
+  const count = h.posted.length;
+  h.key("Escape", true);
+  h.key("ArrowRight");
+  h.send({ type: "view:hold", requestId: "<bad>" });
+  h.send({ type: "view:hold", requestId: "v3" }, {});
+  h.send({ type: "artifact-deck:go", version: 1, instance: "x", index: 1 });
+  assert.equal(h.posted.length, count, "handled keys, foreign sources and deck commands stay with the document");
+});
+
+test("the guest helper keeps the place across a late frame resize until the reader scrolls", () => {
+  const h = frameHarness({ scrollY: 900 });
+  h.send({ type: "view:hold", requestId: "v1" });
+  h.send({ type: "view:restore", requestId: "v2" });
+  assert.deepEqual(h.scrolls, [], "the frame has not changed size yet");
+  // The out-of-process frame learns its new width after the restore and reflows.
+  h.box.top = -140;
+  h.fire("resize");
+  assert.deepEqual(h.scrolls, [[0, -120]]);
+  assert.deepEqual(h.posted.at(-1).message, { type: "view:position", requestId: "resize", y: 780, section: "plate", restored: true });
+  h.fire("scroll");
+  h.box.top = 40;
+  h.fire("resize");
+  assert.deepEqual(h.scrolls, [[0, -120], [0, 60]], "the helper's own scroll does not end the hold");
+  // The reader scrolls; later resizes leave the document where the reader put it.
+  h.fire("wheel");
+  h.box.top = 200;
+  h.fire("resize");
+  assert.equal(h.scrolls.length, 2);
+  // A scrollbar drag shows up only as a scroll away from the kept place.
+  h.send({ type: "view:hold", requestId: "v3" });
+  h.send({ type: "view:restore", requestId: "v4" });
+  const count = h.scrolls.length;
+  h.box.top = -300;
+  h.fire("scroll");
+  h.fire("resize");
+  assert.equal(h.scrolls.length, count);
+  // A resize can run before the scroll event of a move the reader (or a script) already made.
+  h.send({ type: "view:hold", requestId: "v5" });
+  h.box.top = -20;
+  h.send({ type: "view:restore", requestId: "v6" });
+  const before = h.scrolls.length;
+  h.window.scrollY += 2400;
+  h.box.top -= 2400;
+  h.fire("resize");
+  h.fire("scroll");
+  h.box.top = 500;
+  h.fire("resize");
+  assert.equal(h.scrolls.length, before, "the helper never pulls the reader back");
+});
+
+test("the guest helper leaves the top of a document alone", () => {
+  const h = frameHarness({ scrollY: 0 });
+  h.send({ type: "view:hold", requestId: "v1" });
+  h.send({ type: "view:restore", requestId: "v2" });
+  assert.deepEqual(h.scrolls, []);
+});
+
+test("the viewer keeps one sandboxed frame and an empty, narrower compare frame", () => {
+  assert.equal((template.match(/id="vframe"/g) || []).length, 1);
+  assert.match(template, /<div class="vstage" id="vstage"><iframe class="vframe" id="vframe" src="\{\{ anchor_raw_src \}\}" title="\{\{ title \}\}" sandbox="allow-scripts allow-popups allow-forms allow-modals" allow="fullscreen"><\/iframe>/);
+  assert.match(template, /<iframe class="vcompare-frame" id="vcompare-frame" title="Earlier version of \{\{ title \}\}" sandbox="allow-scripts" referrerpolicy="no-referrer" tabindex="-1"><\/iframe>/);
+  for (const hook of ["vanchor-overlay", "vanchor-composer", "vinspector", "shell-config", "vshow-tools", "vcompare-reveal"]) {
+    assert.match(template, new RegExp(`id="${hook}"`), hook);
+  }
+  for (const hook of ["vshare-toggle", "vexpand", "vpresent", "vdeck-nav", "vtitle-toggle", "vcomment-toggle"]) {
+    assert.match(review, new RegExp(`id="${hook}"`), hook);
+  }
+  assert.match(review, /data-workspace-slot="review-toolbar"/);
+  assert.match(review, /data-workspace-slot="review-listen"/);
+  assert.doesNotMatch(css, /\.vframe[^{]*\{[^}]*display:\s*none/);
+});
+
+test("Library desktop navigation yields to the drawer and owns Escape while open", () => {
+  const start = shell.indexOf("  // The shared drawer moves this navigation subtree");
+  const end = shell.indexOf("  function reviewToken()", start);
+  const media = {};
+  const popover = new EventTarget();
+  const trigger = new EventTarget();
+  let open = true;
+  let frame;
+  popover.matches = (selector) => {
+    assert.equal(selector, ":popover-open");
+    return open;
+  };
+  popover.hidePopover = () => { open = false; };
+  runInNewContext(shell.slice(start, end), {
+    document: {
+      querySelector: () => popover,
+      getElementById: () => trigger,
+    },
+    matchMedia: (query) => {
+      assert.equal(query, "(max-width: 910px)");
+      return { addEventListener: (type, listener) => { media[type] = listener; } };
+    },
+    requestAnimationFrame: (callback) => { frame = callback; },
+  });
+
+  const escape = { key: "Escape", calls: 0, stopPropagation() { this.calls++; } };
+  for (const node of [popover, trigger]) {
+    const event = new Event("keydown");
+    event.key = escape.key;
+    event.stopPropagation = escape.stopPropagation.bind(escape);
+    node.dispatchEvent(event);
+  }
+  assert.equal(escape.calls, 2);
+  media.change({ matches: false });
+  assert.equal(frame, undefined);
+  media.change({ matches: true });
+  assert.equal(open, true, "the shared drawer has a chance to move focus first");
+  frame();
+  assert.equal(open, false);
+});
+
+test("Present hides and disables every private review surface", () => {
+  const rule = css.slice(css.indexOf('html[data-viewer-view="present"] .artifact-workspace :is('));
+  const hidden = rule.slice(0, rule.indexOf("{"));
+  for (const selector of ["#workspace-rail", ".artifact-workspace-header", ".vbar", ".vstory", ".vinspector", ".vanchor-overlay", ".vanchor-composer", ".vcompare-layer", ".studio-discovery"]) {
+    assert.ok(hidden.includes(selector), selector);
+  }
+  const privateList = shell.slice(shell.indexOf("var REVIEW_PRIVATE="), shell.indexOf(";", shell.indexOf("var REVIEW_PRIVATE=")));
+  for (const selector of ["#workspace-rail", ".artifact-workspace-header", ".vbar", "#vstory", "#vinspector", "#vanchor-overlay", "#vanchor-composer", "#vcompare-layer"]) {
+    assert.ok(privateList.includes(selector), selector);
+  }
+});
+
+test("the frame dispatcher routes view and deck messages only after its source guard", () => {
+  const guard = shell.indexOf("if(!frame||event.source!==frame.contentWindow)return;var data=event.data;if(!data||typeof data!=='object')return;");
+  const route = shell.indexOf("if(reviewHandleFrame(data))return;");
+  assert.ok(guard > 0 && route > guard && route - guard < 200);
+  assert.ok(shell.indexOf("function reviewHandleFrame") < guard, "the review part loads before frame dispatch");
+  const compare = shell.slice(shell.indexOf("// The comparison frame may speak only the deck handshake"));
+  assert.match(compare.slice(0, 400), /event\.source!==compareFrame\.contentWindow/);
+  assert.match(compare.slice(0, 400), /parseDeckMessage\(event\.data,deckCompare\.instance\)/);
+});

@@ -267,3 +267,67 @@
   .vtitle-menu,.vmore-menu{position:absolute;top:calc(100% + .4rem)}
   .reaction-status{top:6.7rem}
 }
+
+/* The workspace changes around the trusted review stage. Keep the frame in its first parent. */
+body.artifact-workspace { color: var(--workspace-ink); }
+.artifact-workspace-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+.artifact-workspace-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: var(--workspace-gutter);
+  min-height: var(--workspace-header-height);
+  border-bottom: 1px solid var(--workspace-line);
+}
+.artifact-workspace-header .workspace-brand { margin-inline-end: auto; }
+.artifact-workspace :is(.artifact-workspace-header, .workspace-account, .workspace-drawer-head) button {
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  cursor: pointer;
+}
+.artifact-workspace :is(.artifact-workspace-header, .workspace-account) svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.artifact-workspace .vbar { background: var(--workspace-bg); }
+.artifact-workspace .vstage { margin: 0; min-width: 0; }
+.artifact-workspace [data-workspace-slot]:empty { display: none; }
+html[data-workspace-layout="studio"] .artifact-workspace .vbar { padding-inline: var(--workspace-gutter); }
+html[data-workspace-layout="studio"] .artifact-workspace :is(.vinspector, .vmenu) { background: var(--workspace-panel); }
+@media(max-width: 910px) {
+  .artifact-workspace-header { min-height: 52px; padding-inline: 8px; }
+  .artifact-workspace-header .workspace-brand strong { font-size: 16px; }
+}
+@media(max-width: 760px) {
+  .artifact-workspace .artifact-workspace-header .workspace-browse { min-height: 44px; }
+}
+@media(max-width: 355px) {
+  .artifact-workspace-header { gap: 3px; }
+  .artifact-workspace-header .workspace-browse { padding-inline: 5px; }
+}
+html[data-workspace-layout="studio"] .artifact-workspace .vinspector {
+  top: var(--workspace-header-height);
+  height: calc(100% - var(--workspace-header-height));
+}
+@media (max-width: 910px) {
+  .artifact-workspace .vinspector { top: 52px; height: calc(100% - 52px); }
+}
+
+/* The recording already includes voices, pauses and volume matching. */
+.vreader.is-recorded .vreader-live-setting,
+.vreader.is-recorded .vreader-finder,
+.vreader.is-recorded .vreader-style-panel,
+.vreader.is-recorded .vreader-preview-row,
+.vreader.is-recorded .vreader-cast {display:none}

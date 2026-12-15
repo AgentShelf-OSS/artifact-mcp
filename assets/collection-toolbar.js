@@ -209,7 +209,12 @@
     size.querySelectorAll('[data-preview-size]').forEach(button => {
       button.setAttribute('aria-pressed', String(button.dataset.previewSize === (prefs.previewSize || 'compact')));
     });
-    sizeRow.hidden = Boolean(c?.selected) || !['reel', 'ribbons'].includes(activeView);
+    // Preview size applies to the artifact grid in every presentation and to Shelf and
+    // Ribbons folder previews. A list shows no grid previews, so the row stays only while
+    // folder previews remain on screen.
+    const listed = document.getElementById('artifact-grid')?.dataset.layout === 'list';
+    const folderPreviews = !c?.selected && ['reel', 'ribbons'].includes(activeView);
+    sizeRow.hidden = listed && !folderPreviews;
     create.disabled = !c?.projectionReady;
     renderChips(p);
   }
@@ -219,6 +224,7 @@
   layout.addEventListener('click', event => {
     const button = event.target.closest('[data-layout]');
     if (button && event.isTrusted) window.ArtifactCollections?.setLayout(button.dataset.layout);
+    if (button) sync();
   });
   org?.addEventListener('change', event => {
     if (event.isTrusted) org.closest('dialog[open]')?.close();

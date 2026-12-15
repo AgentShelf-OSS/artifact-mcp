@@ -61,13 +61,17 @@
       get('voice-save').addEventListener('click', () => { const id = get('voice').value; if (!id) return; const list = favoriteVoices(); const at = list.indexOf(id); if (at >= 0) list.splice(at, 1); else list.unshift(id); setFavorites(list); renderVoiceOptions(); });
     }
     function loadVoices() { return fetch('/' + encodeURIComponent(artifactId) + '/speech/voices').then(r => r.ok ? r.json() : null).then(data => {
-      if (!data || !data.enabled || !Array.isArray(data.voices) || !data.voices.length) { box.hidden = true; return; }
-      availableVoices = data.voices.filter(item => item && typeof item.id === 'string');
+      availableVoices = data?.enabled && Array.isArray(data.voices) ? data.voices.filter(item => item && typeof item.id === 'string') : [];
+      offerRecording(data?.audiobookRevision);
+      if (!availableVoices.length && !recordingRoot) { box.hidden = true; return; }
+      if (!availableVoices.length) {
+        for (const option of get('mode').options) option.disabled = !['page','here'].includes(option.value);
+      }
       voiceGains = new Map(availableVoices.filter(item => Number.isFinite(item.gainDb)).map(item => [item.id, item.gainDb]));
       if (pendingCast) renderCast(pendingCast);
       renderVoiceOptions(savedVoice); setupFinder();
       if (Array.from(get('voice').options).some(option => option.value === savedVoice)) get('voice').value = savedVoice;
-      voice = get('voice').value; enabled = true; get('toggle').disabled = false; placeSync.load(); updateStyle(); send('reader:hello'); paint();
+      voice = get('voice').value; enabled = true; toggle.disabled = false; toggle.hidden = menuGroup.hidden = false; menuGroup.querySelectorAll('button').forEach(button => { button.hidden = false; }); placeSync.load(); updateStyle(); send('reader:hello'); paint();
     }).catch(() => { box.hidden = true; }); }
     get('toggle').disabled = true; box.hidden = false; get('status').textContent = 'Loading voices…';
     paint();
@@ -77,9 +81,9 @@
       captureActive = active;
       if (active) {
         stop('Reading paused while casting. Your place is saved.', true);
-        box.inert = true;
+        box.inert = toggle.inert = true; menuGroup.querySelectorAll('button').forEach(button => { button.disabled = true; });
       } else {
-        box.inert = false;
+        box.inert = toggle.inert = false; menuGroup.querySelectorAll('button').forEach(button => { button.disabled = false; });
         paint();
       }
     }

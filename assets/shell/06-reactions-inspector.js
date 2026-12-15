@@ -1,15 +1,10 @@
-  var theme=document.getElementById('vtheme');
-  if(theme) theme.addEventListener('click',function(){
-    var current=document.documentElement.dataset.theme;
-    var dark=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;
-    var next=current==='dark'?'light':current==='light'?'dark':dark?'light':'dark';
-    document.documentElement.dataset.theme=next;
-    try{localStorage.setItem('artifact-theme',next);}catch(e){}
-  });
-
   document.addEventListener('keydown',function(e){
     if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey) return;
     if(e.target.closest&&e.target.closest('input,textarea,select,[contenteditable],[role="menu"],dialog,[role="dialog"]')) return;
+    // A connected slide deck or Present decides first; see reviewArrowDecision in 19-viewer-review.js.
+    var decision=reviewArrowDecision({view:reviewView,deck:deckMain.ready},e.key);
+    if(decision==='deck'){e.preventDefault();reviewDeckKey(e.key);return;}
+    if(decision!=='artifact') return;
     if(e.key==='ArrowLeft'&&prevId){location.href='/'+prevId;}
     if(e.key==='ArrowRight'&&nextId){location.href='/'+nextId;}
   });

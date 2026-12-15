@@ -582,14 +582,33 @@ async fn same_document_links(t: Ctx) -> Result<(), Error> {
             None,
         )
         .await?;
-    page.goto(&format!("/{}", id_of(&artifact))).await?;
-    let artifact_frame = page
-        .frames()
-        .into_iter()
-        .find(|frame| frame.id != page.main_frame_id())
-        .map(|frame| frame.id);
-    assert!(artifact_frame.is_some(), "the artifact frame exists");
-    let artifact_frame = artifact_frame.unwrap_or_default();
+    let id = id_of(&artifact);
+    page.goto(&format!("/{id}")).await?;
+    // The viewer page holds more than one child frame (for example the idle compare frame at
+    // about:blank), and frame order is not stable. Resolve #vframe by its exact live document:
+    // the current raw path for this artifact with the viewer's anchor query, never a
+    // historical /raw/{id}/rev/{n} preview.
+    let raw_path = format!("/raw/{id}");
+    let is_artifact_frame = |url: &str| {
+        let document = url.split('#').next().unwrap_or_default();
+        let (path, query) = document.split_once('?').unwrap_or((document, ""));
+        path.ends_with(&raw_path) && query.split('&').any(|pair| pair == "anchor=1")
+    };
+    let artifact_frame = poll(
+        "the viewer resolves the #vframe artifact frame",
+        || async {
+            Ok(page
+                .frames()
+                .into_iter()
+                .filter(|frame| frame.parent_id.as_deref() == Some(page.main_frame_id()))
+                .filter(|frame| is_artifact_frame(&frame.url))
+                .map(|frame| frame.id)
+                .collect::<Vec<_>>())
+        },
+        |frames| frames.len() == 1,
+    )
+    .await?
+    .remove(0);
 
     page.frame_locator("#vframe")
         .get_by_role(Role::new("link").name("Jump to details"))
@@ -628,7 +647,7 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
         let title_menu = page.get_by_role(Role::new("menu").name("Artifact overview"));
         let more = page.get_by_role(Role::new("button").name("More artifact actions"));
         let more_menu = page.get_by_role(Role::new("menu").name("More artifact actions"));
-        let comment = page.get_by_role(Role::new("button").name("Comment on a place"));
+        let comment = page.locator("#vcomment-toggle");
         let revision = page.get_by_role(Role::new("button").exact_name("Version v1 history"));
         let inspector = page.locator("#vinspector");
         let focus = "(button) => button.focus()";
@@ -672,7 +691,11 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
         more.press("Enter").await?;
         expect(&more_menu).to_be_visible().await?;
         more.press("ArrowDown").await?;
-        expect(&more_menu.get_by_role(Role::new("menuitem").name("Open raw artifact")))
+        expect(&more_menu.get_by_role(Role::new("menuitem").name("Details")))
+            .to_be_focused()
+            .await?;
+        page.keyboard().press("End").await?;
+        expect(&more_menu.get_by_role(Role::new("menuitem").name("Delete artifact")))
             .to_be_focused()
             .await?;
         page.keyboard().press("Escape").await?;
@@ -720,10 +743,21 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
             scroll_width.as_f64().unwrap_or(f64::MAX) <= f64::from(width),
             "{scroll_width}"
         );
+        // Library returns through its Back link and Studio through the app bar's Browse link.
+        let back = match page
+            .locator("html")
+            .get_attribute("data-workspace-layout")
+            .await?
+            .as_deref()
+        {
+            Some("studio") => page.locator(".artifact-workspace-header .workspace-browse"),
+            _ => page.get_by_role(Role::new("link").exact_name("Library")),
+        };
+        expect(&back).to_be_visible().await?;
         if width <= 760 {
             for target in [
                 title.clone(),
-                page.get_by_role(Role::new("link").name("Back to artifact library")),
+                back.clone(),
                 page.get_by_role(Role::new("button").name("Save to favorites")),
                 comment.clone(),
                 revision.clone(),
@@ -764,9 +798,7 @@ async fn anchored_composer_draft(t: Ctx) -> Result<(), Error> {
             Value::Null,
         )
         .await?;
-    page.get_by_role(Role::new("button").name("Comment on a place"))
-        .click()
-        .await?;
+    page.locator("#vcomment-toggle").click().await?;
     frame
         .locator("body")
         .evaluate(
@@ -833,7 +865,7 @@ async fn anchored_composer_draft(t: Ctx) -> Result<(), Error> {
         .await?;
     page.keyboard().press("Escape").await?;
     expect(&composer).to_be_hidden().await?;
-    expect(&page.get_by_role(Role::new("button").name("Comment on a place")))
+    expect(&page.locator("#vcomment-toggle"))
         .to_be_focused()
         .await?;
     let scroll_width = page
@@ -870,9 +902,7 @@ async fn anchored_composer_clamped(t: Ctx) -> Result<(), Error> {
                 Value::Null,
             )
             .await?;
-        page.get_by_role(Role::new("button").name("Comment on a place"))
-            .click()
-            .await?;
+        page.locator("#vcomment-toggle").click().await?;
         frame
             .locator("body")
             .evaluate(

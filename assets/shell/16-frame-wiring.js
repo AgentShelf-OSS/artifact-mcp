@@ -1,10 +1,97 @@
   var geoBroker=createViewerGeoBroker({enabled:!historicalView,artifactId:artifactId,geolocation:navigator.geolocation||null,now:function(){return Date.now();},storage:{getItem:function(key){return localStorage.getItem(key);},setItem:function(key,value){localStorage.setItem(key,value);},removeItem:function(key){localStorage.removeItem(key);}},post:function(message){postToFrame(message.type,message);},frame:function(){return frame&&frame.contentWindow;},ask:function(){return askGeoConsent();}});
   var NATIVE_CONSENT={location:['Use your location in the background?','This artifact asks the app to follow your location, even with the screen off, for example to play stories near places you pass. The app shows a notification while it does.'],notify:['Allow notifications?','This artifact asks to show notifications from the app.']};
-  var nativeBroker=createNativeBroker({enabled:!historicalView,artifactId:artifactId,origin:window.location.origin,host:function(){return window.ArtifactNative||null;},storage:{getItem:function(key){return localStorage.getItem(key);},setItem:function(key,value){localStorage.setItem(key,value);},removeItem:function(key){localStorage.removeItem(key);}},post:function(message){postToFrame(message.type,message);},frame:function(){return frame&&frame.contentWindow;},setTimer:function(callback,ms){return window.setTimeout(callback,ms);},ask:function(kind){var c=NATIVE_CONSENT[kind]||NATIVE_CONSENT.location;return askGeoConsent(c[0],c[1]);}});
+  var nativeBroker=createNativeBroker({enabled:!historicalView,artifactId:artifactId,origin:window.location.origin,host:function(){return window.ArtifactNative||null;},storage:{getItem:function(key){return localStorage.getItem(key);},setItem:function(key,value){localStorage.setItem(key,value);},removeItem:function(key){localStorage.removeItem(key);}},post:function(message){postToFrame(message.type,message);},frame:function(){return frame&&frame.contentWindow;},setTimer:function(callback,ms){return window.setTimeout(callback,ms);},onStatus:paintViewerDevices,ask:function(kind){var c=NATIVE_CONSENT[kind]||NATIVE_CONSENT.location;return askGeoConsent(c[0],c[1]);}});
   nativeBroker.start();
   var csvBroker=frame&&!historicalView&&shellConfig.stateEnabled==='1'&&configLiteral('viewerEmail')?createViewerCsvBroker(frame):null;
+  function viewerDeviceLabels({geo, geoPermission, push, native, csv, cast}) {
+    const permission = {granted:'Allowed', denied:'Blocked', prompt:'Ask when requested', default:'Ask when requested',
+      unsupported:'Unavailable', unknown:'Status unavailable', checking:'Checking…'};
+    const capability = (name, remembered) => !native.capabilities.includes(name) ? 'Unavailable'
+      : remembered === undefined ? 'Available in the app'
+      : remembered ? 'Remembered for this artifact' : 'Ask when requested';
+    return {
+      geo: !geo.available ? 'Unavailable' : geo.remembered ? 'Remembered for this artifact' : 'Ask when requested',
+      'geo-browser': geo.available ? permission[geoPermission] || permission.unknown : 'Unavailable',
+      push: push.optedIn ? 'Opted in' : push.needsInstall && !push.enabled ? 'Requires Home Screen installation'
+        : push.enabled ? 'Off for this artifact' : 'Unavailable',
+      'push-browser': permission[push.permission] || permission.unknown,
+      native: native.available ? 'Connected to the Android app' : native.discovering ? 'Checking app connection…' : 'Android app unavailable',
+      car: capability('media.mirror'),
+      background: capability('geo.watch', native.location),
+      geotrigger: capability('audio.geotrigger', native.location),
+      notify: capability('notify', native.notifications),
+      csv: !csv ? 'Unavailable' : csv.pending ? 'Waiting for your download confirmation' : 'No download requested',
+      cast: cast?.detail || 'Unavailable for this artifact',
+    };
+  }
+
+  var devicesDialog = document.getElementById('viewer-devices');
+  let geoPermission = null;
+  let geoPermissionLabel = 'unknown';
+  let permissionGeneration = 0;
+  function paintViewerDevices() {
+    if (!devicesDialog?.open) return;
+    const push = reminderBroker.status(), cast = castBridge?.getStatus();
+    const labels = viewerDeviceLabels({
+      geo:geoBroker.status(), geoPermission:geoPermissionLabel,
+      push, native:nativeBroker.status(), csv:csvBroker?.status(), cast,
+    });
+    devicesDialog.querySelector('[data-device-guidance="push"]').hidden =
+      push.permission === 'denied' || !(push.enabled || push.needsInstall);
+    devicesDialog.querySelector('[data-device-guidance="csv"]').hidden = !csvBroker;
+    devicesDialog.querySelector('[data-device-guidance="cast"]').hidden =
+      !cast || ['unsupported', 'unavailable'].includes(cast.state);
+    for (const field of devicesDialog.querySelectorAll('[data-device-status]')) {
+      field.textContent = labels[field.dataset.deviceStatus];
+    }
+  }
+  function paintGeoPermission() {
+    geoPermissionLabel = geoPermission?.state || 'unknown';
+    paintViewerDevices();
+  }
+  async function readGeoPermission(generation) {
+    geoPermissionLabel = navigator.permissions && geoBroker.status().available ? 'checking' : 'unknown';
+    paintViewerDevices();
+    if (geoPermissionLabel !== 'checking') return;
+    let status;
+    try { status = await navigator.permissions.query({name:'geolocation'}); } catch (_) {}
+    if (generation !== permissionGeneration) return;
+    geoPermission = status;
+    geoPermission?.addEventListener('change', paintGeoPermission);
+    paintGeoPermission();
+  }
+  if (devicesDialog && moreMenu) {
+    const group = document.createElement('div');
+    group.className = 'vmenu-group';
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.setAttribute('role', 'menuitem');
+    trigger.setAttribute('aria-haspopup', 'dialog');
+    trigger.setAttribute('aria-controls', devicesDialog.id);
+    trigger.textContent = 'Device permissions';
+    group.append(trigger);
+    moreMenu.lastElementChild.before(group);
+    function openDevices() {
+      closeMore(true);
+      devicesDialog.showModal();
+      void readGeoPermission(++permissionGeneration);
+      reminderBroker.load().then(paintViewerDevices);
+    }
+    trigger.addEventListener('click', openDevices);
+    document.getElementById('vreader-devices')?.addEventListener('click', openDevices);
+    devicesDialog.addEventListener('keydown', event => {
+      if (event.key === 'Escape') event.stopPropagation();
+    });
+    devicesDialog.addEventListener('close', () => {
+      if (devicesDialog.open) return;
+      permissionGeneration++;
+      geoPermission?.removeEventListener('change', paintGeoPermission);
+      geoPermission = null;
+    });
+  }
   window.addEventListener('message',function(event){
     if(!frame||event.source!==frame.contentWindow)return;var data=event.data;if(!data||typeof data!=='object')return;
+    if(reviewHandleFrame(data))return;
     if(castBridge&&castBridge.handle(event))return;
     if(data.type==='tts:hello'){ttsHello();return;}
     if(data.type==='tts:request'){ttsRequest(data);return;}

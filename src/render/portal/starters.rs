@@ -1,6 +1,6 @@
 //! Trusted library chrome for the embedded starter catalog and its sample stage.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use serde_json::Value;
@@ -44,6 +44,7 @@ fn workspace<'a>(
         &nav.viewer,
         WorkspaceSection::Starters,
         nav.organization_color.as_deref(),
+        nav.account,
     )
 }
 
@@ -187,7 +188,7 @@ struct CatalogTemplate<'a> {
     workspace: WorkspaceShell<'a>,
     folders: Vec<FolderLink<'a>>,
     cards: Vec<Card<'static>>,
-    features: BTreeSet<StarterCapability>,
+    features: BTreeMap<StarterCapability, usize>,
     documents: usize,
     tools: usize,
     total: usize,
@@ -216,10 +217,10 @@ pub(crate) fn render_catalog(
         .entries(None, None)
         .map(Card::new)
         .collect();
-    let features = cards
-        .iter()
-        .flat_map(|entry| entry.card.uses.iter().copied())
-        .collect();
+    let mut features = BTreeMap::new();
+    for feature in cards.iter().flat_map(|entry| entry.card.uses) {
+        *features.entry(*feature).or_insert(0) += 1;
+    }
     let tools = cards
         .iter()
         .filter(|entry| entry.card.kind == crate::starters::StarterKind::Tool)

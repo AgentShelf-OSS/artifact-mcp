@@ -32,24 +32,25 @@ impl Asset {
     }
 }
 
+pub(super) const WORKSPACE_CSS_SOURCE: TrustedStatic =
+    TrustedStatic::new(include_str!("../../../assets/workspace-shell.css"));
+pub(super) const APPEARANCE_CSS_SOURCE: TrustedStatic =
+    TrustedStatic::new(include_str!("../../../assets/workspace-appearance.css"));
+pub(super) const WORKSPACE_JS_SOURCE: TrustedStatic =
+    TrustedStatic::new(include_str!("../../../assets/workspace-shell.js"));
+pub(super) const APPEARANCE_JS_SOURCE: TrustedStatic =
+    TrustedStatic::new(include_str!("../../../assets/workspace-appearance.js"));
+
 pub(crate) static PORTAL_STYLE: LazyLock<Asset> =
     LazyLock::new(|| Asset::bundle("portal.css", &[PORTAL_CSS]));
 pub(crate) static WORKSPACE_STYLE: LazyLock<Asset> = LazyLock::new(|| {
     Asset::bundle(
         "workspace.css",
-        &[TrustedStatic::new(include_str!(
-            "../../../assets/workspace-shell.css"
-        ))],
+        &[WORKSPACE_CSS_SOURCE, APPEARANCE_CSS_SOURCE],
     )
 });
-pub(crate) static WORKSPACE_JS: LazyLock<Asset> = LazyLock::new(|| {
-    Asset::bundle(
-        "workspace.js",
-        &[TrustedStatic::new(include_str!(
-            "../../../assets/workspace-shell.js"
-        ))],
-    )
-});
+pub(crate) static WORKSPACE_JS: LazyLock<Asset> =
+    LazyLock::new(|| Asset::bundle("workspace.js", &[WORKSPACE_JS_SOURCE, APPEARANCE_JS_SOURCE]));
 pub(crate) static GALLERY_STYLE: LazyLock<Asset> = LazyLock::new(|| {
     Asset::bundle(
         "gallery.css",
@@ -58,6 +59,7 @@ pub(crate) static GALLERY_STYLE: LazyLock<Asset> = LazyLock::new(|| {
             COLLECTION_TOOLBAR_CSS,
             TrustedStatic::new(include_str!("../../../assets/dialogs.css")),
             SHARE_PANEL_CSS,
+            TrustedStatic::new(include_str!("../../../assets/gallery-workspace.css")),
         ],
     )
 });

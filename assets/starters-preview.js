@@ -7,6 +7,13 @@
   const activity = document.getElementById("starter-activity");
   const status = document.getElementById("starter-stage-status");
   const dialog = document.getElementById("starter-csv-confirm");
+  const back = document.querySelector("[data-back-to-starters]");
+  const catalog = new URL(back.href);
+  const params = new URLSearchParams(location.search);
+  for (const key of ["q", "kind", "uses", "starter"]) {
+    if (params.has(key)) catalog.searchParams.set(key, params.get(key));
+  }
+  back.href = catalog.href;
   const objectUrls = new Map();
   let frame;
   let runtime;

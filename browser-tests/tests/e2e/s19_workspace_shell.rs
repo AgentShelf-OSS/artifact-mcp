@@ -215,8 +215,16 @@ async fn theme_persists(t: Ctx) -> Result<(), Error> {
     let page = t.page().await?;
     page.set_viewport(1440, 920, 1.0).await?;
     page.goto("/").await?;
-    page.evaluate("localStorage.setItem('artifact-theme', 'light')")
-        .await?;
+    assert_eq!(
+        t.api(
+            "PATCH",
+            "/api/me/appearance",
+            Some(json!({"libraryTheme": "light"}))
+        )
+        .await?
+        .status,
+        200
+    );
     page.goto("/").await?;
     let root = page.locator("html");
     let theme = page.locator("#theme");
@@ -227,6 +235,9 @@ async fn theme_persists(t: Ctx) -> Result<(), Error> {
     theme.click().await?;
     expect(&root)
         .to_have_attribute("data-theme", "dark")
+        .await?;
+    expect(&page.locator(".appearance-save-notice [role=status]"))
+        .to_have_text("Appearance saved.")
         .await?;
     page.locator(SETTINGS).click().await?;
     expect(&page.locator("#settings-content"))
@@ -244,6 +255,9 @@ async fn theme_persists(t: Ctx) -> Result<(), Error> {
     theme.click().await?;
     expect(&root)
         .to_have_attribute("data-theme", "light")
+        .await?;
+    expect(&page.locator(".appearance-save-notice [role=status]"))
+        .to_have_text("Appearance saved.")
         .await?;
     page.locator(ARTIFACTS).click().await?;
     expect(&page.locator("#stage")).to_be_visible().await?;
@@ -305,10 +319,16 @@ async fn phone_width_and_evidence(t: Ctx) -> Result<(), Error> {
     page.goto("/").await?;
     let gallery = format!("/?org={}&libraryView=all", encode_component(&t.org));
     for theme in ["light", "dark"] {
-        page.evaluate(&format!(
-            "localStorage.setItem('artifact-theme', '{theme}')"
-        ))
-        .await?;
+        assert_eq!(
+            t.api(
+                "PATCH",
+                "/api/me/appearance",
+                Some(json!({"libraryTheme": theme}))
+            )
+            .await?
+            .status,
+            200
+        );
         for (section, route, main) in [
             ("gallery", gallery.as_str(), "#stage"),
             ("settings", "/settings", "#settings-content"),

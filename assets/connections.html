@@ -4,7 +4,7 @@
     <aside class="org-directory conn-directory" aria-label="Connections">
       <div class="directory-head conn-toolbar">
         <label class="search-field" for="conn-search"><span class="search-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.8-3.8"></path></svg></span><input id="conn-search" aria-label="Find a connection" type="search" placeholder="Search connections…" autocomplete="off"></label>
-        <select id="conn-status-filter" aria-label="Filter connection status"><option value="all">All statuses</option><option value="enabled">Enabled</option><option value="disabled">Disabled</option></select>
+        <select id="conn-status-filter" aria-label="Filter connection status"><option value="all">All statuses</option><option value="enabled">Enabled</option><option value="disabled">Disabled</option><option value="connected">Connected</option><option value="idle">Idle</option><option value="unavailable">Unavailable</option><option value="config_error">Configuration error</option></select>
         <label class="registry-scope"><input type="checkbox" id="conn-all-organizations"> All organizations</label>
         <button class="secondary-button" id="conn-refresh" type="button">Refresh health</button>
         <small id="conn-result-count" class="registry-count" aria-live="polite"></small>
@@ -15,10 +15,12 @@
       <p class="conn-status" id="conn-status" role="status" aria-live="polite"></p>
       <p class="conn-error" id="conn-error" role="alert" hidden></p>
       <article class="org-detail conn-detail" id="conn-detail" hidden>
-        <header class="detail-head"><div><p class="detail-kicker" id="conn-origin"></p><h2 id="conn-title" tabindex="-1">New connection</h2><p id="conn-description"></p></div><div class="conn-detail-actions"><button class="secondary-button" id="conn-toggle" type="button" hidden>Disable connection</button><button class="secondary-button" id="conn-detail-close" type="button">Close</button></div></header>
+        <header class="detail-head"><div><p class="detail-kicker" id="conn-origin"></p><h2 id="conn-title" tabindex="-1">New connection</h2><p id="conn-description"></p><p class="conn-pill" id="conn-detail-state" hidden></p></div><div class="conn-detail-actions"><button class="secondary-button" id="conn-toggle" type="button" hidden>Disable connection</button><button class="secondary-button" id="conn-detail-close" type="button">Close</button></div></header>
         <div class="conn-health" id="conn-health" hidden></div>
         <p class="conn-notice" id="conn-notice" hidden></p>
         <div class="conn-notice" id="conn-stale" role="alert" hidden><p>This connection changed in another session. Reload before changing it. Reloading discards unsaved edits.</p><button class="secondary-button" id="conn-reload" type="button">Reload connection</button></div>
+        <section class="conn-section" id="conn-impact-section" hidden><div class="conn-section-head"><div><h3>Connected artifacts</h3><p>Review the exact affected artifacts before changing this connection.</p></div><button class="secondary-button" id="conn-start-binding" type="button" aria-haspopup="dialog">Add binding</button></div><div id="conn-artifacts" aria-live="polite"></div></section>
+        <section class="conn-section" id="conn-test-section" hidden><div class="conn-section-head"><div><h3>Test this connection</h3><p>Check the saved configuration with the selected operation and parameters. Results show timing and response metadata.</p></div></div><form id="conn-test-form"><div class="conn-test-fields"><div class="field"><label for="conn-test-operation">Operation</label><select id="conn-test-operation"></select></div><div id="conn-test-params"></div><button class="secondary-button" id="conn-test" type="submit">Test connection</button></div></form><p id="conn-test-result" class="conn-test-result" role="status" aria-live="polite"></p></section>
         <form id="conn-form">
           <fieldset id="conn-config">
             <section class="conn-section"><h3>Source</h3><div class="field-grid">
@@ -34,11 +36,27 @@
           <div class="conn-save"><p id="conn-save-impact"></p><button class="primary-button" id="conn-save" type="submit">Save connection</button></div>
           </fieldset>
         </form>
-        <section class="conn-section" id="conn-test-section" hidden><div class="conn-section-head"><div><h3>Test this connection</h3><p>Run a bounded, read-only check. Results contain timing and response metadata.</p></div></div><form id="conn-test-form"><div class="conn-test-fields"><div class="field"><label for="conn-test-operation">Operation</label><select id="conn-test-operation"></select></div><div id="conn-test-params"></div><button class="secondary-button" id="conn-test" type="submit">Test connection</button></div></form><p id="conn-test-result" class="conn-test-result" role="status" aria-live="polite"></p></section>
-        <section class="conn-section" id="conn-impact-section" hidden><div class="conn-section-head"><div><h3>Connected artifacts</h3><p>Review the exact affected artifacts before changing this connection.</p></div></div><div id="conn-artifacts"></div><div class="conn-delete-area"><p id="conn-delete-help"></p><button class="secondary-button conn-danger" id="conn-delete" type="button">Delete connection</button></div></section>
+        <section class="conn-section conn-delete-area" id="conn-delete-area" hidden><p id="conn-delete-help"></p><button class="secondary-button conn-danger" id="conn-delete" type="button">Delete connection</button></section>
       </article>
     </section>
   </div>
   <p class="conn-boundary settings-help"><svg class="settings-icon" aria-hidden="true"><use href="#settings-icon-plug"></use></svg><span>Operator connections come from the server configuration. You can inspect them here. You can edit connections managed in Artifact MCP.</span></p>
-  <dialog id="conn-binding-dialog" class="conn-dialog" aria-labelledby="conn-binding-title"><form id="conn-binding-form"><header class="conn-section-head"><div><p class="detail-kicker">Artifact bindings</p><h2 id="conn-binding-title"></h2></div><button class="secondary-button" type="button" id="conn-binding-close" aria-label="Close binding editor">Close</button></header><p>Changes to a binding clear its producer snapshots and events. Unchanged bindings keep their data.</p><div id="conn-bindings"></div><button class="secondary-button" id="conn-add-binding" type="button">Add binding</button><p id="conn-binding-error" class="conn-error" role="alert"></p><div class="form-actions"><button class="primary-button" id="conn-binding-save" type="submit">Save bindings</button></div></form></dialog>
+  <dialog id="conn-binding-dialog" class="conn-dialog" aria-labelledby="conn-binding-title">
+    <header class="conn-section-head">
+      <div><p class="detail-kicker">Artifact bindings</p><h2 id="conn-binding-title">Choose an artifact</h2></div>
+      <button class="secondary-button" type="button" id="conn-binding-close" aria-label="Close binding editor">Close</button>
+    </header>
+    <div id="conn-binding-picker" hidden>
+      <p id="conn-binding-picker-status" role="status"></p>
+      <div class="field"><label for="conn-binding-artifact">Artifact</label><select id="conn-binding-artifact"></select></div>
+      <div class="form-actions"><button class="primary-button" id="conn-binding-next" type="button" disabled>Continue to bindings</button></div>
+    </div>
+    <form id="conn-binding-form" hidden>
+      <p>Each binding name grants access to selected operations or subscriptions. Changes clear snapshots and events for the changed binding.</p>
+      <div id="conn-bindings"></div>
+      <button class="secondary-button" id="conn-add-binding" type="button">Add binding</button>
+      <div class="form-actions"><button class="primary-button" id="conn-binding-save" type="submit">Save bindings</button></div>
+    </form>
+    <p id="conn-binding-error" class="conn-error" role="alert"></p>
+  </dialog>
 </section>
