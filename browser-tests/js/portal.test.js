@@ -292,8 +292,8 @@ test("early state handshake accepts only the artifact frame and drains once", as
 
 test("viewer arrival waits for its own frame, respects reduced motion and releases stalled loads", async () => {
   const boot = await readText("assets/viewer-boot.js");
-  function visit(reduced = false, from = "/previous") {
-    const location = new URL("https://example.test/current");
+  function visit(reduced = false, from = "/previous", current = "/current") {
+    const location = new URL(current, "https://example.test");
     const window = { addEventListener() {} };
     window.top = window;
     const frame = {}, dataset = {}, moves = [];
@@ -310,13 +310,17 @@ test("viewer arrival waits for its own frame, respects reduced motion and releas
       }
     };
     runInNewContext(boot, {
-      window, document, location, URL,
+      window, document, location, URL, URLSearchParams,
       matchMedia: () => ({ matches: reduced }),
       setTimeout(fn) { timeout = fn; },
       clearTimeout() { timeout = null; }
     });
     return { dataset, moves, fire: (target = frame) => load?.({ target }), expire: () => timeout?.() };
   }
+  const noLocation = runInNewContext(boot, {
+    window: { addEventListener() {}, top: {} }, document: { referrer: "" }
+  });
+  assert.equal(noLocation, undefined);
   const normal = visit();
   normal.fire({});
   assert.equal(normal.dataset.viewerArrival, "waiting");
@@ -335,6 +339,8 @@ test("viewer arrival waits for its own frame, respects reduced motion and releas
   assert.deepEqual(reduced.moves, []);
   assert.equal(visit(false, "/current").dataset.viewerArrival, undefined);
   assert.equal(visit(false, "https://another.test/from").dataset.viewerArrival, undefined);
+  assert.equal(visit(false, "/previous", "/current?view=expanded").dataset.viewerView, "expanded");
+  assert.equal(visit(false, "/previous", "/current?view=review").dataset.viewerView, undefined);
 });
 
 test("discussion status loads on demand and caches a successful response", async () => {

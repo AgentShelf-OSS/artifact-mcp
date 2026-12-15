@@ -37,7 +37,7 @@
   }
   // End viewer review protocol.
 
-  var reviewRoot=document.documentElement,reviewView='review',reviewZoom=100,reviewSaved=null,reviewPending=null,reviewLastPosition=null,reviewSequence=0,reviewInerted=[];
+  var reviewRoot=document.documentElement,reviewView=reviewRoot.dataset.viewerView==='expanded'?'expanded':'review',reviewZoom=100,reviewSaved=null,reviewPending=null,reviewLastPosition=null,reviewSequence=0,reviewInerted=[];
   var REVIEW_ZOOMS=[100,125,150,200];
   var reviewStage=document.getElementById('vstage'),reviewExpand=document.getElementById('vexpand'),reviewPresentButton=document.getElementById('vpresent'),reviewCollapse=document.getElementById('vcollapse'),reviewExit=document.getElementById('vpresent-exit'),reviewShowTools=document.getElementById('vshow-tools');
   var reviewZoomTools=document.getElementById('vzoom-tools'),reviewZoomLevel=document.getElementById('vzoom-level');
@@ -70,6 +70,25 @@
   }
   function reviewTrustedDialogOpen(){return !!document.querySelector('dialog[open],.vmodal.open');}
   function reviewVisible(node){return !!(node&&node.isConnected&&node.getClientRects().length&&!node.closest('[inert]'));}
+  // Keep real links for modified clicks, refresh and history. Presentation
+  // is temporary and must never be restored by following an artifact link.
+  function reviewNavigationView(view){
+    if(view==='present')return;
+    var expanded=view==='expanded',current=new URL(location.href);
+    if(expanded !== (current.searchParams.get('view')==='expanded')){
+      if(expanded)current.searchParams.set('view','expanded');
+      else current.searchParams.delete('view');
+      history.replaceState(history.state,'',current);
+    }
+    document.querySelectorAll('.vwork-nav a').forEach(function(link){
+      var id=link.rel==='prev'?prevId:nextId;
+      link.setAttribute('href','/'+encodeURIComponent(id)+(expanded?'?view=expanded':''));
+    });
+  }
+  function reviewCanCollapse(){
+    return reviewView==='expanded'&&!reviewTrustedDialogOpen()&&!commentMode&&!compareOpen&&
+      (!composer||composer.hidden)&&!(inspector&&inspector.classList.contains('open'));
+  }
 
   // Keep an ordinary document's reading place while the frame changes size. The view helper
   // answers within a frame or two; an artifact without it simply keeps its own scroll offset.
@@ -91,7 +110,11 @@
   function reviewApply(next){
     var wasPresent=reviewView==='present';
     if(next!=='review')viewerNavigation.hidePopover?.();
+    // A phone can be scrolled down to guidance or recent items. Return the
+    // outer workspace to the canvas without changing the frame's own scroll.
+    if(next!==reviewView)document.getElementById('vdesk').scrollTop=0;
     reviewView=next;reviewRoot.dataset.viewerView=next;
+    reviewNavigationView(next);
     if(reviewExpand)reviewExpand.setAttribute('aria-pressed',next==='expanded'?'true':'false');
     if(reviewCollapse)reviewCollapse.hidden=next!=='expanded';
     if(reviewShowTools)reviewShowTools.hidden=next!=='present';
@@ -178,7 +201,11 @@
   function reviewHandleFrame(data){
     var type=data&&data.type;
     if(typeof type!=='string')return false;
-    if(type==='view:escape'){if(reviewView==='present'&&!reviewTrustedDialogOpen())reviewEndPresent();return true;}
+    if(type==='view:escape'){
+      if(reviewView==='present'&&!reviewTrustedDialogOpen())reviewEndPresent();
+      else if(reviewCanCollapse())reviewToggleExpand();
+      return true;
+    }
     if(type==='view:position'){var position=parseViewPosition(data);if(!position)return true;reviewLastPosition=position;reviewRoot.dataset.viewerSection=position.section;if(reviewPending&&reviewPending.id===position.requestId)reviewPending.done(position);return true;}
     if(type.indexOf('artifact-deck:')!==0)return false;
     var parsed=parseDeckMessage(data,deckMain.instance);
@@ -435,9 +462,9 @@
     event.preventDefault();event.stopImmediatePropagation();reviewEndPresent();
   },true);
   document.addEventListener('keydown',function(event){
-    if(event.key!=='Escape'||reviewView!=='expanded'||event.defaultPrevented||reviewTrustedDialogOpen()||commentMode||compareOpen)return;
-    if((composer&&!composer.hidden)||(inspector&&inspector.classList.contains('open')))return;
+    if(event.key!=='Escape'||event.defaultPrevented||!reviewCanCollapse())return;
     event.preventDefault();reviewToggleExpand();
   });
-  paintDeck();paintGuide();reviewPaintZoom();
+  if(reviewView==='expanded')reviewApply(reviewView);
+  else {paintDeck();paintGuide();reviewPaintZoom();}
   if(window.__artifactMcpTestHooks){window.__artifactMcpTestHooks.reviewState=function(){return {view:reviewView,zoom:reviewZoom,deck:{ready:deckMain.ready,index:deckMain.index,count:deckMain.count},compare:{open:compareOpen,ready:deckCompare.ready,index:deckCompare.index,count:deckCompare.count},position:reviewLastPosition};};}

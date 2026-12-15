@@ -251,10 +251,10 @@ html[data-workspace-layout="library"] .artifact-workspace .vrecent { display: no
 .artifact-workspace .vrecent-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .artifact-workspace .vrecent-head h2 { margin: 0; color: var(--workspace-accent); font: 700 11.5px/1.2 var(--font-ui); letter-spacing: .14em; text-transform: uppercase; }
 .artifact-workspace .vrecent-head a { color: var(--workspace-ink); font: 600 13px var(--font-ui); }
-.artifact-workspace .vrecent-list { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(175px, 1fr); overflow-x: auto; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.artifact-workspace .vrecent-list { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin: 0; padding: 0; list-style: none; }
 .artifact-workspace .vrecent-list a {
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
+  grid-template-columns: min(40%, 64px) minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   padding: 6px;
@@ -271,7 +271,7 @@ html[data-workspace-layout="library"] .artifact-workspace .vrecent { display: no
 }
 .artifact-workspace .vrecent-list img {
   grid-column: 1;
-  width: 64px;
+  width: 100%;
   height: 40px;
   object-fit: cover;
   border-radius: 6px;
@@ -285,6 +285,17 @@ html[data-workspace-layout="library"] .artifact-workspace .vrecent { display: no
 }
 .artifact-workspace .vrecent-list span { grid-column: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .artifact-workspace .vrecent-list small { display: block; margin-top: 2px; color: var(--workspace-accent); font-size: 11px; font-weight: 600; }
+
+@media (min-width: 1001px) and (max-width: 1200px) {
+  .artifact-workspace .vrecent-list a { gap: 8px; font-size: 12px; }
+  .artifact-workspace .vrecent-list span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 
 /* Compare: an earlier revision in its own sandboxed frame, revealed from the left. */
 .artifact-workspace .vcompare-bar {
@@ -331,8 +342,12 @@ html[data-workspace-layout="library"] .artifact-workspace .vrecent { display: no
   html[data-viewer-view="expanded"] .artifact-workspace .vstage .vanchor-overlay { right: auto; width: calc(100% * var(--vzoom, 1)); }
 }
 
+@media (min-width: 1001px) {
+  html[data-viewer-view="expanded"] .artifact-workspace .vstory { display: none !important; }
+}
+
 /* Expand: the artifact grows in place; review controls and comments stay available. */
-html[data-viewer-view="expanded"] .artifact-workspace :is(#workspace-rail, .artifact-workspace-header, .vhome, .vsettings, .vstory, .studio-discovery, .vexpand) { display: none !important; }
+html[data-viewer-view="expanded"] .artifact-workspace :is(#workspace-rail, .artifact-workspace-header, .vhome, .vsettings, .studio-discovery, .vexpand) { display: none !important; }
 html[data-viewer-view="expanded"] .artifact-workspace .vbar { grid-template-areas: "collapse nav name deck tools"; padding-block: 10px 8px; padding-inline: clamp(10px, 1.3vw, 28px); }
 html[data-viewer-view="expanded"] .artifact-workspace .vmid { display: none; }
 html[data-viewer-view="expanded"] .artifact-workspace .vwork-title { display: inline; }
@@ -410,9 +425,9 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
     grid-template-rows: minmax(0,1fr) minmax(92px,auto);
     row-gap: 16px;
   }
-  .artifact-workspace .vrecent[data-loading] { visibility: hidden; }
 }
-@media (max-height: 720px), (max-width: 1000px) {
+.artifact-workspace .vrecent[data-loading] { visibility: hidden; }
+@media (max-height: 720px) and (min-width: 1001px) {
   .artifact-workspace .vrecent { display: none; }
 }
 
@@ -425,7 +440,35 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
 }
 @media (max-width: 1000px) {
   .artifact-workspace .vdesk { grid-template-columns: minmax(0, 1fr); }
-  .artifact-workspace .vstory { display: none; }
+  html[data-workspace-layout="library"] .artifact-workspace .vstory { display: none; }
+  /* Scroll the Studio canvas, guidance and recent items together. Listen owns
+     the same mounted frame while its reading preview is open. */
+  html[data-workspace-layout="studio"][data-viewer-view="review"] .artifact-workspace-main:not(:has(.vreader-panel:not([hidden]))) .vdesk {
+    overflow: auto;
+    grid-template-rows: clamp(280px, max(46dvh, 62vw), 68dvh) max-content max-content;
+    align-content: start;
+    gap: 20px;
+    padding: 4px 4% 24px;
+  }
+  html[data-workspace-layout="studio"][data-viewer-view="expanded"] .artifact-workspace-main:not(:has(.vreader-panel:not([hidden]))) .vdesk {
+    overflow: auto;
+    grid-template-rows: 100% max-content;
+  }
+  .artifact-workspace .vstory { overflow: visible; gap: 14px; }
+  .artifact-workspace .vstory-title { margin-block: 8px; }
+  .artifact-workspace .vstory-lead { margin-top: 10px; }
+  .artifact-workspace .vguide-dismiss { right: 0; }
+  .artifact-workspace .vrecent-list {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .artifact-workspace .vrecent-list a { display: flex; flex-direction: column; align-items: stretch; font-size: 12px; }
+  .artifact-workspace .vrecent-list img { height: auto; aspect-ratio: 8 / 5; }
+  .artifact-workspace .vrecent-list span { white-space: normal; overflow-wrap: anywhere; }
+}
+@media (max-width: 615px) {
+  .artifact-workspace .vrecent-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @container viewer (max-width: 1000px) {
   .artifact-workspace .vwork-name { display: none; }
@@ -511,9 +554,13 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
 }
 @media (max-width: 600px) {
   .artifact-workspace .vbar,
-  html[data-workspace-layout="studio"]:where([data-viewer-view="review"]) .artifact-workspace .vbar { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "deck" "tools"; padding-inline: 6px; }
-  html[data-viewer-view="expanded"] .artifact-workspace .vbar { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "collapse deck" "tools tools"; }
-  .artifact-workspace .vwork-nav, .artifact-workspace .vseparator { display: none; }
+  html[data-workspace-layout="studio"]:where([data-viewer-view="review"]) .artifact-workspace .vbar { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "nav title" "deck deck" "tools tools"; padding-inline: 6px; }
+  html[data-viewer-view="expanded"] .artifact-workspace .vbar { grid-template-columns: auto auto minmax(0, 1fr); grid-template-areas: "collapse nav name" "deck deck deck" "tools tools tools"; }
+  .artifact-workspace .vseparator { display: none; }
+  .artifact-workspace .vwork-nav { margin-inline-end: 8px; }
+  .artifact-workspace .vwork-nav .vtool { padding: 0; }
+  html[data-viewer-view="expanded"] .artifact-workspace .vwork-name { display: block; margin: 0; }
+  html[data-viewer-view="expanded"] .artifact-workspace .vwork-title { font-size: 17px; }
   .artifact-workspace .vdeck-nav { justify-self: center; margin: 0 0 4px; }
   .artifact-workspace .vcollapse { margin-inline-end: 0; justify-self: start; }
   .artifact-workspace .vreview-tools { justify-content: space-between; }

@@ -14,7 +14,7 @@ use crate::{
     AppDeps,
     error::AppError,
     http::ingress::ViewerCost,
-    model::{OrgArtifacts, OrgId, Reaction, ViewCounts, Viewer},
+    model::{ArtifactId, OrgArtifacts, OrgId, Reaction, ViewCounts, Viewer},
     render::view_models::{ArtifactNavigation, GalleryView, ShellView},
     security::access::{AccessPolicy, AuthorizedArtifact, resolve_for_viewer},
 };
@@ -551,25 +551,24 @@ async fn shell_navigation(
             .map(|item| item.id)
             .collect()
     };
-    let position = ids
-        .iter()
-        .position(|candidate| candidate == &artifact.meta().id);
-    Ok(ArtifactNavigation {
-        previous_id: position
-            .filter(|index| *index > 0)
-            .map(|index| ids[index - 1].clone()),
-        next_id: position
-            .filter(|index| *index + 1 < ids.len())
-            .map(|index| ids[index + 1].clone()),
+    Ok(artifact_navigation(&ids, &artifact.meta().id))
+}
+
+fn artifact_navigation(ids: &[ArtifactId], current_id: &ArtifactId) -> ArtifactNavigation {
+    let position = ids.iter().position(|candidate| candidate == current_id);
+    let active = position.filter(|_| ids.len() > 1);
+    ArtifactNavigation {
+        previous_id: active.map(|i| ids[(i + ids.len() - 1) % ids.len()].clone()),
+        next_id: active.map(|i| ids[(i + 1) % ids.len()].clone()),
         index: position.map_or(1, |index| index + 1),
         total: ids.len().max(1),
-    })
+    }
 }
 
 #[cfg(test)]
 mod library_tests {
-    use super::library_body;
-    use crate::model::{ArtifactMeta, OrgArtifacts, OrgId, Timestamp};
+    use super::{artifact_navigation, library_body};
+    use crate::model::{ArtifactId, ArtifactMeta, OrgArtifacts, OrgId, Timestamp};
 
     fn meta(id: &str, updated: &str, hidden: bool) -> ArtifactMeta {
         ArtifactMeta {
@@ -580,6 +579,23 @@ mod library_tests {
             category: "Family".into(),
             hidden,
             ..ArtifactMeta::fixture(id, "acme")
+        }
+    }
+
+    #[test]
+    fn artifact_navigation_wraps_without_changing_order_or_single_item_behavior() {
+        let ids = ["first", "middle", "last"].map(ArtifactId::from);
+        for (i, prev, next) in [(0, 2, 1), (1, 0, 2), (2, 1, 0)] {
+            let nav = artifact_navigation(&ids, &ids[i]);
+            assert_eq!(nav.previous_id.as_ref(), Some(&ids[prev]));
+            assert_eq!(nav.next_id.as_ref(), Some(&ids[next]));
+            assert_eq!((nav.index, nav.total), (i + 1, 3));
+        }
+        for list in [&ids[..0], &ids[..1], &ids[1..]] {
+            let nav = artifact_navigation(list, &ids[0]);
+            assert_eq!(nav.previous_id, None);
+            assert_eq!(nav.next_id, None);
+            assert_eq!((nav.index, nav.total), (1, list.len().max(1)));
         }
     }
 
