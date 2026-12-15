@@ -5,6 +5,7 @@
   const dialog = document.getElementById('workspace-drawer');
   const rail = document.getElementById('workspace-rail');
   const nav = document.getElementById('workspace-nav');
+  const destinations = nav.querySelector('.workspace-destinations');
   const phone = matchMedia('(max-width: 910px)');
 
   function useDrawer() {
@@ -14,6 +15,8 @@
   function placeNavigation() {
     const focused = document.activeElement;
     if (useDrawer()) {
+      // Keep keyboard order aligned with the drawer and the bottom of the Library rail.
+      if (destinations && nav.parentNode !== dialog) destinations.parentNode.prepend(destinations);
       if (nav.parentNode !== dialog) dialog.append(nav);
       trigger.hidden = false;
       if (!dialog.open && nav.contains(focused)) trigger.focus({ preventScroll: true });
@@ -22,6 +25,7 @@
       if (wasOpen) dialog.close();
       trigger.setAttribute('aria-expanded', 'false');
       trigger.hidden = true;
+      if (destinations && nav.parentNode !== rail) destinations.parentNode.append(destinations);
       if (nav.parentNode !== rail) rail.append(nav);
       if (wasOpen) {
         const destination = nav.contains(focused) ? focused : nav.querySelector('[aria-current="page"]');

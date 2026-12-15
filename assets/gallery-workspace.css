@@ -148,13 +148,13 @@ html[data-workspace-layout="studio"] .library-main .collection-head h1 {
   line-height: 1;
 }
 
-.library-main .studio-scopes { flex-wrap: wrap; gap: 8px; min-width: 0; }
+.library-main .studio-scopes { flex-wrap: wrap; gap: 6px; min-width: 0; }
 .library-main .studio-scope {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-height: 38px;
-  padding: 7px 12px;
+  padding: 7px 10px;
   border: 1px solid var(--workspace-line);
   border-radius: 8px;
   background: var(--workspace-panel);

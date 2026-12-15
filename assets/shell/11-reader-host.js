@@ -43,10 +43,14 @@
       } catch (_) {}
     }
     function paint() { if (recordingRoot) showNarration(); updateMediaSession(!queue.length && !loading); get('replay').disabled = replaySentenceStart() === null; get('rewind').disabled = loaded < 0; get('forward').disabled = loaded < 0 || !!extraction; refreshSaved(); box.classList.toggle('is-playing', wants); box.classList.toggle('is-loading', loading); get('play').textContent = wants ? 'Pause' : loaded >= 0 || loading ? 'Resume' : 'Play'; get('play').setAttribute('aria-label', wants ? 'Pause reading' : loaded >= 0 || loading ? 'Resume reading' : 'Start reading'); get('play').disabled = !enabled || !ready || (!wants && supportsStyle() && get('style').value === 'custom' && !instructions()); get('preview').disabled = !enabled || !ready || (supportsStyle() && get('style').value === 'custom' && !instructions()); get('stop').disabled = !queue.length && !extraction;
-      const icon = wants
-        ? '<path d="M6 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -12" /><path d="M14 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -12" />'
-        : '<path d="M7 4v16l13 -8l-13 -8" />';
-      get('mini-play').innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icon + '</svg>';
+      get('mini-play').textContent = wants ? 'Pause' : 'Play';
+      get('source').textContent = recordedMode() ? 'Read aloud · Audiobook' : 'Read aloud · Live';
+      get('part').textContent = chapter?.label || queue[position]?.sectionLabel || '';
+      get('preferences-title').textContent = recordedMode() ? 'Audio source' : 'Reading voice';
+      get('continue').textContent = wants ? 'Pause listening' : loaded >= 0 || loading ? 'Resume listening' : 'Start listening';
+      get('continue').disabled = get('play').disabled;
+      get('save').disabled = loaded !== position || !queueKey || !contentFingerprint || mode === 'selection' || previewEnd !== null || previewRequested || !!restoring;
+      get('prev').disabled = get('next').disabled = !queue.length || !!extraction;
       const voiceName = recordedMode() ? 'Audiobook' : get('voice').selectedOptions[0]?.textContent.split(' · ')[0] || 'Listen';
       const scopeName = {page:'Document',view:'Current view',detail:'Details',section:'Section',selection:'Selection',here:'From here'}[mode] || 'Listen';
       const sourceName = recordedMode() ? 'Audiobook' : recordingRoot ? 'Live' : scopeName + ' · ' + voiceName;
@@ -64,6 +68,13 @@
       get('mini-next').disabled = !queue.length || !!extraction;
       const canJump = enabled && ready && !commentMode && !extraction && !(supportsStyle() && get('style').value === 'custom' && !instructions());
       get('jump').disabled = !canJump || !get('outline').value || get('outline').disabled;
+      const chapters = get('chapters');
+      chapters.inert = !canJump || get('outline').disabled;
+      const active = chapter ? 'chapter:' + chapter.index : 'section:' + queue[position]?.ordinal;
+      if (chapters.dataset.current !== active) {
+        chapters.dataset.current = active;
+        for (const button of chapters.children) button.setAttribute('aria-current', String(button.value === active));
+      }
       get('target-read').disabled = get('mini-target-read').disabled = get('inline-read').disabled = !canJump;
       placeTargetAction();
     }

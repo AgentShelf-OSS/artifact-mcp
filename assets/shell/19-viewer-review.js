@@ -47,7 +47,7 @@
   var reviewRecent=document.getElementById('vrecent'),reviewRecentList=document.getElementById('vrecent-list'),reviewRecentLoaded=false;
   var reviewDialog=document.getElementById('vreview-dialog'),reviewDialogTitle=document.getElementById('vreview-dialog-title'),reviewDialogBody=document.getElementById('vreview-dialog-body'),reviewDialogStatus=document.getElementById('vreview-dialog-status'),reviewDialogReturn=null;
   var reviewOrg=reviewRecent?reviewRecent.getAttribute('data-org')||'':'',reviewRevision=Number(shellConfig.revision)||1;
-  var REVIEW_PRIVATE='#workspace-rail,.artifact-workspace-header,.vbar,.studio-discovery,[data-workspace-slot="player"],[data-workspace-slot="devices"],#vstory,#vinspector,#vanchor-overlay,#vanchor-composer,#vpush-banner,#vcompare-bar,#vcompare-layer,#vzoom-tools,#reaction-status,.appearance-save-notice';
+  var REVIEW_PRIVATE='#workspace-rail,.artifact-workspace-header,.vbar,.studio-discovery,[data-workspace-slot="player"],[data-workspace-slot="devices"],#vstory,#vrecent,#vinspector,#vanchor-overlay,#vanchor-composer,#vpush-banner,#vcompare-bar,#vcompare-layer,#vzoom-tools,#reaction-status,.appearance-save-notice';
   reviewRoot.dataset.viewerView='review';
 
   // The shared drawer moves this navigation subtree when Library crosses the drawer breakpoint.
@@ -286,14 +286,14 @@
   function reviewLoadRecent(){
     if(reviewRecentLoaded||!reviewRecent||reviewRoot.dataset.workspaceLayout!=='studio')return;
     reviewRecentLoaded=true;
-    fetch('/api/library',{headers:{accept:'application/json'}}).then(function(response){if(!response.ok)throw new Error('library');return response.json();}).then(function(body){
+    fetch('/api/library?view=gallery720',{headers:{accept:'application/json'}}).then(function(response){if(!response.ok)throw new Error('library');return response.json();}).then(function(body){
       var section=(Array.isArray(body&&body.orgs)?body.orgs:[]).find(function(row){return row&&row.org===reviewOrg;}),rows=section&&Array.isArray(section.artifacts)?section.artifacts.slice(0,6):[];
       reviewRecentList.textContent='';
       rows.forEach(function(row){
         if(!row||typeof row.id!=='string'||!row.id)return;
         var item=document.createElement('li'),link=document.createElement('a'),image=document.createElement('img'),label=document.createElement('span'),kind=document.createElement('small');
         link.href='/'+encodeURIComponent(row.id);if(row.id===artifactId)link.setAttribute('aria-current','page');
-        image.src='/thumbnails/'+encodeURIComponent(row.id);image.alt='';image.loading='lazy';image.decoding='async';image.addEventListener('error',function(){image.hidden=true;});
+        image.src='/thumbnails/'+encodeURIComponent(row.id)+'?v='+encodeURIComponent(row.content_digest||'')+'&view=gallery720';image.alt='';image.loading='lazy';image.decoding='async';image.addEventListener('error',function(){image.hidden=true;});
         label.textContent=String(row.title||'Untitled artifact');kind.textContent=String(row.category||'');
         link.appendChild(image);link.appendChild(label);if(row.category)label.appendChild(kind);item.appendChild(link);reviewRecentList.appendChild(item);
       });

@@ -1368,8 +1368,10 @@ async fn settle(page: &Page) -> Result<(), Error> {
         await Promise.all(Array.from(document.querySelectorAll('#artifact-grid .card:not([hidden]) .pv'))
           .filter(shown)
           .map(image => Promise.race([image.decode().catch(() => {}), new Promise(done => setTimeout(done, 2000))])));
+        // Chrome can suspend offscreen preview transitions under content-visibility: auto.
+        // As with image decoding, only the visible cards need to settle for this capture.
         await Promise.all(document.getAnimations().filter(animation =>
-          animation.effect.getTiming().iterations === 1
+          animation.effect.getTiming().iterations === 1 && shown(animation.effect.target)
         ).map(animation => animation.finished.catch(() => {})));
         return true;
     })()"#,

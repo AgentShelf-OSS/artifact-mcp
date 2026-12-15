@@ -750,6 +750,14 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
     expect(&page.locator(&format!("#vrecent-list a[href=\"/{id}\"]")))
         .to_have_attribute("aria-current", "page")
         .await?;
+    let preview = page.locator(&format!("#vrecent-list a[href=\"/{id}\"] img"));
+    let src = preview.get_attribute("src").await?.unwrap();
+    let digest = src
+        .strip_prefix(&format!("/thumbnails/{id}?v="))
+        .and_then(|query| query.strip_suffix("&view=gallery720"))
+        .unwrap();
+    assert_eq!(digest.len(), 64);
+    assert!(digest.bytes().all(|byte| byte.is_ascii_hexdigit()));
     // Guidance can be dismissed and stays dismissed for this browser.
     page.get_by_role(Role::new("button").exact_name("Dismiss review guidance"))
         .click()
@@ -1040,14 +1048,27 @@ async fn reader_and_deck(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#vreader-minimize"))
         .to_be_focused()
         .await?;
-    let widths = page.evaluate("({ frame: document.querySelector('#vframe').getBoundingClientRect().toJSON(), panel: document.querySelector('#vreader-panel').getBoundingClientRect().toJSON() })").await?;
+    // Listen now fills the workspace. The mounted document follows the controls
+    // in Library instead of competing for width with a floating inspector.
+    let widths = page
+        .evaluate(
+            r#"Object.fromEntries(['#vframe', '#vreader-panel',
+        '.vreader-playback', '.vreader-navigator'].map(selector => [selector,
+        document.querySelector(selector).getBoundingClientRect().toJSON()]))"#,
+        )
+        .await?;
     let edge = |part: &str, key: &str| widths[part][key].as_f64().expect("layout dimension");
     assert!(
-        edge("frame", "width") >= 840.0 && edge("frame", "right") <= edge("panel", "left"),
+        edge("#vframe", "width") >= 840.0
+            && edge("#vframe", "top") >= edge("#vreader-panel", "bottom")
+            && edge("#vreader-panel", "width") >= 1000.0
+            && edge("#vreader-panel", "right") <= 1440.0,
         "{widths}"
     );
     assert!(
-        edge("panel", "right") <= 1440.0 && edge("panel", "bottom") <= 900.0,
+        edge(".vreader-playback", "right") < edge(".vreader-navigator", "left")
+            && edge(".vreader-playback", "bottom") <= 900.0
+            && edge(".vreader-navigator", "bottom") <= 900.0,
         "{widths}"
     );
     capture(

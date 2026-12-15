@@ -208,7 +208,11 @@ async fn gallery_result(
 
 /// ADR-0019: the artifacts this viewer may open, grouped by organization, for native media
 /// libraries such as Android Auto. Visibility matches the gallery, without hidden uploads.
-async fn library(State(deps): State<AppDeps>, headers: HeaderMap) -> Response {
+async fn library(
+    State(deps): State<AppDeps>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+) -> Response {
     let viewer = match deps.viewer_identity.resolve(&headers).await {
         Ok(viewer) => viewer,
         Err(error) => return error.into_response(),
@@ -230,8 +234,13 @@ async fn library(State(deps): State<AppDeps>, headers: HeaderMap) -> Response {
     }
     let sections = gallery_sections(&deps, &viewer).await;
     let colors = deps.admin.color_map().await.unwrap_or_default();
+    // Studio's recent list needs versioned thumbnails. Preserve the native library payload.
+    let previews = super::raw::QueryValues::parse(uri.query())
+        .single("view")
+        .as_deref()
+        == Some("gallery720");
     match sections {
-        Ok(sections) => (no_store, Json(library_body(sections, &colors))).into_response(),
+        Ok(sections) => (no_store, Json(library_body(sections, &colors, previews))).into_response(),
         Err(error) => {
             let mut response = error.into_response();
             response
@@ -257,6 +266,7 @@ fn library_color(
 pub(crate) fn library_body(
     sections: Vec<OrgArtifacts>,
     colors: &std::collections::BTreeMap<OrgId, Option<String>>,
+    previews: bool,
 ) -> serde_json::Value {
     let orgs = sections
         .into_iter()
@@ -277,12 +287,16 @@ pub(crate) fn library_body(
                 .iter()
                 .map(|item| {
                     let item = crate::model::ArtifactPublicView::from_meta(item);
-                    serde_json::json!({
+                    let mut row = serde_json::json!({
                         "id": item.id.0,
                         "title": item.title,
                         "category": item.category,
                         "updated_at": item.details.updated_at.0,
-                    })
+                    });
+                    if previews {
+                        row["content_digest"] = item.details.content_digest.into();
+                    }
+                    row
                 })
                 .collect::<Vec<_>>();
             serde_json::json!({
@@ -583,6 +597,7 @@ mod library_tests {
                 ],
             }],
             &colors,
+            false,
         );
         assert_eq!(
             body,
@@ -606,6 +621,7 @@ mod library_tests {
                 items,
             }],
             &colors,
+            false,
         );
         assert_eq!(body["orgs"][0]["color"], serde_json::Value::Null);
         assert_eq!(body["orgs"][0]["artifacts"].as_array().unwrap().len(), 200);
@@ -622,7 +638,7 @@ mod public_projection_tests {
             items: vec![crate::model::ArtifactMeta::fixture("a", "acme")],
         }];
         assert_eq!(
-            super::library_body(sections, &colors).to_string(),
+            super::library_body(sections, &colors, false).to_string(),
             r#"{"orgs":[{"artifacts":[{"category":"","id":"a","title":"Artifact","updated_at":""}],"color":null,"org":"acme"}]}"#
         );
     }

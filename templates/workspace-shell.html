@@ -23,6 +23,13 @@
           <div class="workspace-organization">{% block nav_organization %}
             <p class="workspace-org-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3Z M9 20v-7h6v7"></path></svg>{{ workspace.organization_label() }}</p>
           {% endblock %}</div>
+          <p class="workspace-nav-heading">Library</p>
+          <a class="workspace-nav-item" href="{% if workspace.layout() == "studio" %}/?browse=1{% else %}/{% endif %}" data-ui="nav-artifacts"{% if workspace.artifacts_current() %} aria-current="page"{% endif %}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 4 9 5 9-5M3 16l9 5 9-5"></path></svg>
+            <span>All artifacts</span>{% block nav_all_count %}{% endblock %}
+          </a>
+          <div id="workspace-status">{% block nav_status %}{% endblock %}</div>
+          <div id="workspace-folders">{% block nav_folders %}{% endblock %}</div>
           <div class="workspace-destinations">
             <a class="workspace-nav-item" href="/starters?catalog=1" data-ui="nav-starters"{% if workspace.starters_current() %} aria-current="page"{% endif %}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3a6 6 0 0 0 6 6 6 6 0 0 0-6 6 6 6 0 0 0-6-6 6 6 0 0 0 6-6Zm9 9a4 4 0 0 0 4 4 4 4 0 0 0-4 4 4 4 0 0 0-4-4 4 4 0 0 0 4-4Z"></path></svg>
@@ -35,13 +42,6 @@
             </a>
             {% endif %}
           </div>
-          <p class="workspace-nav-heading">Library</p>
-          <a class="workspace-nav-item" href="{% if workspace.layout() == "studio" %}/?browse=1{% else %}/{% endif %}" data-ui="nav-artifacts"{% if workspace.artifacts_current() %} aria-current="page"{% endif %}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 4 9 5 9-5M3 16l9 5 9-5"></path></svg>
-            <span>All artifacts</span>{% block nav_all_count %}{% endblock %}
-          </a>
-          <div id="workspace-status">{% block nav_status %}{% endblock %}</div>
-          <div id="workspace-folders">{% block nav_folders %}{% endblock %}</div>
         </nav>
         <div class="workspace-account">
           <span class="workspace-identity-dot" style="--workspace-identity-color:{{ workspace.identity_color }}" aria-hidden="true"></span>

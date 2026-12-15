@@ -172,8 +172,9 @@
         const keys = Object.keys(stored.scopes); while (keys.length > 12) delete stored.scopes[keys.shift()];
         localStorage.setItem(queueKey, JSON.stringify(stored));
         placeSync.save(pageOfKey(queueKey), stored);
-      } catch (_) {}
+      } catch (_) { return false; }
       refreshSaved();
+      return true;
     }
     function cancelSleep() { sleepDeadline = 0; sleepBoundary = null; get('sleep').value = 'off'; get('sleep-hint').textContent = ''; }
     function armSleep() {
@@ -209,7 +210,7 @@
       get('style-panel').hidden = !supportsStyle();
       get('custom-label').hidden = get('style').value !== 'custom';
       get('style-hint').textContent = ({ calm: 'Steady pacing, restrained emotion, gentle emphasis.', neutral: 'Clear, even delivery with minimal emotion.', expressive: 'More variation in tone and emphasis.', default: 'Uses the model’s own delivery, without style instructions.', custom: 'Up to 500 characters. Style guides delivery; results can vary.' })[get('style').value];
-      placePanel(); paint();
+      paint();
     }
     try {
       const saved = JSON.parse(localStorage.getItem('artifact-reader-style') || 'null');
