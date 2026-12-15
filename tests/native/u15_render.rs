@@ -450,8 +450,16 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
         "fullscreen"
     );
     assert_eq!(
-        decode_html_attribute(&html_attribute(&shell, "src")),
+        decode_html_attribute(&html_attribute_after(&shell, "id=\"vframe\"", "src")),
         shell_src
+    );
+    assert_eq!(
+        decode_html_attribute(&html_attribute_after(
+            &shell,
+            "id=\"viewer-devices-art\"",
+            "data-src"
+        )),
+        thumbnail_src
     );
     assert_eq!(
         decode_html_attribute(&html_attribute(&shell, "data-viewer-email")),

@@ -1000,7 +1000,8 @@ async fn render_cast_shell(fake: &Fake, config: AppConfig, uri: &str) -> (Status
         .await
         .expect("shell response");
     let status = response.status();
-    let body = to_bytes(response.into_body(), 512 * 1024)
+    // The authenticated shell includes the viewer, workspace and optional cast scripts.
+    let body = to_bytes(response.into_body(), 1024 * 1024)
         .await
         .expect("shell response body");
     (
