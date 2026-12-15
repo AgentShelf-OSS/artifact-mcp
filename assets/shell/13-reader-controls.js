@@ -11,17 +11,21 @@
       return Math.floor(value / 60) + ':' + String(value % 60).padStart(2, '0');
     }
     function paintSeek() {
-      if (!compact || !readerVisible()) return;
+      if (!readerVisible()) return;
       const limit = seekLimit();
       const start = recording ? recording.cues[0].startMs / 1000 : stream?.baseOffset || 0;
       seek.disabled = limit - start < 0.1;
       seek.parentElement.hidden = seek.disabled;
-      if (seek.disabled) return;
+      if (seek.disabled) {
+        if (!compact) wave.style.setProperty('--progress', '0%');
+        return;
+      }
       seek.setAttribute('aria-label', recording ? 'Position in chapter' : 'Position in current audio block');
       seek.min = start;
       seek.max = limit;
       if (!currentSeek(seekBlock)) seek.value = Math.min(limit, recording ? audio.currentTime : mediaOffset());
       seek.setAttribute('aria-valuetext', timeLabel(Number(seek.value)) + (recording ? ' of ' + timeLabel(limit) : ''));
+      if (!compact) wave.style.setProperty('--progress', (100 * Number(seek.value) / limit) + '%');
       get('seek-time').textContent = timeLabel(Number(seek.value));
       get('seek-end').textContent = timeLabel(limit);
     }
@@ -58,6 +62,33 @@
     });
     for (const event of ['blur','pointercancel']) seek.addEventListener(event, () => { seekBlock = null; paintSeek(); });
     get('mini-forward').onclick = () => get('forward').click();
+    get('save').onclick = () => {
+      const saved = savePlace();
+      if (saved) placeSync.flush();
+      status(saved ? 'Place saved' : 'Could not save this place.');
+    };
+    // Use the validated outline and the same jump handler as the compact picker.
+    get('chapters').onclick = event => {
+      const button = event.target.closest('button');
+      if (!button || get('outline').disabled) return;
+      get('outline').value = button.value;
+      paint();
+      get('jump').click();
+    };
+    function renderChapters(select) {
+      const list = get('chapters');
+      list.replaceChildren();
+      delete list.dataset.current;
+      const choices = select.querySelector('optgroup')?.children || [];
+      get('count').textContent = choices.length ? choices.length + (chapterOrder.length ? ' chapter' : ' section') + (choices.length === 1 ? '' : 's') : 'Reading order';
+      for (const option of choices) {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.value = option.value;
+        row.textContent = option.textContent;
+        list.append(row);
+      }
+    }
     get('mini-close').addEventListener('click', () => {
       if (!toggle.getClientRects().length) moreToggle.focus();
     });
@@ -170,7 +201,7 @@
         const offset = mediaOffset(), playing = wants; stop('Preparing audio…', true); pendingSeek = offset; wants = playing; loadCurrent();
       } else if (stream && stream.changeRate) stream.changeRate(value); paint(); };
     audio.onerror = () => { if (recording) { recordingFailed(); return; } if (audio.getAttribute('src')) stop('Could not play audio. Press Play to retry.', false, 'Audio playback failed'); };
-    frame.addEventListener('load', () => { stop(); restartScopeKey = ''; clearTarget(); outlineRequest = ''; clearTimeout(outlineTimer); get('outline').replaceChildren(new Option('Loading sections…','')); get('outline').disabled = true; ready = false; send('reader:hello'); paint(); });
+    frame.addEventListener('load', () => { stop(); restartScopeKey = ''; clearTarget(); outlineRequest = ''; clearTimeout(outlineTimer); get('outline').replaceChildren(new Option('Loading sections…','')); renderChapters(get('outline')); get('outline').disabled = true; ready = false; send('reader:hello'); paint(); });
     window.addEventListener('message', event => {
       if (event.source !== frame.contentWindow || !event.data || typeof event.data !== 'object') return;
       const data = event.data;
@@ -181,7 +212,7 @@
         if ((!changedScope && !readerScopeKey) || (changedScope && changedScope === readerScopeKey)) { stop('Page changed. Press Play to read it.'); clearTarget(); refreshOutline(); }
         return;
       }
-      if (data.type === 'reader:error' && outlineRequest && data.requestId === outlineRequest) { clearTimeout(outlineTimer); outlineRequest = ''; get('outline').replaceChildren(new Option('Sections unavailable','')); get('outline').disabled = true; paint(); return; }
+      if (data.type === 'reader:error' && outlineRequest && data.requestId === outlineRequest) { clearTimeout(outlineTimer); outlineRequest = ''; get('outline').replaceChildren(new Option('Sections unavailable','')); renderChapters(get('outline')); get('outline').disabled = true; paint(); return; }
       if (data.type === 'reader:target-position') {
         const rect = data.rect, viewport = data.viewport;
         if (!rect) { targetGeometry = null; get('inline-read').hidden = true; return; }
@@ -216,6 +247,7 @@
           detailTargets.forEach((item, index) => group.appendChild(new Option(item.label, 'detail:' + index)));
           select.appendChild(group);
         }
+        renderChapters(select);
         select.disabled = select.options.length < 2;
         if (select.disabled) select.options[0].textContent = 'No readable sections';
         paint(); return;

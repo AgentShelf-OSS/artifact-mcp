@@ -240,12 +240,14 @@ html[data-workspace-layout="studio"] .artifact-workspace .vguide { padding-top: 
 }
 html[data-workspace-layout="studio"] .artifact-workspace .vguide-dismiss { top: 16px; }
 .artifact-workspace .vguide-dismiss:hover { background: var(--workspace-hover); }
-.artifact-workspace .vrecent { padding-top: 18px; border-top: 1px solid var(--workspace-line); }
+.artifact-workspace .vrecent { grid-column: 1 / -1; min-width: 0; padding-top: 14px; border-top: 1px solid var(--workspace-line); }
+html:not([data-viewer-view="review"]) .artifact-workspace .vrecent,
+.artifact-workspace-main:has(.vreader-panel:not([hidden])) .vrecent,
 html[data-workspace-layout="library"] .artifact-workspace .vrecent { display: none !important; }
 .artifact-workspace .vrecent-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .artifact-workspace .vrecent-head h2 { margin: 0; color: var(--workspace-accent); font: 700 11.5px/1.2 var(--font-ui); letter-spacing: .14em; text-transform: uppercase; }
 .artifact-workspace .vrecent-head a { color: var(--workspace-ink); font: 600 13px var(--font-ui); }
-.artifact-workspace .vrecent-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.artifact-workspace .vrecent-list { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(175px, 1fr); overflow-x: auto; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .artifact-workspace .vrecent-list a {
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr);
@@ -371,6 +373,14 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
     grid-template-columns: minmax(0, 1fr) clamp(278px, 27.3vw, 392px);
     gap: clamp(22px, 2vw, 30px);
   }
+}
+
+html[data-workspace-layout="studio"] .vdesk:has(.vrecent:not([hidden])) {
+  grid-template-rows: minmax(0,1fr) auto;
+  row-gap: 16px;
+}
+@media (max-height: 720px), (max-width: 1000px) {
+  .artifact-workspace .vrecent { display: none; }
 }
 
 /* Keep the action names accessible when the available width calls for icons. */

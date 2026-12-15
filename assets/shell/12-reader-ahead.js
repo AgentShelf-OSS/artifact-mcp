@@ -412,11 +412,10 @@
       send(nextChapter ? 'reader:next' : 'reader:extract', { requestId: extraction, mode: nextChapter ? 'page' : mode, scopeKey, ...(recordedMode() ? {openBook:true} : {}) });
       extractionTimer = setTimeout(() => { if (extraction) stop('Could not read this page. Press Play to retry.', false, 'Could not read this page'); }, 5000); paint();
     }
-    function placePanel() { get('panel').style.top = innerWidth <= 760 ? (document.querySelector('.vbar').getBoundingClientRect().bottom + 6) + 'px' : ''; }
     get('toggle').onclick = () => { setPlayerView('compact'); get('mini-play').focus(); };
     get('minimize').onclick = closeSettings;
     get('expand').onclick = () => openSettings(get('expand'));
-    get('mini-play').onclick = () => get('play').click();
+    get('continue').onclick = get('mini-play').onclick = () => get('play').click();
     get('mini-resume').onclick = () => get('resume').click();
     get('mini-rewind').onclick = () => get('rewind').click();
     get('mini-replay').onclick = () => get('replay').click();
@@ -445,7 +444,7 @@
     get('target-details').onclick = () => { if (clickedTarget?.detailAvailable) readDetails(clickedTarget); };
     get('target-dismiss').onclick = get('mini-target-dismiss').onclick = clearTarget;
     if (commentToggle) new MutationObserver(() => { pickMode(); if (commentMode) clearTarget(); paint(); }).observe(commentToggle, {attributes:true,attributeFilter:['aria-pressed']});
-    new ResizeObserver(() => { placePanel(); placeTargetAction(); }).observe(document.querySelector('.vbar'));
+    new ResizeObserver(placeTargetAction).observe(document.querySelector('.vbar'));
     window.addEventListener('resize', placeTargetAction);
     document.addEventListener('keydown', event => { if (event.key === 'Escape' && !get('panel').hidden && !event.defaultPrevented) closeSettings(); });
     get('play').onclick = () => {

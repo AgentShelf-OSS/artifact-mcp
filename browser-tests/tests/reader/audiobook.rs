@@ -705,13 +705,35 @@ pub async fn view_continuity_and_fallback(t: ReaderCtx) -> Result<String, Error>
         seek.press("PageUp").await?;
     }
     word_highlight(&page, "Second").await?;
-    page.evaluate("document.querySelector('#vreader-audio').dispatchEvent(new Event('error'))")
-        .await?;
-    condition(&page, "() => document.querySelector('#vreader-mini-status').textContent.includes('Press Play to restart this passage with live voices')").await?;
+    let fallback = page.evaluate(r#"(() => {
+        const audio = document.querySelector('#vreader-audio');
+        const state = () => [audio.paused, audio.currentTime, document.querySelector('#vreader-mini-status').textContent];
+        const before = state();
+        audio.dispatchEvent(new Event('error'));
+        return [before, state()];
+    })()"#).await?;
+    assert_eq!(
+        fallback[0][0],
+        json!(true),
+        "before media error: {fallback}"
+    );
+    assert_eq!(fallback[1][0], json!(true), "after media error: {fallback}");
+    condition(&page, "() => document.querySelector('#vreader-mini-status').textContent.includes('Press Play to restart this passage with live voices')").await.map_err(|error| Error::Assertion(format!("{error}, fallback: {fallback}")))?;
     assert_no_speech(&page);
     page.locator("#vreader-expand").press("Enter").await?;
     let narration = page.locator("#vreader-narration");
     assert_eq!(narration.input_value().await?, "live");
+    condition(
+        &page,
+        r#"() => {
+        const bounds = selector => document.querySelector(selector).getBoundingClientRect();
+        const preview = bounds('#vframe'), action = bounds('#vreader-continue');
+        return preview.width > 0 && action.width > 0 && preview.right <= action.left
+            && preview.bottom <= bounds('.vreader-playback').top
+            && document.querySelectorAll('#vreader-chapters button').length === 2;
+    }"#,
+    )
+    .await?;
     capture(&page, "live-settings-desktop.png").await?;
     page.set_viewport(320, 800, 1.0).await?;
     capture(&page, "live-settings-phone.png").await?;

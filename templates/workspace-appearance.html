@@ -10,33 +10,49 @@
   </header>
   <section class="appearance-layouts" aria-labelledby="appearance-layout-heading" data-ui="workspace-layout">
     <h3 id="appearance-layout-heading">Workspace layout</h3>
+    <p class="appearance-section-copy">Choose how to start. You can switch layouts at any time.</p>
     <fieldset class="appearance-choices">
       <legend class="appearance-sr-only">Workspace layout</legend>
       <label class="appearance-choice">
         <input type="radio" name="workspace-layout" value="library"{% if workspace.layout() == "library" %} checked{% endif %}>
-        <span class="appearance-diagram appearance-diagram-library" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span class="appearance-preview appearance-preview-library" aria-hidden="true">
+          <span class="appearance-preview-rail"><i></i><i></i><i></i><i></i><i></i></span>
+          <span class="appearance-preview-main"><i class="appearance-preview-toolbar"></i><i class="appearance-preview-card"></i><i class="appearance-preview-card"></i><i class="appearance-preview-card"></i><i class="appearance-preview-card"></i><i class="appearance-preview-card"></i><i class="appearance-preview-card"></i></span>
+        </span>
         <strong>Library</strong>
-        <span>Browse previews and keep your folders close.</span>
+        <span>Scan previews, filter the collection and keep your folders close at hand.</span>
       </label>
       <label class="appearance-choice">
         <input type="radio" name="workspace-layout" value="studio"{% if workspace.layout() == "studio" %} checked{% endif %}>
-        <span class="appearance-diagram appearance-diagram-studio" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span class="appearance-preview appearance-preview-studio" aria-hidden="true">
+          <span class="appearance-preview-toolbar"><i></i><i></i><i></i></span>
+          <span class="appearance-preview-stage"><i></i><span><i></i><i></i><i></i></span></span>
+          <span class="appearance-preview-filmstrip"><i></i><i></i><i></i><i></i><i></i></span>
+        </span>
         <strong>Studio</strong>
-        <span>Start with an artifact and keep more room for review.</span>
+        <span>Open one artifact and follow the next step as you review, listen or share.</span>
       </label>
     </fieldset>
   </section>
   <fieldset class="appearance-theme" data-appearance-theme>
     <legend>Color theme</legend>
-    <label><input type="radio" name="workspace-color" value="light"> Light</label>
-    <label><input type="radio" name="workspace-color" value="dark"> Dark</label>
+    <p class="appearance-theme-copy">This layout can use either theme.</p>
+    <span class="appearance-theme-choices">
+      <label><input type="radio" name="workspace-color" value="light"> Light</label>
+      <label><input type="radio" name="workspace-color" value="dark"> Dark</label>
+    </span>
   </fieldset>
+  {% if workspace.connected_apps() %}
+  <section class="appearance-access" aria-labelledby="appearance-access-heading">
+    <div><h3 id="appearance-access-heading">Account access</h3><p>Check which apps can use your artifacts.</p></div>
+    <a href="/settings/oauth" data-ui="connected-apps">Connected apps</a>
+  </section>
+  {% endif %}
   <div class="appearance-sync">
     <p data-appearance-status role="status"></p>
     <button type="button" data-retry-appearance hidden>Retry save</button>
   </div>
   <footer class="appearance-footer">
-    {% if workspace.connected_apps() %}<a href="/settings/oauth" data-ui="connected-apps">Connected apps</a>{% endif %}
     <form method="dialog"><button class="appearance-primary" type="submit" data-ui="back-to-work">Back to work</button></form>
   </footer>
 </dialog>
