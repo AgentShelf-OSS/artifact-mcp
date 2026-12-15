@@ -708,18 +708,6 @@ body.artifact-workspace:has(#vinspector.is-sheet.open) .vstory { display: block;
   }
 }
 
-/* Only authenticated viewer documents share this opt-in. Keep the last
-   complete frame while the next document boots, without fading the toolbar. */
-@media (prefers-reduced-motion: no-preference) {
-  @view-transition { navigation: auto; }
-  ::view-transition-group(root),
-  ::view-transition-old(root),
-  ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
-  html[data-viewer-arrival="waiting"]::view-transition-new(root) {
-    animation: viewer-wait .45s step-end;
-  }
-  @keyframes viewer-wait { from { opacity: 0; } }
-}
-/* After the snapshot expires, use the theme surface until the frame is ready. */
+/* Match the workspace while the sandboxed document is still empty. */
 html[data-viewer-arrival="waiting"] .vstage { background: var(--workspace-panel); }
-html[data-viewer-arrival="waiting"] #vframe { visibility: hidden; }
+html[data-viewer-arrival="waiting"] :is(#vframe, #vguide) { visibility: hidden; }
