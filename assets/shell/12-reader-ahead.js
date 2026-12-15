@@ -412,7 +412,10 @@
       send(nextChapter ? 'reader:next' : 'reader:extract', { requestId: extraction, mode: nextChapter ? 'page' : mode, scopeKey, ...(recordedMode() ? {openBook:true} : {}) });
       extractionTimer = setTimeout(() => { if (extraction) stop('Could not read this page. Press Play to retry.', false, 'Could not read this page'); }, 5000); paint();
     }
-    get('toggle').onclick = () => { setPlayerView('compact'); get('mini-play').focus(); };
+    get('toggle').onclick = () => {
+      setPlayerView(compact ? 'closed' : 'compact');
+      if (compact) (get('mini-play').disabled ? get('expand') : get('mini-play')).focus();
+    };
     get('minimize').onclick = closeSettings;
     get('expand').onclick = () => openSettings(get('expand'));
     get('continue').onclick = get('mini-play').onclick = () => get('play').click();

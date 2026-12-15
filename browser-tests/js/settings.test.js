@@ -57,9 +57,10 @@ function settingsFixture(orgs) {
     ${tabs.map(tab => `<button data-admin-tab="${tab}" id="settings-tab-${tab}">${tab}</button>
       <section id="${tab}-workspace" data-workspace="${tab}"></section>`).join("")}
     <div id="org-details">${orgs.map(org => `<article data-org-detail="${org}"></article>`).join("")}
-      <section id="new-org-detail" hidden>
+      <dialog id="org-create-dialog"><section id="new-org-detail" hidden>
+        <button id="org-new-close" type="button"></button>
         <form id="org-new"><input id="o-name"><button id="org-new-cancel" type="button"></button></form>
-      </section><section id="no-org-detail" hidden></section>
+      </section></dialog><section id="no-org-detail" hidden></section>
     </div>
     <input id="key-search"><select id="key-status-filter"><option value="all">All</option></select>
     <input type="checkbox" id="key-all-organizations">
@@ -67,10 +68,11 @@ function settingsFixture(orgs) {
         <tr id="key-empty"></tr>
     </tbody></table>
     <button id="open-key-issue"></button>
-    <section id="key-issue" hidden>
+    <dialog id="key-issue-dialog"><section id="key-issue" hidden>
       <form id="key-form"><select id="org"><option value=""></option>${orgs.map(org => `<option>${org}</option>`).join("")}</select></form>
       <div id="reveal"><span id="secret"></span><span id="usage"></span><p id="copy-guidance"></p></div>
-    </section>
+      <button id="key-issue-close" type="button"></button>
+    </section></dialog>
     <div id="key-owner-records"></div><div id="no-notification-detail"></div>
     <div id="notification-panels">${orgs.map(org => `
       <section data-discussion-org="${org}">

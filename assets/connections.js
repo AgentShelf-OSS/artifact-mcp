@@ -342,6 +342,10 @@
     selected = null;
     stale = canDelete = false;
     $("conn-detail").hidden = true;
+    if ($("conn-detail-dialog").open) {
+      $("conn-detail-dialog").close();
+      panel.querySelector(".conn-detail-region").append($("conn-status"), $("conn-error"));
+    }
     $("conn-artifacts").replaceChildren();
     $("conn-delete-help").textContent = "";
     $("conn-test-result").textContent = "";
@@ -377,6 +381,10 @@
     $("conn-delete-area").hidden = !row || row.origin === "operator";
     if (row) { options($("conn-test-operation"), Object.keys(source.operations || {})); testParameters(); }
     kindFields(); list();
+    if (!$("conn-detail-dialog").open) {
+      $("conn-detail").querySelector(".detail-head").after($("conn-status"), $("conn-error"));
+      $("conn-detail-dialog").showModal();
+    }
   }
   async function open(id, focus = false) {
     clearDetail("Loading connection…");
@@ -678,6 +686,10 @@
     list();
     const row = id && $("conn-list").querySelector('[data-connection-id="' + CSS.escape(id) + '"]');
     (row || $("conn-new")).focus();
+  });
+  $("conn-detail-dialog").addEventListener("cancel", event => {
+    event.preventDefault();
+    $("conn-detail-close").click();
   });
   $("conn-search").addEventListener("input", list);
   $("conn-status-filter").addEventListener("change", list);

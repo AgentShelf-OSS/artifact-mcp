@@ -146,6 +146,7 @@ pub(super) fn shell_template<'a>(
         next_id_literal: js_literal(&next_id),
         bundle_raw_prefix_literal: js_literal(&format!("/raw/{}/", meta.id.0)),
         version_query_literal: js_literal(&version_query),
+        thumbnail_src: gallery_thumbnail_src(meta),
         viewer_email_literal: js_literal(viewer_email),
         viewer_email: viewer_email.to_owned(),
         viewer_id_literal: js_literal(&viewer_id),

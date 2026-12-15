@@ -79,6 +79,7 @@
       active = active === true;
       if (captureActive === active) return;
       captureActive = active;
+      paintViewerDevices();
       if (active) {
         stop('Reading paused while casting. Your place is saved.', true);
         box.inert = toggle.inert = true; menuGroup.querySelectorAll('button').forEach(button => { button.disabled = true; });
@@ -87,7 +88,7 @@
         paint();
       }
     }
-    return { setCaptureActive, loadVoices };
+    return { setCaptureActive, loadVoices, canListen: () => enabled && !captureActive };
   }
   nativeReader=createNativeReader();
   function scheduleOptionalViewerWork(callback){
@@ -97,6 +98,7 @@
   scheduleOptionalViewerWork(function(){
     if(!nativeReader)return;
     nativeReader.loadVoices().then(function(){
+      paintViewerDevices();
       if(requestedPanel!=='listen'&&requestedPanel!=='reader')return;
       const action=moreMenu.querySelector(requestedPanel==='listen'?'[data-reader-menu="compact"]':'[data-reader-menu="full"]');
       if(action.closest('[hidden].vaction-reader'))announce('Listening is unavailable for this artifact.',true);

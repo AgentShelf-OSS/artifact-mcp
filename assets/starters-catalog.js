@@ -121,7 +121,7 @@
   document.addEventListener("keydown", event => {
     if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey ||
         event.target.closest?.("input, textarea, select, [contenteditable]") ||
-        document.querySelector("dialog[open]")) return;
+        document.querySelector("dialog[open], #starter-prompt:not([hidden])")) return;
     event.preventDefault();
     input.focus();
   });

@@ -38,6 +38,7 @@
   function reminderBellState(current){if(current.needsInstall&&!current.enabled)return 'install';if(current.permission==='denied')return 'blocked';if(current.optedIn&&current.permission==='granted')return 'on';return 'off';}
   var reminderLabels={off:'Notify me',on:'Notifications on',blocked:'Blocked in browser settings',install:'Add to Home Screen to get notifications'};
   function paintReminderBell(current,busy){
+    if (devicesPage) devicesPage.querySelector('#device-reminders').disabled = busy;
     paintViewerDevices();
     if(!reminderBell)return;
     var visible=current.enabled||current.needsInstall;reminderBell.hidden=!visible;if(!visible){hideReminderPrompt(false);return;}
@@ -56,12 +57,17 @@
   function hideReminderPrompt(restoreFocus){if(!reminderBanner||reminderBanner.hidden)return;var hadFocus=reminderBanner.contains&&reminderBanner.contains(document.activeElement);reminderBanner.hidden=true;if((restoreFocus||hadFocus)&&reminderBell&&!reminderBell.hidden)reminderBell.focus();}
   var reminderMessages={needs_install:'On iPhone or iPad, tap Share, then Add to Home Screen. Open the app from your Home Screen to turn on notifications.',permission_denied:'Notifications are blocked. Allow them in your browser settings.',permission_dismissed:'Notifications were not allowed.',disabled:'Notifications are not available here.',forbidden:'You cannot turn on notifications for this artifact.',rate_limited:'Too many requests. Try again shortly.',network:'Could not reach the server. Try again.'};
   function reminderToggle(){
+    function report(message, failed) {
+      if (devicesPage?.hidden === false) {
+        devicesPage.querySelector('#device-reminder-result').textContent = message;
+      } else announce(message, failed);
+    }
     if(!reminderBroker)return;
     var state=reminderBellState(reminderBroker.status());
     if(state==='install'){showReminderPrompt('',reminderBroker.status(),true);if(reminderDismiss)reminderDismiss.focus();return;}
-    if(state==='blocked'){announce(reminderMessages.permission_denied,true);return;}
-    if(state==='on'){reminderBroker.turnOff().then(function(){announce('Notifications off for this artifact');}).catch(function(error){announce(reminderMessages[error&&error.reason]||'Could not turn off notifications',true);});return;}
-    reminderBroker.turnOn().then(function(){hideReminderPrompt(true);announce('Notifications on for this artifact');}).catch(function(error){announce(reminderMessages[error&&error.reason]||'Could not turn on notifications',true);});
+    if(state==='blocked'){report(reminderMessages.permission_denied,true);return;}
+    if(state==='on'){reminderBroker.turnOff().then(function(){report('Notifications off for this artifact');}).catch(function(error){report(reminderMessages[error&&error.reason]||'Could not turn off notifications',true);});return;}
+    reminderBroker.turnOn().then(function(){hideReminderPrompt(true);report('Notifications on for this artifact');}).catch(function(error){report(reminderMessages[error&&error.reason]||'Could not turn on notifications',true);});
   }
   // Reminders exist only in the authenticated current-revision viewer shell, never in shares or history.
   var reminderBroker=createViewerReminderBroker({enabled:shellConfig.stateEnabled==='1'&&!historicalView&&!!configLiteral('viewerEmail'),artifactId:artifactId,fetch:function(url,init){return window.fetch(url,init);},post:function(message){postToFrame(message.type,message);},frame:function(){return frame&&frame.contentWindow;},platform:reminderPlatform,onStatus:paintReminderBell,showPrompt:showReminderPrompt});

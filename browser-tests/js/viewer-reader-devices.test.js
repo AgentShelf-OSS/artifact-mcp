@@ -2,7 +2,7 @@ import { test, assert, readText, runInNewContext } from './harness.js';
 
 const source = await readText('assets/shell/16-frame-wiring.js');
 const start = source.indexOf('  function viewerDeviceLabels(');
-const end = source.indexOf('  var devicesDialog', start);
+const end = source.indexOf('  var devicesPage', start);
 const labels = runInNewContext(source.slice(start, end) + '\nviewerDeviceLabels');
 
 test('browser permission remains separate from per-artifact location and reminders', () => {

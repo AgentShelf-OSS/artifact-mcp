@@ -49,8 +49,7 @@
     var label = category.value || "Uncategorized";
     confirm.dataset.destination = destination;
     confirm.dataset.category = category.value;
-    confirm.querySelector(".move-question").textContent =
-      "Move from " + card.dataset.org + " to " + destination + " in " + label + "? Active public share links will be revoked.";
+    confirm.querySelector(".move-question").textContent = "Move from " + card.dataset.org + " to " + destination + " in " + label + "?";
     confirm.hidden = false;
   }
 

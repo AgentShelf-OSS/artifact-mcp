@@ -233,14 +233,6 @@ pub(super) fn card_template(
     } else {
         artifact.uploader_label.clone()
     };
-    let thumbnail_src = if artifact.body_sha256.is_empty() {
-        format!("/thumbnails/{}", artifact.id.0)
-    } else {
-        format!(
-            "/thumbnails/{}?v={}&view=gallery720",
-            artifact.id.0, artifact.body_sha256
-        )
-    };
     let category = js_trim(&artifact.category).to_owned();
     let category_label = if category.is_empty() {
         "Uncategorized".to_owned()
@@ -274,7 +266,7 @@ pub(super) fn card_template(
         category,
         category_label,
         color: color_for(&artifact.org, &view.org_colors),
-        thumbnail_src,
+        thumbnail_src: gallery_thumbnail_src(artifact),
         search_text,
         updated_datetime: updated.replacen(' ', "T", 1),
         updated_label: relative_time(updated, now),

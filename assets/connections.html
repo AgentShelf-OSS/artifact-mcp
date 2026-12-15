@@ -14,7 +14,8 @@
     <section class="conn-detail-region" aria-label="Connection details">
       <p class="conn-status" id="conn-status" role="status" aria-live="polite"></p>
       <p class="conn-error" id="conn-error" role="alert" hidden></p>
-      <article class="org-detail conn-detail" id="conn-detail" hidden>
+    </section>
+      <dialog class="conn-editor-dialog" id="conn-detail-dialog" aria-labelledby="conn-title"><article class="org-detail conn-detail" id="conn-detail" hidden>
         <header class="detail-head"><div><p class="detail-kicker" id="conn-origin"></p><h2 id="conn-title" tabindex="-1">New connection</h2><p id="conn-description"></p><p class="conn-pill" id="conn-detail-state" hidden></p></div><div class="conn-detail-actions"><button class="secondary-button" id="conn-toggle" type="button" hidden>Disable connection</button><button class="secondary-button" id="conn-detail-close" type="button">Close</button></div></header>
         <div class="conn-health" id="conn-health" hidden></div>
         <p class="conn-notice" id="conn-notice" hidden></p>
@@ -37,8 +38,7 @@
           </fieldset>
         </form>
         <section class="conn-section conn-delete-area" id="conn-delete-area" hidden><p id="conn-delete-help"></p><button class="secondary-button conn-danger" id="conn-delete" type="button">Delete connection</button></section>
-      </article>
-    </section>
+      </article></dialog>
   </div>
   <p class="conn-boundary settings-help"><svg class="settings-icon" aria-hidden="true"><use href="#settings-icon-plug"></use></svg><span>Operator connections come from the server configuration. You can inspect them here. You can edit connections managed in Artifact MCP.</span></p>
   <dialog id="conn-binding-dialog" class="conn-dialog" aria-labelledby="conn-binding-title">

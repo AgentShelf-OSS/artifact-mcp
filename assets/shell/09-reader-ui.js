@@ -11,10 +11,11 @@
           <button id="vreader-minimize" type="button" class="vreader-control vreader-minimize">← &nbsp; Back to artifact</button>
           <span class="vreader-kicker" id="vreader-artifact"></span>
           <h2 id="vreader-title">Listen</h2>
-          <div class="vreader-tabs"><strong>Listen</strong><button type="button" id="vreader-devices" class="vreader-control" aria-haspopup="dialog" aria-controls="viewer-devices">Device permissions</button></div>
-          <div class="vreader-intro"><span>Follow along, jump between sections, and come back to your saved place later.</span><button id="vreader-resume" type="button" class="vreader-control" hidden>Resume saved place</button></div>
+          <div class="vreader-tabs"><strong>Listen</strong><button type="button" id="vreader-devices" class="vreader-control" aria-controls="viewer-devices">Device permissions</button></div>
+          <div class="vreader-intro"><span>Follow along, jump between sections, and come back to your saved place later.</span></div>
         </div>
         <div class="vreader-playback">
+          <div class="vreader-progress device-studio">Pick up where you left off <span id="vreader-progress"></span></div>
           <div class="vreader-head">
             <div><span class="vreader-kicker" id="vreader-source">Read aloud</span><h3 id="vreader-track"></h3><span id="vreader-part"></span></div>
             <button id="vreader-save" type="button" class="vreader-control" disabled>Save place</button>
@@ -33,7 +34,7 @@
         </div>
         <div class="vreader-navigator">
           <span class="vreader-kicker" id="vreader-count">Reading order</span>
-          <h3>In this artifact</h3>
+          <div class="vreader-chapter-heading"><h3><span class="device-library">In this artifact</span><span class="device-studio">Chapters</span></h3><button id="vreader-resume" type="button" class="vreader-control" hidden>Resume saved place</button></div>
           <div id="vreader-chapters"></div>
           <label for="vreader-outline">Jump to</label><div class="vreader-navigator-row"><select id="vreader-outline" disabled><option value="">Loading sections…</option></select><button id="vreader-jump" type="button" class="vreader-control" aria-label="Start reading from selected section or chapter" disabled>Read</button></div><p class="vreader-pick-hint">Click text in the artifact to choose where to read.</p><div id="vreader-target" class="vreader-target" hidden><span id="vreader-target-label"></span><button id="vreader-target-read" type="button" class="vreader-control">Read from here</button><button id="vreader-target-details" type="button" class="vreader-control" hidden>Read details</button><button id="vreader-target-dismiss" type="button" class="vreader-control vreader-dismiss" aria-label="Dismiss reading suggestion">×</button></div>
           <div class="vreader-options"><label class="vreader-scope">Read from <select id="vreader-mode"><option value="page">Document / chapter</option><option value="view">Current view</option><option value="detail" hidden>Selected details</option><option value="selection">Selection</option><option value="here">From here</option><option value="section">This section</option></select></label><label class="vreader-sleep">Sleep timer<select id="vreader-sleep"><option value="off">Off</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option><option value="section">End of section</option><option value="chapter" hidden disabled>End of chapter</option></select><span id="vreader-sleep-hint"></span></label></div>
@@ -53,6 +54,7 @@
             <div id="vreader-style-panel" class="vreader-style-panel" hidden><div class="vreader-style-row"><label for="vreader-style">Reading style<select id="vreader-style"><option value="calm">Calm audiobook</option><option value="neutral">Neutral</option><option value="expressive">Expressive</option><option value="default">Model default</option><option value="custom">Custom instructions</option></select></label></div><label id="vreader-custom-label" class="vreader-custom" hidden>Delivery instructions<textarea id="vreader-custom" rows="3" maxlength="500" placeholder="Describe the pacing, tone, and emphasis you want."></textarea></label><p id="vreader-style-hint" class="vreader-style-hint">Steady pacing, restrained emotion, gentle emphasis.</p></div>
             <div class="vreader-preview-row"><button id="vreader-preview" type="button" class="vreader-control">Preview block</button></div>
           </div>
+          <button type="button" class="vreader-control vreader-permissions" aria-controls="viewer-devices"><span class="device-library">Privacy &amp; permissions</span><span class="device-studio">Listening permissions &amp; downloads</span> →</button>
         </div>
         <audio id="vreader-audio" preload="auto"></audio>
       </section>

@@ -71,6 +71,9 @@
       const chapters = get('chapters');
       chapters.inert = !canJump || get('outline').disabled;
       const active = chapter ? 'chapter:' + chapter.index : 'section:' + queue[position]?.ordinal;
+      const currentChapter = Array.from(chapters.children).findIndex(button => button.value === active);
+      get('progress').textContent = currentChapter < 0 ? get('count').textContent :
+        (chapter ? 'Chapter ' : 'Section ') + (currentChapter + 1) + ' of ' + chapters.childElementCount;
       if (chapters.dataset.current !== active) {
         chapters.dataset.current = active;
         for (const button of chapters.children) button.setAttribute('aria-current', String(button.value === active));

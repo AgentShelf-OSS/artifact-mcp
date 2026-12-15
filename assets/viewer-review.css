@@ -354,6 +354,13 @@ html[data-viewer-view="present"][data-workspace-layout] .artifact-workspace .vst
 .artifact-workspace .vreview-field select { min-height: 38px; padding: 6px 8px; border: 1px solid var(--workspace-line); border-radius: 8px; background: var(--workspace-panel); color: var(--workspace-ink); }
 .artifact-workspace .vreview-dialog-status { margin: 0; min-height: 1.2em; font-size: 13px; }
 .artifact-workspace .vreview-dialog-status.error { color: var(--danger); }
+.artifact-workspace .vreview-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.artifact-workspace .vreview-folder-create { display: grid; gap: 14px; }
+.artifact-workspace .vreview-folder-create label { display: grid; gap: 6px; font: 600 13px var(--font-ui); }
+.artifact-workspace .vreview-folder-create input { min-height: 40px; padding: 7px 9px; border: 1px solid var(--workspace-line); border-radius: 8px; background: var(--workspace-panel); color: var(--workspace-ink); font: 14px var(--font-ui); }
+.artifact-workspace .vreview-dialog-actions .vguide-primary { border-color: var(--workspace-accent); background: var(--workspace-accent); color: var(--workspace-inverse); }
+.artifact-workspace .vh-compare { display: inline-flex; align-items: center; padding: .32rem .6rem; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--brass); font: 700 .64rem var(--font-ui); }
+.artifact-workspace .vh-compare:hover { border-color: var(--brass); background: color-mix(in srgb, var(--brass) 8%, var(--panel)); }
 
 /* Studio: a slim review row under the app bar; the title lives beside the artifact. */
 html[data-workspace-layout="studio"]:where([data-viewer-view="review"]) .artifact-workspace .vbar {
@@ -582,6 +589,15 @@ html[data-workspace-layout="studio"] .vdesk:has(.vrecent:not([hidden])) {
   transform: translate(-50%, -50%);
   opacity: 1;
 }
+#vinspector.is-sheet.is-edge {
+  inset: 50% 24px auto auto;
+  width: min(490px, calc(100vw - 48px));
+  height: min(690px, calc(100dvh - 48px));
+  border: 1px solid var(--workspace-line);
+  border-radius: 17px;
+  transform: translateY(calc(-50% + 10px));
+}
+#vinspector.is-sheet.is-edge.open { transform: translateY(-50%); }
 body.artifact-workspace:has(#vinspector.is-sheet.open) .artifact-workspace-main {
   margin-inline-end: 0;
 }
@@ -637,6 +653,12 @@ body.artifact-workspace:has(#vinspector.is-sheet.open) .vstory { display: block;
     height: min(76dvh, 690px);
     max-height: calc(100dvh - 32px);
     border-radius: 16px;
+  }
+  #vinspector.is-sheet.is-edge {
+    inset: 50% 14px auto auto;
+    width: calc(100vw - 28px);
+    height: min(76dvh, 690px);
+    max-height: calc(100dvh - 32px);
   }
   #vinspector.is-sheet .inspector-head { padding: 12px 14px; }
   #vinspector.is-sheet .inspector-tabs { padding-inline: 9px; }

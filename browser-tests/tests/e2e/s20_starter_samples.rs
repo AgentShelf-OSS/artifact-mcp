@@ -126,8 +126,11 @@ async fn mounted_preview(t: Ctx) -> Result<(), Error> {
         .await?;
     expect(&draft).to_be_focused().await?;
 
-    let appearance = page.locator(".workspace-header [data-open-appearance]");
+    let appearance = page.locator(".workspace-header [data-open-account]");
     appearance.click().await?;
+    page.locator("#workspace-account-dialog [data-open-personal]")
+        .click()
+        .await?;
     let layout = page.locator("#account-appearance [name=workspace-layout][value=studio]");
     layout.check().await?;
     expect(&root)
@@ -142,9 +145,7 @@ async fn mounted_preview(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#account-appearance [data-appearance-status]"))
         .to_have_text("Appearance saved.")
         .await?;
-    page.locator("[data-ui=back-to-work]")
-        .press("Enter")
-        .await?;
+    page.locator("[data-personal-back]").press("Enter").await?;
     expect(&appearance).to_be_focused().await?;
     expect(&draft)
         .to_have_value("Keep this draft across Appearance changes")

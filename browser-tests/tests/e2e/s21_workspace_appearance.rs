@@ -5,7 +5,6 @@ use browser_tests::{
     e2e::{Case, Ctx, Identity, encode_component},
     e2e_case, expect,
     http::{Body, HttpResponse},
-    regex,
 };
 use serde_json::{Value, json};
 
@@ -121,6 +120,20 @@ async fn check_overflow(page: &Page, label: &str) -> Result<(), Error> {
     Ok(())
 }
 
+async fn open_personal(page: &Page) -> Result<(), Error> {
+    let settings = page.locator(".artifact-workspace-header .vsettings");
+    if settings.is_visible().await? {
+        settings.click().await?;
+    } else {
+        page.locator(".workspace-header [data-open-account], .artifact-workspace-header .viewer-studio-appearance").click().await?;
+        page.locator("#workspace-account-dialog [data-open-personal]")
+            .click()
+            .await?;
+    }
+    expect(&page.locator(DIALOG)).to_be_visible().await?;
+    Ok(())
+}
+
 async fn mounted_review(t: Ctx) -> Result<(), Error> {
     let identity = enroll(&t, "appearance-owner@example.test", &t.org).await?;
     let other = enroll(&t, "appearance-peer@example.test", &t.org).await?;
@@ -162,7 +175,7 @@ async fn mounted_review(t: Ctx) -> Result<(), Error> {
 
     let discover = page.get_by_role(Role::new("button").exact_name("Try Studio"));
     discover.press("Enter").await?;
-    expect(&page.locator(r#"#account-appearance button[aria-label="Close Appearance"]"#))
+    expect(&page.locator("#account-appearance [data-personal-back]"))
         .to_be_focused()
         .await?;
     page.keyboard().press("Escape").await?;
@@ -182,9 +195,7 @@ async fn mounted_review(t: Ctx) -> Result<(), Error> {
         .to_be_hidden()
         .await?;
     set_theme(&page, "light").await?;
-    page.locator(r#"[data-ui="back-to-work"]"#)
-        .press("Enter")
-        .await?;
+    page.locator("[data-personal-back]").press("Enter").await?;
     expect(&page.locator(".artifact-workspace-header .viewer-studio-appearance"))
         .to_be_focused()
         .await?;
@@ -215,16 +226,13 @@ async fn mounted_review(t: Ctx) -> Result<(), Error> {
 
     // Close the inspector only after checking that the switch kept the open pane and its draft.
     page.locator("#vinspector-close").click().await?;
-    let open = page
-        .locator(".artifact-workspace-header")
-        .get_by_role(Role::new("button").name(regex("^(Appearance|Your settings)$", "")));
     for layout in ["studio", "library"] {
         page.set_viewport(1440, 920, 1.0).await?;
-        open.click().await?;
+        open_personal(&page).await?;
         set_layout(&page, layout).await?;
         for theme in ["light", "dark"] {
             set_theme(&page, theme).await?;
-            page.locator(r#"[data-ui="back-to-work"]"#).click().await?;
+            page.locator("[data-personal-back]").click().await?;
             for width in [320, 390, 768, 1024, 1440] {
                 page.set_viewport(width, 900, 1.0).await?;
                 check_overflow(&page, &format!("{layout} {theme} {width}")).await?;
@@ -236,14 +244,14 @@ async fn mounted_review(t: Ctx) -> Result<(), Error> {
                     .await?;
                 }
             }
-            open.click().await?;
+            open_personal(&page).await?;
             theme_and_layout(&page, layout, theme).await?;
         }
-        page.locator(r#"[data-ui="back-to-work"]"#).click().await?;
+        page.locator("[data-personal-back]").click().await?;
     }
 
     // Keep opposite themes so a fresh context proves the two values are independent.
-    open.click().await?;
+    open_personal(&page).await?;
     set_theme(&page, "light").await?;
     set_layout(&page, "studio").await?;
     theme_and_layout(&page, "studio", "dark").await?;
@@ -253,10 +261,7 @@ async fn mounted_review(t: Ctx) -> Result<(), Error> {
     fresh.goto(&route).await?;
     theme_and_layout(&fresh, "studio", "dark").await?;
     fresh.set_viewport(320, 844, 1.0).await?;
-    fresh
-        .get_by_role(Role::new("button").exact_name("Appearance"))
-        .click()
-        .await?;
+    open_personal(&fresh).await?;
     check_overflow(&fresh, "Studio Appearance at 320").await?;
     fresh.keyboard().press("Escape").await?;
 
@@ -391,9 +396,7 @@ async fn entry_and_admission(t: Ctx) -> Result<(), Error> {
     page.keyboard().press("Escape").await?;
     page.goto("/?view=favorites").await?;
     expect(&page.locator("#stage")).to_be_visible().await?;
-    page.get_by_role(Role::new("button").exact_name("Appearance"))
-        .click()
-        .await?;
+    open_personal(&page).await?;
     expect(&page.locator("[data-ui=connected-apps]"))
         .to_have_count(0)
         .await?;
@@ -448,12 +451,9 @@ async fn entry_and_admission(t: Ctx) -> Result<(), Error> {
         expect(&admin.locator("[data-workspace=keys]"))
             .to_be_visible()
             .await?;
-        admin
-            .get_by_role(Role::new("button").exact_name("Appearance"))
-            .click()
-            .await?;
+        open_personal(&admin).await?;
         set_layout(&admin, "library").await?;
-        admin.keyboard().press("Escape").await?;
+        admin.locator("[data-personal-back]").click().await?;
         expect(&admin.locator("[data-workspace=keys]"))
             .to_be_visible()
             .await?;

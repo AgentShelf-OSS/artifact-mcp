@@ -37,8 +37,16 @@
         returnPath = sessionStorage.getItem("artifact-studio-return");
       }
     } catch (_error) {}
-    if (returnPath && /^\/[A-Za-z0-9_-]+$/.test(returnPath)) studioReturn.setAttribute("href", returnPath);
-    studioReturn.setAttribute("aria-label", "Back to Studio");
+    function updateReturnLink() {
+      var studio = root.dataset.workspaceLayout === "studio";
+      var label = studio ? "Studio" : "Library";
+      var returnLabel = studioReturn.querySelector("span");
+      if (returnLabel) returnLabel.textContent = label;
+      studioReturn.setAttribute("href", studio && returnPath && /^\/[A-Za-z0-9_-]+$/.test(returnPath) ? returnPath : "/");
+      studioReturn.setAttribute("aria-label", "Back to " + label);
+    }
+    updateReturnLink();
+    document.addEventListener("workspace-layout-change", updateReturnLink);
   }
 
   // The rail shortens a long account email to one line. Keep the full value on hover.

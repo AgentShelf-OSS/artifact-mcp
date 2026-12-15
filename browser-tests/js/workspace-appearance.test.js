@@ -22,12 +22,20 @@ function appearanceHarness(initial = {}, legacy = null) {
   const retry = [node()];
   const dismissal = node();
   const discovery = { hidden: false, querySelector: () => dismissal };
+  const personal = Object.assign(eventTarget(), {
+    hidden: true,
+    querySelector: () => Object.assign(node(), { focus() {} }),
+    querySelectorAll: (selector) => selector.includes("workspace-layout") ? layout : colors
+  });
   const dialog = Object.assign(eventTarget(), {
     querySelectorAll: (selector) => selector.includes("workspace-layout") ? layout : colors
   });
   const document = Object.assign(eventTarget(), {
     documentElement: root,
-    querySelector: (selector) => selector.includes("account-appearance") ? dialog : discovery,
+    querySelector: (selector) => selector.includes("personal-settings") ? personal :
+      selector.includes("account-appearance") ? dialog :
+      selector.includes("workspace-content") ? null : discovery,
+    getElementById: () => null,
     querySelectorAll(selector) {
       if (selector.includes("status")) return status;
       if (selector.includes("retry")) return retry;
@@ -38,6 +46,7 @@ function appearanceHarness(initial = {}, legacy = null) {
   const matchMedia = () => Object.assign(eventTarget(), { matches: true });
   runInNewContext(appearanceScript, {
     document, matchMedia, localStorage, CustomEvent,
+    window: { scrollTo() {} },
     fetch(url, options) {
       return new Promise(resolve => requests.push({
         url, options, patch: JSON.parse(options.body), resolve

@@ -57,6 +57,16 @@ async fn hide_and_unhide(t: Ctx) -> Result<(), Error> {
         });
         row.locator("[data-action=more]").click().await?;
         row.locator("[data-action=visibility]").click().await?;
+        if hidden {
+            expect(&page.locator("#visibility-dialog:modal"))
+                .to_be_visible()
+                .await?;
+            page.locator("#visibility-confirm").click().await?;
+        } else {
+            expect(&page.locator("#visibility-dialog"))
+                .to_be_hidden()
+                .await?;
+        }
         assert_eq!(change.await?.status, 200);
         expect(&hidden_total)
             .to_have_text(&total.to_string())
@@ -308,6 +318,10 @@ async fn owner_controls(t: Ctx) -> Result<(), Error> {
         response.url.ends_with(&path) && response.request.method == "POST"
     });
     eye.click().await?;
+    expect(&owner.locator("#visibility-dialog"))
+        .to_be_visible()
+        .await?;
+    owner.locator("#visibility-confirm").click().await?;
     assert_eq!(hidden_request.await?.status, 200);
     expect(&eye)
         .to_have_attribute("aria-label", regex("^Show in gallery: ", ""))

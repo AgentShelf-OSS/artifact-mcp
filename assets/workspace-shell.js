@@ -7,6 +7,17 @@
   const nav = document.getElementById('workspace-nav');
   const phone = matchMedia('(max-width: 910px)');
 
+  // Keep the selected organization when entering Administration from work.
+  document.addEventListener('click', event => {
+    const link = event.target.closest('a[href="/settings"]');
+    if (!link) return;
+    const org = document.getElementById('vrecent')?.dataset.org || document.getElementById('org-filter')?.value;
+    if (org && org !== 'all') {
+      link.hash = new URLSearchParams({tab:'organizations',org}).toString();
+      setTimeout(() => link.setAttribute('href', '/settings'), 0);
+    }
+  });
+
   function useDrawer() {
     return phone.matches || document.documentElement.dataset.workspaceLayout === 'studio';
   }

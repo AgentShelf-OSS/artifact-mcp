@@ -993,3 +993,60 @@ html[data-workspace-layout="studio"] .settings-main .admin-tab[aria-selected="tr
   .org-preset[aria-pressed="true"] { outline-color: Highlight; }
   .org-preset[aria-pressed="true"] svg { color: ButtonText; }
 }
+
+/* Full editors use the same data and controls in a focused modal surface. */
+.settings-editor-dialog {
+  box-sizing: border-box;
+  width: min(760px, calc(100vw - 28px));
+  max-width: none;
+  max-height: calc(100dvh - 28px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--workspace-line);
+  border-radius: 14px;
+  background: var(--workspace-panel);
+  color: var(--workspace-ink);
+  box-shadow: 0 18px 60px rgb(0 0 0 / .24);
+}
+.settings-editor-dialog::backdrop { background: rgb(4 15 22 / .56); }
+.settings-editor-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--workspace-line);
+}
+.settings-editor-header h2 { margin: 3px 0 0; font: 600 25px/1.2 var(--workspace-display); }
+.settings-editor-header .detail-kicker { margin: 0; }
+.settings-editor-dialog .new-org-detail,
+.settings-editor-dialog #key-issue,
+.settings-editor-dialog .key-edit-panel { border: 0; border-radius: 0; box-shadow: none; }
+.settings-editor-dialog .new-org-detail { border-left: 0; }
+.settings-editor-dialog .key-form { padding-top: 18px; }
+.settings-editor-dialog .reveal { margin-top: 0; }
+.key-issue { padding: 0; }
+.key-edit-dialog { width: min(680px, calc(100vw - 28px)); }
+.key-edit-panel { padding: 0; border: 0; }
+.key-edit-head { padding: 18px 20px; border-bottom: 1px solid var(--workspace-line); }
+.key-edit-head h3 { margin: 0; font: 600 23px/1.2 var(--workspace-display); }
+.key-edit-head p { margin: 5px 0 0; color: var(--workspace-muted); font: 13px/1.45 var(--font-ui); }
+.key-edit-grid { padding: 18px 20px; }
+.key-edit-actions { padding: 0 20px 18px; }
+.webhook-add-dialog { width: min(640px, calc(100vw - 28px)); }
+.webhook-add-dialog .webhook-add { display: grid; margin: 0; padding: 18px 20px 20px; border: 0; }
+.webhook-add-dialog .webhook-add[hidden] { display: none !important; }
+.webhook-manage-dialog { width: min(560px, calc(100vw - 28px)); }
+.webhook-manage-dialog .webhook-controls { display: grid; gap: 14px; padding: 18px 20px 20px; border: 0; }
+.webhook-manage-dialog .wh-group { margin: 0; }
+.webhook-manage-dialog .wh-group small { width: 100%; }
+.webhook-manage-dialog .webhook-actions { justify-content: flex-end; }
+@media(max-width:620px) {
+  .settings-editor-dialog { width: calc(100vw - 20px); max-height: calc(100dvh - 20px); border-radius: 12px; }
+  .settings-editor-header { padding: 14px; }
+  .settings-editor-dialog .org-new, .settings-editor-dialog .key-form,
+  .settings-editor-dialog .webhook-add { padding: 14px; }
+  .key-edit-grid, .key-edit-actions { padding-inline: 14px; }
+  .key-edit-head { padding: 14px; }
+}

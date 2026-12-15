@@ -19,6 +19,9 @@
   var studioNote = document.getElementById("studio-start-note");
   var emptyReset = document.querySelector('[data-empty-action="reset"]');
   var emptyStarters = document.querySelector('[data-empty-action="starters"]');
+  var emptyAll = document.querySelector('[data-empty-action="all-artifacts"]');
+  var inbox = document.getElementById("feedback-inbox");
+  var foldersPage = document.getElementById("folders-page");
   var categoryDataNode = document.getElementById("org-category-data");
   var createCategoryValue = "__create_category__";
   var canCreateCategories = categoryDataNode && categoryDataNode.dataset.canCreate === "1";
@@ -122,7 +125,7 @@
   }
 
   var filterDefaults = { q: "", view: "all", org: "all", category: "all", sort: "recent" };
-  var collectionParams = ["collection", "collectionStatus", "libraryView"];
+  var collectionParams = ["collection", "collectionStatus", "libraryView", "folders"];
 
   function writeFilters(url, state) {
     if (document.documentElement.dataset.workspaceLayout === "studio") url.searchParams.set("browse", "1");
@@ -192,6 +195,14 @@
   }
 
   document.addEventListener("collections:rendered", function () {
+    var createFolder = document.getElementById("folders-new");
+    if (createFolder) createFolder.disabled = !window.ArtifactCollections?.getState().projectionReady;
+    if (foldersPage && !foldersPage.hidden) {
+      var selectedFolderView = window.ArtifactCollections?.getState().view;
+      foldersPage.querySelectorAll("[data-folder-view]").forEach(function (tab) {
+        tab.setAttribute("aria-pressed", String(tab.dataset.folderView === selectedFolderView));
+      });
+    }
     var folders = document.querySelectorAll("[data-rail-folder]");
     if (!folders.length) return;
     var base = destinationHref("all");
@@ -240,6 +251,27 @@
       if (visible) shown += 1;
     });
     var url = new URL(location.href);
+    var inboxRoute = url.searchParams.get("inbox") === "1";
+    var foldersRoute = url.searchParams.get("folders") === "1" && !url.searchParams.has("collection");
+    if (foldersRoute && !url.searchParams.has("libraryView")) {
+      url.searchParams.set("browse", "1");
+      url.searchParams.set("libraryView", "reel");
+      history.replaceState(history.state, "", url);
+    }
+    var browse = url.searchParams.has("browse");
+    var content = document.querySelector(".library-heading");
+    var results = document.querySelector(".collection-results");
+    if (inbox) inbox.hidden = !inboxRoute;
+    if (content) content.hidden = inboxRoute;
+    if (results) results.hidden = inboxRoute;
+    if (foldersPage) foldersPage.hidden = inboxRoute || !foldersRoute;
+    document.documentElement.classList.toggle("gallery-browse-route", browse && !inboxRoute);
+    document.documentElement.classList.toggle("gallery-folders-route", foldersRoute && !inboxRoute);
+    document.documentElement.classList.toggle("gallery-inbox-route", inboxRoute);
+    if (inboxRoute) {
+      setText(pageTitle, "Feedback inbox");
+      return;
+    }
     var collections = window.ArtifactCollections?.getState();
     var folderRow = collections && (!orgFilter || collections.org === activeOrg)
       ? collections.collections.find(function (row) { return row.id === collections.selected; })
@@ -263,7 +295,7 @@
     var studio = document.documentElement.dataset.workspaceLayout === "studio";
     var currentLink = statusLinks.find(function (link) { return link.dataset.filterView === destination; });
     var title = currentLink?.querySelector("span")?.textContent || "All artifacts";
-    if (studio && destination === "all") title = "Browse artifacts";
+    if ((studio || browse) && destination === "all") title = "Browse artifacts";
     setText(pageTitle, folderRow?.name || title);
     var scopeName = !orgFilter ? memberScope : activeOrg === "all" ? "All organizations" : activeOrg;
     setText(studioKicker, folderRow ? scopeName + " · Folder" : scopeName);
@@ -283,9 +315,11 @@
       setText(emptyTitle, "No artifacts here yet");
       setText(emptyCopy, "Published artifacts appear here. Start from a starter, or publish from a connected agent.");
     } else {
-      setText(emptyCopy, filtered && !emptyFolder ? "Try a different search or remove a filter." : "");
+      setText(emptyCopy, filtered && !emptyFolder ? "Try a different search or remove a filter." :
+        destination === "favorites" ? "Use the heart on an artifact to save it here." : "");
     }
     if (emptyReset) emptyReset.hidden = !(filtered && !emptyFolder);
+    if (emptyAll) emptyAll.hidden = !(shown === 0 && !filtered && destination !== "all");
     if (emptyStarters) emptyStarters.hidden = !firstUse;
     // Studio opens a visible artifact. Explain a scope where every artifact is hidden.
     setText(studioNote, studio && totals.all > 0 && startable === 0
@@ -297,7 +331,7 @@
 
   // An explicit Browse, filter or folder address. The default address is a new Studio start.
   function hasExplicitDestination(url) {
-    return ["browse"].concat(Object.keys(filterDefaults), collectionParams).some(function (key) {
+    return ["browse", "inbox"].concat(Object.keys(filterDefaults), collectionParams).some(function (key) {
       return url.searchParams.has(key);
     });
   }
@@ -311,6 +345,24 @@
   }
 
   document.addEventListener("click", function (event) {
+    var folderTab = event.target.closest("[data-folder-view]");
+    if (folderTab) {
+      window.ArtifactCollections?.setView(folderTab.dataset.folderView);
+      return;
+    }
+    if (event.target.closest("#folders-new")) {
+      var createButton = document.getElementById("folders-new");
+      if (createButton && !createButton.disabled) window.ArtifactCollections?.launchCreate(createButton);
+      return;
+    }
+    var foldersLink = event.target.closest("[data-gallery-folders]");
+    if (foldersLink) {
+      var target = new URL(foldersLink.href);
+      if (activeOrg !== "all") target.searchParams.set("org", activeOrg);
+      else target.searchParams.delete("org");
+      foldersLink.href = target.href;
+      saveLibraryState();
+    }
     var link = event.target.closest("[data-filter-view], [data-scope-view], [data-rail-folder]");
     if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {
       event.preventDefault();

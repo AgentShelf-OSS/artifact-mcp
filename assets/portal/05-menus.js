@@ -85,6 +85,12 @@
   }
 
   document.addEventListener("click", function (event) {
+    if (!event.target.closest("[data-open-personal]")) return;
+    var menu = event.target.closest(".card-menu[open]");
+    if (menu) closeMenu(menu, true);
+  }, true);
+
+  document.addEventListener("click", function (event) {
     var menu = event.target.closest(".card-menu[open]");
     if (!menu) return;
     if (event.target === menu) {

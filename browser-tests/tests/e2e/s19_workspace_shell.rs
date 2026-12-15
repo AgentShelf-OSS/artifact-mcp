@@ -11,6 +11,7 @@ const SPEC: &str = "workspace-shell";
 const ARTIFACTS: &str = r#"[data-ui="nav-artifacts"]"#;
 const SETTINGS: &str = r#"[data-ui="nav-administration"]"#;
 const STARTERS: &str = r#"[data-ui="nav-starters"]"#;
+const PERSONAL: &str = r#"[data-ui="nav-personal-settings"]"#;
 const TRIGGER: &str = "#workspace-nav-toggle";
 const DRAWER: &str = "#workspace-drawer";
 
@@ -60,6 +61,23 @@ async fn destinations(t: Ctx) -> Result<(), Error> {
     expect(&admin.locator(SETTINGS))
         .to_have_attribute("href", "/settings")
         .await?;
+    expect(&admin.locator(PERSONAL)).to_be_visible().await?;
+    admin.locator(PERSONAL).click().await?;
+    expect(&admin.locator("[data-ui=personal-settings]"))
+        .to_be_visible()
+        .await?;
+    expect(&admin.locator("[data-ui=connected-apps]"))
+        .to_have_count(0)
+        .await?;
+    admin.locator("[data-personal-back]").click().await?;
+    admin.locator("[data-open-account]").first().click().await?;
+    expect(&admin.locator("#workspace-account-dialog"))
+        .to_be_visible()
+        .await?;
+    expect(&admin.locator("#workspace-account-dialog [href='/settings']"))
+        .to_be_visible()
+        .await?;
+    admin.keyboard().press("Escape").await?;
     admin.locator(SETTINGS).click().await?;
     expect(&admin.locator("#settings-content"))
         .to_be_visible()
@@ -67,7 +85,7 @@ async fn destinations(t: Ctx) -> Result<(), Error> {
     expect(&admin.locator(SETTINGS))
         .to_have_attribute("aria-current", "page")
         .await?;
-    expect(&admin.locator("nav [aria-current=page]"))
+    expect(&admin.locator("#workspace-nav [aria-current=page]"))
         .to_have_count(1)
         .await?;
     expect(&admin.locator(".workspace-identity small"))
@@ -105,9 +123,31 @@ async fn destinations(t: Ctx) -> Result<(), Error> {
     expect(&member.locator(DRAWER).locator(STARTERS))
         .to_be_visible()
         .await?;
+    expect(&member.locator(DRAWER).locator(PERSONAL))
+        .to_be_visible()
+        .await?;
     expect(&member.locator(DRAWER).locator(SETTINGS))
         .to_have_count(0)
         .await?;
+    member.locator(DRAWER).locator(PERSONAL).click().await?;
+    expect(&member.locator("[data-ui=personal-settings]"))
+        .to_be_visible()
+        .await?;
+    expect(&member.locator("[data-ui=connected-apps]"))
+        .to_have_count(0)
+        .await?;
+    member.locator("[data-personal-back]").click().await?;
+    member
+        .locator(".workspace-header [data-open-account]")
+        .click()
+        .await?;
+    expect(&member.locator("#workspace-account-dialog"))
+        .to_be_visible()
+        .await?;
+    expect(&member.locator("#workspace-account-dialog [href='/settings']"))
+        .to_have_count(0)
+        .await?;
+    member.keyboard().press("Escape").await?;
     assert_eq!(t.request_as(&identity).get("/settings").await?.status, 403);
     Ok(())
 }

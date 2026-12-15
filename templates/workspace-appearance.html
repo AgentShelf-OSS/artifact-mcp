@@ -1,13 +1,17 @@
-<dialog class="workspace-appearance" id="account-appearance" data-ui="account-appearance" aria-labelledby="appearance-heading">
+<section class="workspace-appearance" id="account-appearance" data-ui="personal-settings" aria-labelledby="appearance-heading" hidden>
   <header class="appearance-header">
     <div>
-      <p class="appearance-account">{{ workspace.viewer_email }}</p>
-      <h2 id="appearance-heading">Appearance</h2>
+      <a href="{% if workspace.layout() == "studio" %}/?browse=1{% else %}/{% endif %}" data-personal-back class="appearance-back">← Back to work</a>
+      <p class="appearance-account">Personal</p>
+      <h1 id="appearance-heading">Your settings</h1>
+      <p class="appearance-intro">Choose how your workspace looks and opens.</p>
     </div>
-    <form method="dialog">
-      <button type="submit" aria-label="Close Appearance" class="appearance-close" autofocus>×</button>
-    </form>
   </header>
+  <nav class="personal-tabs" aria-label="Personal settings">
+    <a href="#personal-appearance" aria-current="page">Appearance</a>
+    {% if workspace.connected_apps() %}<a href="/settings/oauth" data-ui="connected-apps">Connected apps</a>{% endif %}
+  </nav>
+  <div class="personal-settings-body" id="personal-appearance">
   <section class="appearance-layouts" aria-labelledby="appearance-layout-heading" data-ui="workspace-layout">
     <h3 id="appearance-layout-heading">Workspace layout</h3>
     <p class="appearance-section-copy">Choose how to start. You can switch layouts at any time.</p>
@@ -42,20 +46,13 @@
       <label><input type="radio" name="workspace-color" value="dark"> Dark</label>
     </span>
   </fieldset>
-  {% if workspace.connected_apps() %}
-  <section class="appearance-access" aria-labelledby="appearance-access-heading">
-    <div><h3 id="appearance-access-heading">Account access</h3><p>Check which apps can use your artifacts.</p></div>
-    <a href="/settings/oauth" data-ui="connected-apps">Connected apps</a>
-  </section>
-  {% endif %}
+  <button type="button" data-open-workspace>Open workspace</button>
   <div class="appearance-sync">
     <p data-appearance-status role="status"></p>
     <button type="button" data-retry-appearance hidden>Retry save</button>
   </div>
-  <footer class="appearance-footer">
-    <form method="dialog"><button class="appearance-primary" type="submit" data-ui="back-to-work">Back to work</button></form>
-  </footer>
-</dialog>
+</div>
+</section>
 <div class="appearance-save-notice">
   <p class="appearance-sr-only" data-appearance-status role="status"></p>
   <span>Appearance could not be saved.</span>

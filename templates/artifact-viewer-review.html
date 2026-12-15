@@ -44,9 +44,9 @@
           <button type="button" role="menuitem" data-reader-menu="compact">{{ icons.listen }}Listen</button>
           <button type="button" role="menuitem" data-reader-menu="full">{{ icons.settings }}Reader settings</button>
         </div>
-        <button type="button" role="menuitem" aria-haspopup="dialog" aria-controls="viewer-devices">{{ icons.devices }}Devices</button>
+        <button type="button" role="menuitem" aria-controls="viewer-devices">{{ icons.devices }}Devices</button>
         <a role="menuitem" href="{{ raw_src }}" target="_blank" rel="noopener">{{ icons.code }}Open raw</a>
-        <button type="button" role="menuitem" data-action-settings aria-haspopup="dialog" aria-controls="account-appearance">{{ icons.settings }}Your settings</button>
+        <button type="button" role="menuitem" data-action-settings aria-controls="account-appearance">{{ icons.settings }}Your settings</button>
         {% if !is_bundle %}<a role="menuitem" href="{{ raw_src }}?download" download>{{ icons.download }}Download HTML</a>{% endif %}
         {% if viewer_is_admin %}<button type="button" role="menuitem" data-review-action="move">{{ icons.move_org }}Move to org</button>{% endif %}
         {% if revision > 1 %}<button type="button" role="menuitem" data-review-action="compare"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 3v18"/></svg>Compare versions</button>{% endif %}
