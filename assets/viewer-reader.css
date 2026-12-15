@@ -170,7 +170,7 @@ html[data-viewer-view="review"] .artifact-workspace-main:has(.vreader-panel:not(
 .artifact-workspace .vreader-panel .vreader-actions .vreader-play { width: 50px; min-height: 50px; font-size: 0; color: var(--workspace-inverse); background: var(--workspace-solid); }
 .vreader-panel .vreader-play::before { content: '▶'; font-size: 17px; }
 .is-playing .vreader-panel .vreader-play::before { content: 'Ⅱ'; }
-.vreader-panel .vreader-actions label { display: flex; align-items: center; gap: 9px; margin-inline-start: auto; color: var(--dim); font-size: 12px; }
+.vreader-panel .vreader-actions label { display: flex; flex: none; white-space: nowrap; align-items: center; gap: 9px; margin-inline-start: auto; color: var(--dim); font-size: 12px; }
 .vreader-panel select { min-width: 0; max-width: 100%; color: var(--txt); border: 1px solid var(--line); padding: 8px; border-radius: 8px; background: var(--panel); font: 600 12px var(--font-ui); }
 .vreader-foot { justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--line); min-height: 32px; font-size: 12px; color: var(--dim); }
 #vreader-status::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--dim); }
@@ -263,7 +263,6 @@ html[data-workspace-layout="studio"] .vreader-panel .vreader-playback { border: 
   .vreader-panel .vreader-actions { justify-content: center; }
 
   .vreader-panel .vreader-actions #vreader-stop { order: 1; }
-  .vreader-panel .vreader-actions label { flex: 1; }
 }
 
 /* On wide Library screens the existing navigation becomes the Listen rail. */
