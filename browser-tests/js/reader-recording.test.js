@@ -67,3 +67,55 @@ test('a drag follows one recording across its cues but cannot commit in another 
   assert.equal(results.afterSourceChange, false);
   assert.equal(results.afterLiveBlockChange, false);
 });
+
+test('releasing the seek thumb restores the chapter clock and still commits a drag', async () => {
+  const controls = await readText('assets/shell/13-reader-controls.js');
+  const ui = await readText('assets/shell/09-reader-ui.js');
+  const player = document.createElement('div');
+  player.innerHTML = ui.match(/<div class="vreader-seek"[^>]*>[\s\S]*?<\/div>/)[0];
+  const get = id => player.querySelector('#vreader-' + id);
+  const seek = get('seek');
+  const audio = {currentTime:0};
+  const seeks = [];
+  const tick = runInNewContext(`
+    const compact = true, captureActive = false, extraction = null, stream = null, epoch = 1;
+    const recording = {duration:20, cues:[{startMs:0},{startMs:8000}]};
+    let position = 0, loaded = 0;
+    ${controls.slice(0, controls.indexOf("    get('mini-forward')"))}
+    (time => {
+      audio.currentTime = time;
+      loaded = position = time < 8 ? 0 : 1;
+      paintSeek();
+    });
+  `, {get, audio, readerVisible:() => true, seekRecording(time) { seeks.push(time); return true; }});
+  const pointer = type => seek.dispatchEvent(new PointerEvent(type));
+  const input = value => {
+    seek.value = value;
+    seek.dispatchEvent(new Event('input'));
+  };
+
+  tick(5);
+  pointer('pointerdown');
+  pointer('pointerup');
+  tick(7);
+  assert.equal(seek.value, '7');
+  assert.equal(get('seek-time').textContent, '0:07');
+  assert.equal(seek.getAttribute('aria-valuetext'), '0:07 of 0:20');
+  assert.deepEqual(seeks, []);
+
+  pointer('pointerdown');
+  input('12');
+  input('7');
+  pointer('pointerup');
+  tick(7.5);
+  assert.equal(seek.value, '7.5');
+  assert.deepEqual(seeks, []);
+
+  pointer('pointerdown');
+  input('14');
+  pointer('pointerup');
+  tick(9);
+  assert.equal(seek.value, '14');
+  seek.dispatchEvent(new Event('change'));
+  assert.deepEqual(seeks, [14]);
+});

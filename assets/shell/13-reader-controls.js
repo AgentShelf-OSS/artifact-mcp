@@ -29,7 +29,13 @@
     function currentSeek(target) {
       return target && target.epoch === epoch && target.recording === recording && (recording || target.position === position);
     }
-    seek.addEventListener('pointerdown', () => { seekBlock = seekTarget(); });
+    seek.addEventListener('pointerdown', () => { seekBlock = {...seekTarget(), startValue:seek.value}; });
+    seek.addEventListener('pointerup', () => {
+      // An unchanged drag may emit no change event. A changed drag can commit after pointerup.
+      if (seekBlock?.startValue !== seek.value) return;
+      seekBlock = null;
+      paintSeek();
+    });
     seek.addEventListener('input', () => {
       seekBlock ??= seekTarget();
       paintSeek();
@@ -38,8 +44,9 @@
       const block = seekBlock;
       seekBlock = null;
       const limit = seekLimit();
-      if (!currentSeek(block) || !limit) { paintSeek(); return; }
-      const offset = Math.min(limit, Number(seek.value));
+      const value = seek.value;
+      if (!currentSeek(block) || !limit || block.startValue === value) { paintSeek(); return; }
+      const offset = Math.min(limit, Number(value));
       if (seekRecording(offset)) return;
       if (stream) {
         if (!stream.seekTo(offset)) { paintSeek(); return; }
