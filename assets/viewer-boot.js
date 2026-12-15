@@ -24,6 +24,8 @@
     if (!event.viewTransition) return;
     const stage = document.getElementById('vstage');
     if (document.documentElement.dataset.viewerArrival || stage?.getAnimations().length) {
+      // Skipping before the snapshot is ready rejects the browser's ready promise.
+      event.viewTransition.ready.catch(() => {});
       event.viewTransition.skipTransition();
     }
   });

@@ -403,14 +403,14 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
   }
 }
 
-/* Use the same track before and after the authorized recent links arrive. */
+/* Reserve the strip even before the parser reaches #vrecent. Its 92px
+   minimum includes the heading and padding above the 52px thumbnail row. */
 @media (min-width: 1001px) and (min-height: 721px) {
-  html[data-workspace-layout="studio"][data-viewer-view="review"] .vdesk:has(.vrecent:not([hidden])) {
-    grid-template-rows: minmax(0,1fr) auto;
+  html[data-workspace-layout="studio"][data-viewer-view="review"] .artifact-workspace-main:not(:has(.vreader-panel:not([hidden]))) .vdesk:not(:has(.vrecent[hidden])) {
+    grid-template-rows: minmax(0,1fr) minmax(92px,auto);
     row-gap: 16px;
   }
   .artifact-workspace .vrecent[data-loading] { visibility: hidden; }
-  .artifact-workspace .vrecent-list { min-height: 52px; }
 }
 @media (max-height: 720px), (max-width: 1000px) {
   .artifact-workspace .vrecent { display: none; }
