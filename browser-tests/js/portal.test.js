@@ -7,10 +7,9 @@ const SHELL_ASSET = await readShell();
 function shellBrokerHarness(scriptOverride = null, { isBundle = false, revision = 3, fetchImpl = () => ({}), origin = "https://artifacts.example.test", popupBlocked = false, stateEnabled, windowExtras = {}, navigatorImpl = {}, search = "" } = {}) {
   const created = [];
   function element(tagName = "div") {
-    const listeners = new Map();
     const attributes = new Map();
     const classes = new Set();
-    const node = {
+    const node = Object.assign(new EventTarget(), {
       tagName: tagName.toUpperCase(),
       dataset: {},
       style: {},
@@ -33,19 +32,20 @@ function shellBrokerHarness(scriptOverride = null, { isBundle = false, revision 
       getAttribute(name) { return attributes.get(name) ?? null; },
       appendChild(child) { this.children.push(child); return child; },
       remove() {},
-      addEventListener(type, listener) { listeners.set(type, listener); },
       querySelector() { return null; },
       querySelectorAll() { return []; },
       closest() { return null; },
       focus() {},
-      trigger(type, event = {}) { listeners.get(type)?.(event); }
-    };
+      trigger(type) { this.dispatchEvent(new Event(type)); }
+    });
     created.push(node);
     return node;
   }
   const body = element("body");
   const elements = {
     "shell-config": element("div"),
+    "viewer-nav-toggle": element("button"),
+    "workspace-rail": element("div"),
     "reaction-status": element("div"),
     "vfb-list": element("div"),
     "vanchor-overlay": element("div"),
@@ -91,31 +91,32 @@ function shellBrokerHarness(scriptOverride = null, { isBundle = false, revision 
   };
   const frameMessages = [];
   elements.vframe.contentWindow = { postMessage(message) { frameMessages.push(message); } };
-  const documentListeners = new Map();
-  const windowListeners = new Map();
   const animationFrames = [];
   const opens = [];
   let userActivation = false;
-  const document = {
+  const document = Object.assign(new EventTarget(), {
     body,
     documentElement: { dataset: {} },
     getElementById(id) { return elements[id] || null; },
     createElement: element,
-    querySelector(selector) { return selector === ".vfb-count" ? element("span") : null; },
-    querySelectorAll() { return []; },
-    addEventListener(type, listener) { documentListeners.set(type, listener); }
-  };
-  const window = {
+    querySelector(selector) {
+      if (selector === ".viewer-nav-popover") return elements["workspace-rail"];
+      return selector === ".vfb-count" ? element("span") : null;
+    },
+    querySelectorAll() { return []; }
+  });
+  const window = Object.assign(new EventTarget(), {
     location: { search, origin },
     __artifactMcpTestHooks: {},
-    addEventListener(type, listener) { windowListeners.set(type, listener); },
+    matchMedia(query) { return globalThis.matchMedia(query); },
     requestAnimationFrame(callback) { animationFrames.push(callback); return animationFrames.length; },
     open(href, target, features) { opens.push({ href, target, features, userActivation }); return popupBlocked ? null : {}; },
     ...windowExtras
-  };
+  });
   const script = scriptOverride || SHELL_ASSET;
   runInNewContext(script, {
     document, window, URL, URLSearchParams, JSON, Number, Array, String, Math,
+    matchMedia: window.matchMedia, requestAnimationFrame: window.requestAnimationFrame,
     setTimeout() {}, clearTimeout() {}, fetch: fetchImpl, localStorage: {}, navigator: navigatorImpl
   });
   return {
@@ -132,7 +133,7 @@ function shellBrokerHarness(scriptOverride = null, { isBundle = false, revision 
     frameMessages,
     flushAnimationFrames() { while (animationFrames.length) animationFrames.shift()(); },
     message(data) {
-      windowListeners.get("message")({ source: elements.vframe.contentWindow, data });
+      window.dispatchEvent(Object.assign(new Event("message"), { source: elements.vframe.contentWindow, data }));
     },
     confirm() {
       const button = created.find((node) => node.tagName === "BUTTON" && node.textContent === "Open link");
