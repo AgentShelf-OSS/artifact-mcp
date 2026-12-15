@@ -11,7 +11,16 @@ pub(super) struct Icons {
     pub(super) down: TrustedStatic,
     pub(super) back: TrustedStatic,
     pub(super) forward: TrustedStatic,
-    pub(super) eye: TrustedStatic,
+    pub(super) close: TrustedStatic,
+    pub(super) info: TrustedStatic,
+    pub(super) history: TrustedStatic,
+    pub(super) folder: TrustedStatic,
+    pub(super) listen: TrustedStatic,
+    pub(super) settings: TrustedStatic,
+    pub(super) devices: TrustedStatic,
+    pub(super) code: TrustedStatic,
+    pub(super) move_org: TrustedStatic,
+    pub(super) trash: TrustedStatic,
     pub(super) eye_off: TrustedStatic,
     pub(super) comment: TrustedStatic,
     pub(super) share: TrustedStatic,
@@ -26,7 +35,7 @@ pub(super) const ICONS: Icons = Icons {
         r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path><path d="M10 21h4"></path></svg>"#,
     ),
     download: TrustedStatic::new(
-        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0 4-4m-4 4-4-4"></path><path d="M5 19h14"></path></svg>"#,
+        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>"#,
     ),
     heart: TrustedStatic::new(
         r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z"></path></svg>"#,
@@ -43,17 +52,44 @@ pub(super) const ICONS: Icons = Icons {
     forward: TrustedStatic::new(
         r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>"#,
     ),
-    eye: TrustedStatic::new(
-        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"></path><circle cx="12" cy="12" r="2.5"></circle></svg>"#,
+    close: TrustedStatic::new(
+        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>"#,
+    ),
+    info: TrustedStatic::new(
+        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 11v5m0-9v.5"/></svg>"#,
+    ),
+    history: TrustedStatic::new(
+        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7m8-10v5l3 2"/></svg>"#,
+    ),
+    folder: TrustedStatic::new(
+        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6q0-2 2-2h5l2 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2Z"/></svg>"#,
+    ),
+    listen: TrustedStatic::new(
+        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16v-4a9 9 0 0 1 18 0v4M3 13h5v8H5q-2 0-2-2Zm18 0h-5v8h3q2 0 2-2Z"/></svg>"#,
+    ),
+    settings: TrustedStatic::new(
+        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h6m4 0h6M4 18h9m4 0h3M4 12h2m4 0h10M10 4h4v4h-4zM6 10h4v4H6zM13 16h4v4h-4z"/></svg>"#,
+    ),
+    devices: TrustedStatic::new(
+        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2ZM10 19h4"/></svg>"#,
+    ),
+    code: TrustedStatic::new(
+        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 6l-5 6 5 6m10-12 5 6-5 6M14 3l-4 18"/></svg>"#,
+    ),
+    move_org: TrustedStatic::new(
+        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18l-6-6m6 6-6 6"/></svg>"#,
+    ),
+    trash: TrustedStatic::new(
+        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>"#,
     ),
     eye_off: TrustedStatic::new(
-        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18"></path><path d="M10.6 6.2A10.5 10.5 0 0 1 12 6c6 0 9.5 6 9.5 6a17.7 17.7 0 0 1-3.1 3.8M6.1 6.1C3.8 7.7 2.5 10 2.5 12c0 0 3.5 6 9.5 6 1.4 0 2.7-.3 3.8-.8"></path><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"></path></svg>"#,
+        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M9 5Q17 3 22 12l-3 4M6 7l-4 5q6 10 14 6M10 10q-2 4 4 4"/></svg>"#,
     ),
     comment: TrustedStatic::new(
-        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4Z"></path><path d="M8 9h8M8 13h5"></path></svg>"#,
+        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13a5 5 0 0 1-5 5H9l-6 4V8a5 5 0 0 1 5-5h8a5 5 0 0 1 5 5ZM8 9h8M8 13h5"/></svg>"#,
     ),
     share: TrustedStatic::new(
-        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><path d="m8.7 10.6 6.6-4.1M8.7 13.4l6.6 4.1"></path></svg>"#,
+        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14V2m-5 5 5-5 5 5M5 10H3v11h18V10h-2"/></svg>"#,
     ),
     more: TrustedStatic::new(
         r#"<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle></svg>"#,

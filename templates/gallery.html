@@ -150,8 +150,8 @@
                 <div class="card-review-slot">{% if card.needs_review %}<a class="card-review" href="/{{ card.id }}?panel=feedback" aria-label="{% if card.show_admin %}Needs review{% else %}Needs work{% endif %} for {{ card.title }}. Open feedback."><span>{% if card.show_admin %}Needs review{% else %}Needs work{% endif %}</span></a>{% endif %}</div>
                 <div class="actions">
                   <button class="act share" data-action="share" type="button" aria-label="Share {{ card.title }}" title="Share">{{ icons.share }}<span>Share</span></button>
-                  <button class="act icon-act more" data-action="more" type="button" aria-label="More actions for {{ card.title }}" title="More actions" aria-expanded="false" aria-controls="card-menu-{{ card.id }}">{{ icons.more }}</button>
-                  <div class="card-menu" id="card-menu-{{ card.id }}" data-ui="card-menu"{% if card.can_manage %} data-can-manage{% endif %} hidden></div>
+                  <button class="act icon-act more" data-action="more" aria-haspopup="dialog" type="button" aria-label="More actions for {{ card.title }}" title="More actions" aria-expanded="false" aria-controls="card-menu-{{ card.id }}">{{ icons.more }}</button>
+                  <dialog class="card-menu vaction-dialog" id="card-menu-{{ card.id }}" data-ui="card-menu" aria-label="More actions for {{ card.title }}"{% if card.can_manage %} data-can-manage{% endif %} hidden></dialog>
                   <noscript><a href="/{{ card.id }}?panel=history">History</a>{% if !card.is_bundle %} <a href="/raw/{{ card.id }}?download" download>Download HTML</a>{% endif %}</noscript>
                 </div>
               </div>
@@ -169,16 +169,30 @@
     </section>
 
     <template id="card-menu-template">
-      <p class="menu-heading" aria-hidden="true"></p>
-      <a class="menu-action menu-item menu-details">{{ icons.eye }}<span>Details</span></a>
-      <a class="menu-action menu-item menu-history"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg><span></span></a>
-      {% if has_delete_actions %}<button class="menu-action menu-item visibility" data-action="visibility" type="button"></button>{% endif %}
-      <p class="menu-note">{{ icons.download }}<span>Bundles open in the viewer and have no single-file download.</span></p>
-      <a class="menu-action menu-item card-download dl" download>{{ icons.download }}<span>Download HTML</span></a>
-      <label>Category<select class="category-menu" data-action="category"></select></label>
-      {% if viewer_is_admin && chips.len() > 1 %}<label>Organization<select class="org-menu" data-action="move-org"></select></label>{% endif %}
-      {% if has_delete_actions %}<button class="menu-action del" data-action="delete" type="button">Delete artifact</button>{% endif %}
-      <div class="move-confirm" role="group" aria-label="Confirm organization move" hidden><span class="move-question"></span><button class="move-yes" type="button">Move</button><button class="move-no" type="button">Cancel</button></div>
+      <header class="menu-head"><h2 class="menu-heading"></h2><button class="menu-close" type="button" data-menu-close data-close-actions aria-label="Close actions">{{ icons.close }}</button></header>
+      <div class="menu-grid vaction-grid" aria-label="Artifact actions">
+        <a class="menu-action menu-item menu-details">{{ icons.info }}<span>Details{% if viewer_is_admin %} &amp; audience{% endif %}</span></a>
+        <a class="menu-action menu-item menu-history">{{ icons.history }}<span>Version history</span></a>
+        <button class="menu-action menu-item menu-organize" type="button">{{ icons.folder }}<span>Organize</span></button>
+        <a class="menu-action menu-item menu-feedback">{{ icons.comment }}<span>Feedback</span></a>
+        <button class="menu-action menu-item menu-share" data-action="share" type="button">{{ icons.share }}<span>Share</span></button>
+        <a class="menu-action menu-item" data-viewer-panel="listen">{{ icons.listen }}<span>Listen</span></a>
+        <a class="menu-action menu-item" data-viewer-panel="reader">{{ icons.settings }}<span>Reader settings</span></a>
+        <a class="menu-action menu-item" data-viewer-panel="devices">{{ icons.devices }}<span>Devices</span></a>
+        <a class="menu-action menu-item menu-raw" target="_blank" rel="noopener">{{ icons.code }}<span>Open raw</span></a>
+        <button class="menu-action menu-item menu-settings" data-open-appearance aria-haspopup="dialog" aria-controls="account-appearance">{{ icons.settings }}<span>Your settings</span></button>
+        <a class="menu-action menu-item card-download dl" download>{{ icons.download }}<span>Download HTML</span></a>
+        {% if viewer_is_admin && chips.len() > 1 %}<button class="menu-action menu-item menu-move" type="button">{{ icons.move_org }}<span>Move to org</span></button>{% endif %}
+        {% if has_delete_actions %}<button class="menu-action menu-item visibility" data-action="visibility" type="button"></button>{% endif %}
+        {% if has_delete_actions %}<button class="menu-action menu-item del" data-action="delete" type="button">{{ icons.trash }}<span>Delete artifact</span></button>{% endif %}
+        <p class="menu-note">{{ icons.download }}<span>Bundles open in the viewer and have no single-file download.</span></p>
+      </div>
+      <section class="menu-organize-panel" aria-label="Organize artifact" hidden>
+        <div class="menu-subhead"><button class="menu-back" type="button" data-menu-back>‹ <span>Actions</span></button><h3>Organize</h3></div>
+        <label>Category<select class="category-menu" data-action="category"></select></label>
+        {% if viewer_is_admin && chips.len() > 1 %}<label>Organization<select class="org-menu" data-action="move-org"></select></label>{% endif %}
+        <div class="move-confirm" role="group" aria-label="Confirm organization move" hidden><span class="move-question"></span><button class="move-yes" type="button">Move</button><button class="move-no" type="button">Cancel</button></div>
+      </section>
     </template>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <dialog class="category-dialog" id="category-dialog" aria-labelledby="category-dialog-title">

@@ -1,18 +1,15 @@
   function closeMenu(menu, restoreFocus) {
     if (!menu) return;
-    if (menu.matches(":popover-open")) menu.hidePopover();
+    if (menu.open) menu.close();
     menu.hidden = true;
+    var organizePanel = menu.querySelector(".menu-organize-panel");
+    var actionGrid = menu.querySelector(".menu-grid");
+    if (organizePanel) organizePanel.hidden = true;
+    if (actionGrid) actionGrid.hidden = false;
     var folderPanel = menu.querySelector("[data-collection-folder-panel]");
     var folderTrigger = menu.querySelector("[data-collection-folder-picker]");
     if (folderPanel) folderPanel.hidden = true;
     if (folderTrigger) folderTrigger.setAttribute("aria-expanded", "false");
-    menu.style.removeProperty("position");
-    menu.style.removeProperty("margin");
-    menu.style.removeProperty("top");
-    menu.style.removeProperty("bottom");
-    menu.style.removeProperty("left");
-    menu.style.removeProperty("right");
-    menu.style.removeProperty("max-height");
     var card = menu.closest(".card");
     if (card) card.classList.remove("menu-open");
     var trigger = card && card.querySelector('[data-action="more"]');
@@ -20,45 +17,6 @@
       trigger.setAttribute("aria-expanded", "false");
       if (restoreFocus) trigger.focus();
     }
-  }
-
-  function positionMenu(menu, trigger) {
-    if (!menu || menu.hidden || !trigger) return;
-    var viewport = window.visualViewport;
-    var height = viewport ? viewport.height : window.innerHeight;
-    var width = viewport ? viewport.width : window.innerWidth;
-    var top = viewport ? viewport.offsetTop : 0;
-    var left = viewport ? viewport.offsetLeft : 0;
-    var pad = 12, gap = 8;
-    var triggerBox = trigger.getBoundingClientRect();
-    menu.style.maxHeight = Math.max(1, height - pad * 2) + "px";
-    menu.style.overflowY = "auto";
-    menu.style.margin = "0";
-    menu.style.bottom = "auto";
-    menu.style.right = "auto";
-    var card = menu.closest(".card");
-    var cardBox = card && card.getBoundingClientRect();
-    var phone = window.innerWidth <= 760 && cardBox;
-    menu.style.maxWidth = Math.max(1, width - pad * 2) + "px";
-    menu.style.width = phone ? Math.min(cardBox.width, Math.max(1, width - pad * 2)) + "px" : "";
-    var box = menu.getBoundingClientRect();
-    var desiredX = phone ? cardBox.left : triggerBox.right - box.width;
-    var x = Math.min(Math.max(desiredX, left + pad), Math.max(left + pad, left + width - box.width - pad));
-    // Prefer below on phones too; try above if the menu does not fit below.
-    var y = triggerBox.bottom + gap;
-    if (y + box.height > top + height - pad) y = triggerBox.top - box.height - gap;
-    y = Math.min(Math.max(y, top + pad), Math.max(top + pad, top + height - box.height - pad));
-    var parent = menu.matches(":popover-open") ? null : menu.offsetParent;
-    var parentBox = parent ? parent.getBoundingClientRect() : { left: 0, top: 0 };
-    menu.style.left = Math.round(x - parentBox.left) + "px";
-    menu.style.top = Math.round(y - parentBox.top) + "px";
-  }
-
-  function repositionOpenMenus() {
-    document.querySelectorAll(".card-menu:not([hidden])").forEach(function (menu) {
-      var trigger = menu.closest(".card")?.querySelector('[data-action="more"]');
-      positionMenu(menu, trigger);
-    });
   }
 
   var menuSequence = 0;
@@ -69,10 +27,15 @@
     var history = card.querySelector(".card-history");
     var manage = menu.hasAttribute("data-can-manage");
     var content = document.getElementById("card-menu-template").content.cloneNode(true);
-    content.querySelector(".menu-heading").dataset.title = title;
-    content.querySelector(".menu-details").href = titleLink.getAttribute("href");
+    content.querySelector(".menu-heading").textContent = title;
+    content.querySelector(".menu-details").href = titleLink.getAttribute("href") + "?panel=details";
     content.querySelector(".menu-history").href = history.getAttribute("href");
-    content.querySelector(".menu-history span").textContent = "History · " + history.textContent;
+    content.querySelector(".menu-feedback").href = titleLink.getAttribute("href") + "?panel=feedback";
+    content.querySelector(".menu-raw").href = "/raw/" + encodeURIComponent(card.dataset.id) + (card.querySelector(".format-badge.bundle") ? "/" : "");
+    if (history.textContent.startsWith("v")) content.querySelector(".menu-history").setAttribute("aria-label", "History · " + history.textContent);
+    content.querySelectorAll("[data-viewer-panel]").forEach(function (link) {
+      link.href = titleLink.getAttribute("href") + "?panel=" + link.dataset.viewerPanel;
+    });
     if (manage) {
       setVisibilityAction(content.querySelector(".visibility"), card.dataset.hidden === "1", title);
     } else {
@@ -111,29 +74,41 @@
     document.querySelectorAll(".card-menu:not([hidden])").forEach(function (candidate) {
       if (candidate !== menu) closeMenu(candidate, false);
     });
-    var open = menu.hidden;
-    if (!open) { closeMenu(menu, false); return; }
+    if (!menu.hidden) { closeMenu(menu, false); return; }
     populateMenu(card, menu, trigger);
     menu.hidden = false;
-    // A top-layer popover escapes preview clipping while retaining its card parent.
-    if (typeof menu.showPopover === "function") {
-      menu.setAttribute("popover", "manual");
-      menu.style.position = "fixed";
-      menu.showPopover();
-    }
-    card.classList.toggle("menu-open", open);
-    trigger.setAttribute("aria-expanded", open ? "true" : "false");
-    if (open) {
-      positionMenu(menu, trigger);
-      var first = menu.querySelector("a[href],select,button");
-      if (first) first.focus();
-    }
+    menu.showModal();
+    menu.scrollTop = 0;
+    card.classList.add("menu-open");
+    trigger.setAttribute("aria-expanded", "true");
+    menu.querySelector(".menu-details").focus();
   }
 
-  document.addEventListener("artifact-menu:resize", function (event) {
-    var menu = event.detail && event.detail.menu;
-    positionMenu(menu, menu && menu.closest(".card")?.querySelector('[data-action="more"]'));
+  document.addEventListener("click", function (event) {
+    var menu = event.target.closest(".card-menu[open]");
+    if (!menu) return;
+    if (event.target === menu) {
+      var rect = menu.getBoundingClientRect();
+      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) closeMenu(menu, true);
+      return;
+    }
+    if (event.target.closest("[data-menu-close], a[href]")) { closeMenu(menu, true); return; }
+    if (event.target.closest("[data-menu-back]")) {
+      menu.querySelector(".menu-organize-panel").hidden = true;
+      menu.querySelector(".menu-grid").hidden = false;
+      menu.querySelector(".menu-organize").focus();
+      return;
+    }
+    if (event.target.closest(".menu-organize, .menu-move")) {
+      menu.querySelector(".menu-grid").hidden = true;
+      var panel = menu.querySelector(".menu-organize-panel");
+      panel.hidden = false;
+      panel.querySelector(event.target.closest(".menu-move") ? ".org-menu" : ".category-menu").focus();
+    }
   });
-  window.addEventListener("scroll", repositionOpenMenus, { passive: true });
-  window.addEventListener("resize", repositionOpenMenus);
-
+  document.addEventListener("cancel", function (event) {
+    var menu = event.target.closest(".card-menu");
+    if (!menu) return;
+    event.preventDefault();
+    closeMenu(menu, true);
+  }, true);

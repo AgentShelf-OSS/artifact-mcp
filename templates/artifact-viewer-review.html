@@ -1,6 +1,6 @@
   <header class="vbar" data-workspace-slot="review-toolbar" data-ui="review-header" style="--org-k:{{ color }};--k:color-mix(in oklab,var(--org-k) 72%,var(--txt))">
     <div class="vmid">
-      <h1 class="vheading"><button class="vtitle-toggle" id="vtitle-toggle" type="button" aria-expanded="false" aria-controls="vtitle-menu">
+      <h1 class="vheading"><button class="vtitle-toggle" id="vtitle-toggle" type="button" aria-expanded="false" aria-haspopup="dialog" aria-controls="vtitle-dialog">
         <span class="vtitle">{{ title }}</span><span class="vdisclosure" aria-hidden="true">⌄</span>
       </button></h1>
       <span class="vmeta"><span class="vorg">{{ org }}</span><span aria-hidden="true">·</span><span><span class="publisher-label">Published by </span>{{ who }}</span><button class="vrevision" id="vrevision" data-inspector-open="history" type="button" aria-label="Version v{{ revision }} history" aria-controls="vinspector" aria-expanded="false">v{{ revision }}</button><span class="vtype">{% if is_bundle %}Bundle{% else %}HTML{% endif %}</span></span>
@@ -17,20 +17,44 @@
         <button class="vpush-toggle" id="vpush-toggle" type="button" title="Notify me" aria-label="Notify me" aria-pressed="false" data-state="off" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path><path d="M10 21h4"></path></svg></button>
         <span data-workspace-slot="review-listen"></span>
         <button class="vprimary vtool" id="vshare-toggle" data-inspector-open="share" type="button" aria-controls="vinspector" aria-expanded="false">{{ icons.share }}<span>Share</span></button>
-        <button class="vmore-toggle vtool" id="vmore-toggle" type="button" aria-expanded="false" aria-controls="vmore-menu" aria-label="More artifact actions">{{ icons.more }}</button>
+        <button class="vmore-toggle vtool" id="vmore-toggle" type="button" aria-expanded="false" aria-haspopup="dialog" aria-controls="vmore-dialog" aria-label="More artifact actions">{{ icons.more }}</button>
         <span class="vseparator" aria-hidden="true"></span>
         <button class="vtool vexpand" id="vexpand" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg><span>Expand</span></button>
         <button class="vpresent" id="vpresent" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="m10 8 4 2-4 2Z"></path><path d="M12 16v4M8 20h8"></path></svg><span>Present</span></button>
       </nav>
     </div>
-    <div class="vtitle-menu vmenu" id="vtitle-menu" role="menu" aria-label="Artifact overview" hidden>
-      <div class="vmenu-meta"><strong>{{ org }}</strong><span>Published by {{ who }}</span><span>{% if is_bundle %}Bundle{% else %}HTML{% endif %} · v{{ revision }}</span></div>
-      <div class="vmenu-group"><button type="button" role="menuitem" data-inspector-open="details">Details</button><button type="button" role="menuitem" data-inspector-open="history">Version history</button>{% if has_viewers %}<button type="button" role="menuitem" id="vview-toggle" data-inspector-open="audience">Audience <span>{{ views }} views</span></button>{% endif %}<button type="button" role="menuitem" id="vfb-toggle" data-inspector-open="feedback">Feedback <span class="vfb-count" {% if unresolved == 0 %}hidden{% endif %}>{{ unresolved }}</span></button></div>
-      <div class="vmenu-group vmenu-nav" aria-label="Browse {{ org }} artifacts">{% if has_previous %}<a class="vnav" role="menuitem" href="/{{ previous_id }}" title="Newer artifact in {{ org }}" rel="prev">{{ icons.back }}<span>Newer artifact</span><kbd>←</kbd></a>{% endif %}<span class="vpos"><strong>{{ navigation_index }}</strong> / {{ navigation_total }}</span>{% if has_next %}<a class="vnav" role="menuitem" href="/{{ next_id }}" title="Older artifact in {{ org }}" rel="next"><span>Older artifact</span>{{ icons.forward }}<kbd>→</kbd></a>{% endif %}</div>
-      <div class="vmenu-group vmenu-reactions" aria-label="Your reaction"><button class="vreact up" data-act="up" type="button" role="menuitemcheckbox" aria-label="Mark as useful" aria-checked="{% if vote > 0 %}true{% else %}false{% endif %}">{{ icons.up }}<span>Useful</span></button><button class="vreact down" data-act="down" type="button" role="menuitemcheckbox" aria-label="Mark as needing work" aria-checked="{% if vote < 0 %}true{% else %}false{% endif %}">{{ icons.down }}<span>Needs work</span></button></div>
-    </div>
-    <div class="vmore-menu vmenu" id="vmore-menu" role="menu" aria-label="More artifact actions" hidden>
-      <div class="vmenu-group"><button type="button" role="menuitem" data-inspector-open="details">Details</button><button type="button" role="menuitem" data-inspector-open="history">Version history</button>{% if revision > 1 %}<button type="button" role="menuitem" data-review-action="compare">Compare versions</button>{% endif %}<button type="button" role="menuitem" data-review-action="folders">Folders</button>{% if can_delete %}<button type="button" role="menuitem" data-review-action="visibility" data-hidden="{% if hidden %}1{% else %}0{% endif %}">{% if hidden %}Show in gallery{% else %}Hide from gallery{% endif %}</button>{% endif %}{% if viewer_is_admin %}<button type="button" role="menuitem" data-review-action="move">Move to organization</button>{% endif %}</div>
-      <div class="vmenu-group"><a role="menuitem" href="{{ raw_src }}" target="_blank" rel="noopener">Open raw artifact</a>{% if !is_bundle %}<a role="menuitem" href="{{ raw_src }}?download" download>Download HTML</a>{% else %}<span class="sr-only">Bundles open in the viewer and cannot download as one HTML file.</span>{% endif %}<button id="vtheme" type="button" role="menuitem">Change theme</button><a class="danger-link" role="menuitem" href="/cdn-cgi/access/logout">Sign out</a>{% if can_delete %}<button class="vdelete-trigger" id="vdelete-trigger" type="button" role="menuitem">Delete artifact</button>{% endif %}</div>
-    </div>
+    <dialog id="vtitle-dialog" class="vaction-dialog" aria-labelledby="vtitle-heading">
+      <header><h2 id="vtitle-heading">{{ title }}</h2><button type="button" data-close-actions aria-label="Close dialog">{{ icons.close }}</button></header>
+      <div class="vaction-overview" id="vtitle-menu" role="menu" aria-label="Artifact overview" hidden>
+        <div class="vmenu-meta"><strong>{{ org }}</strong><span>Published by {{ who }}</span><span>{% if is_bundle %}Bundle{% else %}HTML{% endif %} · v{{ revision }}</span></div>
+        <div class="voverview-group"><button type="button" role="menuitem" data-inspector-open="details">Details</button><button type="button" role="menuitem" data-inspector-open="history">Version history</button>{% if has_viewers %}<button type="button" role="menuitem" id="vview-toggle" data-inspector-open="audience">Audience <span>{{ views }} views</span></button>{% endif %}<button type="button" role="menuitem" id="vfb-toggle" data-inspector-open="feedback">Feedback <span class="vfb-count" {% if unresolved == 0 %}hidden{% endif %}>{{ unresolved }}</span></button></div>
+        <div class="voverview-group vmenu-nav" aria-label="Browse {{ org }} artifacts">{% if has_previous %}<a class="vnav" role="menuitem" href="/{{ previous_id }}" title="Newer artifact in {{ org }}" rel="prev">{{ icons.back }}<span>Newer artifact</span><kbd>←</kbd></a>{% endif %}<span class="vpos"><strong>{{ navigation_index }}</strong> / {{ navigation_total }}</span>{% if has_next %}<a class="vnav" role="menuitem" href="/{{ next_id }}" title="Older artifact in {{ org }}" rel="next"><span>Older artifact</span>{{ icons.forward }}<kbd>→</kbd></a>{% endif %}</div>
+        <div class="voverview-group vmenu-reactions" aria-label="Your reaction"><button class="vreact up" data-act="up" type="button" role="menuitemcheckbox" aria-label="Mark as useful" aria-checked="{% if vote > 0 %}true{% else %}false{% endif %}">{{ icons.up }}<span>Useful</span></button><button class="vreact down" data-act="down" type="button" role="menuitemcheckbox" aria-label="Mark as needing work" aria-checked="{% if vote < 0 %}true{% else %}false{% endif %}">{{ icons.down }}<span>Needs work</span></button></div>
+      </div>
+    </dialog>
+    <dialog id="vmore-dialog" class="vaction-dialog" aria-labelledby="vmore-heading">
+      <header><h2 id="vmore-heading">{{ title }}</h2><button type="button" data-close-actions aria-label="Close dialog">{{ icons.close }}</button></header>
+      <div class="vaction-grid" id="vmore-menu" role="menu" aria-label="More artifact actions" hidden>
+        <button type="button" role="menuitem" data-inspector-open="details">{{ icons.info }}Details{% if has_viewers %} &amp; audience{% endif %}</button>
+        <button type="button" role="menuitem" data-inspector-open="history">{{ icons.history }}Version history</button>
+        <button type="button" role="menuitem" data-review-action="folders">{{ icons.folder }}Organize</button>
+        <button type="button" role="menuitem" data-inspector-open="feedback">{{ icons.comment }}Feedback</button>
+        <button type="button" role="menuitem" data-inspector-open="share">{{ icons.share }}Share</button>
+        <div class="vaction-reader" hidden>
+          <button type="button" role="menuitem" data-reader-menu="compact">{{ icons.listen }}Listen</button>
+          <button type="button" role="menuitem" data-reader-menu="full">{{ icons.settings }}Reader settings</button>
+        </div>
+        <button type="button" role="menuitem" aria-haspopup="dialog" aria-controls="viewer-devices">{{ icons.devices }}Devices</button>
+        <a role="menuitem" href="{{ raw_src }}" target="_blank" rel="noopener">{{ icons.code }}Open raw</a>
+        <button type="button" role="menuitem" data-action-settings aria-haspopup="dialog" aria-controls="account-appearance">{{ icons.settings }}Your settings</button>
+        {% if !is_bundle %}<a role="menuitem" href="{{ raw_src }}?download" download>{{ icons.download }}Download HTML</a>{% endif %}
+        {% if viewer_is_admin %}<button type="button" role="menuitem" data-review-action="move">{{ icons.move_org }}Move to org</button>{% endif %}
+        {% if revision > 1 %}<button type="button" role="menuitem" data-review-action="compare"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 3v18"/></svg>Compare versions</button>{% endif %}
+        {% if can_delete %}
+        <button type="button" role="menuitem" data-review-action="visibility" data-hidden="{% if hidden %}1{% else %}0{% endif %}">{{ icons.eye_off }}<span>{% if hidden %}Unhide{% else %}Hide{% endif %}</span></button>
+        <button id="vdelete-trigger" type="button" role="menuitem">{{ icons.trash }}Delete artifact</button>
+        {% endif %}
+      </div>
+      {% if is_bundle %}<small>Bundles cannot be downloaded as a single HTML file.</small>{% endif %}
+    </dialog>
   </header>

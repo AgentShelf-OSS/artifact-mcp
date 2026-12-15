@@ -36,8 +36,8 @@
   if(requestedFeedback)setTimeout(function(){focusFeedback(requestedFeedback);},0);
   else {
     var requestedPanel=new URLSearchParams(window.location.search).get('panel');
-    if(requestedPanel==='feedback'||requestedPanel==='history')setTimeout(function(){
-      inspectorOpen(requestedPanel,document.getElementById(requestedPanel==='history'?'vrevision':'vtitle-toggle'));
+    if(['feedback','history','details'].includes(requestedPanel))setTimeout(function(){
+      inspectorOpen(requestedPanel,document.getElementById(requestedPanel==='history'?'vrevision':'vtitle-toggle'),true);
     },0);
   }
   function positionLost(pin){

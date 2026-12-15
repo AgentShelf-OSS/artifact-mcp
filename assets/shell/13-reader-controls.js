@@ -93,7 +93,7 @@
       if (!toggle.getClientRects().length) moreToggle.focus();
     });
     menuGroup.addEventListener('click', event => {
-      const view = event.target.dataset.readerMenu;
+      const view = event.target.closest('[data-reader-menu]')?.dataset.readerMenu;
       if (!view || !enabled || captureActive) return;
       closeMore(false);
       if (view === 'full') { openSettings(moreToggle); return; }

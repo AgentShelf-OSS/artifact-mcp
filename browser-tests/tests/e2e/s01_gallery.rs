@@ -153,6 +153,17 @@ async fn phone_dark_gallery(t: Ctx) -> Result<(), Error> {
     let scroll_width = dimensions["scrollWidth"].as_f64().unwrap_or(f64::MAX);
     assert!(scroll_width <= client_width + 1.0, "{dimensions}");
     assert!(min_height(&dimensions) >= 44.0, "{dimensions}");
+    let bell = page.locator("#notif-toggle");
+    bell.click().await?;
+    let panel = page.locator("#notif-panel");
+    expect(&panel).to_be_visible().await?;
+    let bounds = panel.bounding_box().await?.expect("notification panel");
+    assert!(
+        bounds.x >= 0.0 && bounds.x + bounds.width <= client_width,
+        "{bounds:?}"
+    );
+    page.keyboard().press("Escape").await?;
+    expect(&bell).to_be_focused().await?;
     Ok(())
 }
 
@@ -193,6 +204,9 @@ async fn toolbar_filters(t: Ctx) -> Result<(), Error> {
         .await?;
     let view = page.locator("#library-view-toggle");
     view.press("Enter").await?;
+    expect(&page.locator("dialog#library-view-menu:modal"))
+        .to_be_visible()
+        .await?;
     expect(&page.locator(r#"[data-library-view="all"]"#))
         .to_have_attribute("aria-pressed", "true")
         .await?;
@@ -404,6 +418,7 @@ async fn organization_scopes_categories(t: Ctx) -> Result<(), Error> {
     card.get_by_role(Role::new("button").name(format!("More actions for {title}")))
         .click()
         .await?;
+    card.locator(".menu-move").click().await?;
     card.get_by_label(format!("Move {title} to another organization"))
         .select_option(&[&destination])
         .await?;
@@ -882,12 +897,15 @@ async fn library_evidence(t: Ctx) -> Result<(), Error> {
                     capture_library(&page, dir, &format!("library-drawer-{width}-{theme}.png"))
                         .await?;
                 }
-                for selector in [
-                    "[data-ui=nav-starters]",
-                    "[data-ui=nav-administration]",
-                    "#org-filter",
-                    "[data-ui=nav-artifacts]",
-                ] {
+                // The drawer keeps the same Library-first order as the desktop rail.
+                let starters = drawer.locator("[data-ui=nav-starters]");
+                starters.focus().await?;
+                page.keyboard().press("Tab").await?;
+                expect(&drawer.locator("[data-ui=nav-administration]"))
+                    .to_be_focused()
+                    .await?;
+                drawer.locator("#workspace-nav-close").focus().await?;
+                for selector in ["#org-filter", "[data-ui=nav-artifacts]"] {
                     page.keyboard().press("Tab").await?;
                     expect(&drawer.locator(selector)).to_be_focused().await?;
                 }
@@ -1741,9 +1759,8 @@ async fn set_preview_size(page: &Page, size: &str) -> Result<(), Error> {
     expect(&page.locator("html"))
         .to_have_attribute("data-collection-density", size)
         .await?;
-    if toggle.get_attribute("aria-expanded").await?.as_deref() == Some("true") {
-        toggle.click().await?;
-    }
+    page.locator(".library-view-close").click().await?;
+    expect(&toggle).to_be_focused().await?;
     Ok(())
 }
 

@@ -61,16 +61,7 @@
     paintGeoPermission();
   }
   if (devicesDialog && moreMenu) {
-    const group = document.createElement('div');
-    group.className = 'vmenu-group';
-    const trigger = document.createElement('button');
-    trigger.type = 'button';
-    trigger.setAttribute('role', 'menuitem');
-    trigger.setAttribute('aria-haspopup', 'dialog');
-    trigger.setAttribute('aria-controls', devicesDialog.id);
-    trigger.textContent = 'Device permissions';
-    group.append(trigger);
-    moreMenu.lastElementChild.before(group);
+    const trigger = moreMenu.querySelector('[aria-controls="viewer-devices"]');
     function openDevices() {
       closeMore(true);
       devicesDialog.showModal();
@@ -78,6 +69,7 @@
       reminderBroker.load().then(paintViewerDevices);
     }
     trigger.addEventListener('click', openDevices);
+    if (requestedPanel === 'devices') { moreToggle.focus(); openDevices(); }
     document.getElementById('vreader-devices')?.addEventListener('click', openDevices);
     devicesDialog.addEventListener('keydown', event => {
       if (event.key === 'Escape') event.stopPropagation();

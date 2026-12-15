@@ -98,12 +98,7 @@
     toggle.setAttribute('aria-expanded', 'false');
     toggle.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14v-2a9 9 0 0 1 18 0v2M3 14v3a2 2 0 0 0 2 2h2v-7H5a2 2 0 0 0-2 2ZM21 14v3a2 2 0 0 1-2 2h-2v-7h2a2 2 0 0 1 2 2Z"></path></svg>Listen`;
     triggerMount.append(toggle);
-    const menuGroup = document.createElement('div');
-    menuGroup.className = 'vmenu-group';
-    menuGroup.innerHTML = `<button type="button" role="menuitem" hidden data-reader-menu="compact">Listen</button>
-      <button type="button" role="menuitem" hidden data-reader-menu="full">Reader settings</button>`;
-    menuGroup.hidden = true;
-    moreMenu.lastElementChild.before(menuGroup);
+    const menuGroup = moreMenu.querySelector('.vaction-reader');
     mount.append(box);
     const get = name => name === 'toggle' ? toggle : box.querySelector('#vreader-' + name), audio = get('audio');
     const pauseLabel = document.createElement('label'); pauseLabel.textContent = 'Pauses ';

@@ -2,8 +2,8 @@
     control.setAttribute("aria-label", (hidden ? "Show in gallery: " : "Hide from gallery: ") + title);
     control.title = hidden ? "Show in gallery" : "Hide from gallery";
     control.innerHTML = !hidden
-      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18"></path><path d="M10.6 6.2A10.5 10.5 0 0 1 12 6c6 0 9.5 6 9.5 6a17.7 17.7 0 0 1-3.1 3.8M6.1 6.1C3.8 7.7 2.5 10 2.5 12c0 0 3.5 6 9.5 6 1.4 0 2.7-.3 3.8-.8"></path><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"></path></svg><span>Hide from gallery</span>'
-      : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"></path><circle cx="12" cy="12" r="2.5"></circle></svg><span>Show in gallery</span>';
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18"></path><path d="M10.6 6.2A10.5 10.5 0 0 1 12 6c6 0 9.5 6 9.5 6a17.7 17.7 0 0 1-3.1 3.8M6.1 6.1C3.8 7.7 2.5 10 2.5 12c0 0 3.5 6 9.5 6 1.4 0 2.7-.3 3.8-.8"></path><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"></path></svg><span>Hide</span>'
+      : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"></path><circle cx="12" cy="12" r="2.5"></circle></svg><span>Unhide</span>';
   }
 
   function updateVisibility(card, control) {
@@ -20,6 +20,7 @@
         var button = instance.querySelector('[data-action="visibility"]');
         if (button) setVisibilityAction(button, body.hidden, instance.querySelector(".card-title").textContent.trim());
       });
+      closeMenu(card.querySelector(".card-menu"), true);
       applyFilters();
       toast(body.hidden ? "Artifact hidden from Gallery" : "Artifact shown in Gallery");
       document.dispatchEvent(new CustomEvent("artifact:updated", { detail: { id: card.dataset.id, body: body } }));
@@ -91,7 +92,7 @@
       openMenu(more);
       return;
     }
-    if (!event.target.closest(".card-menu") && !event.target.closest('[data-action="more"]') && !event.target.closest(".category-dialog")) {
+    if (!event.target.closest(".card-menu") && !event.target.closest('[data-action="more"]') && !event.target.closest("dialog")) {
       document.querySelectorAll(".card-menu:not([hidden])").forEach(function (menu) {
         closeMenu(menu, false);
       });

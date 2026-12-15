@@ -168,7 +168,10 @@ async fn phone_drawer(t: Ctx) -> Result<(), Error> {
         .await?;
     expect(&drawer.locator(SETTINGS)).to_be_visible().await?;
     page.keyboard().press("Tab").await?;
-    expect(&drawer.locator(STARTERS)).to_be_focused().await?;
+    expect(&drawer.locator("#org-filter"))
+        .to_be_focused()
+        .await?;
+    drawer.locator(STARTERS).focus().await?;
     page.keyboard().press("/").await?;
     expect(&drawer.locator(STARTERS)).to_be_focused().await?;
     expect(&page.locator("#q")).not().to_be_focused().await?;

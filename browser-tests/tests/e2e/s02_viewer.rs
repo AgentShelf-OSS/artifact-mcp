@@ -664,7 +664,7 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
 
         title.press("Enter").await?;
         expect(&title_menu).to_be_visible().await?;
-        title.press("ArrowDown").await?;
+        page.keyboard().press("ArrowDown").await?;
         expect(&page.get_by_role(Role::new("menuitem").name("Details")))
             .to_be_focused()
             .await?;
@@ -690,7 +690,7 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
 
         more.press("Enter").await?;
         expect(&more_menu).to_be_visible().await?;
-        more.press("ArrowDown").await?;
+        page.keyboard().press("ArrowDown").await?;
         expect(&more_menu.get_by_role(Role::new("menuitem").name("Details")))
             .to_be_focused()
             .await?;
@@ -702,7 +702,7 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
         expect(&more).to_be_focused().await?;
 
         title.press("Enter").await?;
-        title.press("ArrowDown").await?;
+        page.keyboard().press("ArrowDown").await?;
         page.get_by_role(Role::new("menuitem").name("Details"))
             .click()
             .await?;

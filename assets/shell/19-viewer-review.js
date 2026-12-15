@@ -70,7 +70,6 @@
     return [].map.call(bytes,function(b){return ('0'+b.toString(16)).slice(-2);}).join('');
   }
   function reviewTrustedDialogOpen(){return !!document.querySelector('dialog[open],.vmodal.open');}
-  function reviewMenusOpen(){return !!document.querySelector('.vmenu:not([hidden])');}
   function reviewVisible(node){return !!(node&&node.isConnected&&node.getClientRects().length&&!node.closest('[inert]'));}
 
   // Keep an ordinary document's reading place while the frame changes size. The view helper
@@ -318,7 +317,7 @@
   }
   if(reviewDialog)reviewDialog.addEventListener('close',function(){var target=reviewDialogReturn;reviewDialogReturn=null;if(reviewVisible(target))target.focus({preventScroll:true});});
   function reviewFolders(trigger){
-    if(!reviewDialogOpen('Folders',trigger))return;
+    if(!reviewDialogOpen('Organize',trigger))return;
     var note=document.createElement('p');note.className='vreview-dialog-note';note.textContent='Loading folders in '+reviewOrg+'…';reviewDialogBody.appendChild(note);
     reviewJson('/collections?org='+encodeURIComponent(reviewOrg)+'&include=projection').then(function(body){
       var rows=(Array.isArray(body.collections)?body.collections:[]).filter(function(row){return row&&typeof row.id==='string'&&(!row.org||row.org===reviewOrg);});
@@ -343,7 +342,7 @@
   function reviewVisibility(button){
     var nextHidden=button.getAttribute('data-hidden')!=='1';button.disabled=true;
     reviewJson('/'+artifactId+'/visibility',{method:'POST',body:JSON.stringify({hidden:nextHidden})}).then(function(body){
-      var hidden=!!body.hidden;button.setAttribute('data-hidden',hidden?'1':'0');button.textContent=hidden?'Show in gallery':'Hide from gallery';
+      var hidden=!!body.hidden;button.setAttribute('data-hidden',hidden?'1':'0');button.querySelector('span').textContent=hidden?'Unhide':'Hide';
       announce(hidden?'Artifact hidden from Gallery':'Artifact shown in Gallery',false);
     }).catch(function(error){announce(error.message||'Could not change visibility',true);}).finally(function(){button.disabled=false;});
   }
@@ -378,7 +377,7 @@
     event.preventDefault();event.stopImmediatePropagation();reviewEndPresent();
   },true);
   document.addEventListener('keydown',function(event){
-    if(event.key!=='Escape'||reviewView!=='expanded'||event.defaultPrevented||reviewTrustedDialogOpen()||reviewMenusOpen()||commentMode||compareOpen)return;
+    if(event.key!=='Escape'||reviewView!=='expanded'||event.defaultPrevented||reviewTrustedDialogOpen()||commentMode||compareOpen)return;
     if((composer&&!composer.hidden)||(inspector&&inspector.classList.contains('open')))return;
     event.preventDefault();reviewToggleExpand();
   });

@@ -27,8 +27,6 @@
     const phone = matchMedia('(max-width: 910px)');
 
     function placeOrganization() {
-      // The shell moves the whole navigation. Move its one selector ahead of the
-      // Library links inside the drawer, where it follows the global destinations.
       const anchor = phone.matches ? library : destinations;
       if (organization.nextElementSibling === anchor) return;
       const focused = document.activeElement === org;
@@ -51,15 +49,21 @@
   const viewToggle = el('button', { type: 'button', id: 'library-view-toggle', className: 'library-tool-button' }, 'View');
   viewToggle.setAttribute('aria-expanded', 'false');
   viewToggle.setAttribute('aria-controls', 'library-view-menu');
-  const menu = el('div', { id: 'library-view-menu', className: 'library-view-menu', hidden: true });
-  menu.setAttribute('role', 'group');
-  menu.setAttribute('aria-label', 'View options');
+  viewToggle.setAttribute('aria-haspopup', 'dialog');
+  const menu = el('dialog', { id: 'library-view-menu', className: 'library-view-menu' });
+  menu.setAttribute('aria-labelledby', 'library-view-title');
+  const menuHead = el('header', { className: 'library-view-dialog-head' });
+  menuHead.append(el('h2', { id: 'library-view-title' }, 'View options'));
+  const closeView = el('button', { type: 'button', className: 'library-view-close', ariaLabel: 'Close view options' }, '×');
+  closeView.addEventListener('click', () => menu.close());
+  menuHead.append(closeView);
+  menu.append(menuHead);
   view.append(viewToggle, menu);
 
   const folderGroup = el('div', { className: 'library-view-group library-view-folders' });
   folderGroup.setAttribute('role', 'group');
   folderGroup.setAttribute('aria-labelledby', 'library-view-folders-label');
-  folderGroup.append(el('p', { className: 'library-view-heading', id: 'library-view-folders-label' }, 'Presentation'));
+  folderGroup.append(el('h3', { className: 'library-view-heading', id: 'library-view-folders-label' }, 'Folder views'));
   for (const [value, label] of [
     ['all', 'Artifact library'],
     ['reel', 'Shelf'],
@@ -78,7 +82,7 @@
   const sizeRow = el('div', { className: 'library-view-row', id: 'library-view-size' });
   sizeRow.setAttribute('role', 'group');
   sizeRow.setAttribute('aria-labelledby', 'library-view-size-label');
-  sizeRow.append(el('p', { className: 'library-view-heading', id: 'library-view-size-label' }, 'Previews'));
+  sizeRow.append(el('h3', { className: 'library-view-heading', id: 'library-view-size-label' }, 'Preview size'));
   const size = el('div', { className: 'layout-toggle library-size-toggle' });
   for (const [value, label] of [['compact', 'Compact'], ['large', 'Large']]) {
     const button = el('button', { type: 'button' }, label);
@@ -87,7 +91,7 @@
     size.append(button);
   }
   sizeRow.append(size);
-  menu.append(folderGroup, sizeRow);
+  menu.append(sizeRow, folderGroup);
 
   const create = el('button', { type: 'button', id: 'new-folder', className: 'library-view-choice', disabled: true, hidden: true }, 'New folder');
   create.addEventListener('click', () => window.ArtifactCollections?.launchCreate(create));
@@ -111,41 +115,39 @@
   setFilters(false);
   filters.addEventListener('click', () => setFilters(filterPanel.hidden));
 
-  function sizeMenu() {
-    if (menu.hidden) return;
-    const viewport = window.visualViewport;
-    const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
-    menu.style.maxHeight = Math.max(0, bottom - menu.getBoundingClientRect().top - 12) + 'px';
-  }
-
   function setMenu(open, focus) {
-    menu.hidden = !open;
     viewToggle.setAttribute('aria-expanded', String(open));
-    if (open) sizeMenu();
-    if (!open && focus) viewToggle.focus();
+    if (open && !menu.open) menu.showModal();
+    else if (!open && menu.open) menu.close();
+    if (!open && focus) viewToggle.focus({ preventScroll: true });
   }
 
-  viewToggle.addEventListener('click', () => setMenu(menu.hidden));
+  menu.addEventListener('close', () => {
+    const wasExpanded = viewToggle.getAttribute('aria-expanded') === 'true';
+    viewToggle.setAttribute('aria-expanded', 'false');
+    if (wasExpanded) viewToggle.focus({ preventScroll: true });
+  });
+  menu.addEventListener('click', event => {
+    if (event.target !== menu) return;
+    const bounds = menu.getBoundingClientRect();
+    const outside = event.clientX < bounds.left || event.clientX > bounds.right ||
+      event.clientY < bounds.top || event.clientY > bounds.bottom;
+    if (outside) menu.close();
+  });
+  viewToggle.addEventListener('click', () => setMenu(!menu.open));
   document.addEventListener('click', event => {
     if (event.target.closest('dialog') || document.querySelector('dialog[open]')) return;
-    if (!menu.hidden && !view.contains(event.target)) setMenu(false);
     if (!filterPanel.hidden && !filterGroup.contains(event.target)) setFilters(false);
   });
   document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || (menu.hidden && filterPanel.hidden) || document.querySelector('dialog[open]')) return;
+    if (event.key !== 'Escape' || filterPanel.hidden || document.querySelector('dialog[open]')) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (!menu.hidden) setMenu(false, true);
-    else setFilters(false, true);
+    setFilters(false, true);
   }, true);
-  view.addEventListener('focusout', event => {
-    if (!menu.hidden && event.relatedTarget && !view.contains(event.relatedTarget) && !document.querySelector('dialog[open]')) setMenu(false);
-  });
   filterGroup.addEventListener('focusout', event => {
     if (!filterPanel.hidden && event.relatedTarget && !filterGroup.contains(event.relatedTarget) && !document.querySelector('dialog[open]')) setFilters(false);
   });
-  window.visualViewport?.addEventListener('resize', sizeMenu);
-  window.addEventListener('resize', sizeMenu);
 
   const chips = el('div', { id: 'library-active-filters', className: 'library-active-filters', hidden: true });
   chips.setAttribute('role', 'group');

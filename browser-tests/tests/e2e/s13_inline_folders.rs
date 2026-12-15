@@ -116,6 +116,7 @@ async fn fixture<'p>(t: &Ctx, page: &'p Page) -> Result<Opened<'p>, Error> {
         .to_have_count(0)
         .await?;
     card.locator("[data-action=\"more\"]").click().await?;
+    card.locator(".menu-organize").click().await?;
     card.locator("[data-collection-folder-picker]")
         .click()
         .await?;
@@ -305,6 +306,7 @@ async fn preview_picker(t: Ctx, view: &str) -> Result<(), Error> {
     };
     let card = page.locator(&format!("{scope} .card[data-id=\"{artifact_id}\"]"));
     card.locator("[data-action=\"more\"]").click().await?;
+    card.locator(".menu-organize").click().await?;
     card.locator("[data-collection-folder-picker]")
         .click()
         .await?;

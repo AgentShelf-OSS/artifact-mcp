@@ -209,7 +209,7 @@
   }
   document.addEventListener("artifact-menu:created", function (event) {
     var menu = event.target;
-    var anchor = menu.querySelector('[data-action="delete"]') || menu.querySelector(".move-confirm");
+    var anchor = menu.querySelector(".menu-organize-panel .move-confirm");
     anchor.insertAdjacentHTML("beforebegin", folderFieldMarkup(menu.closest(".card").dataset.id));
   });
   function folderPopoverContext(trigger) {
@@ -221,23 +221,19 @@
       selector: (card.closest(".collection-reel") ? ".collection-reel " : ribbon ? '[data-ribbon-id="' + CSS.escape(ribbon.dataset.ribbonId) + '"] ' : "#artifact-grid ") + '.card[data-id="' + CSS.escape(card.dataset.id) + '"]'
     };
   }
-  function resizeArtifactMenu(menu) {
-    document.dispatchEvent(new CustomEvent("artifact-menu:resize", { detail: { menu: menu } }));
-  }
   function restoreFolderPopover(context, folderId) {
     if (context.menu.hidden) return;
     var card = document.querySelector(context.selector);
     if (!card) return;
     var menu = card.querySelector(".card-menu");
-    if (!menu.hidden && typeof menu.showPopover === "function" && !menu.matches(":popover-open")) menu.hidden = true;
     if (menu.hidden) card.querySelector('[data-action="more"]').click();
+    if (menu.querySelector(".menu-organize-panel").hidden) menu.querySelector(".menu-organize").click();
     var trigger = menu.querySelector("[data-collection-folder-picker]");
     var panel = menu.querySelector("[data-collection-folder-panel]");
     trigger.setAttribute("aria-expanded", "false");
     openFolderPopover(trigger);
     var focus = folderId ? panel.querySelector('[data-collection-folder-option="' + CSS.escape(folderId) + '"]') : trigger;
     if (focus) focus.focus({ preventScroll: true });
-    resizeArtifactMenu(menu);
   }
   function openFolderPopover(trigger) {
     var field = trigger.closest(".collection-folder-field");
@@ -245,7 +241,7 @@
     var expanded = trigger.getAttribute("aria-expanded") === "true";
     trigger.setAttribute("aria-expanded", String(!expanded));
     panel.hidden = expanded;
-    if (expanded) { resizeArtifactMenu(trigger.closest(".card-menu")); return; }
+    if (expanded) return;
     var context = folderPopoverContext(trigger);
     var artifactOrg = trigger.closest(".card").dataset.org;
     var folders = state.collections.filter(function (row) { return row.org === artifactOrg; });
@@ -269,7 +265,6 @@
     panel.querySelector("[data-picker-new]").addEventListener("click", function (event) {
       createCollection([context.artifactId], event.currentTarget, function () { restoreFolderPopover(context); });
     });
-    resizeArtifactMenu(context.menu);
   }
   function cardMarkup(raw, compact) {
     var a = artifactData(raw);
@@ -282,6 +277,7 @@
       var canonicalMenu = clone.querySelector(".card-menu");
       if (canonicalMenu) {
         // A clone gets its own controls and folder state on first open.
+        canonicalMenu.removeAttribute("open");
         canonicalMenu.replaceChildren();
         canonicalMenu.hidden = true;
         clone.classList.remove("menu-open");
@@ -295,30 +291,15 @@
       clone.draggable = true; clone.dataset.collectionArtifact = a.id;
       return clone.outerHTML;
     }
-    var categoryOptions = a.categoryOptions.map(function (option) {
-      var value = typeof option === "string" ? option : option.value;
-      var label = typeof option === "string" ? option : option.label || option.value;
-      return '<option value="' + escapeHtml(value) + '"' + (value === a.category ? " selected" : "") + '>' + escapeHtml(label) + '</option>';
-    }).join("");
-    var orgOptions = a.orgOptions.map(function (option) {
-      var value = typeof option === "string" ? option : option.value;
-      var label = typeof option === "string" ? option : option.label || option.value;
-      return '<option value="' + escapeHtml(value) + '">' + escapeHtml(label) + '</option>';
-    }).join("");
     var src = a.thumbnailSrc || a.thumbnail_src || a.thumbnail || "";
     var actions = '<div class="actions collection-actions">' +
       '<button class="act save" data-action="favorite" type="button" aria-label="Save ' + escapeHtml(a.title) + '">Save</button>' +
       '<button class="act share" data-action="share" type="button" aria-label="Share ' + escapeHtml(a.title) + '">Share</button>' +
       '<button class="act icon-act more" data-action="more" type="button" aria-label="More actions for ' + escapeHtml(a.title) + '" aria-expanded="false">…</button>' +
-      '<div class="card-menu" data-ui="card-menu" hidden>' +
-      folderFieldMarkup(a.id) +
-      '<label>Category<select class="category-menu" data-action="category" data-can-create="0" aria-label="Change category for ' + escapeHtml(a.title) + '"><option value="">Uncategorized</option>' + categoryOptions + '</select></label>' +
-      (isAdmin ? '<label>Organization<select class="org-menu" data-action="move-org"><option value="">' + escapeHtml(a.org) + '</option>' + orgOptions + '</select></label>' : "") +
-      (a.showDelete ? '<button class="menu-action del" data-action="delete" type="button">Delete artifact</button>' : "") +
-      '</div></div>';
+      '<dialog class="card-menu vaction-dialog" data-ui="card-menu" aria-label="More actions for ' + escapeHtml(a.title) + '"' + (a.showDelete ? ' data-can-manage' : '') + ' hidden></dialog></div>';
     return '<article class="card collection-artifact-card" draggable="true" data-collection-artifact="' + escapeHtml(a.id) + '" data-id="' + escapeHtml(a.id) + '" data-org="' + escapeHtml(a.org) + '" data-category="' + escapeHtml(a.category) + '" data-fav="' + (a.favorite ? "1" : "0") + '" data-hidden="' + (a.hidden ? "1" : "0") + '" data-needs-review="' + (a.needsReview ? "1" : "0") + '" data-q="' + escapeHtml([a.title, a.org, a.category, a.description].join(" ").toLowerCase()) + '">' +
-      '<div class="collection-artifact-preview"><input type="checkbox" class="collection-artifact-select" data-collection-select="' + escapeHtml(a.id) + '" aria-label="Select ' + escapeHtml(a.title) + '">' + (src ? '<img src="' + escapeHtml(src) + '" alt="" loading="lazy" decoding="async">' : '<span class="collection-peek-empty">Preview unavailable</span>') + '<a href="/' + encodeURIComponent(a.id) + '" aria-label="Open ' + escapeHtml(a.title) + '"></a></div>' +
-      '<div class="collection-artifact-copy"><strong class="collection-artifact-title card-title">' + escapeHtml(a.title) + '</strong><small class="collection-artifact-sub"><span class="org-dot"></span> ' + escapeHtml(a.org) + (a.category ? " · " + escapeHtml(a.category) : "") + '</small></div>' + actions + '</article>';
+      '<div class="collection-artifact-preview"><input type="checkbox" class="collection-artifact-select" data-collection-select="' + escapeHtml(a.id) + '" aria-label="Select ' + escapeHtml(a.title) + '">' + (src ? '<img src="' + escapeHtml(src) + '" alt="" loading="lazy" decoding="async">' : '<span class="collection-peek-empty">Preview unavailable</span>') + '<a href="/' + encodeURIComponent(a.id) + '" aria-label="Open ' + escapeHtml(a.title) + '"></a><span class="format-badge ' + (a.isBundle || a.format === "bundle" ? "bundle" : "single") + '">' + (a.isBundle || a.format === "bundle" ? "Bundle" : "HTML") + '</span></div>' +
+      '<div class="collection-artifact-copy"><h3 class="collection-artifact-title card-title"><a href="/' + encodeURIComponent(a.id) + '">' + escapeHtml(a.title) + '</a></h3><small class="collection-artifact-sub"><span class="org-dot"></span> ' + escapeHtml(a.org) + (a.category ? " · " + escapeHtml(a.category) : "") + '</small><a class="card-history" href="/' + encodeURIComponent(a.id) + '?panel=history" aria-label="Version history for ' + escapeHtml(a.title) + '">History</a></div>' + actions + '</article>';
   }
   function previewRows(collection, limit) {
     var rows = collectionArtifacts(collection);

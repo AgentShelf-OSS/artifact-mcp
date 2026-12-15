@@ -339,7 +339,8 @@
 @media (max-width: 760px) {
   .workspace-shell { --workspace-gutter: 16px; }
   .workspace-shell .workspace-header { padding-block-start: 6px; }
-  .workspace-shell .workspace-header .notif-panel { right: -44px; }
+  .workspace-shell .workspace-header .notif-wrap { position: static; }
+  .workspace-shell .workspace-header .notif-panel { inset: 100% 12px auto auto; width: min(360px, calc(100vw - 24px)); }
 }
 
 @media (forced-colors: active) {
@@ -392,4 +393,299 @@ html[data-workspace-layout="studio"] .workspace-header { grid-template-columns: 
 
 @media (min-width: 911px) {
   html[data-workspace-layout="library"] .workspace-header [data-open-appearance] { display: none; }
+}
+
+/* Library view preferences use the same centered, modal treatment as the approved design. */
+.workspace-shell dialog.library-view-menu {
+  position: fixed;
+  inset: 0;
+  width: min(440px, calc(100vw - 32px));
+  max-width: none;
+  max-height: min(560px, calc(100dvh - 32px));
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--workspace-line);
+  border-radius: 16px;
+  background: var(--workspace-panel);
+  color: var(--workspace-ink);
+  box-shadow: 0 24px 72px rgb(12 20 24 / .3);
+}
+
+.workspace-shell dialog.library-view-menu::backdrop {
+  background: rgb(12 20 24 / .5);
+  backdrop-filter: blur(2px);
+}
+
+.workspace-shell .library-view-dialog-head {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 22px;
+  border-block-end: 1px solid var(--workspace-line);
+  background: var(--workspace-panel);
+}
+
+.workspace-shell .library-view-dialog-head h2 {
+  margin: 0;
+  font: 600 22px/1.2 var(--workspace-display);
+}
+
+.workspace-shell .library-view-close {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  padding: 0;
+  border: 1px solid var(--workspace-line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--workspace-muted);
+  font: 400 24px/1 var(--font-ui);
+  cursor: pointer;
+}
+
+.workspace-shell .library-view-menu .library-view-row,
+.workspace-shell .library-view-menu .library-view-folders {
+  margin: 0;
+  padding: 18px 22px;
+}
+
+.workspace-shell .library-view-menu .library-view-folders {
+  border-block-start: 1px solid var(--workspace-line);
+}
+
+.workspace-shell .library-view-menu .library-view-heading {
+  margin: 0 0 10px;
+  color: var(--workspace-muted);
+  font: 700 11px/1.3 var(--font-ui);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+.workspace-shell .library-view-menu .library-view-row {
+  display: block;
+}
+
+.workspace-shell .library-view-menu .library-size-toggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  padding: 4px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 10px;
+  background: var(--workspace-bg);
+}
+
+.workspace-shell .library-view-menu .library-size-toggle button {
+  min-height: 42px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--workspace-muted);
+  font: 600 14px/1.2 var(--font-ui);
+}
+
+.workspace-shell .library-view-menu .library-size-toggle button[aria-pressed="true"] {
+  border-color: var(--workspace-line);
+  background: var(--workspace-panel);
+  color: var(--workspace-ink);
+  box-shadow: 0 1px 3px rgb(12 20 24 / .12);
+}
+
+.workspace-shell .library-view-menu .library-view-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 46px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font: 550 14px/1.35 var(--font-ui);
+}
+
+.workspace-shell .library-view-menu .library-view-choice[hidden] { display: none; }
+
+.workspace-shell .library-view-menu .library-view-choice[aria-pressed="true"] {
+  border-color: var(--workspace-line);
+  background: var(--workspace-hover);
+}
+
+.workspace-shell .library-view-menu .library-view-choice[aria-pressed="true"]::after {
+  content: "✓";
+  color: var(--workspace-accent);
+  font-weight: 750;
+}
+
+.workspace-shell .library-view-menu #new-folder {
+  margin: 0 22px 18px;
+  width: calc(100% - 44px);
+  border-block-start: 1px solid var(--workspace-line);
+  border-radius: 0;
+  padding-block-start: 14px;
+}
+
+.workspace-shell .library-view-menu :focus-visible {
+  outline: 2px solid var(--workspace-focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 430px) {
+  .workspace-shell .library-view-dialog-head { padding: 14px 16px; }
+  .workspace-shell .library-view-menu .library-view-row,
+  .workspace-shell .library-view-menu .library-view-folders { padding: 16px; }
+  .workspace-shell .library-view-menu #new-folder {
+    width: calc(100% - 32px);
+    margin: 0 16px 16px;
+  }
+}
+
+/* Existing action forms use both the viewer and gallery color names. */
+.workspace-shell :is(.notif-panel, .vinspector, .card-menu, .share-dialog, .category-dialog, .delete-dialog, .artifact-confirm-dialog) {
+  --paper: var(--workspace-panel);
+  --panel: var(--workspace-panel);
+  --bg: var(--workspace-bg);
+  --bar: var(--workspace-bg);
+  --card: var(--workspace-bg);
+  --ink: var(--workspace-ink);
+  --txt: var(--workspace-ink);
+  --ink-2: var(--workspace-muted);
+  --ink-3: var(--workspace-muted);
+  --dim: var(--workspace-muted);
+  --line: var(--workspace-line);
+  --line-2: var(--workspace-line);
+  --brass: var(--workspace-accent);
+  --hover: var(--workspace-hover);
+  --ground-2: var(--workspace-hover);
+  color: var(--workspace-ink);
+}
+.workspace-shell :is(.notif-panel, .delete-dialog, .category-dialog, .share-dialog, .artifact-confirm-dialog) {
+  border-radius: 18px;
+  background: var(--workspace-panel);
+  border-color: var(--workspace-line);
+}
+.workspace-shell dialog:is(.delete-dialog, .category-dialog, .share-dialog, .workspace-appearance, .artifact-confirm-dialog)::backdrop {
+  background: #04151c78;
+  backdrop-filter: blur(4px);
+}
+.workspace-shell :is(.delete-dialog, .category-dialog, .share-dialog) h2 {
+  font: 550 24px/1.2 var(--workspace-display);
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+}
+.workspace-shell .delete-dialog .delete-head p { color: light-dark(#9e3441, #ffabab); }
+.workspace-shell .delete-actions button { min-height: 44px; border-radius: 9px; font-size: 13px; }
+.workspace-shell .delete-actions .delete-confirm { background: #a02e3c; border-color: #a02e3c; color: white; }
+.workspace-shell .notif-panel { overflow-y: auto; }
+.workspace-shell .notif-head { font: 550 18px/1.25 var(--workspace-display); text-transform: none; letter-spacing: -.02em; }
+.workspace-shell .notif-head button { min-height: 36px; font-size: 12px; }
+.workspace-shell .notif-list { max-height: none; }
+.workspace-shell .artifact-share-panel .artifact-share-create,
+.workspace-shell #vinspector .vfb-send {
+  border-color: var(--workspace-solid);
+  background: var(--workspace-solid);
+  color: var(--workspace-inverse);
+  border-radius: 9px;
+  min-height: 42px;
+}
+
+/* The viewer and gallery share one responsive action grid. */
+.workspace-shell dialog.vaction-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  box-sizing: border-box;
+  width: min(490px, 94vw);
+  max-width: 94vw;
+  max-height: 88dvh;
+  padding: 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  border: 1px solid var(--workspace-line);
+  border-radius: 19px;
+  background: var(--workspace-panel);
+  color: var(--workspace-ink);
+  box-shadow: 0 28px 130px #0004;
+}
+.workspace-shell dialog:is(.vaction-dialog, .vreview-dialog, .viewer-devices)::backdrop {
+  background: #04151c78;
+  backdrop-filter: blur(4px);
+}
+.vaction-dialog header { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+.vaction-dialog h2 { margin: 0; color: inherit; font: 550 26px/1.18 var(--workspace-display); letter-spacing: -.035em; }
+.vaction-dialog [data-close-actions] {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 37px;
+  height: 37px;
+  border: none;
+  border-radius: 9px;
+  background: none;
+  color: inherit;
+}
+.vaction-grid:not([hidden]), .voverview-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.vaction-reader:not([hidden]) { display: contents; }
+.vaction-dialog :is(.vaction-grid, .voverview-group) :is(a, button) {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 44px;
+  padding: 12px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 9px;
+  background: transparent;
+  text-decoration: none;
+  text-align: left;
+  color: var(--workspace-ink);
+  white-space: normal;
+  cursor: pointer;
+  font: 550 13px/1.25 var(--font-ui);
+}
+.vaction-dialog :is(a, button) svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.vaction-dialog :is(.vaction-grid, .vaction-overview) svg { color: var(--workspace-accent); }
+.vaction-dialog :is(.vaction-grid, .voverview-group) :is(a, button):is(:hover, [aria-checked="true"]), .vaction-dialog [data-close-actions]:hover { background: var(--workspace-hover); }
+.vaction-dialog :focus-visible { outline: 2px solid var(--workspace-focus); outline-offset: 1px; }
+.vaction-dialog small { display: block; margin-top: 12px; font: 13px/1.4 var(--font-ui); color: var(--workspace-muted); }
+.vaction-overview:not([hidden]) { display: grid; gap: 12px; }
+.vaction-overview .vmenu-meta { display: grid; gap: 4px; font: 14px/1.45 var(--font-ui); color: var(--workspace-muted); }
+.vaction-overview .vmenu-meta strong { color: var(--workspace-accent); }
+.vaction-overview .vmenu-nav { display: flex; align-items: center; }
+.vaction-overview .vpos { flex: none; font: 13px var(--font-ui); }
+.vaction-overview kbd { margin-inline-start: auto; }
+@media (max-width: 440px) {
+  .workspace-shell dialog.vaction-dialog { padding: 16px; }
+  .vaction-grid:not([hidden]), .voverview-group { gap: 4px; }
+  .vaction-dialog :is(.vaction-grid, .voverview-group) :is(a, button) { padding: 8px 5px; font-size: 12px; }
+  .vaction-overview kbd { display: none; }
+}
+@media (max-width: 355px) {
+  .vaction-grid:not([hidden]), .voverview-group { grid-template-columns: minmax(0, 1fr); }
+  .vaction-overview .vmenu-nav { display: grid; }
 }
