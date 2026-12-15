@@ -4,7 +4,7 @@
 //! second browser, keeps the new speeds, and "Finished" clears the server copy too, from
 //! `playwright/tests/reader-place-sync.cjs`.
 
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
 use browser_tests::reader::{Audio, ReaderCtx, ReaderFixture};
 use browser_tests::{Error, Page, expect};
@@ -93,6 +93,65 @@ async fn playing(page: &Page) -> Result<(), Error> {
     Ok(())
 }
 
+async fn check_playback_across_views(page: &Page) -> Result<(), Error> {
+    page.evaluate(
+        "window.readerNodes = ['.vreader', '#vreader-audio', '#vframe'].map(selector => document.querySelector(selector)); window.readerFrameLoads = 0; readerNodes[2].addEventListener('load', () => readerFrameLoads++);",
+    ).await?;
+    page.locator("#vreader-minimize").click().await?;
+    page.locator("[data-open-appearance]:visible")
+        .first()
+        .click()
+        .await?;
+    page.locator("#account-appearance input[value=studio]")
+        .press("Space")
+        .await?;
+    expect(&page.locator("html"))
+        .to_have_attribute("data-workspace-layout", "studio")
+        .await?;
+    page.locator("#account-appearance button[aria-label='Close Appearance']")
+        .click()
+        .await?;
+    page.locator("#vexpand").click().await?;
+    expect(&page.locator("#vreader-mini"))
+        .to_be_visible()
+        .await?;
+    page.locator("#vpresent").click().await?;
+    expect(&page.locator("#vreader-mini"))
+        .to_be_hidden()
+        .await?;
+    page.locator("#vpresent-exit").press("Escape").await?;
+    expect(&page.locator("#vreader-mini"))
+        .to_be_visible()
+        .await?;
+    assert_eq!(page.evaluate(
+        "readerFrameLoads === 0 && ['.vreader', '#vreader-audio', '#vframe'].every((selector, i) => readerNodes[i] === document.querySelector(selector))",
+    ).await?, json!(true), "layout or view switch recreated the reader or frame");
+    playing(page).await?;
+    expect(&page.locator("#vreader-mini-play"))
+        .to_have_attribute("aria-label", "Pause reading")
+        .await?;
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ui-evidence");
+    let png = page.screenshot().await?;
+    std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::write(dir.join("artifact-reader-devices-active-playback.png"), png))
+        .map_err(|error| Error::Protocol(format!("{}: {error}", dir.display())))?;
+    page.locator("#vreader-mini-play").click().await?;
+    expect(&page.locator("#vreader-seek"))
+        .to_be_visible()
+        .await?;
+    page.locator("#vreader-seek").press("Home").await?;
+    page.locator("#vreader-seek").press("ArrowRight").await?;
+    let current = checkpoint(page).await?;
+    let offset = num(&current["current"]["offset"]);
+    assert!(
+        (0.05..=0.15).contains(&offset),
+        "seek did not save the media offset: {current}"
+    );
+    page.locator("#vreader-expand").click().await?;
+    page.locator("#vreader-play").click().await?;
+    playing(page).await
+}
+
 pub async fn run(t: ReaderCtx) -> Result<String, Error> {
     let fixture = t.fixture(Audio::seconds(20.0).latency(30)).await?;
     let html = format!(
@@ -131,6 +190,7 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
     );
     first.locator("#vreader-play").click().await?;
     playing(&first).await?;
+    check_playback_across_views(&first).await?;
     first.locator("#vreader-next").click().await?;
     playing(&first).await?;
     wait(1500).await;
@@ -249,6 +309,7 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
     .await?;
     assert_eq!(errors(&second), Vec::<String>::new());
     Ok(ordered(&[
+        ("mountedPlaybackAcrossViewsAndKeyboardSeek", json!(true)),
         ("crossDeviceResume", json!(true)),
         ("newRatesInCheckpoint", json!(true)),
         ("finishedClearsServer", json!(true)),

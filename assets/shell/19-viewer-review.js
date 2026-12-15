@@ -1,0 +1,386 @@
+
+  // Viewer review layout: Expand, Present, zoom, slide decks, compare, guidance and filing.
+  // Every view is host state on this page. The artifact frame never moves, reloads or receives
+  // new access: each view only changes the trusted chrome around #vstage.
+  // Viewer review protocol.
+  var REVIEW_DECK_VERSION=1,REVIEW_DECK_MAX=1000;
+  function parseDeckMessage(data,instance){
+    if(!data||typeof data!=='object'||Array.isArray(data)||data.version!==REVIEW_DECK_VERSION)return null;
+    if(data.type==='artifact-deck:ready')return {kind:'ready'};
+    if(data.type!=='artifact-deck:state'||typeof instance!=='string'||!instance||data.instance!==instance)return null;
+    var count=data.count,index=data.index;
+    if(!Number.isInteger(count)||count<1||count>REVIEW_DECK_MAX||!Number.isInteger(index)||index<0||index>=count)return null;
+    return {kind:'state',index:index,count:count};
+  }
+  function deckGoMessage(instance,index,count){
+    if(typeof instance!=='string'||!instance||!Number.isInteger(count)||count<1||count>REVIEW_DECK_MAX||typeof index!=='number'||!Number.isFinite(index))return null;
+    return {type:'artifact-deck:go',version:REVIEW_DECK_VERSION,instance:instance,index:Math.max(0,Math.min(count-1,Math.trunc(index)))};
+  }
+  function parseViewPosition(data){
+    if(!data||typeof data!=='object'||data.type!=='view:position'||typeof data.requestId!=='string'||!/^[A-Za-z0-9_-]{1,40}$/.test(data.requestId))return null;
+    if(typeof data.y!=='number'||!Number.isFinite(data.y)||typeof data.section!=='string'||data.section.length>128)return null;
+    return {requestId:data.requestId,y:data.y,section:data.section,restored:data.restored===true};
+  }
+  // One keyboard decision for the shell's arrow listener. A deck that completed the handshake
+  // owns arrows, Home and End; Present never leaves the artifact; otherwise arrows browse.
+  function reviewArrowDecision(state,key){
+    var arrow=key==='ArrowLeft'||key==='ArrowRight';
+    if(!arrow&&key!=='Home'&&key!=='End')return 'none';
+    if(state&&state.deck)return 'deck';
+    if(state&&state.view==='present')return 'none';
+    return arrow?'artifact':'none';
+  }
+  function reviewDeckTarget(key,index,count){
+    if(key==='Home')return 0;
+    if(key==='End')return count-1;
+    return index+(key==='ArrowLeft'?-1:1);
+  }
+  // End viewer review protocol.
+
+  var reviewRoot=document.documentElement,reviewView='review',reviewZoom=100,reviewSaved=null,reviewPending=null,reviewLastPosition=null,reviewSequence=0,reviewInerted=[];
+  var REVIEW_ZOOMS=[100,125,150,200];
+  var reviewStage=document.getElementById('vstage'),reviewExpand=document.getElementById('vexpand'),reviewPresentButton=document.getElementById('vpresent'),reviewCollapse=document.getElementById('vcollapse'),reviewExit=document.getElementById('vpresent-exit'),reviewShowTools=document.getElementById('vshow-tools');
+  var reviewZoomTools=document.getElementById('vzoom-tools'),reviewZoomLevel=document.getElementById('vzoom-level');
+  var reviewDeckNavs=[].slice.call(document.querySelectorAll('.vdeck-nav')),deckMain={instance:'',index:0,count:0,ready:false},deckCompare={instance:'',index:0,count:0,ready:false};
+  var compareBar=document.getElementById('vcompare-bar'),compareLayer=document.getElementById('vcompare-layer'),compareFrame=document.getElementById('vcompare-frame'),compareSelect=document.getElementById('vcompare-revision'),compareReveal=document.getElementById('vcompare-reveal'),compareStatus=document.getElementById('vcompare-status'),compareClose=document.getElementById('vcompare-close'),compareOpen=false,compareRevisions=null;
+  var reviewGuide=document.getElementById('vguide'),reviewGuideTitle=document.getElementById('vguide-title'),reviewGuideCopy=document.getElementById('vguide-copy'),reviewGuideActions=document.getElementById('vguide-actions'),reviewGuideDismiss=document.getElementById('vguide-dismiss');
+  var reviewRecent=document.getElementById('vrecent'),reviewRecentList=document.getElementById('vrecent-list'),reviewRecentLoaded=false;
+  var reviewDialog=document.getElementById('vreview-dialog'),reviewDialogTitle=document.getElementById('vreview-dialog-title'),reviewDialogBody=document.getElementById('vreview-dialog-body'),reviewDialogStatus=document.getElementById('vreview-dialog-status'),reviewDialogReturn=null;
+  var reviewOrg=reviewRecent?reviewRecent.getAttribute('data-org')||'':'',reviewRevision=Number(shellConfig.revision)||1;
+  var REVIEW_PRIVATE='#workspace-rail,.artifact-workspace-header,.vbar,.studio-discovery,[data-workspace-slot="player"],[data-workspace-slot="devices"],#vstory,#vinspector,#vanchor-overlay,#vanchor-composer,#vpush-banner,#vcompare-bar,#vcompare-layer,#vzoom-tools,#reaction-status,.appearance-save-notice';
+  reviewRoot.dataset.viewerView='review';
+
+  // The shared drawer moves this navigation subtree when Library crosses the drawer breakpoint.
+  // Close the desktop popover after that move. It must not reappear when the viewport grows again.
+  var viewerNavigation=document.querySelector('.viewer-nav-popover');
+  var viewerNavigationToggle=document.getElementById('viewer-nav-toggle');
+  matchMedia('(max-width: 910px)').addEventListener('change',function(event){
+    if(event.matches)requestAnimationFrame(function(){viewerNavigation.hidePopover?.();});
+  });
+  [viewerNavigation,viewerNavigationToggle].forEach(function(node){
+    node.addEventListener('keydown',function(event){
+      // Let the browser close the popover before the inspector's Escape handler.
+      if(event.key==='Escape'&&viewerNavigation.hidePopover&&viewerNavigation.matches(':popover-open'))event.stopPropagation();
+    });
+  });
+
+  function reviewToken(){
+    var bytes=new Uint8Array(12);
+    if(window.crypto&&window.crypto.getRandomValues)window.crypto.getRandomValues(bytes);else for(var i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);
+    return [].map.call(bytes,function(b){return ('0'+b.toString(16)).slice(-2);}).join('');
+  }
+  function reviewTrustedDialogOpen(){return !!document.querySelector('dialog[open],.vmodal.open');}
+  function reviewMenusOpen(){return !!document.querySelector('.vmenu:not([hidden])');}
+  function reviewVisible(node){return !!(node&&node.isConnected&&node.getClientRects().length&&!node.closest('[inert]'));}
+
+  // Keep an ordinary document's reading place while the frame changes size. The view helper
+  // answers within a frame or two; an artifact without it simply keeps its own scroll offset.
+  function reviewHold(){
+    return new Promise(function(resolve){
+      var id='v'+(++reviewSequence),timer=setTimeout(function(){if(reviewPending&&reviewPending.id===id)reviewPending=null;resolve(null);},160);
+      reviewPending={id:id,done:function(position){clearTimeout(timer);reviewPending=null;resolve(position);}};
+      postToFrame('view:hold',{requestId:id});
+    });
+  }
+  function reviewRelease(){
+    var later=typeof window.requestAnimationFrame==='function'?window.requestAnimationFrame:function(callback){return setTimeout(callback,16);};
+    later(function(){later(function(){postToFrame('view:restore',{requestId:'v'+(++reviewSequence)});requestRepaint();});});
+  }
+  function reviewChromeInert(on){
+    if(on){reviewInerted=[].slice.call(document.querySelectorAll(REVIEW_PRIVATE)).filter(function(node){return !node.hasAttribute('inert');});reviewInerted.forEach(function(node){node.setAttribute('inert','');});return;}
+    reviewInerted.forEach(function(node){node.removeAttribute('inert');});reviewInerted=[];
+  }
+  function reviewApply(next){
+    var wasPresent=reviewView==='present';
+    if(next!=='review')viewerNavigation.hidePopover?.();
+    reviewView=next;reviewRoot.dataset.viewerView=next;
+    if(reviewExpand)reviewExpand.setAttribute('aria-pressed',next==='expanded'?'true':'false');
+    if(reviewCollapse)reviewCollapse.hidden=next!=='expanded';
+    if(reviewShowTools)reviewShowTools.hidden=next!=='present';
+    if(next==='present'&&!wasPresent)reviewChromeInert(true);else if(next!=='present'&&wasPresent)reviewChromeInert(false);
+    if(next!=='expanded'&&reviewZoom!==100)reviewSetZoom(100);
+    reviewPaintZoom();paintDeck();paintGuide();scheduleViewportUpdate();
+  }
+  function reviewChange(next,after){
+    if(next===reviewView){if(after)after();return Promise.resolve();}
+    return reviewHold().then(function(){reviewApply(next);if(after)after();reviewRelease();});
+  }
+  function reviewToggleExpand(){
+    closeShellMenus();
+    if(reviewView==='expanded')reviewChange('review',function(){if(reviewVisible(reviewExpand))reviewExpand.focus({preventScroll:true});});
+    else if(reviewView==='review')reviewChange('expanded',function(){if(reviewVisible(reviewCollapse))reviewCollapse.focus({preventScroll:true});});
+  }
+  function reviewPresent(){
+    if(reviewView==='present'||reviewTrustedDialogOpen())return;
+    var openMode=inspector&&inspector.classList.contains('open')?activeInspector:null;
+    reviewSaved={view:reviewView,inspector:openMode,inspectorFocus:lastInspectorFocus,focus:document.activeElement,pan:reviewStage?reviewStage.scrollLeft:0,zoom:reviewZoom};
+    closeShellMenus();
+    if(commentMode)setCommentMode(false);
+    if(openMode){var keep=lastInspectorFocus;lastInspectorFocus=null;inspectorClosePanel();lastInspectorFocus=keep;}
+    reviewChange('present',function(){if(reviewExit)reviewExit.focus({preventScroll:true});});
+  }
+  function reviewEndPresent(){
+    if(reviewView!=='present')return;
+    var saved=reviewSaved||{view:'review',zoom:100,pan:0};reviewSaved=null;
+    reviewChange(saved.view==='expanded'?'expanded':'review',function(){
+      reviewSetZoom(saved.zoom||100);if(reviewStage)reviewStage.scrollLeft=saved.pan||0;
+      if(saved.inspector)inspectorOpen(saved.inspector,saved.inspectorFocus);
+      var target=saved.focus;
+      setTimeout(function(){
+        if(target&&target!==document.body&&reviewVisible(target)){target.focus({preventScroll:true});if(document.activeElement===target)return;}
+        if(reviewVisible(reviewPresentButton))reviewPresentButton.focus({preventScroll:true});
+      },0);
+    });
+  }
+
+  // Zoom and pan stay inside Expand on narrow screens so landscape content can keep its layout.
+  function reviewSetZoom(value){
+    reviewZoom=REVIEW_ZOOMS.indexOf(value)>=0?value:100;
+    if(reviewStage)reviewStage.style.setProperty('--vzoom',String(reviewZoom/100));
+    reviewPaintZoom();requestRepaint();
+  }
+  function reviewPaintZoom(){
+    if(!reviewZoomTools)return;
+    reviewZoomTools.hidden=reviewView!=='expanded';
+    if(reviewZoomLevel)reviewZoomLevel.textContent=reviewZoom+'%';
+    [].slice.call(reviewZoomTools.querySelectorAll('[data-zoom-step]')).forEach(function(button){var step=Number(button.getAttribute('data-zoom-step')),at=REVIEW_ZOOMS.indexOf(reviewZoom);button.disabled=step<0?at<=0:step>0?at>=REVIEW_ZOOMS.length-1:reviewZoom===100;});
+  }
+  if(reviewZoomTools)reviewZoomTools.addEventListener('click',function(event){var button=event.target.closest('[data-zoom-step]');if(!button)return;var step=Number(button.getAttribute('data-zoom-step')),at=REVIEW_ZOOMS.indexOf(reviewZoom);reviewSetZoom(step===0?100:REVIEW_ZOOMS[Math.max(0,Math.min(REVIEW_ZOOMS.length-1,at+step))]);});
+
+  // Slide decks opt in explicitly. Each frame load gets a new instance value, and only a state
+  // reply that echoes it, from that frame, can show host slide controls.
+  function deckHello(state,target){
+    state.instance=reviewToken();state.ready=false;state.index=0;state.count=0;
+    if(target)try{target.postMessage({type:'artifact-deck:hello',version:REVIEW_DECK_VERSION,instance:state.instance},'*');}catch(_){}
+  }
+  function deckResend(state,target){
+    if(!state.instance){deckHello(state,target);return;}
+    if(target)try{target.postMessage({type:'artifact-deck:hello',version:REVIEW_DECK_VERSION,instance:state.instance},'*');}catch(_){}
+  }
+  function deckGo(state,target,index){
+    var message=state.ready?deckGoMessage(state.instance,index,state.count):null;
+    if(message&&target)try{target.postMessage(message,'*');}catch(_){}
+  }
+  function paintDeck(){
+    reviewRoot.dataset.viewerDeck=deckMain.ready?'1':'0';
+    reviewDeckNavs.forEach(function(nav){
+      nav.hidden=!deckMain.ready;
+      var position=nav.querySelector('#vdeck-position,.vdeck-position');
+      if(position)position.textContent='Slide '+(deckMain.index+1)+' / '+Math.max(1,deckMain.count);
+      [].slice.call(nav.querySelectorAll('[data-deck-step]')).forEach(function(button){var step=Number(button.getAttribute('data-deck-step'));button.disabled=!deckMain.ready||(step<0?deckMain.index<=0:deckMain.index>=deckMain.count-1);});
+    });
+  }
+  function reviewDeckKey(key){deckGo(deckMain,frame&&frame.contentWindow,reviewDeckTarget(key,deckMain.index,deckMain.count));}
+  reviewDeckNavs.forEach(function(nav){nav.addEventListener('click',function(event){var button=event.target.closest('[data-deck-step]');if(!button||button.disabled)return;deckGo(deckMain,frame&&frame.contentWindow,deckMain.index+Number(button.getAttribute('data-deck-step')));});});
+  function syncCompareDeck(){if(compareOpen&&deckCompare.ready&&deckMain.ready&&deckCompare.index!==Math.min(deckMain.index,deckCompare.count-1))deckGo(deckCompare,compareFrame.contentWindow,deckMain.index);}
+  if(frame)frame.addEventListener('load',function(){deckHello(deckMain,frame.contentWindow);paintDeck();paintGuide();});
+  if(frame)deckHello(deckMain,frame.contentWindow);
+
+  // The frame dispatcher calls this after its active-frame source guard.
+  function reviewHandleFrame(data){
+    var type=data&&data.type;
+    if(typeof type!=='string')return false;
+    if(type==='view:escape'){if(reviewView==='present'&&!reviewTrustedDialogOpen())reviewEndPresent();return true;}
+    if(type==='view:position'){var position=parseViewPosition(data);if(!position)return true;reviewLastPosition=position;reviewRoot.dataset.viewerSection=position.section;if(reviewPending&&reviewPending.id===position.requestId)reviewPending.done(position);return true;}
+    if(type.indexOf('artifact-deck:')!==0)return false;
+    var parsed=parseDeckMessage(data,deckMain.instance);
+    if(!parsed)return true;
+    if(parsed.kind==='ready'){deckResend(deckMain,frame&&frame.contentWindow);return true;}
+    deckMain.ready=true;deckMain.index=parsed.index;deckMain.count=parsed.count;
+    paintDeck();syncCompareDeck();paintGuide();return true;
+  }
+  // The comparison frame may speak only the deck handshake, under its own instance value.
+  window.addEventListener('message',function(event){
+    if(!compareFrame||!compareOpen||event.source!==compareFrame.contentWindow)return;
+    var parsed=parseDeckMessage(event.data,deckCompare.instance);
+    if(!parsed)return;
+    if(parsed.kind==='ready'){deckResend(deckCompare,compareFrame.contentWindow);return;}
+    deckCompare.ready=true;deckCompare.index=parsed.index;deckCompare.count=parsed.count;syncCompareDeck();
+  });
+
+  // Compare an earlier revision in a separate sandboxed frame from the authorized history route.
+  function compareSource(revision){return '/raw/'+encodeURIComponent(artifactId)+'/rev/'+revision+(isBundle?'/':'');}
+  function compareLoadRevisions(){
+    if(compareRevisions)return Promise.resolve(compareRevisions);
+    return fetch('/'+artifactId+'/history',{headers:{accept:'application/json'}}).then(function(response){return response.json().then(function(body){if(!response.ok)throw new Error(body&&body.error||'Could not load versions.');return body;});}).then(function(body){
+      compareRevisions=(Array.isArray(body.revisions)?body.revisions:[]).filter(function(row){return row&&Number.isInteger(row.revision)&&row.revision>0&&row.revision!==reviewRevision;});
+      return compareRevisions;
+    });
+  }
+  function compareShow(revision){
+    var source=compareSource(revision);
+    if(compareFrame.getAttribute('src')!==source){deckCompare.ready=false;deckCompare.instance='';compareFrame.src=source;}
+    compareStatus.textContent='v'+revision+' is left of the divider. The current version stays on the right.';
+    paintGuide();
+  }
+  function compareSetReveal(value){
+    var cut=Math.max(0,Math.min(100,Number(value)||0));
+    if(compareLayer)compareLayer.style.setProperty('--vcut',cut+'%');
+    if(compareReveal)compareReveal.setAttribute('aria-valuetext','Earlier version covers '+cut+'%');
+  }
+  function reviewCompareOpen(source){
+    if(!compareFrame)return;
+    closeShellMenus();
+    compareLoadRevisions().then(function(rows){
+      if(!rows.length){announce('No earlier versions yet. Each update adds one.',false);return;}
+      compareSelect.textContent='';
+      rows.forEach(function(row){var option=document.createElement('option');option.value=String(row.revision);option.textContent='v'+row.revision+(row.title?' · '+row.title:'');compareSelect.appendChild(option);});
+      compareOpen=true;reviewRoot.dataset.viewerCompare='1';compareBar.hidden=false;compareLayer.hidden=false;
+      compareSetReveal(compareReveal.value);compareShow(Number(compareSelect.value));
+      compareReveal.focus({preventScroll:true});
+    }).catch(function(error){announce(error.message||'Could not load versions.',true);if(source&&source.focus)source.focus();});
+  }
+  function reviewCompareClose(){
+    if(!compareOpen)return;
+    compareOpen=false;delete reviewRoot.dataset.viewerCompare;compareBar.hidden=true;compareLayer.hidden=true;
+    deckCompare.ready=false;deckCompare.instance='';compareFrame.removeAttribute('src');compareFrame.src='about:blank';
+    paintGuide();
+  }
+  if(compareFrame)compareFrame.addEventListener('load',function(){if(!compareOpen||compareFrame.getAttribute('src')==='about:blank')return;deckHello(deckCompare,compareFrame.contentWindow);});
+  if(compareSelect)compareSelect.addEventListener('change',function(){compareShow(Number(compareSelect.value));});
+  if(compareReveal)compareReveal.addEventListener('input',function(){compareSetReveal(compareReveal.value);});
+  if(compareClose)compareClose.addEventListener('click',function(){reviewCompareClose();if(reviewVisible(reviewPresentButton))reviewPresentButton.focus({preventScroll:true});});
+  document.addEventListener('keydown',function(event){if(event.key==='Escape'&&compareOpen&&!event.defaultPrevented&&event.target&&event.target.closest&&event.target.closest('#vcompare-bar')){event.preventDefault();reviewCompareClose();if(reviewVisible(reviewPresentButton))reviewPresentButton.focus({preventScroll:true});}});
+
+  // Contextual guidance follows the review state. Dismissing it is a per-browser convenience.
+  var REVIEW_GUIDE_KEY='artifact-mcp:review-guidance';
+  function reviewOpenCount(){return parseInt((fbCounts[0]||{}).textContent,10)||0;}
+  function reviewGuideState(){
+    if(commentMode)return {title:'Point to the detail',copy:'Select a passage or an area in the artifact. Your note stays with that spot, and you can read it before posting.',actions:[['cancel-pin','Cancel']]};
+    if(compareOpen)return {title:'What changed?',copy:'Move the reveal control to compare '+(compareSelect&&compareSelect.value?'v'+compareSelect.value:'an earlier version')+' with v'+reviewRevision+'. Nothing is restored.',actions:[['compare-close','Back to current'],['history','History']]};
+    var open=reviewOpenCount();
+    if(open>0)return {title:open+(open===1?' open note':' open notes'),copy:'Read the notes, reply in each thread, and resolve a note when its change is made.',actions:[['feedback','Open feedback'],['pin','Pin a note']]};
+    if(deckMain.ready)return {title:'Slide '+(deckMain.index+1)+' of '+deckMain.count,copy:'Notes pin to the slide you are on. Present shows the slides and slide controls only.',actions:[['present','Present'],['pin','Pin a note']]};
+    return {title:'Review this artifact',copy:'Pin a note to any passage, leave general feedback, or share it when you are ready.',actions:[['pin','Pin a note'],reviewRevision>1?['compare','Compare versions']:['share','Review access']]};
+  }
+  function paintGuide(){
+    if(!reviewGuide||reviewGuide.hidden)return;
+    var state=reviewGuideState();
+    if(reviewGuideTitle.textContent!==state.title)reviewGuideTitle.textContent=state.title;
+    if(reviewGuideCopy.textContent!==state.copy)reviewGuideCopy.textContent=state.copy;
+    var signature=state.actions.map(function(action){return action.join(':');}).join('|');
+    if(reviewGuideActions.getAttribute('data-actions')===signature)return;
+    reviewGuideActions.setAttribute('data-actions',signature);reviewGuideActions.textContent='';
+    state.actions.forEach(function(action,index){var button=document.createElement('button');button.type='button';button.className=index?'vtool':'vtool vguide-primary';button.setAttribute('data-guide-action',action[0]);button.textContent=action[1];reviewGuideActions.appendChild(button);});
+  }
+  try{if(localStorage.getItem(REVIEW_GUIDE_KEY)==='dismissed'&&reviewGuide)reviewGuide.hidden=true;}catch(_){}
+  if(reviewGuideDismiss)reviewGuideDismiss.addEventListener('click',function(){reviewGuide.hidden=true;try{localStorage.setItem(REVIEW_GUIDE_KEY,'dismissed');}catch(_){}var next=document.querySelector('.vstory-actions button');if(reviewVisible(next))next.focus({preventScroll:true});});
+  if(reviewGuideActions)reviewGuideActions.addEventListener('click',function(event){
+    var button=event.target.closest('[data-guide-action]');if(!button)return;
+    var action=button.getAttribute('data-guide-action');
+    if(action==='pin'){if(commentToggle)commentToggle.click();}
+    else if(action==='cancel-pin'){setCommentMode(false);}
+    else if(action==='feedback'||action==='history'||action==='share'){inspectorOpen(action,button);}
+    else if(action==='compare'){reviewCompareOpen(button);}
+    else if(action==='compare-close'){reviewCompareClose();}
+    else if(action==='present'){reviewPresent();}
+    paintGuide();
+  });
+  if(typeof MutationObserver==='function'){
+    var reviewObserver=new MutationObserver(function(){paintGuide();});
+    if(commentToggle)reviewObserver.observe(commentToggle,{attributes:true,attributeFilter:['aria-pressed']});
+    if(fbCounts[0])reviewObserver.observe(fbCounts[0],{childList:true,characterData:true,subtree:true});
+  }
+
+  // Studio lists the organization's recent artifacts from the same authorized library API.
+  function reviewLoadRecent(){
+    if(reviewRecentLoaded||!reviewRecent||reviewRoot.dataset.workspaceLayout!=='studio')return;
+    reviewRecentLoaded=true;
+    fetch('/api/library',{headers:{accept:'application/json'}}).then(function(response){if(!response.ok)throw new Error('library');return response.json();}).then(function(body){
+      var section=(Array.isArray(body&&body.orgs)?body.orgs:[]).find(function(row){return row&&row.org===reviewOrg;}),rows=section&&Array.isArray(section.artifacts)?section.artifacts.slice(0,6):[];
+      reviewRecentList.textContent='';
+      rows.forEach(function(row){
+        if(!row||typeof row.id!=='string'||!row.id)return;
+        var item=document.createElement('li'),link=document.createElement('a'),image=document.createElement('img'),label=document.createElement('span'),kind=document.createElement('small');
+        link.href='/'+encodeURIComponent(row.id);if(row.id===artifactId)link.setAttribute('aria-current','page');
+        image.src='/thumbnails/'+encodeURIComponent(row.id);image.alt='';image.loading='lazy';image.decoding='async';image.addEventListener('error',function(){image.hidden=true;});
+        label.textContent=String(row.title||'Untitled artifact');kind.textContent=String(row.category||'');
+        link.appendChild(image);link.appendChild(label);if(row.category)label.appendChild(kind);item.appendChild(link);reviewRecentList.appendChild(item);
+      });
+      reviewRecent.hidden=!reviewRecentList.children.length;
+    }).catch(function(){reviewRecentLoaded=false;});
+  }
+  document.addEventListener('workspace-layout-change',function(event){if(event.detail&&event.detail.layout==='studio')reviewLoadRecent();scheduleViewportUpdate();});
+  reviewLoadRecent();
+
+  // Filing, visibility and organization moves use the same routes as the library.
+  function reviewDialogOpen(title,trigger){
+    if(!reviewDialog)return false;
+    closeShellMenus();reviewDialogReturn=trigger&&trigger.closest&&trigger.closest('#vmore-menu')?moreToggle:trigger;
+    reviewDialogTitle.textContent=title;reviewDialogBody.textContent='';reviewDialogStatus.textContent='';reviewDialogStatus.classList.remove('error');
+    if(!reviewDialog.open)reviewDialog.showModal();return true;
+  }
+  function reviewDialogMessage(text,bad){reviewDialogStatus.textContent=text||'';reviewDialogStatus.classList.toggle('error',!!bad);}
+  function reviewJson(url,init){
+    var options=Object.assign({},init||{}),headers=Object.assign({accept:'application/json'},options.headers||{});
+    if(options.body)headers['content-type']='application/json';options.headers=headers;
+    return fetch(url,options).then(function(response){return response.json().catch(function(){return {};}).then(function(body){if(!response.ok)throw new Error(body.message||body.error||'Request failed.');return body;});});
+  }
+  if(reviewDialog)reviewDialog.addEventListener('close',function(){var target=reviewDialogReturn;reviewDialogReturn=null;if(reviewVisible(target))target.focus({preventScroll:true});});
+  function reviewFolders(trigger){
+    if(!reviewDialogOpen('Folders',trigger))return;
+    var note=document.createElement('p');note.className='vreview-dialog-note';note.textContent='Loading folders in '+reviewOrg+'…';reviewDialogBody.appendChild(note);
+    reviewJson('/collections?org='+encodeURIComponent(reviewOrg)+'&include=projection').then(function(body){
+      var rows=(Array.isArray(body.collections)?body.collections:[]).filter(function(row){return row&&typeof row.id==='string'&&(!row.org||row.org===reviewOrg);});
+      reviewDialogBody.textContent='';
+      var intro=document.createElement('p');intro.className='vreview-dialog-note';intro.textContent=rows.length?'Filing keeps this artifact, its link and its permissions in place.':'No folders in '+reviewOrg+' yet. Create one from the Library.';reviewDialogBody.appendChild(intro);
+      var list=document.createElement('div');list.className='vreview-folders';reviewDialogBody.appendChild(list);
+      rows.forEach(function(row){
+        var label=document.createElement('label'),input=document.createElement('input'),name=document.createElement('span');
+        input.type='checkbox';input.checked=Array.isArray(row.artifactIds)&&row.artifactIds.map(String).indexOf(artifactId)>=0;input.disabled=row.editable===false;input.setAttribute('data-folder-id',row.id);
+        name.textContent=String(row.name||'Untitled folder');label.appendChild(input);label.appendChild(name);list.appendChild(label);
+        input.addEventListener('change',function(){
+          var checked=input.checked;input.disabled=true;reviewDialogMessage('Saving…');
+          reviewJson('/collections/'+encodeURIComponent(row.id)+'/memberships?org='+encodeURIComponent(row.org||reviewOrg),{method:checked?'POST':'DELETE',body:JSON.stringify({artifactIds:[artifactId]})})
+            .then(function(){reviewDialogMessage((checked?'Added to ':'Removed from ')+name.textContent+'.');})
+            .catch(function(error){input.checked=!checked;reviewDialogMessage(error.message||'Could not update the folder.',true);})
+            .finally(function(){input.disabled=false;});
+        });
+      });
+      var first=list.querySelector('input:not([disabled])');if(first)first.focus();
+    }).catch(function(error){reviewDialogBody.textContent='';reviewDialogMessage(error.message||'Could not load folders.',true);});
+  }
+  function reviewVisibility(button){
+    var nextHidden=button.getAttribute('data-hidden')!=='1';button.disabled=true;
+    reviewJson('/'+artifactId+'/visibility',{method:'POST',body:JSON.stringify({hidden:nextHidden})}).then(function(body){
+      var hidden=!!body.hidden;button.setAttribute('data-hidden',hidden?'1':'0');button.textContent=hidden?'Show in gallery':'Hide from gallery';
+      announce(hidden?'Artifact hidden from Gallery':'Artifact shown in Gallery',false);
+    }).catch(function(error){announce(error.message||'Could not change visibility',true);}).finally(function(){button.disabled=false;});
+  }
+  function reviewMove(trigger){
+    if(!reviewDialogOpen('Move to organization',trigger))return;
+    reviewJson('/api/library').then(function(body){
+      var orgs=(Array.isArray(body.orgs)?body.orgs:[]).map(function(row){return row&&row.org;}).filter(function(org){return typeof org==='string'&&org&&org!==reviewOrg;});
+      if(!orgs.length){reviewDialogMessage('No other organization is available.');return;}
+      var label=document.createElement('label'),select=document.createElement('select'),move=document.createElement('button'),category=document.getElementById('vcat-input');
+      label.className='vreview-field';label.textContent='Organization';orgs.forEach(function(org){select.appendChild(new Option(org,org));});label.appendChild(select);
+      move.type='button';move.className='vtool vguide-primary';move.textContent='Move artifact';reviewDialogBody.appendChild(label);reviewDialogBody.appendChild(move);select.focus();
+      move.addEventListener('click',function(){move.disabled=true;reviewDialogMessage('Moving…');reviewJson('/'+artifactId+'/move',{method:'POST',body:JSON.stringify({org:select.value,category:category?category.value:''})}).then(function(){reviewDialogMessage('Moved to '+select.value+'.');setTimeout(function(){location.reload();},250);}).catch(function(error){move.disabled=false;reviewDialogMessage(error.message||'Could not move the artifact.',true);});});
+    }).catch(function(error){reviewDialogMessage(error.message||'Could not load organizations.',true);});
+  }
+  [].slice.call(document.querySelectorAll('[data-review-action]')).forEach(function(button){
+    button.addEventListener('click',function(){
+      var action=button.getAttribute('data-review-action');
+      if(action==='compare'){closeShellMenus();reviewCompareOpen(moreToggle);}
+      else if(action==='folders')reviewFolders(button);
+      else if(action==='visibility')reviewVisibility(button);
+      else if(action==='move')reviewMove(button);
+    });
+  });
+
+  if(reviewExpand)reviewExpand.addEventListener('click',reviewToggleExpand);
+  if(reviewCollapse)reviewCollapse.addEventListener('click',reviewToggleExpand);
+  if(reviewPresentButton)reviewPresentButton.addEventListener('click',reviewPresent);
+  if(reviewExit)reviewExit.addEventListener('click',reviewEndPresent);
+  // Present owns Escape unless a trusted dialog is open; that dialog closes first.
+  document.addEventListener('keydown',function(event){
+    if(event.key!=='Escape'||reviewView!=='present'||reviewTrustedDialogOpen())return;
+    event.preventDefault();event.stopImmediatePropagation();reviewEndPresent();
+  },true);
+  document.addEventListener('keydown',function(event){
+    if(event.key!=='Escape'||reviewView!=='expanded'||event.defaultPrevented||reviewTrustedDialogOpen()||reviewMenusOpen()||commentMode||compareOpen)return;
+    if((composer&&!composer.hidden)||(inspector&&inspector.classList.contains('open')))return;
+    event.preventDefault();reviewToggleExpand();
+  });
+  paintDeck();paintGuide();reviewPaintZoom();
+  if(window.__artifactMcpTestHooks){window.__artifactMcpTestHooks.reviewState=function(){return {view:reviewView,zoom:reviewZoom,deck:{ready:deckMain.ready,index:deckMain.index,count:deckMain.count},compare:{open:compareOpen,ready:deckCompare.ready,index:deckCompare.index,count:deckCompare.count},position:reviewLastPosition};};}

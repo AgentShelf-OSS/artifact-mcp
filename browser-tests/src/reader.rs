@@ -675,15 +675,19 @@ fn write_secret(path: &Path, text: &str) -> std::io::Result<()> {
 impl ReaderFixture {
     /// Start the worker and the server (`createReaderFixture({ audio })`).
     pub async fn start(binary: &Path, audio: Audio) -> Result<Self, Error> {
+        Self::start_with_speech(binary, audio, true).await
+    }
+
+    async fn start_with_speech(binary: &Path, audio: Audio, live: bool) -> Result<Self, Error> {
         let dir = fixture_dir()?;
-        let result = Self::start_in(binary, audio, &dir).await;
+        let result = Self::start_in(binary, audio, live, &dir).await;
         if result.is_err() {
             let _ = std::fs::remove_dir_all(&dir);
         }
         result
     }
 
-    async fn start_in(binary: &Path, audio: Audio, dir: &Path) -> Result<Self, Error> {
+    async fn start_in(binary: &Path, audio: Audio, live: bool, dir: &Path) -> Result<Self, Error> {
         let worker = Worker::new(audio, random_hex(24));
         let answering = worker.clone();
         let stub = StubServer::start(move |request| answering.clone().answer(request)).await?;
@@ -693,13 +697,16 @@ impl ReaderFixture {
         let api_key = random_hex(32);
         let worker_url = stub.url();
         let token_path = token_file.to_string_lossy().into_owned();
+        let audiobook_dir = dir.join("audiobooks");
+        std::fs::create_dir_all(&audiobook_dir)
+            .map_err(|error| Error::Launch(format!("{}: {error}", audiobook_dir.display())))?;
         let mut options = ServerOptions::new(binary);
         options.admin_email = VIEWER_EMAIL.to_owned();
         let mut env: Vec<(String, String)> = [
             ("REQUIRE_ACCESS_JWT", "0"),
             ("CF_ACCESS_AUD", ""),
             ("CF_ACCESS_TEAM_DOMAIN", ""),
-            ("TTS_ENABLED", "1"),
+            ("TTS_ENABLED", if live { "1" } else { "0" }),
             ("TTS_ARTIFACT_IDS", ""),
             // Listen place sync and the checks' own state reads share one source address.
             ("INGRESS_STATE_PER_WINDOW", "1000"),
@@ -716,6 +723,10 @@ impl ReaderFixture {
         env.push((
             "ARTIFACT_API_KEYS".into(),
             format!("reader-fixture:homelab:{api_key}"),
+        ));
+        env.push((
+            "AUDIOBOOK_DIR".into(),
+            audiobook_dir.to_string_lossy().into_owned(),
         ));
         for provider in ["TTS", "POCKET_TTS", "QWEN_TTS", "RAVEN_TTS", "MOSS_TTS"] {
             env.push((format!("{provider}_WORKER_URL"), worker_url.clone()));
@@ -750,6 +761,41 @@ impl ReaderFixture {
         &self.worker
     }
 
+    /// Install a recorded audiobook for an artifact under the fixture's `AUDIOBOOK_DIR`.
+    pub fn prepare_audiobook(
+        &self,
+        artifact_id: &str,
+        revision: u32,
+        manifest: &Value,
+        tracks: &[Option<&[u8]>],
+    ) -> Result<(), Error> {
+        if matches!(artifact_id, "" | "." | "..")
+            || !artifact_id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+        {
+            return Err(Error::Launch("invalid audiobook artifact id".into()));
+        }
+        let directory = self
+            .dir
+            .join("audiobooks")
+            .join("homelab")
+            .join(artifact_id)
+            .join(revision.to_string());
+        std::fs::create_dir_all(&directory)
+            .map_err(|error| Error::Launch(format!("{}: {error}", directory.display())))?;
+        std::fs::write(directory.join("manifest.json"), manifest.to_string())
+            .map_err(|error| Error::Launch(format!("{}: {error}", directory.display())))?;
+        for (index, bytes) in tracks.iter().enumerate() {
+            if let Some(bytes) = bytes {
+                let track = directory.join(format!("{index}.mp3"));
+                std::fs::write(&track, bytes)
+                    .map_err(|error| Error::Launch(format!("{}: {error}", track.display())))?;
+            }
+        }
+        Ok(())
+    }
+
     /// `viewerHeaders`: the viewer identity and the portal's mutation headers.
     pub fn viewer_headers(&self) -> Vec<(String, String)> {
         vec![
@@ -774,6 +820,17 @@ impl ReaderFixture {
 
     /// Publish an artifact with the fixture's API key (`fixture.publish({ title, html })`).
     pub async fn publish(&self, title: &str, html: &str) -> Result<Published, Error> {
+        self.publish_args(json!({ "title": title, "html": html }))
+            .await
+    }
+
+    /// Republish by artifact key to exercise revision-specific discovery.
+    pub async fn publish_keyed(&self, key: &str, html: &str) -> Result<Published, Error> {
+        self.publish_args(json!({ "title": key, "artifact_key": key, "html": html }))
+            .await
+    }
+
+    async fn publish_args(&self, arguments: Value) -> Result<Published, Error> {
         let response = Client::new(self.base(), &[])
             .send(
                 "POST",
@@ -782,7 +839,7 @@ impl ReaderFixture {
                     "jsonrpc": "2.0",
                     "id": 1,
                     "method": "tools/call",
-                    "params": {"name": "publish_artifact", "arguments": {"title": title, "html": html}},
+                    "params": {"name": "publish_artifact", "arguments": arguments},
                 }))),
                 &[("authorization", &format!("Bearer {}", self.api_key))],
             )
@@ -966,6 +1023,11 @@ impl ReaderCtx {
     /// Start the server and the stub worker (`createReaderFixture({ audio })`).
     pub async fn fixture(&self, audio: Audio) -> Result<ReaderFixture, Error> {
         ReaderFixture::start(&self.binary, audio).await
+    }
+
+    /// Start the real server with recorded playback enabled and live speech disabled.
+    pub async fn recorded_fixture(&self) -> Result<ReaderFixture, Error> {
+        ReaderFixture::start_with_speech(&self.binary, Audio::seconds(0.5), false).await
     }
 }
 

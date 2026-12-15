@@ -20,10 +20,15 @@ pub const DOCUMENT_SANDBOX: &str = "sandbox allow-scripts allow-popups allow-for
 /// Stable marker used to prove that anchor mode adds exactly one server-owned bridge.
 pub const ANCHOR_BRIDGE_MARKER: &str = "artifact-anchor-bridge";
 pub const READER_BRIDGE_MARKER: &str = "artifact-reader-bridge";
+/// Viewer-only guest helpers: the e-reader, the reader bridge and the view helper that keeps an
+/// ordinary document's place across Expand and Present and reports an unhandled Escape. Raw,
+/// history and public delivery never receive it.
 pub const READER_BRIDGE: &str = concat!(
     include_str!("../../assets/reader-ereader.js"),
     "\n",
-    include_str!("../../assets/reader-bridge.js")
+    include_str!("../../assets/reader-bridge.js"),
+    "\n",
+    include_str!("../../assets/viewer-frame-view.js")
 );
 pub const DATA_CLIENT: &str = include_str!("../../assets/artifact-data-client.js");
 

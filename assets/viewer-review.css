@@ -1,0 +1,543 @@
+/* Viewer review layout (frozen r4). Library and Studio arrange the same mounted #vstage.
+   Expand and Present change only this trusted chrome; the frame keeps its parent and document. */
+.artifact-workspace :is(.vbar, .vdesk, .vshow-tools, .vreview-dialog) [hidden],
+.artifact-workspace :is(.vshow-tools, .vrecent, .vguide)[hidden] { display: none !important; }
+.artifact-workspace :is(.vbar, .vcanvas, .vstory, .vshow-tools, .vreview-dialog) :focus-visible {
+  outline: 2px solid var(--workspace-focus);
+  outline-offset: 2px;
+}
+/* Library uses the app bar for its Back and account controls. The shared navigation
+   is shown as an anchored popover on Library desktop and in the existing drawer elsewhere. */
+.artifact-workspace .viewer-nav-popover {
+  inset: 72px var(--workspace-gutter) auto auto;
+  inset: anchor(bottom, 72px) var(--workspace-gutter) auto auto;
+  width: min(410px, calc(100vw - 2 * var(--workspace-gutter)));
+  max-height: calc(100dvh - 76px);
+  margin: 4px 0 0;
+  padding: 8px 0 0;
+  border: 1px solid var(--workspace-line);
+  border-radius: 14px;
+  background: var(--workspace-panel);
+  color: var(--workspace-ink);
+  box-shadow: 0 16px 36px rgb(0 0 0 / .19);
+}
+.artifact-workspace .viewer-nav-popover .workspace-account button { display: none; }
+#workspace-nav-toggle:not([hidden]) + #viewer-nav-toggle,
+html[data-workspace-layout="studio"] #viewer-nav-toggle { display: none; }
+html[data-workspace-layout="library"] .artifact-workspace-header {
+  min-height: 78px;
+  margin-inline: var(--workspace-gutter);
+  padding-inline: 0;
+}
+html[data-workspace-layout="library"] .artifact-workspace-header > :is(.workspace-brand, .workspace-browse, .viewer-studio-appearance),
+html[data-workspace-layout="studio"] .artifact-workspace-header > :is(.vhome, .vsettings) { display: none; }
+.artifact-workspace-header .vhome { margin-inline-end: auto; }
+.artifact-workspace-header .studio-discovery { padding: 0 4px; border-radius: 9px; }
+.artifact-workspace-header .studio-discovery [data-dismiss-studio] { margin-inline-start: 0; }
+
+/* A docked inspector changes the space available to the review row. */
+.artifact-workspace .artifact-workspace-main { container: viewer / inline-size; }
+.artifact-workspace .vbar {
+  anchor-name: --viewer-review-toolbar;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, max-content) auto minmax(min-content, 1fr);
+  grid-template-areas: "title title title title title" "collapse nav name deck tools";
+  align-items: center;
+  column-gap: 0;
+  min-height: 0;
+  padding: 6px var(--workspace-gutter) 10px;
+  color: var(--workspace-ink);
+  background: var(--workspace-bg);
+  border: 0;
+  box-shadow: none;
+}
+.artifact-workspace .vreview { display: contents; }
+.artifact-workspace :is(.vtool, .vhome, .vsettings, .vpresent) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 9px;
+  color: var(--workspace-ink);
+  background: transparent;
+  font: 600 13.5px/1.15 var(--font-ui);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.artifact-workspace :is(.vtool, .vhome, .vsettings):hover { background: var(--workspace-hover); }
+.artifact-workspace :is(.vtool, .vhome, .vsettings, .vpresent) svg { width: 17px; height: 17px; flex: none; }
+.artifact-workspace .vtool:disabled, .artifact-workspace span.vtool { opacity: .38; cursor: default; background: transparent; }
+.artifact-workspace .artifact-workspace-header :is(.vhome, .vsettings) {
+  flex: none;
+  border: 1px solid var(--workspace-line);
+  background: var(--workspace-panel);
+}
+.artifact-workspace .vhome { width: auto; height: auto; }
+.artifact-workspace .vhome span { position: static; width: auto; height: auto; margin: 0; clip: auto; }
+.artifact-workspace .vmid {
+  grid-area: title;
+  display: grid;
+  grid-template-columns: minmax(0, max-content);
+  justify-content: start;
+  gap: 3px;
+  min-width: 0;
+  margin-block: 14px 12px;
+}
+.artifact-workspace .vheading { margin: 0; font: inherit; min-width: 0; }
+.artifact-workspace .vmid .vtitle-toggle {
+  display: inline-flex;
+  align-items: baseline;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 4px 0 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--workspace-ink);
+}
+.artifact-workspace .vmid .vtitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 clamp(26px, 2.5vw, 36px)/1.12 var(--workspace-display);
+  letter-spacing: -.02em;
+}
+.artifact-workspace .vmid .vdisclosure { color: var(--workspace-muted); font-size: 18px; margin-inline-start: 6px; }
+.artifact-workspace .vmid .vmeta {
+  grid-column: 1;
+  grid-row: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  color: var(--workspace-muted);
+  font: 500 12.5px/1.4 var(--font-ui);
+}
+.artifact-workspace .vmid .vorg { color: var(--workspace-muted); }
+.artifact-workspace .vmid .vrevision {
+  grid-row: auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 6px;
+  border-color: var(--workspace-line);
+  background: transparent;
+  color: var(--workspace-muted);
+  font: 600 12px/1.6 var(--font-ui);
+}
+.artifact-workspace .vtype { padding: 0 5px; border-radius: 5px; background: var(--workspace-hover); font-weight: 600; font-size: 11px; }
+.artifact-workspace .vcollapse { grid-area: collapse; margin-inline-end: 6px; border: 1px solid var(--workspace-line); }
+.artifact-workspace .vwork-nav { grid-area: nav; display: flex; align-items: center; gap: 2px; padding-inline-end: 12px; margin-inline-end: 12px; border-inline-end: 1px solid var(--workspace-line); }
+.artifact-workspace .vwork-nav .vtool { padding: 0; width: 34px; }
+.artifact-workspace .vwork-name { grid-area: name; min-width: 0; overflow: hidden; font: 500 14px/1.3 var(--font-ui); white-space: nowrap; text-overflow: ellipsis; margin-inline-end: 12px; }
+.artifact-workspace .vwork-name strong { font-weight: 500; }
+.artifact-workspace .vwork-title { display: none; font: 520 20px/1.2 var(--workspace-display); }
+.artifact-workspace .vdeck-nav {
+  grid-area: deck;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-end: 12px;
+  padding: 1px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 10px;
+  font: 500 13px/1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.artifact-workspace .vdeck-nav .vtool { width: 32px; min-height: 32px; padding: 0; }
+.artifact-workspace .vreview-tools {
+  grid-area: tools;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px 3px;
+  min-width: 0;
+}
+.artifact-workspace .vreview-tools > * { flex: none; }
+.artifact-workspace .vreview-tools .vreact.fav { width: 36px; padding: 0; color: var(--workspace-muted); }
+.artifact-workspace .vreview-tools .vreact.fav[aria-pressed="true"] { color: #b2362d; background: var(--workspace-selected); }
+.artifact-workspace .vreview-tools .vreact.fav[aria-pressed="true"] svg { fill: currentColor; }
+.artifact-workspace .vreview-tools .vcomment-toggle[aria-pressed="true"] { background: var(--workspace-selected); }
+.artifact-workspace .vreview-tools .vfb-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--workspace-selected); color: var(--workspace-ink); font: 700 11px/18px var(--font-ui); }
+.artifact-workspace .vreview-tools .vmore-toggle { width: 36px; padding: 0; }
+.artifact-workspace .vreview-tools .vprimary { border: 0; background: transparent; color: var(--workspace-ink); box-shadow: none; }
+.artifact-workspace .vseparator { width: 1px; height: 24px; margin-inline: 6px; background: var(--workspace-line); }
+.artifact-workspace .vexpand { border: 1px solid var(--workspace-line); }
+.artifact-workspace .vpresent { margin-inline-start: 4px; padding-inline: 15px; background: var(--workspace-solid); color: var(--workspace-inverse); }
+.artifact-workspace .vpresent:hover { filter: brightness(1.08); }
+.artifact-workspace .vpush-toggle { min-width: 36px; min-height: 36px; }
+
+/* Stage: a large artifact beside contextual guidance. */
+.artifact-workspace .vdesk {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(278px, 24vw, 342px);
+  gap: clamp(22px, 2.5vw, 44px);
+  padding: 4px var(--workspace-gutter) 18px;
+}
+.artifact-workspace .vcanvas {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "bar" "stage" "zoom";
+  min-width: 0;
+  min-height: 0;
+}
+.artifact-workspace .vstage {
+  grid-area: stage;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 18px 42px rgb(0 0 0 / .13), 0 0 0 1px var(--workspace-line);
+}
+.artifact-workspace .vstory {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding-block-end: 8px;
+}
+html[data-workspace-layout="library"] .artifact-workspace .vstory {
+  align-self: start;
+  max-height: 100%;
+  padding: 22px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 14px;
+  background: var(--workspace-panel);
+}
+html[data-workspace-layout="library"] .artifact-workspace .vstory-intro { display: none; }
+.artifact-workspace .vkicker { margin: 4px 0 0; color: var(--workspace-accent); font: 700 11.5px/1.2 var(--font-ui); letter-spacing: .14em; text-transform: uppercase; }
+.artifact-workspace .vstory-title { margin: 12px 0 10px; font: 480 clamp(30px, 2.8vw, 46px)/1.05 var(--workspace-display); letter-spacing: -.025em; overflow-wrap: anywhere; }
+.artifact-workspace .vstory-meta { margin: 0; color: var(--workspace-muted); font-size: 13px; }
+.artifact-workspace .vstory-lead { margin: 16px 0 0; color: var(--workspace-muted); font-size: 15px; line-height: 1.55; }
+.artifact-workspace .vguide { position: relative; }
+html[data-workspace-layout="studio"] .artifact-workspace .vguide { padding-top: 22px; border-top: 1px solid var(--workspace-line); }
+.artifact-workspace .vguide h2 { margin: 0 34px 10px 0; font: 500 21px/1.2 var(--workspace-display); letter-spacing: -.01em; }
+.artifact-workspace .vguide p { margin: 0 0 16px; font-size: 15px; line-height: 1.55; }
+.artifact-workspace .vguide-actions, .artifact-workspace .vstory-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.artifact-workspace :is(.vguide-actions, .vstory-actions) .vtool { border: 1px solid var(--workspace-line); background: var(--workspace-panel); }
+.artifact-workspace .vguide-actions .vguide-primary, .artifact-workspace .vreview-dialog .vguide-primary { border-color: transparent; background: var(--workspace-solid); color: var(--workspace-inverse); }
+.artifact-workspace .vguide-dismiss {
+  position: absolute;
+  top: -6px;
+  right: -8px;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--workspace-muted);
+}
+html[data-workspace-layout="studio"] .artifact-workspace .vguide-dismiss { top: 16px; }
+.artifact-workspace .vguide-dismiss:hover { background: var(--workspace-hover); }
+.artifact-workspace .vrecent { padding-top: 18px; border-top: 1px solid var(--workspace-line); }
+html[data-workspace-layout="library"] .artifact-workspace .vrecent { display: none !important; }
+.artifact-workspace .vrecent-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.artifact-workspace .vrecent-head h2 { margin: 0; color: var(--workspace-accent); font: 700 11.5px/1.2 var(--font-ui); letter-spacing: .14em; text-transform: uppercase; }
+.artifact-workspace .vrecent-head a { color: var(--workspace-ink); font: 600 13px var(--font-ui); }
+.artifact-workspace .vrecent-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.artifact-workspace .vrecent-list a {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+  border-radius: 10px;
+  color: var(--workspace-ink);
+  font: 600 13px/1.3 var(--font-ui);
+  text-decoration: none;
+}
+.artifact-workspace .vrecent-list a:hover, .artifact-workspace .vrecent-list a[aria-current="page"] { background: var(--workspace-hover); }
+.artifact-workspace .vrecent-list img { grid-column: 1; width: 64px; height: 40px; object-fit: cover; border-radius: 6px; background: var(--workspace-hover); }
+.artifact-workspace .vrecent-list span { grid-column: 2; min-width: 0; overflow-wrap: anywhere; }
+.artifact-workspace .vrecent-list small { display: block; margin-top: 2px; color: var(--workspace-accent); font-size: 11px; font-weight: 600; }
+
+/* Compare: an earlier revision in its own sandboxed frame, revealed from the left. */
+.artifact-workspace .vcompare-bar {
+  grid-area: bar;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-block-end: 10px;
+  font: 600 13px/1.3 var(--font-ui);
+}
+.artifact-workspace .vcompare-bar label { display: inline-flex; align-items: center; gap: 8px; }
+.artifact-workspace .vcompare-bar select { max-width: 220px; min-height: 34px; padding: 4px 8px; border: 1px solid var(--workspace-line); border-radius: 8px; background: var(--workspace-panel); color: var(--workspace-ink); }
+.artifact-workspace .vcompare-reveal input { width: clamp(120px, 22vw, 260px); accent-color: var(--workspace-solid); }
+.artifact-workspace .vcompare-status { flex: 1 1 180px; margin: 0; color: var(--workspace-muted); font-weight: 500; }
+.artifact-workspace .vcompare-close { border: 1px solid var(--workspace-line); }
+.artifact-workspace .vcompare-layer {
+  grid-area: stage;
+  position: relative;
+  z-index: 3;
+  overflow: hidden;
+  border-radius: 16px;
+  clip-path: inset(0 calc(100% - var(--vcut, 50%)) 0 0);
+}
+.artifact-workspace .vcompare-frame { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+.artifact-workspace .vcompare-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--vcut, 50%) - 3px);
+  width: 3px;
+  background: #fff;
+  box-shadow: 0 0 6px rgb(0 0 0 / .45);
+  pointer-events: none;
+}
+
+/* Zoom and pan: Expand on a narrow screen. */
+.artifact-workspace .vzoom-tools { grid-area: zoom; display: flex; align-items: center; justify-content: center; gap: 6px; padding-top: 10px; font: 600 13px var(--font-ui); }
+.artifact-workspace .vzoom-tools .vtool { border: 1px solid var(--workspace-line); }
+@media (min-width: 761px) { .artifact-workspace .vzoom-tools { display: none !important; } }
+@media (max-width: 760px) {
+  html[data-viewer-view="expanded"] .artifact-workspace .vstage { overflow: auto; overscroll-behavior: contain; }
+  html[data-viewer-view="expanded"] .artifact-workspace .vstage .vframe { width: calc(100% * var(--vzoom, 1)); }
+  html[data-viewer-view="expanded"] .artifact-workspace .vstage .vanchor-overlay { right: auto; width: calc(100% * var(--vzoom, 1)); }
+}
+
+/* Expand: the artifact grows in place; review controls and comments stay available. */
+html[data-viewer-view="expanded"] .artifact-workspace :is(#workspace-rail, .artifact-workspace-header, .vhome, .vsettings, .vstory, .studio-discovery, .vexpand) { display: none !important; }
+html[data-viewer-view="expanded"] .artifact-workspace .vbar { grid-template-areas: "collapse nav name deck tools"; padding-block: 10px 8px; padding-inline: clamp(10px, 1.3vw, 28px); }
+html[data-viewer-view="expanded"] .artifact-workspace .vmid { display: none; }
+html[data-viewer-view="expanded"] .artifact-workspace .vwork-title { display: inline; }
+html[data-viewer-view="expanded"] .artifact-workspace .vwork-pos { display: none; }
+html[data-viewer-view="expanded"] .artifact-workspace .vdesk { grid-template-columns: minmax(0, 1fr); padding: 0 clamp(10px, 1.3vw, 28px) 8px; }
+
+/* Present: chrome-free audience view of the same frame. */
+html[data-viewer-view="present"], html[data-viewer-view="present"] body { background: #0c1316; }
+html[data-viewer-view="present"] .artifact-workspace :is(#workspace-rail, .artifact-workspace-header, .vbar, .studio-discovery, [data-workspace-slot="player"], [data-workspace-slot="devices"], .vstory, .vinspector, .vanchor-overlay, .vanchor-composer, .vpush-banner, .vcompare-bar, .vcompare-layer, .vzoom-tools, .reaction-status, .appearance-save-notice) { display: none !important; }
+html[data-viewer-view="present"] .artifact-workspace .vdesk { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 0 54px; }
+html[data-viewer-view="present"] .artifact-workspace .vcanvas { grid-template-rows: minmax(0, 1fr); grid-template-areas: "stage"; }
+html[data-viewer-view="present"][data-workspace-layout] .artifact-workspace .vstage { border-radius: 0; box-shadow: none; }
+.artifact-workspace .vshow-tools {
+  position: fixed;
+  z-index: 30;
+  inset: auto 0 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  min-height: 54px;
+  padding-inline: 10px;
+  background: #0c1316;
+  color: #fdf9ef;
+}
+.artifact-workspace .vshow-tools .vtool { color: #fdf9ef; }
+.artifact-workspace .vshow-tools .vtool:hover { background: #27353b; }
+.artifact-workspace .vshow-tools .vdeck-nav { border-color: #3e5055; margin: 0; }
+.artifact-workspace .vshow-tools :focus-visible { outline-color: #8bcdf7; }
+
+/* Folder and organization dialog. */
+.artifact-workspace .vreview-dialog { width: min(420px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--workspace-line); border-radius: 14px; background: var(--workspace-panel); color: var(--workspace-ink); }
+.artifact-workspace .vreview-dialog::backdrop { background: rgb(10 16 20 / .45); }
+.artifact-workspace .vreview-dialog-panel { display: grid; gap: 12px; padding: 18px 20px 20px; }
+.artifact-workspace .vreview-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.artifact-workspace .vreview-dialog-head h2 { margin: 0; font: 500 21px/1.2 var(--workspace-display); }
+.artifact-workspace .vreview-dialog-note { margin: 0; color: var(--workspace-muted); font-size: 14px; line-height: 1.5; }
+.artifact-workspace .vreview-folders { display: grid; gap: 4px; max-height: 50vh; overflow: auto; }
+.artifact-workspace .vreview-folders label { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px; border-radius: 8px; font: 600 14px var(--font-ui); }
+.artifact-workspace .vreview-folders label:hover { background: var(--workspace-hover); }
+.artifact-workspace .vreview-field { display: grid; gap: 6px; font: 600 13px var(--font-ui); }
+.artifact-workspace .vreview-field select { min-height: 38px; padding: 6px 8px; border: 1px solid var(--workspace-line); border-radius: 8px; background: var(--workspace-panel); color: var(--workspace-ink); }
+.artifact-workspace .vreview-dialog-status { margin: 0; min-height: 1.2em; font-size: 13px; }
+.artifact-workspace .vreview-dialog-status.error { color: var(--danger); }
+
+/* Studio: a slim review row under the app bar; the title lives beside the artifact. */
+html[data-workspace-layout="studio"]:where([data-viewer-view="review"]) .artifact-workspace .vbar {
+  grid-template-columns: auto auto minmax(8rem, max-content) minmax(0, max-content) auto minmax(min-content, 1fr);
+  grid-template-areas: "collapse nav title name deck tools";
+  padding-block: 12px 10px;
+}
+html[data-workspace-layout="studio"] .artifact-workspace .vmid .vmeta { display: none; }
+html[data-workspace-layout="studio"] .artifact-workspace .vmid { margin: 0 10px 0 0; }
+html[data-workspace-layout="studio"] .artifact-workspace .vmid .vtitle { font: 600 15px/1.3 var(--font-ui); letter-spacing: 0; max-width: 22vw; }
+html[data-workspace-layout="studio"] .artifact-workspace .vwork-name { color: var(--workspace-muted); }
+html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius: 18px; }
+
+@media (min-width: 1001px) {
+  html[data-workspace-layout="library"][data-viewer-view="review"] .artifact-workspace .vdesk {
+    grid-template-columns: minmax(0, 1fr) clamp(278px, 27.3vw, 392px);
+    gap: clamp(22px, 2vw, 30px);
+  }
+}
+
+/* Keep the action names accessible when the available width calls for icons. */
+@container viewer (max-width: 1200px) {
+  .artifact-workspace .vreview-tools :is(.vcomment-toggle, .vfeedback-open, .vprimary, .vexpand) > span:not(.vfb-count) {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  .artifact-workspace .vreview-tools :is(.vcomment-toggle, .vfeedback-open, .vprimary, .vexpand) { padding-inline: 9px; }
+}
+@media (max-width: 1000px) {
+  .artifact-workspace .vdesk { grid-template-columns: minmax(0, 1fr); }
+  .artifact-workspace .vstory { display: none; }
+}
+@container viewer (max-width: 1000px) {
+  .artifact-workspace .vwork-name { display: none; }
+  html[data-workspace-layout="studio"]:where([data-viewer-view="review"]) .artifact-workspace .vbar {
+    grid-template-columns: auto auto minmax(0, max-content) auto minmax(min-content, 1fr);
+    grid-template-areas: "title title title title title" "collapse nav name deck tools";
+  }
+  html[data-workspace-layout="studio"] .artifact-workspace .vmid { margin: 0 0 6px; }
+  html[data-workspace-layout="studio"] .artifact-workspace .vmid .vtitle { max-width: none; }
+}
+@media (max-width: 910px), (max-height: 500px) {
+  html[data-workspace-layout="library"] .artifact-workspace-header { min-height: 52px; }
+  .artifact-workspace .vmid { margin-block: 4px 8px; }
+}
+@media (max-width: 600px), (max-height: 500px) {
+  .artifact-workspace-header .studio-discovery > span { display: none; }
+}
+@media (max-height: 500px) {
+  html[data-workspace-layout] .artifact-workspace .vbar { row-gap: 2px; padding-block: 3px 4px; }
+}
+@media (max-height: 500px) and (min-width: 761px) {
+  .artifact-workspace .artifact-workspace-header { min-height: 44px; }
+  .artifact-workspace .vmid { margin-block: 0; }
+  .artifact-workspace .vdesk { padding-block: 2px 6px; }
+  html[data-workspace-layout="library"] .artifact-workspace .vmid {
+    grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: 12px;
+  }
+  html[data-workspace-layout="library"] .artifact-workspace .vmid .vmeta { grid-area: 1 / 2; }
+}
+/* Phones: 44 px targets. Publisher details stay in the title menu. */
+@media (max-width: 760px) {
+  .artifact-workspace .vbar,
+  html[data-workspace-layout="studio"]:where([data-viewer-view="review"]) .artifact-workspace .vbar {
+    grid-template-columns: auto auto auto minmax(0, 1fr);
+    grid-template-areas: "title title title title" "collapse nav deck tools";
+    padding: 4px 8px 6px;
+  }
+  html[data-viewer-view="expanded"] .artifact-workspace .vbar { grid-template-areas: "collapse nav deck tools"; }
+  .artifact-workspace .vmid, html[data-workspace-layout="studio"] .artifact-workspace .vmid { grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin: 0 0 4px; }
+  .artifact-workspace .vmid .vmeta, html[data-workspace-layout="studio"] .artifact-workspace .vmid .vmeta { display: contents; }
+  .artifact-workspace .vmid .vmeta > :not(.vrevision) { display: none; }
+  .artifact-workspace .vmid .vrevision { grid-column: 2; grid-row: 1; min-width: 44px; min-height: 44px; border: 1px solid var(--workspace-line); border-radius: 9px; }
+  .artifact-workspace .vmid .vtitle-toggle { min-height: 44px; align-items: center; }
+  .artifact-workspace .vmid .vtitle, html[data-workspace-layout="studio"] .artifact-workspace .vmid .vtitle { font: 500 21px/1.15 var(--workspace-display); letter-spacing: -.015em; }
+  .artifact-workspace .vwork-nav { padding-inline-end: 4px; margin-inline-end: 4px; }
+  .artifact-workspace .vdeck-nav { margin-inline-end: 4px; }
+  .artifact-workspace :is(.vwork-nav, .vdeck-nav, .vreview-tools, .vcollapse) .vtool,
+  .artifact-workspace .vcollapse,
+  .artifact-workspace .vreview-tools :is(.vreact.fav, .vmore-toggle, .vpresent) { min-width: 44px; width: auto; min-height: 44px; padding: 0 10px; }
+  .artifact-workspace .vreview-tools { column-gap: 0; }
+  .artifact-workspace .vreview-tools :is(.vtool, .vpresent) > span:not(.vfb-count) {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  .artifact-workspace .vreview-tools .vfeedback-open { position: relative; }
+  .artifact-workspace .vreview-tools .vfb-count { position: absolute; top: 3px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; }
+  .artifact-workspace .vseparator { margin-inline: 2px; }
+  .artifact-workspace .vdesk { padding: 2px 8px 8px; }
+  .artifact-workspace .vstage, html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius: 10px; }
+  .artifact-workspace .vcompare-reveal input { width: 120px; }
+  html[data-workspace-layout="library"] .artifact-workspace-header { margin-inline: 8px; }
+  .artifact-workspace .artifact-workspace-header :is(.vhome, .vsettings, .studio-discovery button) { min-height: 44px; }
+}
+@media (min-width: 380px) and (max-width: 760px) {
+  .artifact-workspace .vreview-tools .vpresent > span:not(.vfb-count) { position: static; width: auto; height: auto; clip: auto; }
+  .artifact-workspace .vreview-tools .vpresent { padding-inline: 12px; }
+}
+/* Give slide navigation its own space before its targets crowd the tools.
+   This also covers the narrow review area beside a desktop inspector. */
+@media (min-width: 601px) {
+  @container viewer (max-width: 820px) {
+    html[data-viewer-view="review"] .artifact-workspace .vbar:has(.vdeck-nav:not([hidden])) {
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-areas: "title title" "nav deck" "tools tools";
+    }
+    html[data-viewer-view="expanded"] .artifact-workspace .vbar:has(.vdeck-nav:not([hidden])) {
+      grid-template-columns: auto auto minmax(0, 1fr);
+      grid-template-areas: "collapse nav deck" "tools tools tools";
+    }
+    .artifact-workspace .vbar .vdeck-nav { justify-self: start; margin-inline-end: 0; }
+  }
+}
+@media (max-width: 600px) {
+  .artifact-workspace .vbar,
+  html[data-workspace-layout="studio"]:where([data-viewer-view="review"]) .artifact-workspace .vbar { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "deck" "tools"; padding-inline: 6px; }
+  html[data-viewer-view="expanded"] .artifact-workspace .vbar { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "collapse deck" "tools tools"; }
+  .artifact-workspace .vwork-nav, .artifact-workspace .vseparator { display: none; }
+  .artifact-workspace .vdeck-nav { justify-self: center; margin: 0 0 4px; }
+  .artifact-workspace .vcollapse { margin-inline-end: 0; justify-self: start; }
+  .artifact-workspace .vreview-tools { justify-content: space-between; }
+  .artifact-workspace :is(.vwork-nav, .vdeck-nav, .vreview-tools, .vcollapse) .vtool,
+  .artifact-workspace .vcollapse,
+  .artifact-workspace .vreview-tools :is(.vreact.fav, .vmore-toggle) { padding: 0; width: 44px; }
+  .artifact-workspace .vpresent { margin-inline-start: 0; }
+}
+@media (max-width: 460px) {
+  .artifact-workspace-header .studio-discovery { gap: 0; padding: 0; flex: none; }
+  .artifact-workspace-header .studio-discovery button { padding-inline: 6px; }
+  .artifact-workspace-header .studio-discovery [data-dismiss-studio] { width: 44px; }
+  .artifact-workspace .artifact-workspace-header .vhome { padding-inline: 8px; }
+  .artifact-workspace .artifact-workspace-header .vsettings { min-width: 44px; padding: 0; }
+  .artifact-workspace .vsettings span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-width: 420px) {
+  html[data-viewer-view="review"] .artifact-workspace .vreview-tools:has(.vpush-toggle:not([hidden])) .vpresent {
+    width: 44px;
+    padding: 0;
+  }
+  html[data-viewer-view="review"] .artifact-workspace .vreview-tools:has(.vpush-toggle:not([hidden])) .vpresent > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@media (max-width: 379px) {
+  .artifact-workspace .vreview-tools .vpresent { width: 44px; padding: 0; }
+}
+@media (max-width: 355px) {
+  html[data-workspace-layout="library"] .artifact-workspace-header { gap: 1px; }
+  .artifact-workspace .artifact-workspace-header .vhome { gap: 4px; padding-inline: 6px; }
+  .artifact-workspace-header .studio-discovery button:first-child { padding-inline: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .artifact-workspace :is(.vtool, .vpresent, .vhome, .vsettings) { transition: none; }
+}
+@media (forced-colors: active) {
+  .artifact-workspace :is(.vpresent, .vguide-primary) { border: 1px solid ButtonText; }
+  .artifact-workspace .vcompare-divider { background: Highlight; }
+}
+/* Dock the inspector when there is room. At smaller widths the sheet leaves the
+   entire toolbar available, including the buttons that switch its active pane. */
+@media (max-width: 1100px) {
+  html[data-workspace-layout] .artifact-workspace .vinspector {
+    top: auto;
+    bottom: 0;
+    width: 100%;
+    height: min(64dvh, 620px);
+    border-top: 1px solid var(--line);
+    border-left: 0;
+    border-radius: 14px 14px 0 0;
+    box-shadow: 0 -12px 30px rgb(0 0 0 / .22);
+  }
+  .artifact-workspace .vinspector:not(.open) { transform: translateY(105%); }
+  @supports (top: anchor(bottom)) {
+    html[data-workspace-layout] .artifact-workspace .vinspector {
+      top: max(anchor(--viewer-review-toolbar bottom, 0px), calc(100dvh - min(64dvh, 620px)));
+      height: auto;
+    }
+  }
+}
+@media (min-width: 1101px) {
+  body.artifact-workspace:has(#vinspector.open) .artifact-workspace-main { margin-inline-end: 420px; }
+  html[data-workspace-layout][data-viewer-view] body.artifact-workspace:has(#vinspector.open) .vdesk { grid-template-columns: minmax(0, 1fr); }
+  body.artifact-workspace:has(#vinspector.open) .vstory { display: none; }
+}

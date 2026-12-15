@@ -12,6 +12,8 @@
 //! when `CI` is set). Arguments (after `--`): name substrings, `--exact`, `--list`. See
 //! `browser_tests::e2e` for the fixtures.
 
+mod artifact_reader_devices;
+mod artifact_review;
 mod s01_gallery;
 mod s02_viewer;
 mod s03_reactions;
@@ -32,6 +34,9 @@ mod s17_shared_confirmations;
 mod s18_web_performance;
 mod s19_workspace_shell;
 mod s20_starter_samples;
+mod s21_layout_connections;
+mod s21_workspace_appearance;
+mod s22_layout_access;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -58,6 +63,11 @@ fn main() -> ExitCode {
         s18_web_performance::cases(),
         s19_workspace_shell::cases(),
         s20_starter_samples::cases(),
+        s21_workspace_appearance::cases(),
+        s21_layout_connections::cases(),
+        s22_layout_access::cases(),
+        artifact_review::cases(),
+        artifact_reader_devices::cases(),
     ]
     .concat();
     browser_tests::e2e::main(

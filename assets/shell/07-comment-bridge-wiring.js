@@ -38,6 +38,7 @@
   function reminderBellState(current){if(current.needsInstall&&!current.enabled)return 'install';if(current.permission==='denied')return 'blocked';if(current.optedIn&&current.permission==='granted')return 'on';return 'off';}
   var reminderLabels={off:'Notify me',on:'Notifications on',blocked:'Blocked in browser settings',install:'Add to Home Screen to get notifications'};
   function paintReminderBell(current,busy){
+    paintViewerDevices();
     if(!reminderBell)return;
     var visible=current.enabled||current.needsInstall;reminderBell.hidden=!visible;if(!visible){hideReminderPrompt(false);return;}
     var state=reminderBellState(current),label=reminderLabels[state],text=reminderBell.querySelector('.vpush-label');
@@ -71,7 +72,7 @@
   if(reminderBell)reminderBroker.load();
   window.addEventListener('focus',function(){if(reminderBroker)reminderBroker.refresh();});
   if(typeof window.createArtifactCastBridge==='function'&&shellConfig.castEnabled==='1'&&!historicalView&&!isBundle&&shellConfig.stateEnabled==='1'&&!!configLiteral('viewerEmail')){
-    castBridge=window.createArtifactCastBridge({frame:frame,getCurrentFrame:function(){return frame&&frame.contentWindow;},post:function(message){try{if(frame&&frame.contentWindow)frame.contentWindow.postMessage(message,'*');}catch(_){}},artifactId:artifactId,revision:Number(shellConfig.revision),serverEnabled:shellConfig.castEnabled==='1',authenticated:!!configLiteral('viewerEmail'),stateEnabled:shellConfig.stateEnabled==='1',onCaptureActive:function(active){ttsCapturePaused=active===true;if(ttsCapturePaused){ttsActive.forEach(function(controller){controller.abort();});ttsActive.clear();}if(nativeReader)nativeReader.setCaptureActive(active);}});
+    castBridge=window.createArtifactCastBridge({frame:frame,getCurrentFrame:function(){return frame&&frame.contentWindow;},post:function(message){try{if(frame&&frame.contentWindow)frame.contentWindow.postMessage(message,'*');}catch(_){}},artifactId:artifactId,revision:Number(shellConfig.revision),serverEnabled:shellConfig.castEnabled==='1',authenticated:!!configLiteral('viewerEmail'),stateEnabled:shellConfig.stateEnabled==='1',onStatus:paintViewerDevices,onCaptureActive:function(active){ttsCapturePaused=active===true;if(ttsCapturePaused){ttsActive.forEach(function(controller){controller.abort();});ttsActive.clear();}if(nativeReader)nativeReader.setCaptureActive(active);}});
     if(frame)frame.addEventListener('load',function(){castBridge.onFrameLoad();});
     window.addEventListener('pagehide',function(){castBridge.destroy();},{once:true});
   }

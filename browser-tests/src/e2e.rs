@@ -33,7 +33,7 @@ use serde_json::{Value, json};
 
 use crate::connection::lock;
 use crate::http::{Body, Client, HttpResponse};
-use crate::server::{ADMIN_EMAIL, Server, ServerOptions};
+use crate::server::{Server, ServerOptions};
 use crate::{Browser, BrowserOptions, Error, Network, Page};
 
 /// The identity header Cloudflare Access sets, which the test server trusts.
@@ -129,7 +129,14 @@ pub struct Fixture {
 impl Fixture {
     /// Global setup: start the server, create the run's organization, launch the browser.
     pub async fn setup(chrome: PathBuf, binary: PathBuf) -> Result<Self, Error> {
-        let mut options = ServerOptions::new(binary);
+        Self::setup_with_options(chrome, ServerOptions::new(binary)).await
+    }
+
+    /// Run the same browser fixture with optional server capabilities enabled by a journey.
+    pub async fn setup_with_options(
+        chrome: PathBuf,
+        mut options: ServerOptions,
+    ) -> Result<Self, Error> {
         // The one managed credential variable the Connections page may offer.
         options
             .env
@@ -148,7 +155,7 @@ impl Fixture {
             browser: Mutex::new(None),
             org: format!("pwtest-{run_id}"),
             run_id,
-            admin: ADMIN_EMAIL.to_owned(),
+            admin: options.admin_email,
         };
         let created = fixture
             .api(
@@ -247,12 +254,17 @@ impl Fixture {
 
     /// The `publisherKey` fixture: a new publisher key for the run's organization.
     pub async fn publisher_key(&self) -> Result<String, Error> {
+        self.publisher_key_for_org(&self.org).await
+    }
+
+    /// Create a publisher for a journey that needs its own organization.
+    pub async fn publisher_key_for_org(&self, org: &str) -> Result<String, Error> {
         let client_id = format!("pwkey-{}-{}", self.run_id, unique_suffix());
         let response = self
             .api(
                 "POST",
                 "/settings/keys",
-                Some(json!({"clientId": client_id, "org": self.org, "label": "playwright"})),
+                Some(json!({"clientId": client_id, "org": org, "label": "playwright"})),
             )
             .await?;
         let body = response.json();
@@ -335,7 +347,7 @@ impl Fixture {
     /// then the organizations.
     pub async fn teardown(&self) -> Result<String, Error> {
         let org = &self.org;
-        let listed = self.api("GET", "/", None).await?;
+        let listed = self.api("GET", "/?browse=1", None).await?;
         if !listed.ok() {
             return Err(Error::Assertion(format!(
                 "QA fixture cleanup failed: could not list QA artifacts: {}",
@@ -348,6 +360,7 @@ impl Fixture {
             org.clone(),
             format!("{org}-other"),
             format!("{org}-reset-other"),
+            format!("{org}-appearance"),
             org.replacen("pwtest-", "pwcat-", 1),
         ]
         .into_iter()

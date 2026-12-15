@@ -73,6 +73,9 @@ pub fn cases() -> Vec<Case> {
             back_link_restores_scroll
         ),
     ]
+    .into_iter()
+    .chain(workspace_cases())
+    .collect()
 }
 
 fn secret(body: &Value) -> String {
@@ -573,6 +576,25 @@ async fn scoped_results(t: Ctx) -> Result<(), Error> {
     expect(&results.first().locator(".card-review"))
         .to_have_attribute("href", &format!("/{hot}?panel=feedback"))
         .await?;
+    // The grid shows the facts and the version shortcut without a switch to list.
+    page.locator(r#".layout-toggle [data-layout="grid"]"#)
+        .click()
+        .await?;
+    expect(&page.locator("#artifact-grid"))
+        .to_have_attribute("data-layout", "grid")
+        .await?;
+    expect(&results.first().locator(".facts .view-badge"))
+        .to_be_visible()
+        .await?;
+    expect(&results.first().locator(".facts"))
+        .to_contain_text("10 views")
+        .await?;
+    expect(&results.first().locator(".card-history"))
+        .to_be_visible()
+        .await?;
+    expect(&results.first().locator(".card-history"))
+        .to_have_attribute("href", &format!("/{hot}?panel=history"))
+        .await?;
     let save_layout = page.wait_for_response(|response| {
         response.url.ends_with("/gallery/preferences") && response.request.method == "PUT"
     });
@@ -1016,4 +1038,1170 @@ async fn check_library_width(page: &Page) -> Result<(), Error> {
         )));
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// workspace-gallery: the Library and Studio Browse surfaces of the same gallery.
+
+const WORKSPACE_SPEC: &str = "workspace-gallery";
+const APPEARANCE: &str = "/api/me/appearance";
+const DISCOVERY: &str = r#"[data-ui="studio-discovery"]"#;
+
+fn workspace_cases() -> Vec<Case> {
+    vec![
+        e2e_case!(
+            WORKSPACE_SPEC,
+            "library light captures a member's real organization at 320, 390 and 1440",
+            library_light_captures
+        ),
+        e2e_case!(
+            WORKSPACE_SPEC,
+            "library dark captures a member's real organization at 320, 390 and 1440",
+            library_dark_captures
+        ),
+        e2e_case!(
+            WORKSPACE_SPEC,
+            "studio browse dark captures a member's real organization at 320, 390 and 1440",
+            studio_dark_captures
+        ),
+        e2e_case!(
+            WORKSPACE_SPEC,
+            "studio browse light captures a member's real organization at 320, 390 and 1440",
+            studio_light_captures
+        ),
+        e2e_case!(
+            WORKSPACE_SPEC,
+            "library grid switches to large two-column previews, keeps card facts and opens history by keyboard",
+            library_large_previews
+        ),
+        e2e_case!(
+            WORKSPACE_SPEC,
+            "studio grid switches to large two-column previews, keeps card facts and opens history by keyboard",
+            studio_large_previews
+        ),
+        e2e_case!(
+            WORKSPACE_SPEC,
+            "an administrator's grid cards show aggregate reactions and review status in both layouts",
+            admin_grid_captures
+        ),
+        e2e_case!(
+            WORKSPACE_SPEC,
+            "studio starts on the newest visible artifact, honors destinations and explains an empty scope",
+            studio_start
+        ),
+        e2e_case!(
+            WORKSPACE_SPEC,
+            "studio browse keeps admin scope, folders and keyboard return to the artifact",
+            studio_admin_browse
+        ),
+    ]
+}
+
+struct GalleryFixture {
+    member: Identity,
+    org: String,
+    thumbnails: Vec<(String, Vec<u8>)>,
+    ids: Vec<String>,
+}
+
+async fn enroll_member(t: &Ctx, email: &str, org: &str) -> Result<Identity, Error> {
+    let reply = t
+        .api(
+            "POST",
+            &format!("/settings/orgs/{}/emails", encode_component(org)),
+            Some(json!({"email": email})),
+        )
+        .await?;
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    Ok(Identity::email(email))
+}
+
+async fn create_org(t: &Ctx, name: &str) -> Result<(), Error> {
+    let created = t
+        .api("POST", "/settings/orgs", Some(json!({"name": name})))
+        .await?;
+    assert!(created.ok(), "{}", created.text());
+    Ok(())
+}
+
+async fn set_appearance(t: &Ctx, identity: &Identity, value: Value) -> Result<(), Error> {
+    let reply = t
+        .request_as(identity)
+        .send(
+            "PATCH",
+            APPEARANCE,
+            Some(browser_tests::http::Body::Json(value)),
+            &[
+                ("X-Artifact-Mutation", "1"),
+                ("Sec-Fetch-Site", "same-origin"),
+            ],
+        )
+        .await?;
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    Ok(())
+}
+
+/// One fixture artifact with a high-contrast cover: `ink` on `background`, with `accent` rules.
+struct Cover {
+    title: &'static str,
+    category: &'static str,
+    description: &'static str,
+    kicker: &'static str,
+    background: &'static str,
+    ink: &'static str,
+    accent: &'static str,
+    stats: [(&'static str, &'static str); 3],
+}
+
+const COVERS: [Cover; 4] = [
+    Cover {
+        title: "Juniper Pass trail",
+        category: "Guides",
+        description: "A high-country day hike with a lakeside detour and two water stops.",
+        kicker: "Trail guide · Overlook loop",
+        background: "#1f3d36",
+        ink: "#fff6e6",
+        accent: "#f0b469",
+        stats: [("Distance", "9.2 km"), ("Climb", "640 m"), ("Time", "4 h")],
+    },
+    Cover {
+        title: "Capacity monitor",
+        category: "Dashboards",
+        description: "CPU, memory and cluster load across four regions, refreshed hourly.",
+        kicker: "Cluster health · Live",
+        background: "#12252a",
+        ink: "#eaf7f2",
+        accent: "#5cc2a5",
+        stats: [("CPU", "68%"), ("Memory", "74%"), ("Nodes", "12")],
+    },
+    Cover {
+        title: "Field notes on fennel",
+        category: "Guides",
+        description: "An illustrated field guide to wild fennel along the coast path.",
+        kicker: "Field notes · Botany",
+        background: "#f6f0df",
+        ink: "#1d2a1c",
+        accent: "#4f6f36",
+        stats: [("Plates", "14"), ("Sites", "6"), ("Season", "Late summer")],
+    },
+    Cover {
+        title: "Launch calendar",
+        category: "Planning",
+        description: "Milestones and owners for the spring launch, week by week.",
+        kicker: "Spring launch · Planning",
+        background: "#f2eefb",
+        ink: "#221b3a",
+        accent: "#5a45a8",
+        stats: [("Milestones", "9"), ("Owners", "5"), ("Launch", "May 12")],
+    },
+];
+
+fn cover_html(cover: &Cover) -> String {
+    let Cover {
+        title,
+        kicker,
+        background,
+        ink,
+        accent,
+        stats,
+        ..
+    } = cover;
+    let stats = stats
+        .iter()
+        .map(|(label, value)| {
+            format!("<article><span>{label}</span><strong>{value}</strong></article>")
+        })
+        .collect::<String>();
+    format!(
+        r#"<!doctype html><html lang="en"><meta charset="utf-8"><title>{title}</title>
+<style>
+  body {{ margin:0; min-height:100vh; background:{background}; color:{ink}; font:26px system-ui, sans-serif }}
+  header {{ padding:56px 72px 20px; border-top:14px solid {accent} }}
+  p {{ margin:0; color:{accent}; font-weight:700; letter-spacing:.16em; font-size:20px; text-transform:uppercase }}
+  h1 {{ margin:16px 0 0; font:600 86px/1 Georgia, serif; letter-spacing:-.02em }}
+  main {{ display:grid; grid-template-columns:repeat(3, 1fr); gap:22px; padding:28px 72px }}
+  article {{ padding:22px 24px; border:3px solid {accent}; border-radius:18px }}
+  span {{ display:block; font-size:20px; letter-spacing:.08em; text-transform:uppercase }}
+  strong {{ display:block; margin-top:10px; font:700 52px/1.05 Georgia, serif }}
+</style><header><p>{kicker}</p><h1>{title}</h1></header><main>{stats}</main></html>"#
+    )
+}
+
+/// A plain cover for artifacts that only need an identity in the gallery.
+fn simple_cover(title: &'static str, category: &'static str) -> String {
+    cover_html(&Cover {
+        title,
+        category,
+        description: "",
+        kicker: category,
+        background: "#1f3d36",
+        ink: "#fff6e6",
+        accent: "#f0b469",
+        stats: [("Status", "Draft"), ("Owner", "Team"), ("Pages", "3")],
+    })
+}
+
+/// Publish with a real description; the shared helper always supplies a placeholder.
+async fn publish_described(t: &Ctx, key: &str, cover: &Cover) -> Result<String, Error> {
+    let reply = t
+        .mcp_call(
+            key,
+            "publish_artifact",
+            json!({
+                "title": cover.title,
+                "description": cover.description,
+                "html": cover_html(cover),
+                "category": cover.category,
+            }),
+        )
+        .await?;
+    let text = reply.json();
+    let text = text
+        .pointer("/result/content/0/text")
+        .and_then(Value::as_str)
+        .unwrap_or("{}")
+        .to_owned();
+    let artifact: Value = serde_json::from_str(&text)
+        .map_err(|error| Error::Protocol(format!("publish_artifact returned {text:?}: {error}")))?;
+    Ok(artifact["id"].as_str().expect("fixture id").to_owned())
+}
+
+async fn member_post(t: &Ctx, member: &Identity, path: &str, body: Value) -> Result<(), Error> {
+    let reply = t
+        .request_as(member)
+        .send(
+            "POST",
+            path,
+            Some(browser_tests::http::Body::Json(body)),
+            &[
+                ("X-Artifact-Mutation", "1"),
+                ("Sec-Fetch-Site", "same-origin"),
+            ],
+        )
+        .await?;
+    assert!(reply.ok(), "{path}: {} {}", reply.status, reply.text());
+    Ok(())
+}
+
+/// Publish a real two-organization fixture and enroll a member of the first organization.
+/// Juniper Pass gets a second revision and views; the member favorites Field notes and marks
+/// Capacity monitor as needing work, so cards carry real facts and personal status.
+async fn gallery_fixture(t: &Ctx, page: &Page, label: &str) -> Result<GalleryFixture, Error> {
+    let org = format!("{}-{label}", t.org);
+    let other = format!("{}-{label}-x", t.org);
+    create_org(t, &org).await?;
+    create_org(t, &other).await?;
+    let member = enroll_member(t, &format!("{label}-member@example.test"), &org).await?;
+    let key = t.publisher_key_for_org(&org).await?;
+    let mut thumbnails = Vec::new();
+    let mut ids = Vec::new();
+    page.set_viewport(1200, 640, 1.0).await?;
+    for cover in &COVERS {
+        let id = publish_described(t, &key, cover).await?;
+        // The e2e server disables the renderer. Render each published fixture locally to
+        // supply its cover for the comparison captures only.
+        page.set_content(&cover_html(cover)).await?;
+        thumbnails.push((id.clone(), page.screenshot().await?));
+        ids.push(id);
+    }
+    let revised = t
+        .mcp_call(
+            &key,
+            "update_artifact",
+            json!({"id": ids[0], "html": format!("{}<!-- second revision -->", cover_html(&COVERS[0]))}),
+        )
+        .await?;
+    assert!(revised.ok(), "{}", revised.status);
+    let viewer = t.request_as(&member);
+    for (id, views) in [(&ids[0], 3), (&ids[1], 2), (&ids[2], 1)] {
+        for _ in 0..views {
+            assert_eq!(viewer.get(&format!("/{id}")).await?.status, 200);
+        }
+    }
+    member_post(
+        t,
+        &member,
+        &format!("/{}/react", ids[2]),
+        json!({"favorite": true, "vote": 1}),
+    )
+    .await?;
+    member_post(
+        t,
+        &member,
+        &format!("/{}/react", ids[1]),
+        json!({"favorite": false, "vote": -1}),
+    )
+    .await?;
+    let foreign = t.publisher_key_for_org(&other).await?;
+    t.publish(
+        &foreign,
+        "Northwind quarterly report",
+        &simple_cover("Northwind", "Reports"),
+        Some("Reports"),
+    )
+    .await?;
+    Ok(GalleryFixture {
+        member,
+        org,
+        thumbnails,
+        ids,
+    })
+}
+
+async fn serve_thumbnails(t: &Ctx, page: &Page, fixture: &GalleryFixture) -> Result<(), Error> {
+    for (id, png) in &fixture.thumbnails {
+        let png = png.clone();
+        page.route(&format!("{}/thumbnails/{id}?", t.base_url()), move |_| {
+            Response::ok("image/png", png.clone())
+        })
+        .await?;
+    }
+    Ok(())
+}
+
+async fn settle(page: &Page) -> Result<(), Error> {
+    page.mouse().move_to(1.0, 1.0, 1).await?;
+    page.evaluate(
+        r#"(async () => {
+        await document.fonts.ready;
+        const shown = image => image.getBoundingClientRect().top < innerHeight && image.getClientRects().length;
+        await Promise.all(Array.from(document.querySelectorAll('#artifact-grid .card:not([hidden]) .pv'))
+          .filter(shown)
+          .map(image => Promise.race([image.decode().catch(() => {}), new Promise(done => setTimeout(done, 2000))])));
+        await Promise.all(document.getAnimations().filter(animation =>
+          animation.effect.getTiming().iterations === 1
+        ).map(animation => animation.finished.catch(() => {})));
+        return true;
+    })()"#,
+    )
+    .await?;
+    Ok(())
+}
+
+async fn capture_evidence(page: &Page, name: &str) -> Result<(), Error> {
+    settle(page).await?;
+    capture_library(
+        page,
+        &Path::new(env!("CARGO_TARGET_TMPDIR")).join("ui-evidence"),
+        name,
+    )
+    .await
+}
+
+async fn check_page_width(page: &Page, label: &str) -> Result<(), Error> {
+    let widths = page
+        .evaluate(
+            r#"({ page: document.documentElement.clientWidth, content: document.documentElement.scrollWidth })"#,
+        )
+        .await?;
+    assert!(
+        widths["content"].as_u64() <= widths["page"].as_u64().map(|width| width + 1),
+        "{label} {widths}"
+    );
+    Ok(())
+}
+
+/// Capture one layout and theme of a member's real organization. The member never sees the
+/// second organization's publication. Every width is checked for horizontal overflow.
+async fn capture_layout(t: Ctx, layout: &str, theme: &str, label: &str) -> Result<(), Error> {
+    let setup = t.page().await?;
+    let fixture = gallery_fixture(&t, &setup, label).await?;
+    let page = t.page_as(fixture.member.clone()).await?;
+    serve_thumbnails(&t, &page, &fixture).await?;
+    let theme_field = if layout == "studio" {
+        "studioTheme"
+    } else {
+        "libraryTheme"
+    };
+    set_appearance(
+        &t,
+        &fixture.member,
+        json!({"workspaceLayout": layout, theme_field: theme}),
+    )
+    .await?;
+    let route = if layout == "studio" {
+        "/?browse=1"
+    } else {
+        "/"
+    };
+    for (width, height) in [
+        (1440, 920),
+        (1024, 768),
+        (768, 1024),
+        (390, 844),
+        (320, 760),
+    ] {
+        page.set_viewport(width, height, 1.0).await?;
+        page.goto(route).await?;
+        let root = page.locator("html");
+        expect(&root)
+            .to_have_attribute("data-workspace-layout", layout)
+            .await?;
+        expect(&root).to_have_attribute("data-theme", theme).await?;
+        expect(
+            &page
+                .locator(".card-title")
+                .get_by_text("Juniper Pass trail"),
+        )
+        .to_be_visible()
+        .await?;
+        assert_eq!(
+            page.evaluate("document.body.textContent.includes('Northwind')")
+                .await?,
+            json!(false)
+        );
+        check_page_width(&page, &format!("{layout} {width} {theme}")).await?;
+        check_grid_cards(&page, &fixture, false).await?;
+        check_starter_shortcut(&page).await?;
+        if layout == "library" && width > 910 {
+            check_rail_identity(&page, &format!("{label}-member@example.test")).await?;
+        }
+        if [1440, 390, 320].contains(&width) {
+            capture_evidence(
+                &page,
+                &format!("workspace-gallery-{layout}-{theme}-{width}.png"),
+            )
+            .await?;
+        }
+    }
+
+    Ok(())
+}
+
+/// The artifact grid offers the saved preview size from its own View menu. Large gives two
+/// desktop columns and one on phones, survives a reload, and still enlarges Ribbons previews.
+/// The version shortcut follows the title in keyboard order and opens the history panel.
+async fn large_previews_and_history(
+    t: Ctx,
+    layout: &str,
+    theme: &str,
+    label: &str,
+) -> Result<(), Error> {
+    let setup = t.page().await?;
+    let fixture = gallery_fixture(&t, &setup, label).await?;
+    let page = t.page_as(fixture.member.clone()).await?;
+    serve_thumbnails(&t, &page, &fixture).await?;
+    let theme_field = if layout == "studio" {
+        "studioTheme"
+    } else {
+        "libraryTheme"
+    };
+    set_appearance(
+        &t,
+        &fixture.member,
+        json!({"workspaceLayout": layout, theme_field: theme}),
+    )
+    .await?;
+    let route = if layout == "studio" {
+        "/?browse=1"
+    } else {
+        "/"
+    };
+    page.set_viewport(1440, 920, 1.0).await?;
+    page.goto(route).await?;
+    expect(&page.locator("html"))
+        .to_have_attribute("data-collection-density", "compact")
+        .await?;
+    assert_eq!(grid_columns(&page).await?, 3, "{layout} compact grid");
+
+    // The artifact grid itself offers Large, without a detour through a folder view.
+    set_preview_size(&page, "large").await?;
+    assert_eq!(grid_columns(&page).await?, 2, "{layout} large grid");
+    check_grid_cards(&page, &fixture, false).await?;
+    check_page_width(&page, &format!("{layout} large 1440")).await?;
+    capture_evidence(
+        &page,
+        &format!("workspace-gallery-{layout}-{theme}-large-previews-1440.png"),
+    )
+    .await?;
+
+    // The saved size returns after a reload and List keeps its single column.
+    page.goto(route).await?;
+    expect(&page.locator("html"))
+        .to_have_attribute("data-collection-density", "large")
+        .await?;
+    assert_eq!(grid_columns(&page).await?, 2, "{layout} large after reload");
+    set_grid_layout(&page, "list").await?;
+    assert_eq!(grid_columns(&page).await?, 1, "{layout} large list");
+    assert!(
+        size_row_hidden(&page).await?,
+        "{layout} list offers no grid previews"
+    );
+    set_grid_layout(&page, "grid").await?;
+    assert_eq!(grid_columns(&page).await?, 2, "{layout} large grid again");
+
+    // Phones keep one column and fit the page.
+    for (width, height) in [(390, 844), (320, 760)] {
+        page.set_viewport(width, height, 1.0).await?;
+        assert_eq!(grid_columns(&page).await?, 1, "{layout} large {width}");
+        check_page_width(&page, &format!("{layout} large {width}")).await?;
+        check_grid_cards(&page, &fixture, false).await?;
+    }
+    page.set_viewport(1440, 920, 1.0).await?;
+
+    // Ribbons still uses the same saved size, then Compact restores three columns.
+    choose_presentation(&page, "ribbons").await?;
+    assert!(
+        !size_row_hidden(&page).await?,
+        "{layout} ribbons keeps preview size"
+    );
+    choose_presentation(&page, "all").await?;
+    set_preview_size(&page, "compact").await?;
+    assert_eq!(
+        grid_columns(&page).await?,
+        3,
+        "{layout} compact after reset"
+    );
+
+    // The version shortcut follows the title in keyboard order and opens the history panel.
+    let juniper = card(&page, &fixture.ids[0]);
+    juniper.locator(".card-title a").focus().await?;
+    page.keyboard().press("Tab").await?;
+    let history = juniper.locator(".card-history");
+    expect(&history).to_be_focused().await?;
+    page.keyboard().press("Enter").await?;
+    wait_for_path(&page, &format!("/{}", fixture.ids[0])).await?;
+    assert!(page.url().contains("panel=history"), "{}", page.url());
+    Ok(())
+}
+
+/// Switch the artifact grid between grid and list and wait for the saved preference.
+async fn set_grid_layout(page: &Page, layout: &str) -> Result<(), Error> {
+    let saved = page.wait_for_response(|response| {
+        response.url.ends_with("/gallery/preferences") && response.request.method == "PUT"
+    });
+    page.locator(&format!(r#".layout-toggle [data-layout="{layout}"]"#))
+        .click()
+        .await?;
+    assert_eq!(saved.await?.status, 200);
+    expect(&page.locator("#artifact-grid"))
+        .to_have_attribute("data-layout", layout)
+        .await
+}
+
+/// Whether the View menu currently omits the preview size row.
+async fn size_row_hidden(page: &Page) -> Result<bool, Error> {
+    let hidden = page
+        .evaluate("document.getElementById('library-view-size').hidden")
+        .await?;
+    Ok(hidden == json!(true))
+}
+
+/// Count the artifact grid's rendered columns.
+async fn grid_columns(page: &Page) -> Result<usize, Error> {
+    let columns = page
+        .evaluate(
+            "getComputedStyle(document.getElementById('artifact-grid')).gridTemplateColumns.trim().split(/\\s+/).length",
+        )
+        .await?;
+    Ok(columns.as_u64().unwrap_or(0) as usize)
+}
+
+fn card<'p>(page: &'p Page, id: &str) -> browser_tests::Locator<'p> {
+    page.locator(&format!(r#"#artifact-grid .card[data-id="{id}"]"#))
+}
+
+/// Grid cards show the full hierarchy without switching to list: organization and category,
+/// title, supplied description, server-provided facts, the version shortcut, the publisher
+/// line and the actions. A member sees their own votes, never the aggregate reactions.
+async fn check_grid_cards(page: &Page, fixture: &GalleryFixture, admin: bool) -> Result<(), Error> {
+    expect(&page.locator("#artifact-grid"))
+        .to_have_attribute("data-layout", "grid")
+        .await?;
+    let juniper = card(page, &fixture.ids[0]);
+    expect(&juniper.locator(".card-overline .org-tag"))
+        .to_contain_text("Guides")
+        .await?;
+    expect(&juniper.locator(".desc")).to_be_visible().await?;
+    expect(&juniper.locator(".desc"))
+        .to_have_text(COVERS[0].description)
+        .await?;
+    expect(&juniper.locator(".facts")).to_be_visible().await?;
+    expect(&juniper.locator(".facts .view-badge"))
+        .to_have_text("3 views")
+        .await?;
+    let history = juniper.locator(".card-history");
+    expect(&history).to_be_visible().await?;
+    expect(&history).to_have_text("v2").await?;
+    expect(&history)
+        .to_have_attribute("href", &format!("/{}?panel=history", fixture.ids[0]))
+        .await?;
+    expect(&juniper.locator(".card-byline time"))
+        .to_be_visible()
+        .await?;
+    for action in ["favorite", "share", "more"] {
+        expect(&juniper.locator(&format!(r#"[data-action="{action}"]"#)))
+            .to_be_visible()
+            .await?;
+    }
+    let capacity = card(page, &fixture.ids[1]);
+    let notes = card(page, &fixture.ids[2]);
+    if admin {
+        expect(&capacity.locator(".sentiment"))
+            .to_have_attribute(
+                "aria-label",
+                "Aggregate reactions: 0 favorites, 0 positive, 1 negative",
+            )
+            .await?;
+        expect(&notes.locator(".sentiment"))
+            .to_have_attribute(
+                "aria-label",
+                "Aggregate reactions: 1 favorites, 1 positive, 0 negative",
+            )
+            .await?;
+        expect(&capacity.locator(".card-review"))
+            .to_have_text("Needs review")
+            .await?;
+        expect(&capacity.locator(".your-vote"))
+            .to_have_count(0)
+            .await?;
+    } else {
+        expect(&page.locator("#artifact-grid .sentiment"))
+            .to_have_count(0)
+            .await?;
+        // The member's needs-work vote appears once, as the review link in the footer.
+        expect(&capacity.locator(".card-footer .card-review"))
+            .to_have_text("Needs work")
+            .await?;
+        expect(&capacity.locator(".your-vote.negative"))
+            .to_be_hidden()
+            .await?;
+        expect(&notes.locator(".your-vote.positive"))
+            .to_have_text("Approved")
+            .await?;
+        expect(&notes.locator(r#"[data-action="favorite"]"#))
+            .to_have_attribute("aria-pressed", "true")
+            .await?;
+    }
+    expect(&capacity.locator(".desc"))
+        .to_have_text(COVERS[1].description)
+        .await?;
+    expect(&capacity.locator(".facts .view-badge"))
+        .to_have_text("2 views")
+        .await?;
+    expect(&notes.locator(".facts .view-badge"))
+        .to_have_text("1 view")
+        .await?;
+    expect(&capacity.locator(".card-history"))
+        .to_have_text("v1")
+        .await
+}
+
+/// The starter catalogue shortcut is in the header at every width, labeled or icon-only.
+async fn check_starter_shortcut(page: &Page) -> Result<(), Error> {
+    let starter = page.get_by_role(Role::new("link").exact_name("Use a starter"));
+    expect(&starter.first()).to_be_visible().await?;
+    expect(&page.locator(r#".workspace-header [data-ui="use-starter"]"#))
+        .to_have_attribute("href", "/starters?catalog=1")
+        .await
+}
+
+/// A long account email stays on one line in the rail, with the full value available.
+async fn check_rail_identity(page: &Page, email: &str) -> Result<(), Error> {
+    let identity = page.locator(".workspace-rail .workspace-identity > strong");
+    expect(&identity).to_have_text(email).await?;
+    expect(&identity).to_have_attribute("title", email).await?;
+    let single_line = page
+        .evaluate(
+            r#"(() => {
+            const node = document.querySelector('.workspace-rail .workspace-identity > strong');
+            return node.getBoundingClientRect().height < parseFloat(getComputedStyle(node).fontSize) * 2;
+        })()"#,
+        )
+        .await?;
+    assert_eq!(single_line, json!(true), "{email} wraps in the rail");
+    Ok(())
+}
+
+async fn choose_presentation(page: &Page, view: &str) -> Result<(), Error> {
+    let toggle = page.locator("#library-view-toggle");
+    if toggle.get_attribute("aria-expanded").await?.as_deref() != Some("true") {
+        toggle.click().await?;
+    }
+    page.locator(&format!(r#"[data-library-view="{view}"]"#))
+        .click()
+        .await?;
+    expect(&toggle)
+        .to_have_attribute("aria-expanded", "false")
+        .await
+}
+
+async fn set_preview_size(page: &Page, size: &str) -> Result<(), Error> {
+    let toggle = page.locator("#library-view-toggle");
+    toggle.click().await?;
+    let saved = page.wait_for_response(|response| {
+        response.url.ends_with("/gallery/preferences") && response.request.method == "PUT"
+    });
+    page.locator(&format!(r#"[data-preview-size="{size}"]"#))
+        .click()
+        .await?;
+    assert_eq!(saved.await?.status, 200);
+    expect(&page.locator("html"))
+        .to_have_attribute("data-collection-density", size)
+        .await?;
+    if toggle.get_attribute("aria-expanded").await?.as_deref() == Some("true") {
+        toggle.click().await?;
+    }
+    Ok(())
+}
+
+async fn library_large_previews(t: Ctx) -> Result<(), Error> {
+    large_previews_and_history(t, "library", "light", "wslibg").await
+}
+
+async fn studio_large_previews(t: Ctx) -> Result<(), Error> {
+    large_previews_and_history(t, "studio", "dark", "wsstug").await
+}
+
+async fn library_light_captures(t: Ctx) -> Result<(), Error> {
+    capture_layout(t, "library", "light", "wslibl").await
+}
+
+async fn library_dark_captures(t: Ctx) -> Result<(), Error> {
+    capture_layout(t, "library", "dark", "wslibd").await
+}
+
+async fn studio_dark_captures(t: Ctx) -> Result<(), Error> {
+    capture_layout(t, "studio", "dark", "wsstud").await
+}
+
+async fn studio_light_captures(t: Ctx) -> Result<(), Error> {
+    capture_layout(t, "studio", "light", "wsstul").await
+}
+
+/// The administrator sees aggregate reactions and Needs review on the same cards. The admin
+/// account's appearance is shared, so the test changes only its layout and restores it.
+async fn admin_grid_captures(t: Ctx) -> Result<(), Error> {
+    let setup = t.page().await?;
+    let fixture = gallery_fixture(&t, &setup, "wsadmgrid").await?;
+    let previous = t.request().get(APPEARANCE).await?.json();
+    let result = async {
+        let page = t.page().await?;
+        serve_thumbnails(&t, &page, &fixture).await?;
+        let scope = encode_component(&fixture.org);
+        // Only the layout changes. The admin account's themes stay as other suites expect them.
+        for (layout, route) in [
+            ("library", format!("/?org={scope}")),
+            ("studio", format!("/?browse=1&org={scope}")),
+        ] {
+            let reply = t
+                .api(
+                    "PATCH",
+                    APPEARANCE,
+                    Some(json!({"workspaceLayout": layout})),
+                )
+                .await?;
+            assert_eq!(reply.status, 200, "{}", reply.text());
+            for (width, height) in [(1440, 920), (390, 844)] {
+                page.set_viewport(width, height, 1.0).await?;
+                page.goto(&route).await?;
+                expect(&page.locator("html"))
+                    .to_have_attribute("data-workspace-layout", layout)
+                    .await?;
+                let theme = page
+                    .locator("html")
+                    .get_attribute("data-theme")
+                    .await?
+                    .unwrap_or_default();
+                check_grid_cards(&page, &fixture, true).await?;
+                check_page_width(&page, &format!("admin {layout} {theme} {width}")).await?;
+                if layout == "library" && width > 910 {
+                    check_rail_identity(&page, "admin@example.test").await?;
+                }
+                capture_evidence(
+                    &page,
+                    &format!("workspace-gallery-{layout}-admin-grid-{theme}-{width}.png"),
+                )
+                .await?;
+            }
+        }
+        Ok::<(), Error>(())
+    }
+    .await;
+    let restore = t
+        .api(
+            "PATCH",
+            APPEARANCE,
+            Some(json!({"workspaceLayout": previous["workspaceLayout"]})),
+        )
+        .await?;
+    assert_eq!(restore.status, 200, "{}", restore.text());
+    result
+}
+
+async fn choose_layout(page: &Page, opener: &str, layout: &str) -> Result<(), Error> {
+    page.locator(opener).click().await?;
+    let dialog = page.locator("#account-appearance");
+    expect(&dialog).to_be_visible().await?;
+    dialog
+        .locator(&format!(r#"[name="workspace-layout"][value="{layout}"]"#))
+        .check()
+        .await?;
+    expect(&page.locator(".appearance-sync [role=status]"))
+        .to_have_text("Appearance saved.")
+        .await?;
+    dialog.locator("[data-ui=back-to-work]").click().await?;
+    expect(&dialog).to_be_hidden().await
+}
+
+async fn wait_for_path(page: &Page, path: &str) -> Result<(), Error> {
+    let wanted = path.to_owned();
+    browser_tests::poll(
+        "the page address",
+        || async { Ok::<_, Error>(page.url()) },
+        move |url: &String| {
+            url.split('?')
+                .next()
+                .is_some_and(|base| base.ends_with(&wanted))
+        },
+    )
+    .await
+    .map(|_| ())
+}
+
+async fn hide(t: &Ctx, id: &str) -> Result<(), Error> {
+    let reply = t
+        .api(
+            "POST",
+            &format!("/{id}/visibility"),
+            Some(json!({"hidden": true})),
+        )
+        .await?;
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    Ok(())
+}
+
+async fn studio_start(t: Ctx) -> Result<(), Error> {
+    let org = format!("{}-wsstart", t.org);
+    create_org(&t, &org).await?;
+    let member = enroll_member(&t, "wsstart-member@example.test", &org).await?;
+    set_appearance(
+        &t,
+        &member,
+        json!({"workspaceLayout": "library", "libraryTheme": "light", "studioTheme": "dark", "studioDiscoveryDismissed": false}),
+    )
+    .await?;
+    let page = t.page_as(member.clone()).await?;
+    page.set_viewport(1440, 920, 1.0).await?;
+
+    // First use: an empty organization explains what to do and starts Studio on Browse.
+    page.goto("/").await?;
+    expect(&page.locator("#empty")).to_be_visible().await?;
+    expect(&page.locator(r#"[data-empty-action="starters"]"#))
+        .to_be_visible()
+        .await?;
+    let try_studio = page.locator(&format!("{DISCOVERY} [data-open-appearance]"));
+    expect(&try_studio).to_be_visible().await?;
+    choose_layout(
+        &page,
+        &format!("{DISCOVERY} [data-open-appearance]"),
+        "studio",
+    )
+    .await?;
+    expect(&page.locator("html"))
+        .to_have_attribute("data-workspace-layout", "studio")
+        .await?;
+    expect(&page.locator("#page-title"))
+        .to_have_text("Browse artifacts")
+        .await?;
+    expect(&page.locator("#page-title")).to_be_focused().await?;
+    expect(&page.locator(DISCOVERY)).to_be_hidden().await?;
+    expect(&page.locator("#studio-search-slot #q"))
+        .to_be_visible()
+        .await?;
+    capture_evidence(&page, "workspace-gallery-studio-empty-dark-1440.png").await?;
+
+    // Two real publications; the newest is hidden, so Studio starts on the older one.
+    let key = t.publisher_key_for_org(&org).await?;
+    let older = t
+        .publish(
+            &key,
+            "Studio start older",
+            &simple_cover("Older", "Guides"),
+            None,
+        )
+        .await?;
+    let newer = t
+        .publish(
+            &key,
+            "Studio start newer",
+            &simple_cover("Newer", "Guides"),
+            None,
+        )
+        .await?;
+    let older = older["id"].as_str().expect("older id").to_owned();
+    hide(&t, newer["id"].as_str().expect("newer id")).await?;
+    set_appearance(&t, &member, json!({"workspaceLayout": "library"})).await?;
+
+    // An explicit destination stays in Studio Browse.
+    page.goto("/?view=favorites").await?;
+    choose_layout(
+        &page,
+        &format!("{DISCOVERY} [data-open-appearance]"),
+        "studio",
+    )
+    .await?;
+    expect(&page.locator("#page-title"))
+        .to_have_text("Favorites")
+        .await?;
+    expect(&page.locator(r#"[data-scope-view="favorites"]"#))
+        .to_have_attribute("aria-current", "page")
+        .await?;
+    let url = page.url();
+    assert!(
+        url.contains("browse=1") && url.contains("view=favorites"),
+        "{url}"
+    );
+
+    // The default Library address is a new Studio start.
+    set_appearance(&t, &member, json!({"workspaceLayout": "library"})).await?;
+    page.goto("/").await?;
+    choose_layout(
+        &page,
+        &format!("{DISCOVERY} [data-open-appearance]"),
+        "studio",
+    )
+    .await?;
+    wait_for_path(&page, &format!("/{older}")).await?;
+    expect(&page.locator("#vframe")).to_be_visible().await?;
+
+    // Browse from the artifact, then return to it with the keyboard.
+    page.locator(".artifact-workspace-header .workspace-browse")
+        .click()
+        .await?;
+    let back = page.locator(r#"[data-ui="studio-return"]"#);
+    expect(&back)
+        .to_have_attribute("href", &format!("/{older}"))
+        .await?;
+    expect(&page.locator(".studio-start-note"))
+        .to_be_hidden()
+        .await?;
+    back.focus().await?;
+    page.keyboard().press("Enter").await?;
+    wait_for_path(&page, &format!("/{older}")).await?;
+
+    // Dismissal is an account choice that survives reload.
+    set_appearance(&t, &member, json!({"workspaceLayout": "library"})).await?;
+    page.goto("/").await?;
+    page.locator(&format!("{DISCOVERY} [data-dismiss-studio]"))
+        .click()
+        .await?;
+    expect(&page.locator(".appearance-save-notice [role=status]"))
+        .to_have_text("Appearance saved.")
+        .await?;
+    page.reload().await?;
+    expect(&page.locator(DISCOVERY)).to_have_count(0).await?;
+    let saved = t.request_as(&member).get(APPEARANCE).await?.json();
+    assert_eq!(saved["studioDiscoveryDismissed"], json!(true));
+
+    // Once every artifact is hidden from this member, Studio renders the empty scope.
+    hide(&t, &older).await?;
+    set_appearance(&t, &member, json!({"workspaceLayout": "studio"})).await?;
+    let reply = t.request_as(&member).get("/").await?;
+    assert_eq!(reply.status, 200);
+    page.goto("/").await?;
+    expect(&page.locator("#empty-title"))
+        .to_have_text("No artifacts here yet")
+        .await?;
+    expect(&page.locator(r#"[data-empty-action="starters"]"#))
+        .to_be_visible()
+        .await?;
+    Ok(())
+}
+
+async fn studio_admin_browse(t: Ctx) -> Result<(), Error> {
+    let first = format!("{}-wsadm", t.org);
+    let second = format!("{}-wsadm-x", t.org);
+    create_org(&t, &first).await?;
+    create_org(&t, &second).await?;
+    let member = enroll_member(&t, "wsadm-member@example.test", &first).await?;
+    let first_key = t.publisher_key_for_org(&first).await?;
+    let second_key = t.publisher_key_for_org(&second).await?;
+    let home = t
+        .publish(
+            &first_key,
+            "Admin scope home",
+            &simple_cover("Home", "Guides"),
+            None,
+        )
+        .await?;
+    let home = home["id"].as_str().expect("home id").to_owned();
+    t.publish(
+        &second_key,
+        "Admin scope away",
+        &simple_cover("Away", "Reports"),
+        None,
+    )
+    .await?;
+    let folder = t
+        .api(
+            "POST",
+            "/collections",
+            Some(json!({"org": first, "name": "Studio shelf", "artifactIds": [home]})),
+        )
+        .await?;
+    assert_eq!(folder.status, 201, "{}", folder.text());
+    let folder_id = folder.json()["id"].as_str().expect("folder id").to_owned();
+
+    let previous = t.request().get(APPEARANCE).await?.json();
+    let result = async {
+        let reply = t
+            .api(
+                "PATCH",
+                APPEARANCE,
+                Some(json!({"workspaceLayout": "studio", "studioTheme": "dark"})),
+            )
+            .await?;
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        let page = t.page().await?;
+        page.set_viewport(1440, 920, 1.0).await?;
+        page.goto(&format!("/?browse=1&org={}", encode_component(&first)))
+            .await?;
+        expect(&page.locator("#studio-org-label"))
+            .to_have_text(&first)
+            .await?;
+        expect(&page.locator("#studio-kicker"))
+            .to_have_text(&first)
+            .await?;
+        expect(&page.locator(r#"[data-scope-view="hidden"]"#))
+            .to_be_visible()
+            .await?;
+        expect(&page.locator(".card-title").get_by_text("Admin scope home"))
+            .to_be_visible()
+            .await?;
+        expect(&page.locator(".card-title").get_by_text("Admin scope away"))
+            .to_be_hidden()
+            .await?;
+        capture_evidence(&page, "workspace-gallery-studio-admin-dark-1440.png").await?;
+
+        // The organization control opens the one workspace menu and returns focus.
+        let scope = page.locator("[data-studio-org]");
+        scope.click().await?;
+        expect(&page.locator("#workspace-drawer"))
+            .to_be_visible()
+            .await?;
+        expect(&page.locator("#workspace-drawer #org-filter"))
+            .to_be_focused()
+            .await?;
+        page.locator("#org-filter").select_option(&["all"]).await?;
+        expect(&page.locator("#studio-org-label"))
+            .to_have_text("All organizations")
+            .await?;
+        page.keyboard().press("Escape").await?;
+        expect(&page.locator("#workspace-drawer"))
+            .to_be_hidden()
+            .await?;
+        expect(&scope).to_be_focused().await?;
+        expect(&page.locator(".card-title").get_by_text("Admin scope away"))
+            .to_be_visible()
+            .await?;
+
+        // Scope links keep Browse and the filter in the address.
+        page.locator(r#"[data-scope-view="favorites"]"#)
+            .click()
+            .await?;
+        expect(&page.locator("#page-title"))
+            .to_have_text("Favorites")
+            .await?;
+        let url = page.url();
+        assert!(
+            url.contains("browse=1") && url.contains("view=favorites"),
+            "{url}"
+        );
+        page.locator(r#"[data-scope-view="all"]"#).click().await?;
+        expect(&page.locator("#page-title"))
+            .to_have_text("Browse artifacts")
+            .await?;
+
+        // Folders stay in the workspace menu. Removing one keeps its artifacts.
+        page.goto(&format!(
+            "/?browse=1&org={}&collection={}",
+            encode_component(&first),
+            encode_component(&folder_id)
+        ))
+        .await?;
+        expect(&page.locator("#page-title"))
+            .to_have_text("Studio shelf")
+            .await?;
+        page.locator("#workspace-nav-toggle").click().await?;
+        expect(&page.locator(&format!(
+            r#"#workspace-drawer [data-rail-folder="{folder_id}"]"#
+        )))
+        .to_be_visible()
+        .await?;
+        page.keyboard().press("Escape").await?;
+        let removed = t
+            .api(
+                "DELETE",
+                &format!("/collections/{folder_id}?org={}", encode_component(&first)),
+                None,
+            )
+            .await?;
+        assert!(removed.ok(), "{}", removed.text());
+        page.goto(&format!("/?browse=1&org={}", encode_component(&first)))
+            .await?;
+        expect(&page.locator(".card-title").get_by_text("Admin scope home"))
+            .to_be_visible()
+            .await?;
+        page.set_viewport(390, 844, 1.0).await?;
+        check_page_width(&page, "admin studio 390").await?;
+        capture_evidence(&page, "workspace-gallery-studio-admin-dark-390.png").await?;
+
+        // A member sees only their organization, without administration scopes.
+        let viewer = t.page_as(member.clone()).await?;
+        set_appearance(
+            &t,
+            &member,
+            json!({"workspaceLayout": "studio", "studioTheme": "light"}),
+        )
+        .await?;
+        viewer.set_viewport(1440, 920, 1.0).await?;
+        viewer.goto("/?browse=1").await?;
+        expect(&viewer.locator("#studio-kicker"))
+            .to_have_text(&first)
+            .await?;
+        expect(&viewer.locator("[data-studio-org]"))
+            .to_have_count(0)
+            .await?;
+        expect(&viewer.locator(r#"[data-scope-view="hidden"]"#))
+            .to_have_count(0)
+            .await?;
+        expect(
+            &viewer
+                .locator(".card-title")
+                .get_by_text("Admin scope home"),
+        )
+        .to_be_visible()
+        .await?;
+        assert_eq!(
+            viewer
+                .evaluate("document.body.textContent.includes('Admin scope away')")
+                .await?,
+            json!(false)
+        );
+
+        // An administrator sees hidden work. Studio explains a scope where all of it is hidden.
+        hide(&t, &home).await?;
+        page.reload().await?;
+        expect(&page.locator(".studio-start-note"))
+            .to_contain_text("Every artifact here is hidden")
+            .await?;
+        expect(&page.locator(".card-title").get_by_text("Admin scope home"))
+            .to_be_visible()
+            .await?;
+        Ok::<(), Error>(())
+    }
+    .await;
+    let restore = t
+        .api(
+            "PATCH",
+            APPEARANCE,
+            Some(json!({
+                "workspaceLayout": previous["workspaceLayout"],
+                "studioTheme": previous["studioTheme"].as_str().unwrap_or("dark")
+            })),
+        )
+        .await?;
+    assert_eq!(restore.status, 200, "{}", restore.text());
+    result
 }

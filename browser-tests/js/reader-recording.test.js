@@ -1,0 +1,69 @@
+import {test, assert, readText, runInNewContext} from './harness.js';
+
+const source = await readText('assets/shell/11-recording.js');
+const script = await readText('assets/shell/11-reader-script.js');
+const {matchRecording, readingQueue, naturalPause} = runInNewContext(
+  script + source + ';({matchRecording,readingQueue,naturalPause})', {Intl}
+);
+const queue = readingQueue([
+  {id:'r0', ordinal:0, text:'Chapter 1', pause:'heading'},
+  {id:'r1', ordinal:1, text:'She asked, '},
+  {id:'r2', ordinal:2, text:'“Ready?”', pause:'segment'},
+], null, () => 'pocket_alba');
+const cues = [0, 1700, 2400].map((startMs,ordinal) => ({ordinal,chunk:0,startMs}));
+const track = {durationMs:3100, fingerprint:'chapter-one', cues};
+
+test('recording matches only the chapter and exact sequence that was synthesized', () => {
+  assert.equal(matchRecording(track, 'chapter-one', queue).length, 3);
+  assert.equal(matchRecording(track, 'stale', queue), null);
+  assert.equal(matchRecording(track, 'chapter-one', queue.slice(0,2)), null);
+  assert.equal(matchRecording(track, 'chapter-one', [queue[0],queue[2]]), null);
+  assert.equal(matchRecording(track, 'chapter-one', [{...queue[2],chunk:1}]), null);
+  assert.equal(matchRecording(track, 'chapter-one', queue.slice(1))[0].startMs, 1700);
+});
+
+test('recording rejects invalid durations and non-increasing or out-of-bounds cues', () => {
+  for (const startMs of [-1, 1.1, NaN, null, 0, 2400, 3101]) {
+    const corrupt = {...track,cues:[cues[0],{...cues[1],startMs},cues[2]]};
+    assert.equal(matchRecording(corrupt,'chapter-one',queue),null);
+  }
+  assert.equal(matchRecording({...track,durationMs:2400},'chapter-one',queue),null);
+  for (const words of [null, [0], [[10,0,100]], [[-1,0,1]]]) {
+    assert.equal(matchRecording({...track,cues:[{...cues[0],words},...cues.slice(1)]},'chapter-one',queue),null);
+  }
+});
+
+test('offline and live narration use the same sentence splitting, substitutions and pauses', () => {
+  const entries = readingQueue([{text:'Vashti waited. ' + 'A'.repeat(595),
+    pronunciations:[{start:0,end:6,text:'Vash-tie'}]}],null,()=> 'pocket_alba');
+  assert.equal(entries.length,2);
+  assert.equal(entries[0].text,'Vash-tie waited.');
+  assert.equal(entries[0].sourceText,'Vashti waited.');
+  assert.equal(naturalPause(entries[1],entries[0],false),0);
+  assert.equal(naturalPause(queue[1],queue[0],false),900);
+  assert.equal(naturalPause(queue[2],queue[1],false),150);
+});
+
+test('a drag follows one recording across its cues but cannot commit in another source or chapter', async () => {
+  const controls = await readText('assets/shell/13-reader-controls.js');
+  const start = controls.indexOf('    function seekTarget()');
+  const end = controls.indexOf('    seek.addEventListener', start);
+  const results = runInNewContext(`
+    let epoch = 1, position = 0, recording = {};
+    ${controls.slice(start, end)}
+    const chapterDrag = seekTarget();
+    position = 2;
+    const withinChapter = !!currentSeek(chapterDrag);
+    recording = {};
+    const afterChapterChange = !!currentSeek(chapterDrag);
+    recording = null; epoch++;
+    const afterSourceChange = !!currentSeek(chapterDrag);
+    const liveDrag = seekTarget();
+    position++;
+    ({withinChapter, afterChapterChange, afterSourceChange, afterLiveBlockChange:!!currentSeek(liveDrag)})
+  `);
+  assert.equal(results.withinChapter, true);
+  assert.equal(results.afterChapterChange, false);
+  assert.equal(results.afterSourceChange, false);
+  assert.equal(results.afterLiveBlockChange, false);
+});

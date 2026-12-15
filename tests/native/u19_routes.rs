@@ -620,6 +620,10 @@ fn feedback_row(meta: &ArtifactMeta) -> Feedback {
     }
 }
 
+pub fn viewer_route_deps(viewer: Viewer) -> AppDeps {
+    deps(Arc::new(RouteHarness::new(viewer, None)))
+}
+
 fn deps(harness: Arc<RouteHarness>) -> AppDeps {
     deps_with_config(harness, AppConfig::default())
 }

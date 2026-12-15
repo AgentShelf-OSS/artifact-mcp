@@ -68,6 +68,160 @@ async fn streaming_route_forwards_first_upstream_chunk_before_upstream_finishes(
     std::fs::remove_file(token_path).expect("remove test token");
 }
 
+#[tokio::test]
+async fn audiobook_files_are_revision_scoped_authorized_and_range_readable() {
+    // Isolate AUDIOBOOK_DIR and the lazy speech clients from the other tests.
+    if std::env::var_os("AUDIOBOOK_TEST_CHILD").is_none() {
+        let root = std::env::temp_dir().join(format!("artifact-audiobook-{}", nanoid::nanoid!(12)));
+        let book = root.join("acme/abc123def456/2");
+        std::fs::create_dir_all(&book).expect("create audiobook tree");
+        std::fs::write(book.join("manifest.json"), br#"{"version":1}"#).expect("write manifest");
+        std::fs::write(book.join("0.mp3"), b"0123456789").expect("write chapter audio");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("0.mp3", book.join("1.mp3")).expect("test symlink");
+        let status = std::process::Command::new(std::env::current_exe().expect("test executable"))
+            .args([
+                "--exact",
+                "audiobook_files_are_revision_scoped_authorized_and_range_readable",
+            ])
+            .env("AUDIOBOOK_TEST_CHILD", "1")
+            .env("AUDIOBOOK_DIR", &root)
+            .status()
+            .expect("run isolated route test");
+        std::fs::remove_dir_all(&root).expect("remove test book");
+        assert!(status.success());
+        return;
+    }
+    let app = build_router(deps(std::sync::Arc::new(RouteHarness::new(
+        viewer("acme", false),
+        Some(meta("acme")),
+    ))));
+    let voices = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/abc123def456/speech/voices")
+                .header("cf-access-authenticated-user-email", "viewer@example.test")
+                .body(Body::empty())
+                .expect("voices request"),
+        )
+        .await
+        .expect("voices response");
+    assert_eq!(voices.status(), StatusCode::OK);
+    let voices = to_bytes(voices.into_body(), 1024 * 1024)
+        .await
+        .expect("voices JSON");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&voices).unwrap()["audiobookRevision"],
+        2
+    );
+
+    let ranged = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/abc123def456/speech/audiobook/2/0.mp3")
+                .header("cf-access-authenticated-user-email", "viewer@example.test")
+                .header("range", "bytes=2-5")
+                .body(Body::empty())
+                .expect("range request"),
+        )
+        .await
+        .expect("range response");
+    assert_eq!(ranged.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(ranged.headers()["content-range"], "bytes 2-5/10");
+    assert_eq!(ranged.headers()["content-type"], "audio/mpeg");
+    assert_eq!(
+        to_bytes(ranged.into_body(), 100)
+            .await
+            .expect("range body")
+            .as_ref(),
+        b"2345"
+    );
+
+    assert_eq!(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/abc123def456/speech/audiobook/2/0.mp3")
+                    .header("range", "bytes=10-")
+                    .body(Body::empty())
+                    .unwrap()
+            )
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::RANGE_NOT_SATISFIABLE
+    );
+    let head = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("HEAD")
+                .uri("/abc123def456/speech/audiobook/2/0.mp3")
+                .header("cf-access-authenticated-user-email", "viewer@example.test")
+                .body(Body::empty())
+                .expect("HEAD request"),
+        )
+        .await
+        .expect("HEAD response");
+    assert_eq!(head.status(), StatusCode::OK);
+    assert_eq!(head.headers()["content-length"], "10");
+    assert!(
+        to_bytes(head.into_body(), 100)
+            .await
+            .expect("empty HEAD body")
+            .is_empty()
+    );
+
+    for (path, status) in [
+        (
+            "/abc123def456/speech/audiobook/2/1.mp3",
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            "/abc123def456/speech/audiobook/1/0.mp3",
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            "/abc123def456/speech/audiobook/2/500.mp3",
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            "/abc123def456/speech/audiobook/2/../manifest.json",
+            StatusCode::NOT_FOUND,
+        ),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(path)
+                    .header("cf-access-authenticated-user-email", "viewer@example.test")
+                    .body(Body::empty())
+                    .expect("invalid audiobook request"),
+            )
+            .await
+            .expect("invalid audiobook response");
+        assert_eq!(response.status(), status, "{path}");
+    }
+
+    let cross_tenant = build_router(deps(std::sync::Arc::new(RouteHarness::new(
+        viewer("other", false),
+        Some(meta("acme")),
+    ))))
+    .oneshot(
+        Request::builder()
+            .uri("/abc123def456/speech/audiobook/2/0.mp3")
+            .header("cf-access-authenticated-user-email", "other@example.test")
+            .body(Body::empty())
+            .expect("cross-tenant request"),
+    )
+    .await
+    .expect("cross-tenant response");
+    assert_eq!(cross_tenant.status(), StatusCode::NOT_FOUND);
+}
+
 struct ControlledUpstream {
     address: SocketAddr,
     release: oneshot::Sender<()>,

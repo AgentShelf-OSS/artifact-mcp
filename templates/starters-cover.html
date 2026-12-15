@@ -1,5 +1,5 @@
-{# Miniatures use excerpts from the built-in documents and the registered tool fixtures. #}
-<a class="starter-cover" data-cover="{{ cover.variant.as_str() }}" href="{{ entry.card.preview_href }}" tabindex="-1" aria-hidden="true">
+{# Covers use excerpts from the built-in documents and the registered tool fixtures. #}
+<div class="starter-cover" data-cover="{{ cover.variant.as_str() }}">
   <div class="starter-cover-paper">
   {% match cover.variant %}
   {% when StarterCover::Brief %}
@@ -61,4 +61,4 @@
     </ul>
   {% endmatch %}
   </div>
-</a>
+</div>

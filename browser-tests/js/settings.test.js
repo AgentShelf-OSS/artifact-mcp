@@ -47,13 +47,14 @@ async function sandbox(markup, hash = "") {
 const tabs = ["organizations","keys","notifications","connections"];
 function settingsFixture(orgs) {
   return `<main id="settings-content">
+    <h1 id="settings-heading"></h1><aside id="settings-directory-slot"></aside>
     <button data-settings-org-picker id="picker"><span data-settings-org-name></span></button>
-    <dialog id="settings-org-dialog"><input id="org-search"><button id="new-org-trigger"></button>
+    <dialog id="settings-org-dialog"><header class="settings-dialog-header"></header><div id="settings-org-directory"><input id="org-search"><button id="new-org-trigger"></button>
       <div id="org-list">${orgs.map(org => `<button data-org-select="${org}" data-org-label="${org}">${org}</button>`).join("")}
         <p id="org-no-match" hidden></p>
-      </div>
+      </div></div>
     </dialog>
-    ${tabs.map(tab => `<button data-admin-tab="${tab}" id="settings-tab-${tab}"></button>
+    ${tabs.map(tab => `<button data-admin-tab="${tab}" id="settings-tab-${tab}">${tab}</button>
       <section id="${tab}-workspace" data-workspace="${tab}"></section>`).join("")}
     <div id="org-details">${orgs.map(org => `<article data-org-detail="${org}"></article>`).join("")}
       <section id="new-org-detail" hidden>
@@ -73,7 +74,7 @@ function settingsFixture(orgs) {
     <div id="key-owner-records"></div><div id="no-notification-detail"></div>
     <div id="notification-panels">${orgs.map(org => `
       <section data-discussion-org="${org}">
-        <p data-discussion-connection></p>
+        <p data-discussion-connection></p><span data-thread-status></span><p data-recovery-status></p>
         <form class="discussion-config">
           <input name="botToken"><input type="checkbox" name="enabled"><button type="submit"></button>
         </form>
@@ -82,7 +83,7 @@ function settingsFixture(orgs) {
           <input name="label"><button type="submit"></button>
           <button type="button" class="discussion-destination-remove"></button><p data-discussion-destination></p>
         </form>
-        <div class="discussion-actions"></div><p class="discussion-status"></p>
+        <div class="discussion-actions"><button class="discussion-recover"></button><button class="discussion-remove"></button></div><button class="discussion-refresh"></button><p class="discussion-status"></p>
       </section>`).join("")}
     </div>
   </main>`;
@@ -96,7 +97,9 @@ test("settings validates legacy hashes against real rows and search keeps the ac
     assert.equal(main.dataset.settingsTab, "organizations");
     assert.equal(main.dataset.settingsOrg, "alpha");
     assert.equal(page.window.location.hash, "#tab=organizations&org=alpha");
+    assert.equal(page.query("#settings-directory-slot #org-list").id, "org-list");
     page.click("#picker");
+    assert.equal(page.query("#settings-org-dialog #org-list").id, "org-list");
     page.change("#org-search", "beta");
     assert.equal(main.dataset.settingsOrg, "alpha");
     assert.equal(page.query('[data-org-select="alpha"]').hidden, true);
@@ -184,6 +187,44 @@ test("a late Discord save does not overwrite a reloaded organization policy or n
     assert.equal(form.elements.enabled.checked, false);
     assert.equal(form.elements.botToken.value, "synthetic-new-draft");
     assert.equal(page.query(panel + " [data-discussion-connection]").textContent, "No organization credential is configured.");
+  } finally {
+    page.dispose();
+  }
+});
+
+test("historical recovery requires confirmation and displays only server-reported status", async () => {
+  const page = await sandbox(settingsFixture(["alpha"]), "tab=notifications&org=alpha");
+  const base = "/settings/orgs/alpha/discord-";
+  const status = page.query("[data-recovery-status]");
+  try {
+    let confirmed = false;
+    page.window.ArtifactDialogs = {confirm: async ({subject, action}) => {
+      assert.equal(subject, "alpha");
+      assert.equal(action, "Queue recovery");
+      return confirmed;
+    }};
+    page.run(settingsScript);
+    await page.reply(base + "threading", {credential:"configured", enabled:true});
+    await page.reply(base + "discussion", {
+      configured:true, strategy:"notification_thread", webhookId:"one", destination:"Discord channel 12"
+    });
+    assert.ok(page.query("[data-discussion-destination]").textContent.includes("First rule · Discord channel 12"));
+    page.click(".discussion-recover");
+    await tick();
+    assert.ok(!page.query(".discussion-recover").disabled);
+    confirmed = true;
+    page.click(".discussion-recover");
+    await tick();
+    await page.reply(base + "threading/recovery", {queued:true}, "POST");
+    assert.ok(page.query(".discussion-status").textContent.startsWith("Historical recovery queued."));
+    assert.ok(!page.query(".discussion-status").textContent.includes("1 artifact"));
+    page.click(".discussion-refresh");
+    await page.reply(base + "threading", {recovery:{state:"recovering", pending:3}}, "GET");
+    assert.equal(status.textContent, "Historical notification recovery is running. 3 pending artifacts.");
+    page.click(".discussion-recover");
+    await tick();
+    await page.reply(base + "threading/recovery", {queued:false}, "POST");
+    assert.equal(page.query(".discussion-status").textContent, "No additional artifacts queued for recovery.");
   } finally {
     page.dispose();
   }

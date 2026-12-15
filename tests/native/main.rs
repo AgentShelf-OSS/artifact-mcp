@@ -113,3 +113,4 @@ fn every_test_file_is_registered() {
         "unregistered test modules (never compiled, never run): {missing:?}"
     );
 }
+mod viewer_appearance;

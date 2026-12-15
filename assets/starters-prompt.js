@@ -4,6 +4,8 @@
   const dialog = document.getElementById("starter-prompt");
   const form = document.getElementById("starter-prompt-form");
   const review = document.getElementById("starter-prompt-review");
+  const instructions = document.getElementById("starter-prompt-instructions");
+  const title = document.getElementById("starter-prompt-title");
   const prompt = document.getElementById("starter-prompt-text");
   const status = document.getElementById("starter-copy-status");
   const drafts = new Map();
@@ -21,9 +23,6 @@
   }
 
   function editInputs() {
-    form.hidden = false;
-    review.hidden = true;
-    document.getElementById("starter-prompt-title").textContent = `Use ${current.starterName}`;
     form.elements.topic.focus();
   }
 
@@ -38,6 +37,10 @@
       form.elements[field].setCustomValidity("");
     }
     document.getElementById("starter-prompt-summary").textContent = current.starterSummary;
+    title.textContent = current.starterName;
+    review.hidden = true;
+    instructions.hidden = false;
+    status.textContent = "";
     dialog.showModal();
     editInputs();
   });
@@ -61,11 +64,12 @@
     }
     drafts.set(current.starter, values);
     prompt.value = compose(current.starterTemplate, values);
-    form.hidden = true;
+    instructions.hidden = true;
     review.hidden = false;
     status.textContent = "";
-    document.getElementById("starter-prompt-title").textContent = "Your starter prompt";
     prompt.focus();
+    prompt.setSelectionRange(0, 0);
+    prompt.scrollTop = 0;
   });
 
   document.getElementById("starter-edit-inputs").addEventListener("click", editInputs);

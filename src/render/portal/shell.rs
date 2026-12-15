@@ -1,4 +1,5 @@
 use super::*;
+use crate::render::workspace::{WORKSPACE_THEME_BOOT, WorkspaceSection, WorkspaceShell};
 
 pub(super) fn install_name(value: &str, limit: usize) -> String {
     let clean: String = value.chars().filter(|c| !c.is_control()).collect();
@@ -44,7 +45,7 @@ pub fn js_literal(value: &str) -> String {
 
 pub(super) fn shell_template<'a>(
     renderer: &'a AskamaPageRenderer,
-    view: &ShellView,
+    view: &'a ShellView,
 ) -> Result<ShellTemplate<'a>, AppError> {
     let meta = view.artifact.meta();
     let viewer_email = view
@@ -74,9 +75,23 @@ pub(super) fn shell_template<'a>(
     let (previous_id, next_id) = shell_navigation(view);
     let viewers = shell_viewers(view);
     Ok(ShellTemplate {
+        workspace: WorkspaceShell::new(
+            &renderer.site_host,
+            &renderer.app_name,
+            &renderer.app_brand,
+            &view.viewer,
+            WorkspaceSection::Review,
+            view.org_accent.as_deref(),
+            view.account,
+        ),
+        show_discovery: !meta.hidden,
+        workspace_css: assets::WORKSPACE_CSS_SOURCE,
+        appearance_css: assets::APPEARANCE_CSS_SOURCE,
+        workspace_js: assets::WORKSPACE_JS_SOURCE,
+        appearance_js: assets::APPEARANCE_JS_SOURCE,
         viewer_boot: TrustedStatic::new(include_str!("../../../assets/viewer-boot.js")),
         favicon: FAVICON,
-        theme_boot: THEME_BOOT,
+        theme_boot: WORKSPACE_THEME_BOOT,
         css: SHELL_CSS,
         script: SHELL_SCRIPT,
         cast_script: CAST_SCRIPT,
@@ -88,6 +103,9 @@ pub(super) fn shell_template<'a>(
         icons: ICONS,
         app_name: &renderer.app_name,
         title: meta.title.clone(),
+        description: meta.description.clone(),
+        has_description: !meta.description.trim().is_empty(),
+        hidden: meta.hidden,
         org: meta.org.0.clone(),
         color: org_color(&meta.org.0, view.org_accent.as_deref()),
         who,

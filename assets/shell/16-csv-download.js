@@ -98,6 +98,7 @@
     }
 
     return {
+      status() { return { pending: pending !== null }; },
       handle(event) {
         if (event.data?.type !== 'download:csv') return false;
         if (pending || event.origin !== 'null' || !activeFrame(event.source) ||

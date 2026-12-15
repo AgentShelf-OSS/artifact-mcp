@@ -317,3 +317,8 @@ display: flex;
   .workspace-shell .collection-rail-heading .workspace-icon { width: 44px; height: 44px; }
   .collection-title-edit { width: 44px; height: 44px; }
 }
+/* Folder views clone the library card. The compact reel keeps the version and actions only. */
+.collection-reel .card-byline{display:none}
+.collection-reel .card .label>.card-footer,.collection-ribbon-card .card .label>.card-footer{gap:4px;padding-top:7px}
+.collection-reel .card-footer>.actions,.collection-ribbon-card .card-footer>.actions{margin:0 0 0 auto;padding:0;border:0}
+.collection-reel .card .card-overline>.act.save{width:32px;height:32px;min-height:32px}

@@ -1,0 +1,47 @@
+<dialog class="workspace-appearance" id="account-appearance" data-ui="account-appearance" aria-labelledby="appearance-heading">
+  <header class="appearance-header">
+    <div>
+      <p class="appearance-account">{{ workspace.viewer_email }}</p>
+      <h2 id="appearance-heading">Appearance</h2>
+    </div>
+    <form method="dialog">
+      <button type="submit" aria-label="Close Appearance" class="appearance-close" autofocus>×</button>
+    </form>
+  </header>
+  <section class="appearance-layouts" aria-labelledby="appearance-layout-heading" data-ui="workspace-layout">
+    <h3 id="appearance-layout-heading">Workspace layout</h3>
+    <fieldset class="appearance-choices">
+      <legend class="appearance-sr-only">Workspace layout</legend>
+      <label class="appearance-choice">
+        <input type="radio" name="workspace-layout" value="library"{% if workspace.layout() == "library" %} checked{% endif %}>
+        <span class="appearance-diagram appearance-diagram-library" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <strong>Library</strong>
+        <span>Browse previews and keep your folders close.</span>
+      </label>
+      <label class="appearance-choice">
+        <input type="radio" name="workspace-layout" value="studio"{% if workspace.layout() == "studio" %} checked{% endif %}>
+        <span class="appearance-diagram appearance-diagram-studio" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <strong>Studio</strong>
+        <span>Start with an artifact and keep more room for review.</span>
+      </label>
+    </fieldset>
+  </section>
+  <fieldset class="appearance-theme" data-appearance-theme>
+    <legend>Color theme</legend>
+    <label><input type="radio" name="workspace-color" value="light"> Light</label>
+    <label><input type="radio" name="workspace-color" value="dark"> Dark</label>
+  </fieldset>
+  <div class="appearance-sync">
+    <p data-appearance-status role="status"></p>
+    <button type="button" data-retry-appearance hidden>Retry save</button>
+  </div>
+  <footer class="appearance-footer">
+    {% if workspace.connected_apps() %}<a href="/settings/oauth" data-ui="connected-apps">Connected apps</a>{% endif %}
+    <form method="dialog"><button class="appearance-primary" type="submit" data-ui="back-to-work">Back to work</button></form>
+  </footer>
+</dialog>
+<div class="appearance-save-notice">
+  <p class="appearance-sr-only" data-appearance-status role="status"></p>
+  <span>Appearance could not be saved.</span>
+  <button type="button" data-retry-appearance hidden>Retry save</button>
+</div>

@@ -1,0 +1,34 @@
+<div data-workspace-slot="devices">
+  <dialog class="viewer-devices" id="viewer-devices" aria-labelledby="viewer-devices-title" aria-describedby="viewer-devices-intro">
+    <header class="viewer-devices-head">
+      <div><h2 id="viewer-devices-title">Device permissions</h2><p id="viewer-devices-intro">Choices for this artifact, your browser, and connected devices.</p></div>
+      <form method="dialog"><button class="vtool" type="submit" aria-label="Close device permissions" autofocus>×</button></form>
+    </header>
+    <div class="viewer-devices-list">
+      <section aria-labelledby="device-location-title">
+        <h3 id="device-location-title">Location</h3>
+        <dl><dt>This artifact</dt><dd data-device-status="geo"></dd><dt>This browser</dt><dd data-device-status="geo-browser"></dd></dl>
+      </section>
+      <section aria-labelledby="device-notifications-title">
+        <h3 id="device-notifications-title">Web notifications</h3>
+        <dl><dt>This artifact</dt><dd data-device-status="push"></dd><dt>This browser</dt><dd data-device-status="push-browser"></dd></dl>
+        <p data-device-guidance="push">Use the notification bell in the viewer to change your choice.</p>
+      </section>
+      <section aria-labelledby="device-android-title">
+        <h3 id="device-android-title">Android app</h3>
+        <p data-device-status="native"></p>
+        <dl><dt>Car audio</dt><dd data-device-status="car"></dd><dt>Background location</dt><dd data-device-status="background"></dd><dt>Location-triggered audio</dt><dd data-device-status="geotrigger"></dd><dt>App notifications</dt><dd data-device-status="notify"></dd></dl>
+      </section>
+      <section aria-labelledby="device-download-title">
+        <h3 id="device-download-title">Data downloads</h3>
+        <p data-device-status="csv"></p>
+        <p data-device-guidance="csv">When the artifact requests a CSV, review the file name and row count before confirming the download.</p>
+      </section>
+      <section aria-labelledby="device-cast-title">
+        <h3 id="device-cast-title">Private scene casting</h3>
+        <p data-device-status="cast"></p>
+        <p data-device-guidance="cast">Pair a Roku from the artifact’s cast controls. The browser asks you to confirm capture of the reviewed scene.</p>
+      </section>
+    </div>
+  </dialog>
+</div>

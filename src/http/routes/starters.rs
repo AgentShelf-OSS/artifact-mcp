@@ -252,7 +252,9 @@ async fn navigation(deps: &AppDeps, viewer: Viewer) -> Result<StarterNavigation,
     } else {
         None
     };
+    let account = super::appearance::workspace_account(deps, &viewer).await;
     Ok(StarterNavigation {
+        account,
         viewer,
         organization_color,
         folders,

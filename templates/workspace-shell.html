@@ -1,5 +1,6 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-workspace-layout="{{ workspace.layout() }}" data-theme="{{ workspace.theme() }}"
+      data-library-theme="{{ workspace.library_theme() }}" data-studio-theme="{{ workspace.studio_theme() }}" data-studio-discovery-dismissed="{{ workspace.discovery_dismissed() }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -35,7 +36,7 @@
             {% endif %}
           </div>
           <p class="workspace-nav-heading">Library</p>
-          <a class="workspace-nav-item" href="/" data-ui="nav-artifacts"{% if workspace.artifacts_current() %} aria-current="page"{% endif %}>
+          <a class="workspace-nav-item" href="{% if workspace.layout() == "studio" %}/?browse=1{% else %}/{% endif %}" data-ui="nav-artifacts"{% if workspace.artifacts_current() %} aria-current="page"{% endif %}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 4 9 5 9-5M3 16l9 5 9-5"></path></svg>
             <span>All artifacts</span>{% block nav_all_count %}{% endblock %}
           </a>
@@ -48,6 +49,9 @@
             <strong>{{ workspace.viewer_email }}</strong>
             <small>{{ workspace.role_label() }}</small>
           </div>
+          <button class="header-link workspace-icon" type="button" data-open-appearance aria-haspopup="dialog" aria-controls="account-appearance" aria-label="Appearance" title="Appearance">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3"></circle><path d="M5 20v-2a7 7 0 0 1 14 0v2"></path></svg>
+          </button>
           <a class="header-link workspace-icon" href="/cdn-cgi/access/logout" aria-label="Sign out" title="Sign out">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H5v14h5m4-11 4 4-4 4m-6-4h10"></path></svg>
           </a>
@@ -64,10 +68,14 @@
         </div>
         <div class="workspace-header-content">{% block header_content %}{% endblock %}</div>
         <div class="workspace-header-actions">
+          <a href="/?browse=1" class="workspace-browse" aria-label="Browse artifacts">Browse</a>
           {% block header_feedback %}{% endblock %}
           <button class="header-link workspace-icon" id="theme" type="button" aria-label="Change color theme">
             <svg viewBox="0 0 24 24" aria-hidden="true" data-theme-icon="light"><path d="M20.5 15.2A8.5 8.5 0 0 1 8.8 3.5a8.5 8.5 0 1 0 11.7 11.7Z"></path></svg>
             <svg viewBox="0 0 24 24" aria-hidden="true" data-theme-icon="dark" hidden><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg>
+          </button>
+          <button type="button" class="header-link workspace-icon" data-open-appearance aria-haspopup="dialog" aria-controls="account-appearance" aria-label="Appearance" title="Appearance">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3"></circle><path d="M5 20v-2a7 7 0 0 1 14 0v2"></path></svg>
           </button>
         </div>
       </header>
@@ -87,6 +95,7 @@
       </form>
     </div>
   </dialog>
+  {% include "workspace-appearance.html" %}
   <script src="{{ crate::render::portal::assets::WORKSPACE_JS.path }}"></script>
   {% block page_scripts %}{% endblock %}
 </body>

@@ -1,4 +1,7 @@
 //! Browser pages behind Cloudflare Access: consent and connected apps.
+//!
+//! Signed-in pages use the viewer's saved workspace appearance. Requests without a verified
+//! account render with the browser's saved or system theme and never read account settings.
 
 use std::time::Duration;
 
@@ -11,13 +14,17 @@ use serde::Deserialize;
 
 use crate::{
     AppDeps,
-    http::ingress::read_body_limited,
+    http::{ingress::read_body_limited, routes::appearance::workspace_account},
     model::Viewer,
-    render::oauth::{consent_page, grants_page, message_page},
+    ports::collections::ViewerAppearance,
+    render::oauth::{GrantsViewer, PageMessage, consent_page, grants_page, message_page},
     security::oauth_server::{AuthorizeOutcome, AuthorizeQuery, ConsentDecision},
 };
 
 use super::{no_store, not_configured, server};
+
+const CONNECTION_REQUEST: &str = "Connection request";
+const CONNECTED_APPS: &str = "Connected apps";
 
 /// Largest accepted consent or revoke form.
 const MAX_FORM_BYTES: usize = 8 * 1024;
@@ -47,10 +54,29 @@ fn page(status: StatusCode, html: String, form_origin: Option<&str>) -> Response
     response
 }
 
-fn message(deps: &AppDeps, status: StatusCode, title: &str, text: &str) -> Response {
-    match message_page(&deps.config, title, text) {
+/// A message page. `appearance` is present only for a verified, signed-in viewer.
+fn message(
+    deps: &AppDeps,
+    appearance: Option<&ViewerAppearance>,
+    status: StatusCode,
+    message: &PageMessage<'_>,
+) -> Response {
+    match message_page(&deps.config, appearance, message) {
         Ok(html) => page(status, html, None),
         Err(error) => error.into_response(),
+    }
+}
+
+/// The saved appearance of a signed-in viewer. Anonymous requests never read account settings.
+async fn viewer_appearance(deps: &AppDeps, viewer: &Viewer) -> ViewerAppearance {
+    workspace_account(deps, viewer).await.appearance
+}
+
+/// The account appearance for a page rendered before the route resolved its viewer.
+async fn request_appearance(deps: &AppDeps, headers: &HeaderMap) -> Option<ViewerAppearance> {
+    match deps.viewer_identity.resolve(headers).await {
+        Ok(viewer) if viewer.email.is_some() => Some(viewer_appearance(deps, &viewer).await),
+        _ => None,
     }
 }
 
@@ -70,9 +96,13 @@ async fn signed_in_viewer(deps: &AppDeps, headers: &HeaderMap) -> Result<Viewer,
         Ok(viewer) if viewer.email.is_some() => Ok(viewer),
         Ok(_) => Err(message(
             deps,
+            None,
             StatusCode::UNAUTHORIZED,
-            "Sign in required",
-            "Sign in to your organization, then start again from the app.",
+            &PageMessage {
+                kicker: CONNECTION_REQUEST,
+                title: "Sign in required",
+                text: "Sign in to your organization, then start again from the app.",
+            },
         )),
         Err(error) => Err(error.into_response()),
     }
@@ -109,19 +139,26 @@ async fn read_form(deps: &AppDeps, request: Request) -> (HeaderMap, Option<Vec<u
     (parts.headers, bytes)
 }
 
-fn outcome_response(deps: &AppDeps, outcome: AuthorizeOutcome) -> Response {
+async fn outcome_response(deps: &AppDeps, viewer: &Viewer, outcome: AuthorizeOutcome) -> Response {
     match outcome {
         AuthorizeOutcome::Redirect(location) => redirect(&location),
         AuthorizeOutcome::ErrorPage(text) => message(
             deps,
+            Some(&viewer_appearance(deps, viewer).await),
             StatusCode::BAD_REQUEST,
-            "This request cannot continue",
-            text,
+            &PageMessage {
+                kicker: CONNECTION_REQUEST,
+                title: "This request cannot continue",
+                text,
+            },
         ),
-        AuthorizeOutcome::Consent(view) => match consent_page(&deps.config, &view) {
-            Ok(html) => page(StatusCode::OK, html, Some(&view.redirect_origin)),
-            Err(error) => error.into_response(),
-        },
+        AuthorizeOutcome::Consent(view) => {
+            let appearance = viewer_appearance(deps, viewer).await;
+            match consent_page(&deps.config, &view, &appearance) {
+                Ok(html) => page(StatusCode::OK, html, Some(&view.redirect_origin)),
+                Err(error) => error.into_response(),
+            }
+        }
     }
 }
 
@@ -136,9 +173,13 @@ pub(super) async fn authorize(
     let Ok(Query(query)) = query else {
         return message(
             &deps,
+            request_appearance(&deps, &headers).await.as_ref(),
             StatusCode::BAD_REQUEST,
-            "This request cannot continue",
-            "The authorization request is malformed or repeats a parameter.",
+            &PageMessage {
+                kicker: CONNECTION_REQUEST,
+                title: "This request cannot continue",
+                text: "The authorization request is malformed or repeats a parameter.",
+            },
         );
     };
     let viewer = match signed_in_viewer(&deps, &headers).await {
@@ -146,7 +187,7 @@ pub(super) async fn authorize(
         Err(response) => return response,
     };
     match server.begin_authorization(&query, &viewer).await {
-        Ok(outcome) => outcome_response(&deps, outcome),
+        Ok(outcome) => outcome_response(&deps, &viewer, outcome).await,
         Err(error) => error.into_response(),
     }
 }
@@ -163,13 +204,17 @@ pub(super) async fn decide(State(deps): State<AppDeps>, request: Request) -> Res
     let Some(decision) = body.as_deref().and_then(parse_form::<ConsentDecision>) else {
         return message(
             &deps,
+            Some(&viewer_appearance(&deps, &viewer).await),
             StatusCode::BAD_REQUEST,
-            "This request cannot continue",
-            "The consent form was malformed. Start again from the app.",
+            &PageMessage {
+                kicker: CONNECTION_REQUEST,
+                title: "This request cannot continue",
+                text: "The consent form was malformed. Start again from the app.",
+            },
         );
     };
     match server.decide(&decision, &viewer).await {
-        Ok(outcome) => outcome_response(&deps, outcome),
+        Ok(outcome) => outcome_response(&deps, &viewer, outcome).await,
         Err(error) => error.into_response(),
     }
 }
@@ -199,7 +244,17 @@ pub(super) async fn grants(
     let revoked = query.is_ok_and(|Query(query)| query.revoked.as_deref() == Some("1"));
     let rendered = async {
         let grants = server.grants_for_viewer(&viewer).await?;
-        grants_page(&deps.config, &email, &grants, revoked)
+        let appearance = viewer_appearance(&deps, &viewer).await;
+        grants_page(
+            &deps.config,
+            &GrantsViewer {
+                email: &email,
+                is_admin: viewer.is_admin,
+                appearance: &appearance,
+            },
+            &grants,
+            revoked,
+        )
     }
     .await;
     match rendered {
@@ -229,9 +284,13 @@ pub(super) async fn revoke_grant(
     let Some(form) = body.as_deref().and_then(parse_form::<RevokeForm>) else {
         return message(
             &deps,
+            Some(&viewer_appearance(&deps, &viewer).await),
             StatusCode::BAD_REQUEST,
-            "The app was not revoked",
-            "The form was malformed. Reload Connected apps and try again.",
+            &PageMessage {
+                kicker: CONNECTED_APPS,
+                title: "The app was not revoked",
+                text: "The form was malformed. Reload Connected apps and try again.",
+            },
         );
     };
     match server
@@ -241,9 +300,13 @@ pub(super) async fn revoke_grant(
         Ok(true) => redirect("/settings/oauth?revoked=1"),
         Ok(false) => message(
             &deps,
+            Some(&viewer_appearance(&deps, &viewer).await),
             StatusCode::NOT_FOUND,
-            "The app was not revoked",
-            "That connection does not exist or is already revoked. Reload Connected apps.",
+            &PageMessage {
+                kicker: CONNECTED_APPS,
+                title: "The app was not revoked",
+                text: "That connection does not exist or is already revoked. Reload Connected apps.",
+            },
         ),
         Err(error) => error.into_response(),
     }

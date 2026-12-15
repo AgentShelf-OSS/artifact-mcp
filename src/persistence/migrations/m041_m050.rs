@@ -24,3 +24,13 @@ pub(super) fn m042_artifact_starter_attribution(
         "../../../migrations/042-artifact-starter-attribution.sql"
     ))
 }
+
+/// Migration 43 stores account appearance separately from legacy gallery preferences.
+pub(super) fn m043_viewer_appearance(
+    tx: &Transaction<'_>,
+    _ctx: &MigrationContext,
+) -> rusqlite::Result<()> {
+    tx.execute_batch(include_str!(
+        "../../../migrations/043-viewer-appearance.sql"
+    ))
+}
