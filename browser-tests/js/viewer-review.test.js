@@ -119,6 +119,18 @@ test("the guest view helper keeps a reading place and reports unhandled Escape",
   assert.equal(h.posted.length, count, "handled keys, foreign sources and deck commands stay with the document");
 });
 
+test("a late restore leaves a new reading position alone", () => {
+  const h = frameHarness({ scrollY: 900 });
+  h.send({ type: "view:hold", requestId: "v1" });
+  // The reader jumped to another section before the two animation frames elapsed.
+  h.window.scrollY += 540;
+  h.box.top -= 540;
+  h.send({ type: "view:restore", requestId: "v2" });
+  h.fire("resize");
+  assert.deepEqual(h.scrolls, []);
+  assert.equal(h.posted.at(-1).message.y, 1440);
+});
+
 test("the guest helper keeps the place across a late frame resize until the reader scrolls", () => {
   const h = frameHarness({ scrollY: 900 });
   h.send({ type: "view:hold", requestId: "v1" });

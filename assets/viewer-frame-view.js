@@ -45,7 +45,7 @@
     var node = blockAt(Math.round(window.innerWidth / 2), 2);
     if (!node) return;
     var box = node.getBoundingClientRect();
-    held = { node: node, ratio: box.height > 0 ? Math.max(0, Math.min(1, -box.top / box.height)) : 0 };
+    held = { node: node, y: window.scrollY, ratio: box.height > 0 ? Math.max(0, Math.min(1, -box.top / box.height)) : 0 };
   }
   // Distance in pixels between the kept place and the top of the viewport.
   function offset(place) {
@@ -73,7 +73,9 @@
     if (data.type === 'view:hold') { hold(); position(data.requestId, false); return; }
     var place = held;
     held = null;
-    kept = settle(place) ? place : null;
+    // The reader may already have moved between the hold and the first
+    // restore, before the browser delivers a scroll event.
+    kept = place && !movedAway(place) && settle(place) ? place : null;
     position(data.requestId, true);
   });
   window.addEventListener('resize', function () {
