@@ -68,8 +68,12 @@ html[data-workspace-layout="studio"] .artifact-workspace-header > :is(.vhome, .v
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color .16s ease, color .16s ease, transform .16s ease;
 }
 .artifact-workspace :is(.vtool, .vhome, .vsettings):hover { background: var(--workspace-hover); }
+@media (prefers-reduced-motion: no-preference) {
+  .artifact-workspace :is(button.vtool, a.vtool, .vhome, .vsettings, .vpresent, .vrecent-list a):active:not(:disabled) { transform: scale(.976); }
+}
 .artifact-workspace :is(.vtool, .vhome, .vsettings, .vpresent) svg { width: 17px; height: 17px; flex: none; }
 .artifact-workspace .vtool:disabled, .artifact-workspace span.vtool { opacity: .38; cursor: default; background: transparent; }
 .artifact-workspace .artifact-workspace-header :is(.vhome, .vsettings) {
@@ -258,10 +262,28 @@ html[data-workspace-layout="library"] .artifact-workspace .vrecent { display: no
   color: var(--workspace-ink);
   font: 600 13px/1.3 var(--font-ui);
   text-decoration: none;
+  transition: background-color .16s, color .16s, transform .16s;
 }
-.artifact-workspace .vrecent-list a:hover, .artifact-workspace .vrecent-list a[aria-current="page"] { background: var(--workspace-hover); }
-.artifact-workspace .vrecent-list img { grid-column: 1; width: 64px; height: 40px; object-fit: cover; border-radius: 6px; background: var(--workspace-hover); }
-.artifact-workspace .vrecent-list span { grid-column: 2; min-width: 0; overflow-wrap: anywhere; }
+.artifact-workspace .vrecent-list a:hover { background: var(--workspace-hover); }
+.artifact-workspace .vrecent-list a[aria-current="page"] img {
+  outline: 2px solid var(--workspace-solid);
+  outline-offset: 3px;
+}
+.artifact-workspace .vrecent-list img {
+  grid-column: 1;
+  width: 64px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: var(--workspace-hover);
+  opacity: .68;
+  transition: opacity .22s, transform .22s;
+}
+.artifact-workspace .vrecent-list a:is(:hover, [aria-current="page"]) img { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .artifact-workspace .vrecent-list a:hover img { transform: translateY(-4px); }
+}
+.artifact-workspace .vrecent-list span { grid-column: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .artifact-workspace .vrecent-list small { display: block; margin-top: 2px; color: var(--workspace-accent); font-size: 11px; font-weight: 600; }
 
 /* Compare: an earlier revision in its own sandboxed frame, revealed from the left. */
@@ -381,9 +403,14 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
   }
 }
 
-html[data-workspace-layout="studio"] .vdesk:has(.vrecent:not([hidden])) {
-  grid-template-rows: minmax(0,1fr) auto;
-  row-gap: 16px;
+/* Use the same track before and after the authorized recent links arrive. */
+@media (min-width: 1001px) and (min-height: 721px) {
+  html[data-workspace-layout="studio"][data-viewer-view="review"] .vdesk:has(.vrecent:not([hidden])) {
+    grid-template-rows: minmax(0,1fr) auto;
+    row-gap: 16px;
+  }
+  .artifact-workspace .vrecent[data-loading] { visibility: hidden; }
+  .artifact-workspace .vrecent-list { min-height: 52px; }
 }
 @media (max-height: 720px), (max-width: 1000px) {
   .artifact-workspace .vrecent { display: none; }
@@ -525,7 +552,7 @@ html[data-workspace-layout="studio"] .vdesk:has(.vrecent:not([hidden])) {
   .artifact-workspace-header .studio-discovery button:first-child { padding-inline: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .artifact-workspace :is(.vtool, .vpresent, .vhome, .vsettings) { transition: none; }
+  .artifact-workspace :is(.vtool, .vpresent, .vhome, .vsettings, .vrecent-list a, .vrecent-list img) { transition: none; }
 }
 @media (forced-colors: active) {
   .artifact-workspace :is(.vpresent, .vguide-primary) { border: 1px solid ButtonText; }
@@ -680,3 +707,19 @@ body.artifact-workspace:has(#vinspector.is-sheet.open) .vstory { display: block;
     background: var(--workspace-hover);
   }
 }
+
+/* Only authenticated viewer documents share this opt-in. Keep the last
+   complete frame while the next document boots, without fading the toolbar. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  ::view-transition-group(root),
+  ::view-transition-old(root),
+  ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+  html[data-viewer-arrival="waiting"]::view-transition-new(root) {
+    animation: viewer-wait .45s step-end;
+  }
+  @keyframes viewer-wait { from { opacity: 0; } }
+}
+/* After the snapshot expires, use the theme surface until the frame is ready. */
+html[data-viewer-arrival="waiting"] .vstage { background: var(--workspace-panel); }
+html[data-viewer-arrival="waiting"] #vframe { visibility: hidden; }

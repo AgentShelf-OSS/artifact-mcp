@@ -785,6 +785,18 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
 
     // Studio lists recent artifacts from the authorized library API.
     appearance(&t, &identity, json!({"workspaceLayout": "studio"})).await?;
+    let sibling = t
+        .publish(
+            &key,
+            "Studio transition check",
+            LONG_DOCUMENT,
+            Some("Guides"),
+        )
+        .await?;
+    let sibling_id = sibling["id"]
+        .as_str()
+        .expect("published sibling id")
+        .to_owned();
     page.goto(&format!("/{id}")).await?;
     expect(&page.locator(&format!("#vrecent-list a[href=\"/{id}\"]")))
         .to_have_attribute("aria-current", "page")
@@ -797,6 +809,47 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
         .unwrap();
     assert_eq!(digest.len(), 64);
     assert!(digest.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    page.set_viewport(1440, 900, 1.0).await?;
+    expect(&page.locator(&format!("#vrecent-list a[href=\"/{sibling_id}\"]")))
+        .to_be_visible()
+        .await?;
+
+    // Selecting the current artifact is a no-op. Keep its live frame so clicking
+    // the selected thumbnail cannot restart its work.
+    let current_url = page.url();
+    page.evaluate(
+        "window.__reviewSwitch = { frame: document.querySelector('#vframe'), loads: 0 }; window.__reviewSwitch.frame.addEventListener('load', () => window.__reviewSwitch.loads++);",
+    )
+    .await?;
+    page.locator(&format!("#vrecent-list a[href=\"/{id}\"]"))
+        .click()
+        .await?;
+    assert_eq!(page.url(), current_url, "current artifact click navigated");
+    assert_eq!(
+        page.evaluate("(() => { const state = window.__reviewSwitch; return !!state && document.querySelector('#vframe') === state.frame && state.loads === 0; })()")
+            .await?,
+        json!(true),
+        "current artifact click recreated the frame or document"
+    );
+
+    // A different recent artifact still navigates and becomes the selected item.
+    page.locator(&format!("#vrecent-list a[href=\"/{sibling_id}\"]"))
+        .click()
+        .await?;
+    expect(&page.locator("html"))
+        .to_have_attribute("data-workspace-layout", "studio")
+        .await?;
+    expect(&page.locator(&format!("#vrecent-list a[href=\"/{sibling_id}\"]")))
+        .to_have_attribute("aria-current", "page")
+        .await?;
+    let dimensions = page
+        .evaluate("({width: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth})")
+        .await?;
+    assert!(
+        dimensions["scrollWidth"].as_f64().unwrap_or(f64::MAX)
+            <= dimensions["width"].as_f64().unwrap_or(0.0) + 1.0,
+        "Studio navigation overflowed: {dimensions}"
+    );
     // Guidance can be dismissed and stays dismissed for this browser.
     page.get_by_role(Role::new("button").exact_name("Dismiss review guidance"))
         .click()
