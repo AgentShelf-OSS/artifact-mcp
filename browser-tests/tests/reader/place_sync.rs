@@ -67,19 +67,12 @@ async fn poll_place(
     )))
 }
 
-async fn open(
-    t: &ReaderCtx,
-    fixture: &ReaderFixture,
-    url: &str,
-    rate: &str,
-) -> Result<Page, Error> {
+async fn new_browser(t: &ReaderCtx, fixture: &ReaderFixture, rate: &str) -> Result<Page, Error> {
     let page = t
         .page_with(Some((1200, 800)), &fixture.viewer_headers())
         .await?;
     page.add_init_script(&preferences_script("pocket_alba", rate))
         .await?;
-    page.goto(url).await?;
-    crate::common::open_reader(&page).await?;
     Ok(page)
 }
 
@@ -162,7 +155,9 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
     fixture.assert_speech_routes(&id).await?;
 
     // First browser: a new speed, the second paragraph, then pause.
-    let first = open(&t, &fixture, &published.url, "2.5").await?;
+    let first = new_browser(&t, &fixture, "2.5").await?;
+    first.goto(&published.url).await?;
+    crate::common::open_reader(&first).await?;
     let rates = first
         .locator("#vreader-rate")
         .evaluate(
@@ -243,15 +238,37 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
 
     // Second browser: empty localStorage, another default speed. Play continues the first
     // browser's place.
-    let second = open(&t, &fixture, &published.url, "1").await?;
+    let second = new_browser(&t, &fixture, "1").await?;
+    // Closing the first browser can flush a later settled checkpoint. Verify the
+    // exact place the second browser received, including the final media offset.
+    let response = second.wait_for_response(|r| {
+        r.request.method == "GET" && r.url.ends_with("/state/listen-place?scope=viewer")
+    });
+    second.goto(&published.url).await?;
+    crate::common::open_reader(&second).await?;
+    let response = response.await?;
+    assert_eq!(response.status, 200, "second browser state read failed");
+    let body: Value = serde_json::from_str(&second.response_text(&response).await?)
+        .map_err(|error| Error::Protocol(format!("listen-place response: {error}")))?;
+    let received = &body["value"]["pages"][""];
+    assert!(
+        num(&received["savedAt"]) >= num(&saved_at),
+        "stale place: {received}"
+    );
     expect(&second.locator("#vreader-resume"))
         .timeout(Duration::from_secs(8))
         .to_be_visible()
         .await?;
     let cached = checkpoint(&second).await?;
+    check_saved(&cached);
     assert!(
-        same(&cached["savedAt"], &saved_at),
-        "server place not cached locally: {cached}"
+        same(&cached["savedAt"], &received["savedAt"])
+            && same(&cached["current"], &received["place"]["current"]),
+        "server place {received} not cached locally: {cached}"
+    );
+    assert!(
+        num(&cached["current"]["offset"]) >= num(&saved["current"]["offset"]) - 0.05,
+        "progress lost between browsers: {saved} -> {cached}"
     );
     fixture.worker().reset();
     second.locator("#vreader-play").click().await?;
@@ -275,7 +292,7 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
     assert!(same(&restored["current"]["ordinal"], &json!(1)));
     let (restored_offset, saved_offset) = (
         num(&restored["current"]["offset"]),
-        num(&saved["current"]["offset"]),
+        num(&cached["current"]["offset"]),
     );
     assert!(
         restored_offset >= saved_offset - 0.05,
