@@ -614,6 +614,23 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
                 } else {
                     check_layout(&page, ACTIONS, &format!("{layout} {theme} {width}")).await?;
                 }
+                let more = page.locator("#vmore-toggle");
+                more.click().await?;
+                expect(&page.locator("#vmore-heading"))
+                    .to_have_text("Field notes")
+                    .await?;
+                let centered = page.evaluate(r#"(() => {
+                    const dialog = document.querySelector('#vmore-dialog');
+                    const box = dialog.getBoundingClientRect();
+                    const [details, history] = [...dialog.querySelectorAll('[role=menuitem]')].map(el => el.getBoundingClientRect());
+                    return dialog.matches(':modal') && dialog.scrollWidth <= dialog.clientWidth
+                        && Math.abs(box.left + box.width / 2 - innerWidth / 2) < 2
+                        && Math.abs(box.top + box.height / 2 - innerHeight / 2) < 2
+                        && (innerWidth <= 355 ? history.top > details.top : history.left > details.left && history.top === details.top);
+                })()"#).await?;
+                assert_eq!(centered, json!(true), "{layout} {theme} {width}");
+                page.keyboard().press("Escape").await?;
+                expect(&more).to_be_focused().await?;
                 if [320, 390, 1440].contains(&width) {
                     capture(
                         &page,
@@ -928,12 +945,19 @@ async fn check_deck_toolbar(page: &Page, layout: &str, expanded: bool) -> Result
         ] {
             page.set_viewport(width, 844, 1.0).await?;
             let listen = if width > 1100 { ",#vreader-toggle" } else { "" };
-            check_layout(
-                page,
-                &format!("{actions},{DECK_AND_BELL}{listen}"),
-                &format!("{layout} {width} {mode} {pane}"),
-            )
-            .await?;
+            // A modal owns pointer and keyboard input. Expanded mode keeps its docked toolbar.
+            let targets = if !expanded && pane != "closed" {
+                expect(&page.locator(".artifact-workspace-main"))
+                    .to_have_attribute("inert", "")
+                    .await?;
+                expect(&page.locator("#vinspector"))
+                    .to_have_attribute("aria-modal", "true")
+                    .await?;
+                "#vinspector-close,#tab-feedback,#tab-details,#tab-share,#tab-history".to_owned()
+            } else {
+                format!("{actions},{DECK_AND_BELL}{listen}")
+            };
+            check_layout(page, &targets, &format!("{layout} {width} {mode} {pane}")).await?;
             if expanded && pane == "closed" && [320, 390, 460, 768, 1024].contains(&width) {
                 page.locator("#vdeck-nav [data-deck-step='1']")
                     .click()
@@ -962,11 +986,28 @@ async fn check_deck_toolbar(page: &Page, layout: &str, expanded: bool) -> Result
                 .await?;
             }
         }
+        if !expanded && pane != "closed" {
+            page.keyboard().press("Escape").await?;
+            let opener = if pane == "feedback" {
+                "#vfeedback-open"
+            } else {
+                "#vshare-toggle"
+            };
+            expect(&page.locator(opener)).to_be_focused().await?;
+            check_layout(
+                page,
+                &format!("{actions},{DECK_AND_BELL},#vreader-toggle"),
+                "after closing review dialog",
+            )
+            .await?;
+        }
     }
-    page.keyboard().press("Escape").await?;
-    expect(&page.locator("#vfeedback-open"))
-        .to_be_focused()
-        .await?;
+    if expanded {
+        page.keyboard().press("Escape").await?;
+        expect(&page.locator("#vfeedback-open"))
+            .to_be_focused()
+            .await?;
+    }
     same_frame(page).await
 }
 
@@ -1109,19 +1150,15 @@ async fn roles_and_delivery(t: Ctx) -> Result<(), Error> {
     page.goto(&format!("/{id}")).await?;
     page.locator("#vmore-toggle").click().await?;
     let menu = page.locator("#vmore-menu");
-    expect(&menu.get_by_role(Role::new("menuitem").exact_name("Folders")))
+    expect(&menu.get_by_role(Role::new("menuitem").exact_name("Organize")))
         .to_be_visible()
         .await?;
-    for hidden in [
-        "Hide from gallery",
-        "Move to organization",
-        "Delete artifact",
-    ] {
+    for hidden in ["Hide", "Move to org", "Delete artifact"] {
         expect(&menu.get_by_role(Role::new("menuitem").exact_name(hidden)))
             .to_have_count(0)
             .await?;
     }
-    menu.get_by_role(Role::new("menuitem").exact_name("Folders"))
+    menu.get_by_role(Role::new("menuitem").exact_name("Organize"))
         .click()
         .await?;
     let dialog = page.locator("#vreview-dialog");
@@ -1153,25 +1190,21 @@ async fn roles_and_delivery(t: Ctx) -> Result<(), Error> {
     admin.keyboard().press("Escape").await?;
     admin.locator("#vmore-toggle").click().await?;
     let menu = admin.locator("#vmore-menu");
-    for visible in [
-        "Hide from gallery",
-        "Move to organization",
-        "Delete artifact",
-    ] {
+    for visible in ["Hide", "Move to org", "Delete artifact"] {
         expect(&menu.get_by_role(Role::new("menuitem").exact_name(visible)))
             .to_be_visible()
             .await?;
     }
-    menu.get_by_role(Role::new("menuitem").exact_name("Hide from gallery"))
+    menu.get_by_role(Role::new("menuitem").exact_name("Hide"))
         .click()
         .await?;
-    expect(&menu.get_by_role(Role::new("menuitem").exact_name("Show in gallery")))
+    expect(&menu.get_by_role(Role::new("menuitem").exact_name("Unhide")))
         .to_be_visible()
         .await?;
-    menu.get_by_role(Role::new("menuitem").exact_name("Show in gallery"))
+    menu.get_by_role(Role::new("menuitem").exact_name("Unhide"))
         .click()
         .await?;
-    expect(&menu.get_by_role(Role::new("menuitem").exact_name("Hide from gallery")))
+    expect(&menu.get_by_role(Role::new("menuitem").exact_name("Hide")))
         .to_be_visible()
         .await?;
 

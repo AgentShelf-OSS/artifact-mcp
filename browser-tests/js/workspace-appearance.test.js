@@ -25,7 +25,7 @@ function appearanceHarness(initial = {}, legacy = null) {
   const dialog = Object.assign(eventTarget(), {
     querySelectorAll: (selector) => selector.includes("workspace-layout") ? layout : colors
   });
-  const document = {
+  const document = Object.assign(eventTarget(), {
     documentElement: root,
     querySelector: (selector) => selector.includes("account-appearance") ? dialog : discovery,
     querySelectorAll(selector) {
@@ -34,7 +34,7 @@ function appearanceHarness(initial = {}, legacy = null) {
       return [];
     },
     dispatchEvent(event) { events.push({ ...event.detail }); }
-  };
+  });
   const matchMedia = () => Object.assign(eventTarget(), { matches: true });
   runInNewContext(appearanceScript, {
     document, matchMedia, localStorage, CustomEvent,

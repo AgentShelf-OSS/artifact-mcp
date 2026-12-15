@@ -520,6 +520,7 @@ async fn keyboard_reel(t: Ctx) -> Result<(), Error> {
         .await?;
     let card = reel.locator(".collection-reel-card").first();
     card.locator("[data-action='more']").click().await?;
+    card.locator(".menu-organize").click().await?;
     expect(&card.locator("[data-collection-folder-picker]"))
         .to_be_visible()
         .await?;
@@ -720,6 +721,7 @@ async fn picker_creates_folder(t: Ctx) -> Result<(), Error> {
         .await?;
     let card = page.locator(".collection-reel-card .card").first();
     card.locator("[data-action='more']").click().await?;
+    card.locator(".menu-organize").click().await?;
     card.locator("[data-collection-folder-picker]")
         .click()
         .await?;

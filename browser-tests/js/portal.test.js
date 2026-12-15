@@ -154,7 +154,8 @@ test("viewer shell menus keep the inspector inert when closed and support keyboa
   assert.match(SHELL_ASSET, /inspector\.removeAttribute\('inert'\)/);
   assert.match(SHELL_ASSET, /inspector\.setAttribute\('inert',''\)/);
   assert.match(SHELL_ASSET, /function bindMenu/);
-  assert.match(SHELL_ASSET, /e\.key==='ArrowDown'/);
+  assert.match(SHELL_ASSET, /\['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'\]\.includes\(event\.key\)/);
+  assert.match(SHELL_ASSET, /dialog\.showModal\(\)/);
   assert.match(SHELL_ASSET, /closeShellMenus/);
   assert.match(SHELL_ASSET, /input,textarea,select,\[contenteditable\],\[role="menu"\],dialog,\[role="dialog"\]/);
   assert.doesNotMatch(SHELL_ASSET, /page\.replace\(\/\<header/);

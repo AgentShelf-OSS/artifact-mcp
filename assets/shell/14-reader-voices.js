@@ -94,4 +94,12 @@
     if(typeof window.requestIdleCallback==='function'){window.requestIdleCallback(callback,{timeout:2000});return;}
     setTimeout(callback,0);
   }
-  scheduleOptionalViewerWork(function(){if(nativeReader)nativeReader.loadVoices();});
+  scheduleOptionalViewerWork(function(){
+    if(!nativeReader)return;
+    nativeReader.loadVoices().then(function(){
+      if(requestedPanel!=='listen'&&requestedPanel!=='reader')return;
+      const action=moreMenu.querySelector(requestedPanel==='listen'?'[data-reader-menu="compact"]':'[data-reader-menu="full"]');
+      if(action.closest('[hidden].vaction-reader'))announce('Listening is unavailable for this artifact.',true);
+      else action.click();
+    });
+  });

@@ -104,13 +104,15 @@
     return document.activeElement === element;
   }
 
-  document.querySelectorAll('[data-open-appearance]').forEach(button => {
-    button.addEventListener('click', () => {
-      opener = button;
-      dialog.showModal();
-    });
+  // Gallery actions are populated lazily when a card menu opens.
+  document.addEventListener('click', event => {
+    const button = event.target.closest('[data-open-appearance]');
+    if (!button) return;
+    opener = button;
+    dialog.showModal();
   });
   dialog.addEventListener('close', () => {
+    if (document.activeElement?.id === 'vmore-toggle') return;
     if (focusIfVisible(opener)) return;
     Array.from(document.querySelectorAll('[data-open-appearance]')).some(focusIfVisible);
   });

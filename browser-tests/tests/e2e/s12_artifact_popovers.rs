@@ -71,9 +71,40 @@ async fn open_menu<'p>(card: &Locator<'p>) -> Result<(Locator<'p>, Locator<'p>),
 async fn check_and_close(page: &Page, card: &Locator<'_>) -> Result<(), Error> {
     let (menu, trigger) = open_menu(card).await?;
     assert_inside_viewport(&menu).await?;
+    expect(&card.locator("dialog.card-menu:modal"))
+        .to_be_visible()
+        .await?;
+    menu.locator(".menu-settings").click().await?;
+    expect(&page.locator("#account-appearance:modal"))
+        .to_be_visible()
+        .await?;
+    page.keyboard().press("Escape").await?;
+    expect(&menu.locator(".menu-settings"))
+        .to_be_focused()
+        .await?;
+    let card_id = card.get_attribute("data-id").await?.unwrap_or_default();
+    let action_count = menu.locator(".menu-grid .menu-item").count().await?;
+    assert!(
+        action_count >= 5,
+        "the redesigned action grid has {action_count} actions"
+    );
+    expect(&menu.locator(".menu-details"))
+        .to_have_attribute("href", format!("/{card_id}?panel=details").as_str())
+        .await?;
+    expect(&menu.locator(".menu-feedback"))
+        .to_have_attribute("href", format!("/{card_id}?panel=feedback").as_str())
+        .await?;
+    menu.locator(".menu-organize").click().await?;
+    expect(&menu.locator(".category-menu"))
+        .to_be_visible()
+        .await?;
+    expect(&menu.locator(".collection-folder-select"))
+        .to_be_visible()
+        .await?;
     expect(&menu.locator("option[value=\"__create_category__\"]"))
         .to_have_count(1)
         .await?;
+    menu.locator("[data-menu-back]").click().await?;
     page.keyboard().press("Escape").await?;
     expect(&menu).to_be_hidden().await?;
     expect(&trigger).to_be_focused().await
