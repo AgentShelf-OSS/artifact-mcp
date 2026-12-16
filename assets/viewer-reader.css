@@ -158,6 +158,27 @@ html[data-viewer-view="review"] .artifact-workspace-main:has(.vreader-panel:not(
   margin: 0 auto;
   padding: 0 0 16px;
 }
+/* The preview is interactive. Keep the label clear of the artifact's own title and controls. */
+html[data-workspace-layout="studio"] .artifact-workspace-main:has(.vreader-panel:not([hidden])) .vcanvas {
+  position: relative;
+  padding-top: 38px;
+  border-radius: 14px;
+  background: var(--workspace-panel);
+}
+html[data-workspace-layout="studio"] .artifact-workspace-main:has(.vreader-panel:not([hidden])) .vcanvas::before {
+  content: "✧  YOUR READING DESK";
+  position: absolute;
+  top: 6px;
+  left: 12px;
+  padding: 6px 9px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 999px;
+  background: var(--workspace-bg);
+  color: var(--workspace-ink);
+  font: 750 9px/1.2 var(--font-ui);
+  letter-spacing: .1em;
+  pointer-events: none;
+}
 .artifact-workspace-main:has(.vreader-panel:not([hidden])) .vstory { display: none; }
 .vreader-panel > * { min-width: 0; overflow-wrap: anywhere; }
 .vreader-heading { grid-area: 1 / 1 / 2 / -1; margin-block: 16px 24px; }
@@ -248,8 +269,8 @@ html[data-workspace-layout="studio"] .vreader-tabs strong { background: var(--wo
 html[data-workspace-layout="studio"] .vreader-intro > span { display: none; }
 html[data-workspace-layout="studio"] .vreader-intro { margin: 0; }
 html[data-workspace-layout="studio"] .vreader-heading { position: relative; }
-html[data-workspace-layout="studio"] .vreader-progress { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin-bottom: 16px; font: 600 15px var(--font-ui); }
-#vreader-progress { color: var(--dim); font-size: 13px; }
+html[data-workspace-layout="studio"] .vreader-progress { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin-bottom: 10px; color: var(--dim); font: 750 9px/1.4 var(--font-ui); letter-spacing: .14em; text-transform: uppercase; }
+html[data-workspace-layout="studio"] #vreader-progress { color: var(--dim); font-size: 10px; letter-spacing: .04em; }
 .vreader-chapter-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
 .vreader-panel .vreader-permissions { margin-top: 16px; color: var(--brass); white-space: normal; height: auto; text-align: left; }
 .vreader-panel .vreader-intro-actions :is(#vreader-resume,.vreader-permissions) { margin: 0; border-radius: 30px; padding: 7px 13px; min-height: 44px; color: var(--txt); border: 1px solid var(--line); background: var(--panel); }
@@ -441,7 +462,16 @@ html[data-workspace-layout="library"] .artifact-workspace-main:has(:is(.vreader-
   html[data-workspace-layout="library"] .artifact-workspace-main:has(:is(.vreader-panel,#viewer-devices):not([hidden])) .artifact-workspace-header > .workspace-brand { display: flex; }
   html[data-workspace-layout="library"] .artifact-workspace-main:not(:has(:is(.vreader-panel,#viewer-devices):not([hidden]))) .viewer-inbox { display: none; }
 }
-@media (max-width: 420px) {
-  .artifact-workspace-header .workspace-brand .brand-mark { display: none; }
-  .artifact-workspace-header .workspace-browse { font-size: 12px; padding-inline: 6px; }
+@media (max-width: 480px) {
+  .artifact-workspace .artifact-workspace-header { gap: 3px; }
+  .artifact-workspace .artifact-workspace-header .workspace-brand { gap: 5px; }
+  .artifact-workspace .artifact-workspace-header .workspace-brand .brand-mark { width: 23px; height: 23px; }
+  .artifact-workspace .artifact-workspace-header .workspace-brand strong { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .artifact-workspace .artifact-workspace-header .workspace-browse { font-size: 12px; padding-inline: 6px; }
+}
+@media (max-width: 379px) {
+  .artifact-workspace .artifact-workspace-header .workspace-browse span { display: none; }
+  .artifact-workspace .artifact-workspace-header .workspace-browse { justify-content: center; width: 44px; flex: none; gap: 0; padding: 0; }
+  .artifact-workspace .artifact-workspace-header .workspace-browse svg { display: block; }
+  .artifact-workspace .artifact-workspace-header .workspace-brand strong { font-size: 13px; }
 }

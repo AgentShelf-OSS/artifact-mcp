@@ -49,7 +49,13 @@ function shellBrokerHarness(scriptOverride = null, { isBundle = false, revision 
     "reaction-status": element("div"),
     "vfb-list": element("div"),
     "vanchor-overlay": element("div"),
-    "vanchor-composer": element("section"),
+    "vcomment-toggle": element("button"),
+    "vanchor-composer": Object.assign(element("dialog"), {
+      hidden: true, open: false,
+      showModal() { this.open = true; },
+      close() { this.open = false; }
+    }),
+    "vanchor-reselect": element("button"),
     "vanchor-body": element("textarea"),
     "vanchor-save": element("button"),
     "vanchor-copy": element("button"),
@@ -115,16 +121,16 @@ function shellBrokerHarness(scriptOverride = null, { isBundle = false, revision 
   });
   const script = scriptOverride || SHELL_ASSET;
   runInNewContext(script, {
-    document, window, URL, URLSearchParams, JSON, Number, Array, String, Math,
+    document, window, location: window.location, sessionStorage: window.sessionStorage, URL, URLSearchParams, JSON, Number, Array, String, Math,
     matchMedia: window.matchMedia, requestAnimationFrame: window.requestAnimationFrame,
     setTimeout() {}, clearTimeout() {}, fetch: fetchImpl, localStorage: {}, navigator: navigatorImpl
   });
   return {
     created,
+    document,
     opens,
     elements,
     buildAnchorPrompt: window.__artifactMcpTestHooks.buildAnchorPrompt,
-    composerPlacement: window.__artifactMcpTestHooks.composerPlacement,
     markerPreviewPlacement: window.__artifactMcpTestHooks.markerPreviewPlacement,
     draftAnchorFromSelection: window.__artifactMcpTestHooks.draftAnchorFromSelection,
     feedbackPayload: window.__artifactMcpTestHooks.feedbackPayload,
@@ -246,18 +252,32 @@ test("anchored prompt matrix is deterministic across draft/saved, single/bundle,
   }
 });
 
-test("composer placement chooses a side and clamps inside each desktop viewport", () => {
+test("pinned feedback moves the existing draft only after the reviewer chooses another spot", () => {
   const shell = shellBrokerHarness();
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 768, height: 1024 }]) {
-    const right = shell.composerPlacement({ x: 120, y: 200, w: 20, h: 20 }, viewport, { width: 400, height: 330 });
-    const left = shell.composerPlacement({ x: viewport.width - 30, y: viewport.height - 10, w: 20, h: 20 }, viewport, { width: 400, height: 330 });
-    assert.equal(right.side, "right");
-    assert.equal(left.side, "left");
-    for (const placement of [right, left]) {
-      assert.ok(placement.left >= 8 && placement.left <= viewport.width - 408);
-      assert.ok(placement.top >= 8 && placement.top <= viewport.height - 338);
-    }
-  }
+  const composer = shell.elements["vanchor-composer"];
+  const body = shell.elements["vanchor-body"];
+  const toggle = shell.elements["vcomment-toggle"];
+  const pick = x => shell.message({ type: "anchor:picked", kind: "element", path: "p", x, y: 0.4 });
+  shell.message({ type: "anchor:ready" });
+  pick(0.1);
+  assert.equal(composer.open, false);
+  toggle.trigger("click");
+  pick(0.2);
+  assert.equal(composer.open, true);
+  body.value = "Keep my note";
+  pick(0.5);
+  shell.flushAnimationFrames();
+  const draft = () => shell.frameMessages.filter(message => message.type === "anchor:repaint")
+    .at(-1).anchors.find(anchor => anchor.id === "__draft__");
+  assert.equal(draft().x, 0.2, "an unsolicited pick cannot move an open draft");
+  shell.elements["vanchor-reselect"].trigger("click");
+  assert.equal(composer.open, false);
+  assert.equal(toggle.getAttribute("aria-pressed"), "true");
+  pick(0.7);
+  assert.equal(composer.open, true);
+  assert.equal(body.value, "Keep my note");
+  shell.flushAnimationFrames();
+  assert.equal(draft().x, 0.7);
 });
 
 test("anchor repaint requests coalesce into one frame", () => {
@@ -366,7 +386,6 @@ test("marker preview placement clamps horizontally and chooses above or below", 
   assert.ok(nearTop.top + 5 >= 8);
   assert.ok(nearBottom.top + 900 + 54 <= stage.height - 8);
   assert.match(SHELL_ASSET, /beforeunload/);
-  assert.match(SHELL_ASSET, /This discards the current draft comment/);
   assert.match(SHELL_ASSET, /draftAnchor=null;showDraftPosition\(0,0,0,0,true\);appendFeedback\(saved\)/);
 });
 
@@ -464,6 +483,45 @@ test("gallery destinations keep feedback read state explicit and expose Browse a
   assert.match(notifications, /notifSeen\.addEventListener\("click", markNotificationsSeen\)/);
   assert.doesNotMatch(notifications, /notifToggle\.addEventListener/);
   assert.match(filters, /url\.searchParams\.get\("folders"\) === "1"/);
+});
+
+test("viewer keyboard shortcuts preserve open surfaces and route Browse and Escape", () => {
+  const calls = [], values = new Map();
+  const location = { search: "", assign: href => calls.push(href) };
+  Object.defineProperty(location, "href", { set: href => calls.push(href) });
+  const { document } = shellBrokerHarness(null, { windowExtras: {
+    location, sessionStorage: { setItem: (key, value) => values.set(key, value) }
+  } });
+  document.documentElement.dataset.workspaceLayout = "library";
+  let popover = false, composer = false, compact = false;
+  document.querySelector = selector => {
+    if (selector === "#workspace-rail:popover-open") return popover ? {} : null;
+    if (selector.includes("#vanchor-composer")) return composer ? {} : null;
+    if (selector.includes("#vreader-mini")) return compact ? {} : null;
+    if (selector === ".workspace-browse") return { href: "/?browse=1&view=all&org=homelab" };
+    if (selector === ".vhome") return { href: "/?browse=1", getClientRects: () => [{}] };
+    if (selector === '.vwork-nav a[rel="next"]') return { href: "/next" };
+    return null;
+  };
+  const press = key => document.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
+  press("/");
+  assert.equal(calls.pop(), "/?browse=1&view=all&org=homelab");
+  assert.equal(values.get("artifact-focus-search"), "1");
+  press("Escape");
+  assert.equal(calls.pop(), "/?browse=1");
+  popover = true;
+  press("ArrowRight");
+  assert.deepEqual(calls, []);
+  popover = false;
+  compact = true;
+  press("ArrowRight");
+  assert.equal(calls.pop(), "/next", "compact playback leaves artifact arrows available");
+  press("Escape");
+  assert.deepEqual(calls, [], "Escape stays with the compact player");
+  compact = false;
+  composer = true;
+  press("Escape");
+  assert.deepEqual(calls, [], "Escape does not leave an open pinned comment draft");
 });
 
 test("manifest and service worker assets match the Web Push contract", async () => {

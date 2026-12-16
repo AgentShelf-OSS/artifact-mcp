@@ -183,3 +183,37 @@ test("Administration accepts only same-origin work destinations for Back to work
   assert.equal(safeWorkspaceReturn("/settings?return=%2Fartifact", "https://artifact.test"), null);
   assert.equal(safeWorkspaceReturn("//evil.test/path", "https://artifact.test"), null);
 });
+
+test("Listen and Devices keep reload on the visible panel without adding history", async () => {
+  const doc = document.implementation.createHTMLDocument();
+  doc.body.innerHTML = `
+    <button id="workspace-nav-toggle"></button><dialog id="workspace-drawer"></dialog>
+    <div id="workspace-rail"><nav id="workspace-nav"></nav></div><div id="vframe"></div>
+    <section id="vreader-panel"></section><section id="vreader-mini" hidden></section>
+    <section id="viewer-devices" hidden></section>`;
+  const location = new URL("https://artifact.test/abc?version=3&panel=reader#section");
+  const state = { key: 9 };
+  const history = { state, replaceState(saved, title, url) {
+    assert.equal(saved, state);
+    location.href = url;
+  } };
+  runInNewContext(navigationScript, {
+    document: doc, URL, location, history, MutationObserver,
+    matchMedia: () => Object.assign(new EventTarget(), { matches: false })
+  });
+  const devices = doc.getElementById("viewer-devices");
+  const mini = doc.getElementById("vreader-mini");
+  devices.hidden = false;
+  await Promise.resolve();
+  assert.equal(location.searchParams.get("panel"), "devices");
+  devices.hidden = true;
+  await Promise.resolve();
+  assert.equal(location.searchParams.get("panel"), "reader");
+  doc.getElementById("vreader-panel").hidden = true;
+  mini.hidden = false;
+  await Promise.resolve();
+  assert.equal(location.searchParams.get("panel"), "listen");
+  mini.hidden = true;
+  await Promise.resolve();
+  assert.equal(location.href, "https://artifact.test/abc?version=3#section");
+});

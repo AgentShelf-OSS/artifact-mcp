@@ -58,9 +58,20 @@
     var restoreScroll = false;
     try {
       var url = new URL(location.href);
+      var inboxRoute = url.searchParams.get("inbox") === "1";
+      var inboxReturnsToArtifact = false;
+      if (inboxRoute) {
+        try {
+          var inboxReturnPath = url.searchParams.get("return");
+          if (inboxReturnPath) {
+            var inboxReturn = new URL(inboxReturnPath, location.origin);
+            inboxReturnsToArtifact = inboxReturn.origin === location.origin && /^\/[A-Za-z0-9_-]+$/.test(inboxReturn.pathname);
+          }
+        } catch (_error) {}
+      }
       var returning = sessionStorage.getItem("artifact-library-return") === "1";
       var saved = returning && JSON.parse(sessionStorage.getItem("artifact-library-state") || "null");
-      sessionStorage.removeItem("artifact-library-return");
+      if (!inboxReturnsToArtifact) sessionStorage.removeItem("artifact-library-return");
       if ([...Object.keys(filterDefaults), ...collectionParams].some(function (key) { return url.searchParams.has(key); })) {
         state = Object.fromEntries(url.searchParams.entries());
       } else if (saved) {
@@ -104,6 +115,13 @@
     else applyFilters();
   }
   window.addEventListener("popstate", restoreLibraryDestination);
+
+  try {
+    if (sessionStorage.getItem("artifact-focus-search") === "1") {
+      sessionStorage.removeItem("artifact-focus-search");
+      requestAnimationFrame(function () { if (search?.getClientRects().length) search.focus({preventScroll:true}); });
+    }
+  } catch (_error) {}
 
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape") {

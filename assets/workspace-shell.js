@@ -27,6 +27,24 @@
       : document.querySelector('#vinspector.open [data-inspector-tab][aria-selected="true"]')?.dataset.inspectorTab;
   }
 
+  // Listen and Devices share a frame. Reflect the settled view once per
+  // transition, including Escape, without adding a browser Back step.
+  if (document.getElementById('vframe')) {
+    const readerUrl = new MutationObserver(() => {
+      if (document.documentElement.dataset.viewerView === 'present') return;
+      const current = new URL(location.href);
+      const panel = activeViewerPanel();
+      if (panel === current.searchParams.get('panel') && !current.searchParams.has('feedback')) return;
+      if (panel) current.searchParams.set('panel', panel);
+      else current.searchParams.delete('panel');
+      current.searchParams.delete('feedback');
+      if (current.href !== location.href) history.replaceState(history.state, '', current);
+    });
+    for (const surface of document.querySelectorAll('#vreader-mini, #vreader-panel, #viewer-devices')) {
+      readerUrl.observe(surface, {attributeFilter: ['hidden']});
+    }
+  }
+
   // Keep the workspace destination when a viewer opens the feedback inbox. The
   // gallery updates its URL as filters change, so save that state before leaving.
   document.addEventListener('click', event => {

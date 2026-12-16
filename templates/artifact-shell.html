@@ -50,7 +50,7 @@
       </div>
     </div>
     {% include "workspace-brand.html" %}
-    <a class="workspace-browse" href="/?browse=1&amp;view=all" aria-label="Browse artifacts"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>Browse</a>
+    <a class="workspace-browse" href="/?browse=1&amp;view=all" aria-label="Browse artifacts"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>Browse</span></a>
     <a class="workspace-icon viewer-shortcut" href="/starters?catalog=1" aria-label="Starters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3 2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5Zm9 11 1 3 3 1-3 1-1 3-1-3-3-1 3-1Z"/></svg></a>
     <a class="workspace-icon viewer-inbox" href="/?browse=1&amp;inbox=1" aria-label="Feedback inbox"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a6 6 0 1 1 12 0v4l2 3H4l2-3Zm4 10q2 2 4 0"/></svg></a>
     <button id="vtheme" type="button" class="workspace-icon viewer-shortcut" aria-label="Change theme"><svg data-theme-icon="light" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg><svg data-theme-icon="dark" viewBox="0 0 24 24" aria-hidden="true" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></svg></button>
@@ -70,13 +70,13 @@
       <button type="button" class="vtool vcompare-close" id="vcompare-close">Back to current</button>
     </div>
   <div class="vstage" id="vstage"><iframe class="vframe" id="vframe" src="{{ anchor_raw_src }}" title="{{ title }}" sandbox="allow-scripts allow-popups allow-forms allow-modals" allow="fullscreen"></iframe><div class="vpush-banner" id="vpush-banner" role="region" aria-label="Artifact notifications" hidden><div class="vpush-copy"><p class="vpush-reason" id="vpush-reason" aria-live="polite"></p><p class="vpush-hint" hidden></p></div><div class="vpush-actions"><button class="vpush-enable" id="vpush-enable" type="button">Turn on notifications</button><button class="vpush-dismiss" id="vpush-dismiss" type="button" aria-label="Dismiss notification prompt">&#10005;</button></div></div><div class="vanchor-overlay" id="vanchor-overlay"></div>
-    <section class="vanchor-composer" id="vanchor-composer" role="dialog" aria-modal="false" aria-labelledby="vanchor-composer-title" hidden>
-      <div class="vanchor-composer-head"><div><p class="vanchor-kicker">Pinned feedback</p><h2 id="vanchor-composer-title">Add a comment</h2></div><button class="vanchor-dismiss" id="vanchor-dismiss" type="button" aria-label="Cancel anchored comment">&#10005;</button></div>
+    <dialog class="vanchor-composer" id="vanchor-composer" aria-modal="true" aria-labelledby="vanchor-composer-title" hidden>
+      <div class="vanchor-composer-head"><h2 id="vanchor-composer-title">Pin a note</h2><button class="vanchor-dismiss" id="vanchor-dismiss" type="button" aria-label="Cancel anchored comment">&#10005;</button></div>
       <p class="vanchor-summary" id="vanchor-summary" role="status"></p><p class="vanchor-identity">Commenting as <strong>{{ viewer_email }}</strong> · verified reviewer</p>
-      <textarea id="vanchor-body" maxlength="4000" aria-label="Anchored feedback" placeholder="Describe what should change…"></textarea>
-      <div class="vanchor-actions"><button class="vanchor-copy" id="vanchor-copy" type="button">Copy prompt</button><button class="vanchor-save" id="vanchor-save" type="button">Add comment</button></div>
+      <label>Comment on {{ title }}<textarea autofocus id="vanchor-body" maxlength="4000" aria-label="Anchored feedback" placeholder="What should change here?"></textarea></label>
+      <div class="vanchor-actions"><button class="vanchor-save" id="vanchor-save" type="button">Add comment</button><button class="vanchor-reselect" id="vanchor-reselect" type="button">Choose another spot</button><button class="vanchor-copy" id="vanchor-copy" type="button">Copy prompt</button></div>
       <p class="vanchor-status" id="vanchor-status" role="status" aria-live="polite"></p>
-    </section>
+    </dialog>
   </div>
     <div class="vcompare-layer" id="vcompare-layer" hidden><iframe class="vcompare-frame" id="vcompare-frame" title="Earlier version of {{ title }}" sandbox="allow-scripts" referrerpolicy="no-referrer" tabindex="-1"></iframe><div class="vcompare-divider" aria-hidden="true"></div></div>
     <div class="vzoom-tools" id="vzoom-tools" role="group" aria-label="Zoom and pan" hidden><button class="vtool" type="button" data-zoom-step="-1" aria-label="Zoom out">&minus;</button><span id="vzoom-level" aria-live="polite">100%</span><button class="vtool" type="button" data-zoom-step="1" aria-label="Zoom in">+</button><button class="vtool" type="button" data-zoom-step="0">Fit</button></div>
