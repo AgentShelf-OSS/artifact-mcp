@@ -129,8 +129,8 @@ mod portal_characterization_tests {
                 digest(admin_html.as_bytes())
             ],
             [
-                "42a086a8c6e9ec90972940556cd43d31b5e40693e1411fdf6cb1788fe7d06c10",
-                "f6c550077d0fc275b01cb5179b931a7fd5ccee43799b5f3190985f25f6908e88",
+                "b74cb82051ad41c464b071bae9c71e570db474fd3c21930bc919ba3435fcfe71",
+                "dce1f11ba752592cf25a88f0863bf3eef2bc3d028afeb47d06c1b65732e2e7b4",
             ]
         );
     }

@@ -202,15 +202,8 @@
     data.orgOptions = Array.isArray(data.orgOptions) ? data.orgOptions : [];
     return data;
   }
-  function folderFieldMarkup(artifactId) {
-    var names = membershipNamesByArtifact.get(String(artifactId)) || [];
-    var summary = names.length ? names.join(", ") : "Choose folders";
-    return '<div class="collection-folder-field"><span>Folders</span><button type="button" class="collection-folder-select" data-collection-folder-picker="' + escapeHtml(artifactId) + '" aria-label="Choose folders" aria-expanded="false"><span>' + escapeHtml(summary) + '</span></button><div class="collection-folder-panel" data-collection-folder-panel hidden></div></div>';
-  }
-  document.addEventListener("artifact-menu:created", function (event) {
-    var menu = event.target;
-    var anchor = menu.querySelector(".menu-organize-panel .move-confirm");
-    anchor.insertAdjacentHTML("beforebegin", folderFieldMarkup(menu.closest(".card").dataset.id));
+  document.addEventListener("artifact-menu:organize", function (event) {
+    openFolderPopover(event.target);
   });
   function folderPopoverContext(trigger) {
     var card = trigger.closest(".card");
@@ -228,26 +221,19 @@
     var menu = card.querySelector(".card-menu");
     if (menu.hidden) card.querySelector('[data-action="more"]').click();
     if (menu.querySelector(".menu-organize-panel").hidden) menu.querySelector(".menu-organize").click();
-    var trigger = menu.querySelector("[data-collection-folder-picker]");
-    var panel = menu.querySelector("[data-collection-folder-panel]");
-    trigger.setAttribute("aria-expanded", "false");
-    openFolderPopover(trigger);
-    var focus = folderId ? panel.querySelector('[data-collection-folder-option="' + CSS.escape(folderId) + '"]') : trigger;
+    else if (menu.querySelector(".collection-folder-field").hidden) return;
+    else openFolderPopover(menu);
+    var focus = folderId ? menu.querySelector('[data-collection-folder-option="' + CSS.escape(folderId) + '"]') : menu.querySelector("[data-picker-new]");
     if (focus) focus.focus({ preventScroll: true });
   }
-  function openFolderPopover(trigger) {
-    var field = trigger.closest(".collection-folder-field");
-    var panel = field.querySelector("[data-collection-folder-panel]");
-    var expanded = trigger.getAttribute("aria-expanded") === "true";
-    trigger.setAttribute("aria-expanded", String(!expanded));
-    panel.hidden = expanded;
-    if (expanded) return;
-    var context = folderPopoverContext(trigger);
-    var artifactOrg = trigger.closest(".card").dataset.org;
+  function openFolderPopover(menu) {
+    var panel = menu.querySelector("[data-collection-folder-panel]");
+    var context = folderPopoverContext(menu);
+    var artifactOrg = menu.closest(".card").dataset.org;
     var folders = state.collections.filter(function (row) { return row.org === artifactOrg; });
     panel.innerHTML = '<div class="picker-list">' + folders.map(function (row) {
       return '<label class="picker-row"><input type="checkbox" data-collection-folder-option="' + escapeHtml(row.id) + '"' + (row.artifactIds.indexOf(context.artifactId) >= 0 ? ' checked' : '') + (row.editable ? '' : ' disabled') + '><span>' + escapeHtml(row.name) + '</span></label>';
-    }).join('') + (folders.length ? '' : '<p class="collection-folder-empty">No folders in this organization yet.</p>') + '</div><button type="button" data-picker-new>+ Create new folder</button><p class="category-error" role="status" aria-live="polite"></p>';
+    }).join('') + (folders.length ? '' : '<p class="collection-folder-empty">No folders in this organization yet.</p>') + '</div><p class="category-error" role="status" aria-live="polite"></p>';
     panel.querySelectorAll("[data-collection-folder-option]").forEach(function (input) {
       input.addEventListener("change", function () {
         var checked = input.checked;
@@ -262,9 +248,9 @@
         });
       });
     });
-    panel.querySelector("[data-picker-new]").addEventListener("click", function (event) {
+    menu.querySelector("[data-picker-new]").onclick = function (event) {
       createCollection([context.artifactId], event.currentTarget, function () { restoreFolderPopover(context); });
-    });
+    };
   }
   function cardMarkup(raw, compact) {
     var a = artifactData(raw);
@@ -430,14 +416,6 @@
       collectionPerformance.canonicalEnhancementWrites += 2;
       if (!card.querySelector("[data-collection-select]")) {
         var checkbox = document.createElement("input"); checkbox.type = "checkbox"; checkbox.className = "collection-artifact-select"; checkbox.dataset.collectionSelect = card.dataset.id; checkbox.setAttribute("aria-label", "Select " + ((card.querySelector(".card-title") || {}).textContent || card.dataset.id)); var preview = card.querySelector(".preview"); if (preview) preview.prepend(checkbox);
-      }
-      var folderTrigger = card.querySelector("[data-collection-folder-picker]");
-      if (folderTrigger) {
-        var label = names.length ? names.join(", ") : "Choose folders";
-        if (folderTrigger.firstElementChild.textContent !== label) {
-          folderTrigger.firstElementChild.textContent = label;
-          collectionPerformance.canonicalEnhancementWrites += 1;
-        }
       }
     });
   }
@@ -699,7 +677,7 @@
     var selected = allowedCollections.filter(function (collection) { return selectedIds.some(function (id) { return collection.artifactIds.indexOf(id) >= 0; }); }).map(function (collection) { return collection.id; });
     var restoreFocus=document.activeElement;
     var dialog = document.createElement("dialog"); dialog.className = "category-dialog collection-picker-dialog";
-    dialog.innerHTML = '<form method="dialog" class="category-panel"><div class="dialog-head"><div><p class="eyebrow">Organize artifact</p><h2>Choose folders</h2></div><button type="button" data-dialog-close value="cancel" aria-label="Close">×</button></div><div class="category-body"><div class="picker-list">' + allowedCollections.map(function (collection) { return '<label class="picker-row"><input type="checkbox" value="' + escapeHtml(collection.id) + '"' + (selected.indexOf(collection.id) >= 0 ? " checked" : "") + '>' + escapeHtml(collection.name) + '<small>' + escapeHtml(collection.org) + '</small></label>'; }).join("") + '</div><button type="button" data-picker-new>+ New folder</button><p class="category-error"></p></div><div class="category-actions"><button type="button" data-dialog-close value="cancel">Cancel</button><button type="submit" class="solid" value="save">Save folders</button></div></form>';
+    dialog.innerHTML = '<form method="dialog" class="category-panel"><div class="dialog-head"><div><p class="eyebrow">Organize artifact</p><h2>Choose folders</h2></div><button type="button" data-dialog-close value="cancel" aria-label="Close">×</button></div><div class="category-body"><div class="picker-list">' + allowedCollections.map(function (collection) { return '<label class="picker-row"><input type="checkbox" value="' + escapeHtml(collection.id) + '"' + (selected.indexOf(collection.id) >= 0 ? " checked" : "") + '>' + escapeHtml(collection.name) + '<small>' + escapeHtml(collection.org) + '</small></label>'; }).join("") + '</div><p class="category-error"></p></div><div class="category-actions"><button type="button" data-dialog-close value="cancel">Cancel</button><button type="submit" class="solid" value="save">Save folders</button></div></form>';
     showCollectionDialog(dialog, restoreFocus);
     dialog.querySelectorAll('.picker-row input').forEach(function(input){var row=allowedCollections.find(function(c){return c.id===input.value;});var count=selectedIds.filter(function(id){return row.artifactIds.indexOf(id)>=0;}).length;input.checked=count===selectedIds.length;input.indeterminate=count>0&&count<selectedIds.length;input.addEventListener("change",function(){input.dataset.changed="1";});});
     dialog.querySelector("[data-picker-new]").addEventListener("click", function (event) {
@@ -749,7 +727,6 @@
     surface.querySelectorAll("[data-collection-id]").forEach(function (drop) { drop.addEventListener("dragover", function (event) { if (dragId) return; event.preventDefault(); drop.classList.add("drop-ready"); }); drop.addEventListener("dragleave", function () { drop.classList.remove("drop-ready"); }); drop.addEventListener("drop", function (event) { if (dragId) return; event.preventDefault(); drop.classList.remove("drop-ready"); var ids = event.dataTransfer && event.dataTransfer.getData("text/plain"); collectArtifacts(drop.dataset.collectionId, ids ? ids.split(",") : Array.from(selectedArtifacts)); }); });
     surface.querySelectorAll("[data-collection-select]").forEach(function (input) { input.checked = selectedArtifacts.has(input.dataset.collectionSelect); input.addEventListener("change", function () { if (input.checked) selectedArtifacts.add(input.dataset.collectionSelect); else selectedArtifacts.delete(input.dataset.collectionSelect); }); });
   }
-  document.addEventListener("click", function (event) { var picker = event.target.closest("[data-collection-folder-picker]"); if (picker) { event.preventDefault(); openFolderPopover(picker); } });
   document.addEventListener("change", function (event) {
     var input = event.target.closest("[data-collection-select]");
     if (!input) return;

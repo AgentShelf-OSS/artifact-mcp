@@ -19,6 +19,16 @@
       try {
         const current = new URL(location.href);
         current.hash = '';
+        // A gallery link describes the initial panel. Save the view still open now.
+        if (link.matches('.viewer-inbox')) {
+          const panel = document.querySelector('#viewer-devices:not([hidden])') ? 'devices'
+            : document.querySelector('#vreader-panel:not([hidden])') ? 'reader'
+            : document.querySelector('#vreader-mini:not([hidden])') ? 'listen'
+            : document.querySelector('#vinspector.open [data-inspector-tab][aria-selected="true"]')?.dataset.inspectorTab;
+          if (panel !== 'feedback') current.searchParams.delete('feedback');
+          if (['devices', 'reader', 'listen', 'feedback', 'details', 'history'].includes(panel)) current.searchParams.set('panel', panel);
+          else current.searchParams.delete('panel');
+        }
         destination.searchParams.set('return', current.pathname + current.search);
         link.href = destination.href;
       } catch (_) {}

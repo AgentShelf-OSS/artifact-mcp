@@ -198,10 +198,18 @@
         <p class="menu-note">{{ icons.download }}<span>Bundles open in the viewer and have no single-file download.</span></p>
       </div>
       <section class="menu-organize-panel" aria-label="Organize artifact" hidden>
-        <div class="menu-subhead"><button class="menu-back" type="button" data-menu-back>‹ <span>Actions</span></button><h3>Organize</h3></div>
-        <label>Category<select class="category-menu" data-action="category"></select></label>
+        <div class="collection-folder-field" data-collection-folder-picker>
+          <p>Choose any number of folders. Each points to the same artifact.</p>
+          <div class="collection-folder-panel" data-collection-folder-panel></div>
+        </div>
+        <details data-organize-category><summary>Change category</summary><label>Category<select class="category-menu" data-action="category"></select></label></details>
         {% if viewer_is_admin && chips.len() > 1 %}<label>Organization<select class="org-menu" data-action="move-org"></select></label>{% endif %}
         <div class="move-confirm" role="group" aria-label="Confirm organization move" hidden><span class="move-question"></span><button class="move-yes" type="button">Move</button><button class="move-no" type="button">Cancel</button></div>
+        <div class="menu-organize-actions">
+          <button type="button" data-picker-new>＋ New folder</button>
+          <button class="menu-back" type="button" data-menu-back>‹ Actions</button>
+          <button class="menu-organize-done" type="button" data-menu-close>✓ &nbsp;Done</button>
+        </div>
       </section>
     </template>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>

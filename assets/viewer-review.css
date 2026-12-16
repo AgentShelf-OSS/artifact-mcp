@@ -440,7 +440,14 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
 }
 @media (max-width: 1000px) {
   .artifact-workspace .vdesk { grid-template-columns: minmax(0, 1fr); }
-  html[data-workspace-layout="library"] .artifact-workspace .vstory { display: none; }
+  /* Keep Library guidance and actions below the mounted artifact on phones. */
+  html[data-workspace-layout="library"][data-viewer-view="review"] .artifact-workspace-main:not(:has(.vreader-panel:not([hidden]))) .vdesk {
+    overflow: auto;
+    grid-template-rows: clamp(280px, max(46dvh, 62vw), 68dvh) max-content;
+    align-content: start;
+    gap: 20px;
+    padding: 4px 4% 24px;
+  }
   /* Scroll the Studio canvas, guidance and recent items together. Listen owns
      the same mounted frame while its reading preview is open. */
   html[data-workspace-layout="studio"][data-viewer-view="review"] .artifact-workspace-main:not(:has(.vreader-panel:not([hidden]))) .vdesk {
@@ -455,6 +462,7 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
     grid-template-rows: 100% max-content;
   }
   .artifact-workspace .vstory { overflow: visible; gap: 14px; }
+  html[data-workspace-layout="library"] .artifact-workspace .vstory { max-height: none; }
   .artifact-workspace .vstory-title { margin-block: 8px; }
   .artifact-workspace .vstory-lead { margin-top: 10px; }
   .artifact-workspace .vguide-dismiss { right: 0; }

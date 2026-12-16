@@ -27,7 +27,7 @@
     function maybeAutoplay() {
       if (autoplayDone || !enabled || !ready || wants || new URLSearchParams(window.location.search).get('listen') !== 'autoplay') return;
       if (typeof nativeBroker === 'undefined' || !nativeBroker || !nativeBroker.hostHas) return;
-      Promise.all([nativeBroker.hostHas('media.mirror'), placeSync.ready]).then(([ok]) => { if (!ok || autoplayDone || wants) return; autoplayDone = true; get(savedPlace() ? 'resume' : 'play').click(); });
+      Promise.all([nativeBroker.hostHas('media.mirror'), placeSync.ready]).then(([ok]) => { if (!ok || autoplayDone || wants) return; autoplayDone = true; const automatic = savedPlace(); if (automatic) resumeSaved(automatic); else get('play').click(); });
     }
     function updateMediaSession(clear) {
       mirrorNative(clear);

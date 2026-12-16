@@ -1,15 +1,17 @@
+  function resetOrganize(menu) {
+    var panel = menu.querySelector(".menu-organize-panel");
+    if (!panel) return;
+    menu.querySelector(".menu-heading").textContent = menu.dataset.title;
+    panel.hidden = true;
+    menu.querySelector(".menu-grid").hidden = false;
+    panel.querySelector("[data-organize-category]").open = false;
+  }
+
   function closeMenu(menu, restoreFocus) {
     if (!menu) return;
     if (menu.open) menu.close();
     menu.hidden = true;
-    var organizePanel = menu.querySelector(".menu-organize-panel");
-    var actionGrid = menu.querySelector(".menu-grid");
-    if (organizePanel) organizePanel.hidden = true;
-    if (actionGrid) actionGrid.hidden = false;
-    var folderPanel = menu.querySelector("[data-collection-folder-panel]");
-    var folderTrigger = menu.querySelector("[data-collection-folder-picker]");
-    if (folderPanel) folderPanel.hidden = true;
-    if (folderTrigger) folderTrigger.setAttribute("aria-expanded", "false");
+    resetOrganize(menu);
     var card = menu.closest(".card");
     if (card) card.classList.remove("menu-open");
     var trigger = card && card.querySelector('[data-action="more"]');
@@ -27,6 +29,7 @@
     var history = card.querySelector(".card-history");
     var manage = menu.hasAttribute("data-can-manage");
     var content = document.getElementById("card-menu-template").content.cloneNode(true);
+    menu.dataset.title = title;
     content.querySelector(".menu-heading").textContent = title;
     content.querySelector(".menu-details").href = titleLink.getAttribute("href") + "?panel=details";
     content.querySelector(".menu-history").href = history.getAttribute("href");
@@ -65,7 +68,6 @@
     trigger.setAttribute("aria-controls", menu.id);
     menu.appendChild(content);
     rebuildCardCategory(card, card.dataset.org, card.dataset.category);
-    menu.dispatchEvent(new CustomEvent("artifact-menu:created", { bubbles: true }));
   }
 
   function openMenu(trigger) {
@@ -100,16 +102,27 @@
     }
     if (event.target.closest("[data-menu-close], a[href]")) { closeMenu(menu, true); return; }
     if (event.target.closest("[data-menu-back]")) {
-      menu.querySelector(".menu-organize-panel").hidden = true;
-      menu.querySelector(".menu-grid").hidden = false;
-      menu.querySelector(".menu-organize").focus();
+      var previous = menu.querySelector(".collection-folder-field").hidden ? ".menu-move" : ".menu-organize";
+      resetOrganize(menu);
+      menu.querySelector(previous).focus();
       return;
     }
     if (event.target.closest(".menu-organize, .menu-move")) {
       menu.querySelector(".menu-grid").hidden = true;
       var panel = menu.querySelector(".menu-organize-panel");
+      var moving = !!event.target.closest(".menu-move");
       panel.hidden = false;
-      panel.querySelector(event.target.closest(".menu-move") ? ".org-menu" : ".category-menu").focus();
+      menu.querySelector(".menu-heading").textContent = moving ? "Move to org" : "Organize " + menu.dataset.title;
+      panel.querySelector("[data-picker-new]").hidden = moving;
+      panel.querySelector(".collection-folder-field").hidden = moving;
+      panel.querySelector("[data-organize-category]").open = moving;
+      var org = panel.querySelector(".org-menu");
+      if (org) org.closest("label").hidden = !moving;
+      if (moving) org.focus();
+      else {
+        menu.dispatchEvent(new CustomEvent("artifact-menu:organize", { bubbles: true }));
+        panel.querySelector("[data-collection-folder-option]:not(:disabled), [data-picker-new]")?.focus();
+      }
     }
   });
   document.addEventListener("cancel", function (event) {

@@ -629,6 +629,18 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
                         "#viewer-nav-toggle"
                     };
                     check_layout(&page, &format!("{ACTIONS},.vhome,.vsettings,{nav},.studio-discovery button:first-child,[data-dismiss-studio]"), &format!("{layout} {theme} {width}")).await?;
+                    if width <= 1000 {
+                        expect(&page.locator("#vstory")).to_be_visible().await?;
+                        assert_eq!(
+                            page.evaluate(r#"(() => {
+                                const frame = document.querySelector('#vframe').getBoundingClientRect();
+                                const story = document.querySelector('#vstory').getBoundingClientRect();
+                                return story.height > 0 && story.top >= frame.bottom - 1;
+                            })()"#).await?,
+                            json!(true),
+                            "Library guidance should follow the artifact at {width}px"
+                        );
+                    }
                 } else if width <= 600 {
                     let share = if width >= 365 { ",#vshare-toggle" } else { "" };
                     check_layout(

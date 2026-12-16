@@ -52,8 +52,21 @@
             <h3 id="vreader-preferences-title">Reading voice</h3>
             <div class="vreader-settings"><label>Voice <select id="vreader-voice"></select></label></div>
             <button type="button" id="vreader-browse-voices" class="vreader-control vreader-browse-voices" hidden>Browse voices</button>
-          <dialog id="vreader-voice-dialog" class="vreader-voice-dialog" aria-labelledby="vreader-voice-dialog-title"><div class="vreader-voice-dialog-head"><div><span class="vreader-kicker">Choose a narration voice</span><h3 id="vreader-voice-dialog-title">Browse voices</h3></div><button type="button" id="vreader-voice-dialog-close" class="vreader-control" aria-label="Close voice browser">×</button></div><div class="vreader-voice-selected"><span id="vreader-voice-initial" aria-hidden="true"></span><div><strong id="vreader-voice-name"></strong><small id="vreader-voice-description"></small></div></div>
-            <div id="vreader-finder" class="vreader-finder"><input id="vreader-voice-search" type="search" placeholder="Find a voice" aria-label="Find a voice" autocomplete="off"><div class="vreader-chips" role="group" aria-label="Filter voices"><button type="button" data-voice-filter="all" aria-pressed="true">All</button><button type="button" data-voice-filter="female" aria-pressed="false">Female</button><button type="button" data-voice-filter="male" aria-pressed="false">Male</button><button type="button" data-voice-filter="saved" aria-pressed="false">Saved</button></div><select id="vreader-voice-accent" aria-label="Accent" hidden><option value="">Any accent</option></select><button type="button" id="vreader-voice-save" class="vreader-save" aria-pressed="false">Save this voice</button><p id="vreader-voice-count" class="vreader-voice-count" aria-live="polite"></p></div><div class="vreader-voice-dialog-actions"><button type="button" id="vreader-voice-dialog-done" class="vreader-control">Done</button></div></dialog>
+          <dialog id="vreader-voice-dialog" class="vreader-voice-dialog" aria-labelledby="vreader-voice-dialog-title">
+            <div class="vreader-voice-dialog-head"><h3 id="vreader-voice-dialog-title">Find a reading voice</h3><button type="button" id="vreader-voice-dialog-close" class="vreader-control" aria-label="Close voice browser">×</button></div>
+            <p>Choose a voice for this artifact.</p>
+            <div id="vreader-finder" class="vreader-finder">
+              <input id="vreader-voice-search" type="search" placeholder="Search voices" aria-label="Search voices" autocomplete="off">
+              <div class="vreader-voice-filters">
+                <label>Voice type<select id="vreader-voice-type"><option value="">All</option><option value="female">Female</option><option value="male">Male</option></select></label>
+                <label>Accent<select id="vreader-voice-accent"><option value="">All accents</option></select></label>
+                <label><input type="checkbox" id="vreader-voice-saved"> Saved voices only</label>
+              </div>
+              <div class="vreader-voice-current"><span id="vreader-voice-name"></span><button type="button" id="vreader-voice-save" class="vreader-save" aria-pressed="false">Save this voice</button></div>
+              <p id="vreader-voice-count" class="vreader-voice-count" aria-live="polite"></p>
+            </div>
+            <div id="vreader-voice-list" class="vreader-voice-list"></div>
+          </dialog>
             <div id="vreader-style-panel" class="vreader-style-panel" hidden><div class="vreader-style-row"><label for="vreader-style">Reading style<select id="vreader-style"><option value="calm">Calm audiobook</option><option value="neutral">Neutral</option><option value="expressive">Expressive</option><option value="default">Model default</option><option value="custom">Custom instructions</option></select></label></div><label id="vreader-custom-label" class="vreader-custom" hidden>Delivery instructions<textarea id="vreader-custom" rows="3" maxlength="500" placeholder="Describe the pacing, tone, and emphasis you want."></textarea></label><p id="vreader-style-hint" class="vreader-style-hint">Steady pacing, restrained emotion, gentle emphasis.</p></div>
             <div class="vreader-preview-row"><button id="vreader-preview" type="button" class="vreader-control">Preview block</button></div>
           </div>
@@ -126,7 +139,7 @@
     function refreshOutline() {
       if (!enabled || !ready || !(readerVisible() || nativeProgress)) return;
       clearTimeout(outlineTimer); outlineRequest = 'outline-' + (++serial);
-      get('outline').disabled = true; get('jump').disabled = true; get('chapters').inert = true;
+      get('outline').disabled = true; get('jump').disabled = true; get('chapters').inert = get('mini-chapters').inert = true;
       send('reader:outline', {requestId:outlineRequest});
       outlineTimer = setTimeout(() => {
         if (!outlineRequest) return;
@@ -159,6 +172,9 @@
       action.style.left = x + 'px'; action.style.top = cy + 'px'; action.hidden = false;
     }
     function setPlayerView(view) {
+      // Both sizes use the same frame and validated outline. Re-fetching on a
+      // resize disables the chapter buttons until the next frame message.
+      const needsOutline = !readerVisible() || get('outline').disabled && !outlineRequest;
       compact = view === 'compact'; get('panel').hidden = view !== 'full'; get('mini').hidden = !compact;
       get('toggle').setAttribute('aria-expanded', String(view !== 'closed'));
       if (compact) {
@@ -170,7 +186,7 @@
       paintSeek();
       if (view === 'closed') clearTarget();
       pickMode(); placeTargetAction();
-      if (view !== 'closed') refreshOutline();
+      if (view !== 'closed' && needsOutline) refreshOutline();
     }
     function openSettings(opener) {
       settingsOpener = opener;

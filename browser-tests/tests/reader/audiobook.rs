@@ -444,7 +444,20 @@ pub async fn chapter_clock(t: ReaderCtx) -> Result<String, Error> {
     word_highlight(&page, "First").await?;
     page.locator("#vreader-next").click().await?;
     word_highlight(&page, "Fourth").await?;
+    // Observe the same event turn. A fast frame reply can otherwise hide the
+    // gap where switching views discarded the first compact chapter click.
+    page.evaluate(
+        r#"document.querySelector('#vreader-panel').addEventListener('keydown', () => {
+        window.chapterReadyOnReturn = !document.querySelector('#vreader-outline').disabled &&
+            !document.querySelector('#vreader-mini-chapters').inert;
+    }, {once: true})"#,
+    )
+    .await?;
     page.locator("#vreader-minimize").press("Escape").await?;
+    assert_eq!(
+        page.evaluate("window.chapterReadyOnReturn").await?,
+        json!(true)
+    );
     page.locator("#vreader-sections summary")
         .press("Enter")
         .await?;
