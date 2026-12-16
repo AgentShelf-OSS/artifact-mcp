@@ -268,3 +268,14 @@ test("viewer navigation totals track the selected organization including zero-co
   assert.deepEqual(plain(totals(rows, "beta")), {all:6, favorites:1, review:0, hidden:2});
   assert.deepEqual(plain(totals([], "all")), {all:0, favorites:0, review:0, hidden:0});
 });
+
+test("viewer All artifacts clears a saved search and carries only the chosen organization", async () => {
+  const source = await readText("assets/shell/19-viewer-library.js");
+  const href = runInNewContext(source.slice(0, source.indexOf("  function setupViewerLibrary")) + "\nviewerLibraryHref", { URL });
+  const all = template.match(/href="([^"]+)" data-ui="nav-artifacts"/)[1].replaceAll("&amp;", "&");
+  const base = new URL(all, "https://example.test");
+  assert.equal(href(base.href, "alpha"), "/?browse=1&view=all&org=alpha");
+  base.searchParams.set("org", "alpha");
+  assert.equal(href(base.href, "all"), "/?browse=1&view=all");
+  assert.equal(href("https://example.test/?view=favorites", "beta"), "/?view=favorites&browse=1&org=beta");
+});

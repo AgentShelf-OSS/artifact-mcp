@@ -1,9 +1,10 @@
 import { assert, readText, runInNewContext, test } from "./harness.js";
 
-const [appearanceScript, themeBoot, navigationScript] = await Promise.all([
+const [appearanceScript, themeBoot, navigationScript, settingsScript] = await Promise.all([
   readText("assets/workspace-appearance.js"),
   readText("assets/theme-boot.js"),
-  readText("assets/workspace-shell.js")
+  readText("assets/workspace-shell.js"),
+  readText("assets/settings.js")
 ]);
 
 function appearanceHarness(initial = {}, legacy = null) {
@@ -146,4 +147,39 @@ test("workspace-appearance at desktop moves the same navigation between rail and
   document.dispatchEvent(new CustomEvent("workspace-layout-change", { detail: { layout: "library" } }));
   assert.equal(nav.parentNode, rail);
   assert.equal(trigger.hidden, true);
+});
+
+test("Administration return URL follows the active viewer surface and clears stale panels", () => {
+  const declaration = navigationScript.match(/  function workspaceReturnUrl\(href, panel\) \{[\s\S]*?\n  \}/);
+  assert.ok(declaration, "workspace return URL helper is present");
+  const workspaceReturnUrl = runInNewContext(`${declaration[0]}\nworkspaceReturnUrl`, {
+    URL, location: { href: "https://artifact.test/settings" }
+  });
+  for (const [panel, expected] of [
+    ["devices", "/artifact?panel=devices"],
+    ["reader", "/artifact?panel=reader"],
+    ["listen", "/artifact?panel=listen"],
+    ["feedback", "/artifact?panel=feedback&feedback=note"],
+    ["details", "/artifact?panel=details"],
+    ["history", "/artifact?panel=history"],
+    [undefined, "/artifact"]
+  ]) {
+    assert.equal(
+      workspaceReturnUrl("https://artifact.test/artifact?panel=devices&feedback=note&return=%2Felsewhere#old", panel),
+      expected
+    );
+  }
+});
+
+test("Administration accepts only same-origin work destinations for Back to work", () => {
+  const declaration = settingsScript.match(/  function safeWorkspaceReturn\(value, origin\) \{[\s\S]*?\n  \}/);
+  assert.ok(declaration, "safe workspace return helper is present");
+  const safeWorkspaceReturn = runInNewContext(`${declaration[0]}\nsafeWorkspaceReturn`, { URL });
+  assert.equal(
+    safeWorkspaceReturn("/artifact?panel=devices", "https://artifact.test"),
+    "/artifact?panel=devices"
+  );
+  assert.equal(safeWorkspaceReturn("https://evil.test/artifact", "https://artifact.test"), null);
+  assert.equal(safeWorkspaceReturn("/settings?return=%2Fartifact", "https://artifact.test"), null);
+  assert.equal(safeWorkspaceReturn("//evil.test/path", "https://artifact.test"), null);
 });

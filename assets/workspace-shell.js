@@ -7,6 +7,26 @@
   const nav = document.getElementById('workspace-nav');
   const phone = matchMedia('(max-width: 910px)');
 
+  function workspaceReturnUrl(href, panel) {
+    const current = new URL(href, location.href);
+    current.hash = '';
+    current.searchParams.delete('return');
+    if (panel !== 'feedback') current.searchParams.delete('feedback');
+    if (['devices', 'reader', 'listen', 'feedback', 'details', 'history'].includes(panel)) {
+      current.searchParams.set('panel', panel);
+    } else {
+      current.searchParams.delete('panel');
+    }
+    return current.pathname + current.search;
+  }
+
+  function activeViewerPanel() {
+    return document.querySelector('#viewer-devices:not([hidden])') ? 'devices'
+      : document.querySelector('#vreader-panel:not([hidden])') ? 'reader'
+      : document.querySelector('#vreader-mini:not([hidden])') ? 'listen'
+      : document.querySelector('#vinspector.open [data-inspector-tab][aria-selected="true"]')?.dataset.inspectorTab;
+  }
+
   // Keep the workspace destination when a viewer opens the feedback inbox. The
   // gallery updates its URL as filters change, so save that state before leaving.
   document.addEventListener('click', event => {
@@ -17,19 +37,11 @@
     if (destination.searchParams.get('inbox') === '1') {
       window.ArtifactPortal?.saveLibraryState?.();
       try {
-        const current = new URL(location.href);
-        current.hash = '';
         // A gallery link describes the initial panel. Save the view still open now.
-        if (link.matches('.viewer-inbox')) {
-          const panel = document.querySelector('#viewer-devices:not([hidden])') ? 'devices'
-            : document.querySelector('#vreader-panel:not([hidden])') ? 'reader'
-            : document.querySelector('#vreader-mini:not([hidden])') ? 'listen'
-            : document.querySelector('#vinspector.open [data-inspector-tab][aria-selected="true"]')?.dataset.inspectorTab;
-          if (panel !== 'feedback') current.searchParams.delete('feedback');
-          if (['devices', 'reader', 'listen', 'feedback', 'details', 'history'].includes(panel)) current.searchParams.set('panel', panel);
-          else current.searchParams.delete('panel');
-        }
-        destination.searchParams.set('return', current.pathname + current.search);
+        const path = link.matches('.viewer-inbox')
+          ? workspaceReturnUrl(location.href, activeViewerPanel())
+          : location.pathname + location.search;
+        destination.searchParams.set('return', path);
         link.href = destination.href;
       } catch (_) {}
     }
@@ -52,11 +64,17 @@
   document.addEventListener('click', event => {
     const link = event.target.closest('a[href="/settings"]');
     if (!link) return;
-    const org = document.getElementById('vrecent')?.dataset.org || document.getElementById('org-filter')?.value;
-    if (org && org !== 'all') {
-      link.hash = new URLSearchParams({tab:'organizations',org}).toString();
+    const selectedOrg = document.getElementById('org-filter')?.value;
+    const org = selectedOrg && selectedOrg !== 'all' ? selectedOrg
+      : document.getElementById('vrecent')?.dataset.org || selectedOrg;
+    try {
+      const destination = new URL(link.href, location.href);
+      const viewer = document.getElementById('vframe');
+      if (viewer) destination.searchParams.set('return', workspaceReturnUrl(location.href, activeViewerPanel()));
+      if (org && org !== 'all') destination.hash = new URLSearchParams({tab:'organizations',org}).toString();
+      link.href = destination.href;
       setTimeout(() => link.setAttribute('href', '/settings'), 0);
-    }
+    } catch (_) {}
   });
 
   function useDrawer() {

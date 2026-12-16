@@ -752,7 +752,7 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
         .to_have_count(0)
         .await?;
     expect(&browse)
-        .to_have_attribute("href", "/?browse=1")
+        .to_have_attribute("href", "/?browse=1&view=all")
         .await?;
     expect(&starters)
         .to_have_attribute("href", "/starters?catalog=1")
@@ -1119,9 +1119,15 @@ async fn check_deck_toolbar(page: &Page, layout: &str, expanded: bool) -> Result
                 .await?;
         }
         for width in [
-            320, 390, 460, 601, 640, 760, 768, 1024, 1101, 1152, 1200, 1280, 1321, 1366, 1440,
+            320, 390, 460, 601, 640, 760, 768, 844, 900, 901, 1024, 1101, 1152, 1200, 1280, 1321,
+            1366, 1440,
         ] {
-            page.set_viewport(width, 844, 1.0).await?;
+            let height = if expanded && width == 844 && pane != "share" {
+                390
+            } else {
+                844
+            };
+            page.set_viewport(width, height, 1.0).await?;
             let listen = if width > 1100 { ",#vreader-toggle" } else { "" };
             // Both inspector styles are modal. Only Expanded feedback belongs at the edge.
             let targets = if pane != "closed" {
@@ -1147,6 +1153,63 @@ async fn check_deck_toolbar(page: &Page, layout: &str, expanded: bool) -> Result
                 format!("{actions},{DECK_AND_BELL}{listen}")
             };
             check_layout(page, &targets, &format!("{layout} {width} {mode} {pane}")).await?;
+            if expanded && pane == "feedback" {
+                let geometry = page.evaluate(r#"(() => {
+                    const box = document.getElementById('vinspector').getBoundingClientRect();
+                    const backdrop = getComputedStyle(document.querySelector('.vinspector-backdrop'));
+                    return {left: box.left, right: box.right, bottom: box.bottom,
+                            height: box.height, width: box.width, blur: backdrop.backdropFilter};
+                })()"#).await?;
+                let number = |key: &str| geometry[key].as_f64().unwrap();
+                assert_eq!(geometry["blur"], "none", "{geometry}");
+                if width <= 900 {
+                    assert!(
+                        number("left").abs() <= 0.5
+                            && (number("right") - f64::from(width)).abs() <= 0.5
+                            && (number("bottom") - f64::from(height)).abs() <= 0.5
+                            && number("height") <= f64::from(height) * 0.64 + 1.0,
+                        "expanded feedback bottom sheet at {width}px: {geometry}"
+                    );
+                } else {
+                    assert!(
+                        (number("width") - 390.0).abs() <= 0.5
+                            && (number("right") + 18.0 - f64::from(width)).abs() <= 0.5,
+                        "expanded feedback side sheet at {width}px: {geometry}"
+                    );
+                }
+            }
+            if expanded && pane == "feedback" && width == 844 {
+                page.locator("#vfb-compose-open").click().await?;
+                check_layout(
+                    page,
+                    "#vfb-body,#vfb-compose-back,.vfb-send",
+                    "landscape feedback form",
+                )
+                .await?;
+                page.locator("#vfb-compose-back").click().await?;
+            }
+            if expanded && pane == "closed" && width == 844 {
+                let zoom = page.locator("#vzoom-tools [data-zoom-step='1']");
+                zoom.click().await?;
+                expect(&page.locator("#vzoom-level"))
+                    .to_have_text("125%")
+                    .await?;
+                page.locator("#vzoom-tools [data-zoom-step='0']")
+                    .click()
+                    .await?;
+                expect(&page.locator("#vzoom-level"))
+                    .to_have_text("100%")
+                    .await?;
+            }
+            if expanded && pane == "closed" {
+                if width <= 900 {
+                    expect(&page.locator("#vzoom-tools"))
+                        .to_be_visible()
+                        .await?;
+                } else {
+                    expect(&page.locator("#vzoom-tools")).to_be_hidden().await?;
+                }
+            }
             if expanded && pane == "closed" && [320, 390, 460, 768, 1024].contains(&width) {
                 page.locator("#vdeck-nav [data-deck-step='1']")
                     .click()
@@ -1166,7 +1229,7 @@ async fn check_deck_toolbar(page: &Page, layout: &str, expanded: bool) -> Result
                 ("review", "closed", 601)
                     | ("review", "share", 390 | 768 | 1024)
                     | ("review", "feedback", 1200 | 1440)
-                    | ("expanded", "feedback", 1152)
+                    | ("expanded", "feedback", 390 | 768 | 1152)
             ) {
                 capture(
                     page,

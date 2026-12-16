@@ -198,7 +198,12 @@ async fn phone_dark_gallery(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#page-title"))
         .to_have_text("Favorites")
         .await?;
-    page.goto("/?browse=1&folders=1").await?;
+    page.goto(&format!(
+        "/?browse=1&folders=1&org={}",
+        encode_component(&t.org)
+    ))
+    .await?;
+    expect(&page.locator("#q")).to_be_hidden().await?;
     expect(&page.locator("#folders-page"))
         .to_be_visible()
         .await?;
@@ -210,6 +215,10 @@ async fn phone_dark_gallery(t: Ctx) -> Result<(), Error> {
         .to_have_attribute("aria-pressed", "true")
         .await?;
     page.locator("#folders-page .inbox-back").click().await?;
+    expect(&page.locator("#q")).to_be_visible().await?;
+    expect(&page.locator("#org-filter"))
+        .to_have_value(&t.org)
+        .await?;
     expect(&page.locator("#folders-page"))
         .to_be_hidden()
         .await?;

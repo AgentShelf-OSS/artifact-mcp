@@ -125,12 +125,7 @@ async fn check_controls(
     Ok(())
 }
 
-async fn responsive(t: Ctx) -> Result<(), Error> {
-    let identity = viewer(&t, "reader-layout@example.test").await?;
-    let id = publish(&t).await?;
-    let page = t.page_as(identity.clone()).await?;
-    // Only the operator integrations are stubbed. The signed-in shell, frame, reader bridge,
-    // notification broker and layout persistence run through the application.
+async fn enable_test_voice(page: &Page, id: &str) -> Result<(), Error> {
     page.route_glob(&format!("**/{id}/speech/voices"), |route| async move {
         route
             .fulfill(Response::json(
@@ -139,7 +134,16 @@ async fn responsive(t: Ctx) -> Result<(), Error> {
             ))
             .await
     })
-    .await?;
+    .await
+}
+
+async fn responsive(t: Ctx) -> Result<(), Error> {
+    let identity = viewer(&t, "reader-layout@example.test").await?;
+    let id = publish(&t).await?;
+    let page = t.page_as(identity.clone()).await?;
+    // Only the operator integrations are stubbed. The signed-in shell, frame, reader bridge,
+    // notification broker and layout persistence run through the application.
+    enable_test_voice(&page, &id).await?;
     page.route_glob("**/push/config", |route| async move {
         route
             .fulfill(Response::json(
@@ -440,6 +444,17 @@ async fn viewer_navigation(t: Ctx) -> Result<(), Error> {
             page.locator("#workspace-nav-toggle").click().await?;
             expect(&filter).to_be_enabled().await?;
             filter.select_option(&[&t.org]).await?;
+            expect(&page.locator("#page-title")).to_be_visible().await?;
+            expect(&filter).to_have_value(&t.org).await?;
+            page.locator("#q").fill("Field observations").await?;
+            let card = page.locator(&format!(".card[data-id='{id}']"));
+            card.locator("[data-action=more]").click().await?;
+            card.locator("[data-viewer-panel=devices]").click().await?;
+            expect(&page.locator("#viewer-devices-back"))
+                .to_be_visible()
+                .await?;
+            page.locator("#workspace-nav-toggle").click().await?;
+            expect(&filter).to_have_value(&t.org).await?;
             assert_eq!(
                 page.evaluate("new URL(document.querySelector('[data-filter-view=favorites]').href).searchParams.get('org')").await?,
                 json!(t.org)
@@ -479,6 +494,32 @@ async fn viewer_navigation(t: Ctx) -> Result<(), Error> {
             .to_be_visible()
             .await?;
         assert!(page.url().contains(&id));
+        if layout == "studio" {
+            // Explicit All artifacts resets the previous query but keeps the chosen org.
+            page.locator("#workspace-nav-toggle").click().await?;
+            page.locator(".viewer-library [data-filter-view=all]")
+                .click()
+                .await?;
+            expect(&page.locator("#q")).to_have_value("").await?;
+            expect(&filter).to_have_value(&t.org).await?;
+            // Enter on Devices, switch to Listen and return through Administration.
+            enable_test_voice(&page, &id).await?;
+            page.goto(&format!("/{id}?panel=devices")).await?;
+            page.locator("#viewer-devices-listen").click().await?;
+            expect(&page.locator("#vreader-minimize"))
+                .to_be_visible()
+                .await?;
+            page.locator("#workspace-nav-toggle").click().await?;
+            page.locator("[data-ui=nav-administration]").click().await?;
+            page.locator("#settings-tab-notifications").click().await?;
+            page.locator(".settings-back").click().await?;
+            expect(&page.locator("#vreader-minimize"))
+                .to_be_visible()
+                .await?;
+            expect(&page.locator("#viewer-devices"))
+                .to_be_hidden()
+                .await?;
+        }
     }
     Ok(())
 }

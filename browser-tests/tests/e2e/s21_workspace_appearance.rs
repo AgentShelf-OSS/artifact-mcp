@@ -402,10 +402,9 @@ async fn entry_and_admission(t: Ctx) -> Result<(), Error> {
     page.locator("#q").fill("Visible field").await?;
     page.locator("#workspace-nav-toggle").click().await?;
     let all = page.locator("#workspace-drawer [data-ui=nav-artifacts]");
-    expect(&all)
-        .to_have_attribute("href", "/?browse=1&q=Visible+field")
-        .await?;
-    page.keyboard().press("Escape").await?;
+    expect(&all).to_have_attribute("href", "/?browse=1").await?;
+    all.click().await?;
+    expect(&page.locator("#q")).to_have_value("").await?;
     page.goto("/?view=favorites").await?;
     expect(&page.locator("#stage")).to_be_visible().await?;
     open_personal(&page).await?;
