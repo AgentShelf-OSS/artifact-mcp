@@ -569,6 +569,31 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
   .artifact-workspace .vreview-tools :is(.vreact.fav, .vmore-toggle) { padding: 0; width: 44px; }
   .artifact-workspace .vpresent { margin-inline-start: 0; }
 }
+/* The Studio story carries the title and favorite on phones. Keep the extra
+   row when slides or enabled reminder controls need more space. */
+.artifact-workspace .vstory-actions .vreact.fav { display: none; }
+@media (max-width: 600px) {
+  html[data-workspace-layout="studio"][data-viewer-view="review"] .artifact-workspace:has(.vdeck-nav[hidden]):has(.vpush-toggle[hidden]) {
+    & .vbar {
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-areas: "nav tools";
+      padding: 0 4px 6px;
+    }
+    & .vmid, & .vreview-tools .vreact.fav { display: none; }
+    & .vstory-actions .vreact.fav { display: inline-flex; min-width: 44px; min-height: 44px; }
+    & .vstory-actions .vreact.fav[aria-pressed="true"] svg { fill: currentColor; color: #b2362d; }
+    & .vwork-nav { margin: 0; padding: 0; border: 0; gap: 0; }
+    & .vreview-tools { min-width: 0; justify-content: space-between; gap: 0; }
+    & .vreview-tools .vpresent { padding-inline: 6px; }
+    @media (max-width: 429px) {
+      & .vreview-tools .vpresent { padding: 0; width: 44px; }
+      & .vreview-tools .vpresent > span:not(.vfb-count) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    }
+    @media (max-width: 364px) {
+      & #vshare-toggle { display: none; }
+    }
+  }
+}
 @media (max-width: 460px) {
   .artifact-workspace-header .studio-discovery { gap: 0; padding: 0; flex: none; }
   .artifact-workspace-header .studio-discovery button { padding-inline: 6px; }
@@ -627,9 +652,9 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
   }
 }
 @media (min-width: 1101px) {
-  body.artifact-workspace:has(#vinspector.open) .artifact-workspace-main { margin-inline-end: 420px; }
-  html[data-workspace-layout][data-viewer-view] body.artifact-workspace:has(#vinspector.open) .vdesk { grid-template-columns: minmax(0, 1fr); }
-  body.artifact-workspace:has(#vinspector.open) .vstory { display: none; }
+  body.artifact-workspace:has(#vinspector.open:not(.is-sheet)) .artifact-workspace-main { margin-inline-end: 420px; }
+  html[data-workspace-layout][data-viewer-view] body.artifact-workspace:has(#vinspector.open:not(.is-sheet)) .vdesk { grid-template-columns: minmax(0, 1fr); }
+  body.artifact-workspace:has(#vinspector.open:not(.is-sheet)) .vstory { display: none; }
 }
 
 /* The details, history, feedback, and share panels use the prototype's centered
@@ -648,7 +673,7 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
 #vinspector.is-sheet {
   inset: 50% auto auto 50%;
   width: min(490px, calc(100vw - 32px));
-  height: min(690px, calc(100dvh - 48px));
+  height: auto;
   max-height: calc(100dvh - 48px);
   border: 1px solid var(--workspace-line);
   border-radius: 17px;
@@ -666,16 +691,12 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
 #vinspector.is-sheet.is-edge {
   inset: 50% 24px auto auto;
   width: min(490px, calc(100vw - 48px));
-  height: min(690px, calc(100dvh - 48px));
+  height: auto;
   border: 1px solid var(--workspace-line);
   border-radius: 17px;
   transform: translateY(calc(-50% + 10px));
 }
 #vinspector.is-sheet.is-edge.open { transform: translateY(-50%); }
-body.artifact-workspace:has(#vinspector.is-sheet.open) .artifact-workspace-main {
-  margin-inline-end: 0;
-}
-body.artifact-workspace:has(#vinspector.is-sheet.open) .vstory { display: block; }
 #vinspector.is-sheet .inspector-head {
   flex: none;
   padding: 17px 19px;
@@ -692,67 +713,93 @@ body.artifact-workspace:has(#vinspector.is-sheet.open) .vstory { display: block;
   border-radius: 10px;
   color: var(--workspace-ink);
 }
-#vinspector.is-sheet .inspector-tabs {
-  flex: none;
-  gap: 6px;
-  padding: 9px 14px 0;
-  border-color: var(--workspace-line);
-}
-#vinspector.is-sheet .inspector-tab {
-  min-height: 44px;
-  padding: 8px 11px;
-  border-radius: 9px 9px 0 0;
-  color: var(--workspace-muted);
-  font: 650 13px/1.3 var(--font-ui);
-}
-#vinspector.is-sheet .inspector-tab[aria-selected="true"] {
-  border-bottom-color: var(--workspace-accent);
-  color: var(--workspace-accent);
-}
+/* Linked panels retain the tab strip. Each menu action sizes to its own content. */
+#vinspector.is-sheet .inspector-tabs,
+#vinspector .vdetails [hidden],
+#vinspector .vdetails :is(.vdiscussion-status, #vcat-status):empty { display: none; }
 #vinspector.is-sheet .inspector-body {
+  flex: 0 1 auto;
   overflow: auto;
+  overscroll-behavior: contain;
   color: var(--workspace-ink);
 }
-#vinspector.is-sheet .inspector-pane { flex: none; min-height: 100%; }
-#vinspector.is-sheet :is(.vdetails, .vshare, .vh-history, .vfb-list) {
-  color: var(--workspace-ink);
-}
-#vinspector.is-sheet :is(button, a, input, select, textarea):focus-visible {
+#vinspector.is-sheet .inspector-pane { flex: none; min-height: 0; }
+#vinspector.is-sheet .inspector-head { gap: 10px; padding-bottom: 0; border: 0; }
+#vinspector.is-sheet .inspector-close { flex: none; }
+#vinspector.is-sheet .inspector-head h2 { overflow-wrap: anywhere; }
+#vinspector.is-sheet .inspector-pane :is(.vfb-list, .vdetails) { flex: none; overflow: visible; }
+#vinspector.is-sheet :is(button, a, input, select, textarea, summary):focus-visible {
   outline: 2px solid var(--workspace-focus);
   outline-offset: 2px;
 }
+#vinspector :is(.vdetails, .vh-intro, .vhist-item) {
+  color: var(--workspace-ink);
+  font: 14px/1.5 var(--font-ui);
+  overflow-wrap: anywhere;
+}
+#vinspector .vdetails { display: grid; grid-template-columns: minmax(0, 1fr); gap: 13px; padding: 14px 19px 20px; }
+#vinspector .vdetails p { margin: 0; color: var(--workspace-muted); }
+#vinspector .vdetails-meta { padding: 12px 14px; background: var(--workspace-bg); border-radius: 11px; }
+#vinspector .vdetails-meta p { margin-top: 6px; }
+#vinspector .vdetails summary { cursor: pointer; padding-block: 6px; }
+#vinspector .vdetails label { margin-bottom: -8px; font: 650 14px/1.4 var(--font-ui); }
+#vinspector .vdetails :is(select, input) {
+  width: 100%;
+  min-height: 42px;
+  padding-inline: 10px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 9px;
+  color: inherit;
+  background: var(--workspace-bg);
+  font: inherit;
+}
+#vinspector .vdetails :is(.vcat-edit, .vdetails-reactions), #vinspector .vh-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+#vinspector .vdetails .vcat-edit input { flex: 1 1 120px; }
+#vinspector :is(.vdetails button, .vdiscussion summary, .vh-actions > *, .vshare-done) {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  width: auto;
+  height: auto;
+  padding: 7px 12px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 9px;
+  color: var(--workspace-ink);
+  background: transparent;
+  font: 650 13px/1.35 var(--font-ui);
+}
+#vinspector .vdetails svg { width: 16px; height: 16px; flex: none; }
+#vinspector .vdetails #vcat-new { border-color: transparent; }
+#vinspector .vdiscussion summary { width: 100%; }
+#vinspector .vdiscussion summary::-webkit-details-marker { display: none; }
+#vinspector .vdiscussion details[open] summary { margin-bottom: 10px; }
+#vinspector .vdiscussion-state { padding: 0; border: 0; font: inherit; color: var(--workspace-muted); }
+#vinspector .vdiscussion :is(.vdiscussion-actions, .vdiscussion-boundary) { margin-top: 10px; }
+#vinspector .vdetails :is(#vcat-status, .error) { color: var(--danger); }
+#vinspector :is(.vdetails button, .vdiscussion summary, .vh-actions > *, .vshare-done):hover { background: var(--workspace-hover); }
+#vinspector .vdetails .vreact[aria-pressed="true"] { color: var(--workspace-accent); background: var(--workspace-selected); border-color: currentColor; }
+#vinspector .vh-intro { margin: 8px 18px 0; color: var(--workspace-muted); }
+#vinspector .vhist-item { border-radius: 11px; padding: 13px; }
+#vinspector .vh-m { justify-content: space-between; }
+#vinspector .vh-t { min-width: 0; }
+#vinspector .vshare-done { align-self: flex-end; min-width: 64px; min-height: 44px; margin: 0 16px 16px; }
+#vinspector .artifact-share-panel { --share-muted: var(--workspace-muted); --share-surface: var(--workspace-bg); }
+#vinspector .artifact-share-create { background: var(--workspace-accent); color: var(--workspace-inverse); border-color: transparent; }
 @media (max-width: 760px) {
-  #vinspector.is-sheet {
+  #vinspector.is-sheet, #vinspector.is-sheet.is-edge {
     width: calc(100vw - 28px);
-    height: min(76dvh, 690px);
     max-height: calc(100dvh - 32px);
     border-radius: 16px;
   }
-  #vinspector.is-sheet.is-edge {
-    inset: 50% 14px auto auto;
-    width: calc(100vw - 28px);
-    height: min(76dvh, 690px);
-    max-height: calc(100dvh - 32px);
-  }
-  #vinspector.is-sheet .inspector-head { padding: 12px 14px; }
-  #vinspector.is-sheet .inspector-tabs { padding-inline: 9px; }
+  #vinspector.is-sheet.is-edge { inset: 50% 14px auto auto; }
+  #vinspector.is-sheet .inspector-head { padding: 12px 14px 0; }
+  #vinspector .vdetails { padding-inline: 14px; }
+  #vinspector :is(.vdetails button, .vdiscussion summary, .vh-actions > *, .vshare-done) { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   #vinspector.is-sheet { transition: none; }
-}
-@media (max-width: 480px) {
-  #vinspector.is-sheet .inspector-tabs {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 2px;
-    padding-block: 6px;
-  }
-  #vinspector.is-sheet .inspector-tab { padding: 6px 2px; font-size: 12px; }
-  #vinspector.is-sheet .inspector-tab[aria-selected="true"] {
-    border-color: transparent;
-    border-radius: 9px;
-    background: var(--workspace-hover);
-  }
 }
 
 /* Match the workspace while the sandboxed document is still empty. */

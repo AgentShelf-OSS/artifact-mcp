@@ -256,6 +256,7 @@ pub(super) struct ShellTemplate<'a> {
     pub(super) is_bundle: bool,
     pub(super) category: String,
     pub(super) has_category: bool,
+    pub(super) categories: Vec<String>,
     pub(super) favorite: bool,
     pub(super) vote: i8,
     pub(super) previous_id: String,

@@ -112,6 +112,12 @@ pub(super) fn shell_template<'a>(
         is_bundle: meta.is_bundle,
         category: meta.category.clone(),
         has_category: !meta.category.is_empty(),
+        categories: view
+            .categories
+            .iter()
+            .filter(|name| !name.is_empty() && **name != meta.category)
+            .cloned()
+            .collect(),
         favorite: view.reaction.favorite != 0,
         vote: view.reaction.vote,
         previous_id: previous_id.clone(),

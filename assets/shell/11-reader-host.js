@@ -49,8 +49,18 @@
       get('preferences-title').textContent = recordedMode() ? 'Audio source' : 'Reading voice';
       get('continue').textContent = wants ? 'Pause listening' : loaded >= 0 || loading ? 'Resume listening' : 'Start listening';
       get('continue').disabled = get('play').disabled;
-      get('save').disabled = loaded !== position || !queueKey || !contentFingerprint || mode === 'selection' || previewEnd !== null || previewRequested || !!restoring;
-      get('prev').disabled = get('next').disabled = !queue.length || !!extraction;
+      const chapterAt = chapter && Number.isInteger(chapter.index) ? chapterOrder.indexOf(chapter.index) : -1;
+      const chapterBaseDisabled = !queue.length || !!extraction;
+      get('prev-block').parentElement.hidden = !chapterOrder.length;
+      get('prev').setAttribute('aria-label',chapterOrder.length ? 'Previous chapter' : 'Previous block');
+      get('next').setAttribute('aria-label',chapterOrder.length ? 'Next chapter' : 'Next block');
+      if (chapterOrder.length) {
+        get('prev').disabled = chapterBaseDisabled || chapterAt <= 0;
+        get('next').disabled = chapterBaseDisabled || chapterAt < 0 || chapterAt >= chapterOrder.length - 1;
+      } else {
+        get('prev').disabled = get('next').disabled = chapterBaseDisabled;
+      }
+      get('prev-block').disabled = get('next-block').disabled = !queue.length || !!extraction;
       const voiceName = recordedMode() ? 'Audiobook' : get('voice').selectedOptions[0]?.textContent.split(' · ')[0] || 'Listen';
       const scopeName = {page:'Document',view:'Current view',detail:'Details',section:'Section',selection:'Selection',here:'From here'}[mode] || 'Listen';
       const sourceName = recordedMode() ? 'Audiobook' : recordingRoot ? 'Live' : scopeName + ' · ' + voiceName;
@@ -69,7 +79,7 @@
       const canJump = enabled && ready && !commentMode && !extraction && !(supportsStyle() && get('style').value === 'custom' && !instructions());
       get('jump').disabled = !canJump || !get('outline').value || get('outline').disabled;
       const chapters = get('chapters');
-      chapters.inert = !canJump || get('outline').disabled;
+      chapters.inert = get('mini-chapters').inert = !canJump || get('outline').disabled;
       const active = chapter ? 'chapter:' + chapter.index : 'section:' + queue[position]?.ordinal;
       const currentChapter = Array.from(chapters.children).findIndex(button => button.value === active);
       get('progress').textContent = currentChapter < 0 ? get('count').textContent :

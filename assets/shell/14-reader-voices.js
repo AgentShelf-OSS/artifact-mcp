@@ -49,7 +49,7 @@
     }
     function setupFinder() {
       const box2 = get('finder'); if (!box2) return;
-      box2.hidden = availableVoices.length < 12;
+      box2.querySelector('.vreader-chips').hidden = availableVoices.length < 12;
       const accents = Array.from(new Set(availableVoices.map(v => v.tags && v.tags.accent).filter(Boolean))).sort();
       const accentSelect = get('voice-accent'); accentSelect.hidden = !accents.length;
       accentSelect.innerHTML = '<option value="">Any accent</option>' + accents.map(a => '<option></option>').join('');
@@ -59,6 +59,31 @@
       accentSelect.addEventListener('change', e => { finder.accent = e.target.value; renderVoiceOptions(); });
       box2.querySelector('.vreader-chips').addEventListener('click', e => { const b = e.target.closest('[data-voice-filter]'); if (!b) return; finder.filter = b.dataset.voiceFilter; box2.querySelectorAll('[data-voice-filter]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); renderVoiceOptions(); });
       get('voice-save').addEventListener('click', () => { const id = get('voice').value; if (!id) return; const list = favoriteVoices(); const at = list.indexOf(id); if (at >= 0) list.splice(at, 1); else list.unshift(id); setFavorites(list); renderVoiceOptions(); });
+      const dialog = get('voice-dialog'), browse = get('browse-voices');
+      const updateSelected = () => {
+        const item = availableVoices.find(row => row.id === get('voice').value);
+        get('voice-initial').textContent = item?.name?.trim()?.[0] || '♪';
+        get('voice-name').textContent = item ? item.name.replace(/ · (Kokoro|Pocket|RAVEN|Qwen|MOSS(?:-TTS Nano)?)(?: TTS)?/i, '') : 'Narration voice';
+        get('voice-description').textContent = item ? [item.tags?.accent, item.tags?.style].filter(Boolean).join(' · ') : '';
+      };
+      browse.hidden = availableVoices.length === 0;
+      const voiceLabel = get('voice').closest('label');
+      const voiceLabelHome = voiceLabel.parentElement;
+      const voiceLabelAnchor = document.createComment('voice selector position');
+      voiceLabelHome.insertBefore(voiceLabelAnchor, voiceLabel);
+      browse.onclick = () => {
+        updateSelected();
+        get('voice-dialog').querySelector('.vreader-voice-selected').append(voiceLabel);
+        dialog.showModal();
+        if (availableVoices.length >= 12) get('voice-search').focus();
+        else get('voice').focus();
+      };
+      get('voice').addEventListener('change', updateSelected);
+      const closeDialog = () => { if (dialog.open) dialog.close(); };
+      get('voice-dialog-close').onclick = closeDialog;
+      get('voice-dialog-done').onclick = closeDialog;
+      dialog.addEventListener('close', () => { voiceLabelAnchor.before(voiceLabel); browse.focus(); });
+      updateSelected();
     }
     function loadVoices() { return fetch('/' + encodeURIComponent(artifactId) + '/speech/voices').then(r => r.ok ? r.json() : null).then(data => {
       availableVoices = data?.enabled && Array.isArray(data.voices) ? data.voices.filter(item => item && typeof item.id === 'string') : [];

@@ -18,20 +18,55 @@
   function loadDiscussion(focusAction){if(!discussion||discussionLoaded||discussionLoading)return;discussionLoading=true;fetch('/'+artifactId+'/discussion/override').then(function(response){return response.json().then(function(body){return {ok:response.ok,body:body};});}).then(function(result){if(!result.ok)throw new Error(result.body&&result.body.error||'Could not load discussion status.');discussionLoaded=true;renderDiscussion(result.body,focusAction);if(!result.body.actionableError)discussionMessage('');}).catch(function(error){discussionState.textContent='Status unavailable';discussionCopy.textContent='Discussion status could not be loaded. Artifact content and feedback remain available.';if(discussionActions){discussionActions.hidden=true;discussionActions.textContent='';}discussionMessage(error.message||'Could not load discussion status.',true);}).finally(function(){discussionLoading=false;});}
   if(discussionActions)discussionActions.addEventListener('click',function(event){var button=event.target.closest('[data-discussion-action]');if(!button)return;var action=button.dataset.discussionAction,all=[].slice.call(discussionActions.querySelectorAll('button')),working=action==='inherit'?'Restoring outbound organization default…':action==='artifact_only'?'Keeping discussion in Artifact MCP…':'Enabling guarded two-way sync…',done=action==='inherit'?'New comments will follow the organization outbound default.':action==='artifact_only'?'This artifact will keep discussion in Artifact MCP.':'Two-way Discord sync is enabled for this mapped thread.';all.forEach(function(item){item.disabled=true;});discussionMessage(working);fetch('/'+artifactId+'/discussion/override',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({override:action})}).then(function(response){return response.json().then(function(body){return {ok:response.ok,body:body};});}).then(function(result){if(!result.ok)throw new Error(result.body&&result.body.error||'Could not update discussion settings.');discussionLoaded=true;renderDiscussion(result.body,action);discussionMessage(done);}).catch(function(error){discussionMessage(error.message||'Could not update discussion settings.',true);all.forEach(function(item){item.disabled=false;});button.focus();});});
 
-  // Category editor (top bar)
-  var vcat=document.getElementById('vcat'),vcatEdit=document.getElementById('vcat-edit'),vcatInput=document.getElementById('vcat-input');
-  function vcatShow(edit){vcat.hidden=edit;vcatEdit.hidden=!edit;if(edit){vcatInput.focus();vcatInput.select();}}
-  if(vcat){vcat.addEventListener('click',function(){vcatShow(true);});}
-  if(vcatEdit){
-    vcatInput.addEventListener('keydown',function(e){if(e.key==='Escape'){e.preventDefault();vcatShow(false);}});
-    vcatEdit.addEventListener('submit',function(e){
-      e.preventDefault();
-      var val=(vcatInput.value||'').trim();var save=vcatEdit.querySelector('.vcat-save');save.disabled=true;
-      fetch('/'+artifactId+'/category',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({category:val})})
-        .then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||'Failed');return d;});})
-        .then(function(d){vcat.textContent=d.category?d.category:'Add category';vcat.setAttribute('data-set',d.category?'1':'0');vcatInput.value=d.category||'';vcatShow(false);})
-        .catch(function(){vcatShow(false);})
-        .finally(function(){save.disabled=false;});
+  // Keep the last confirmed selection if the category write fails.
+  const categoryPicker=document.getElementById('vcat');
+  if(categoryPicker){
+    const form=document.getElementById('vcat-edit'),input=document.getElementById('vcat-input');
+    const create=document.getElementById('vcat-new'),status=document.getElementById('vcat-status');
+    let saved=categoryPicker.value;
+    function editCategory(edit){
+      create.hidden=edit;
+      create.setAttribute('aria-expanded',String(edit));
+      form.hidden=!edit;
+      input.value='';
+      status.textContent='';
+      (edit?input:create).focus();
+    }
+    async function saveCategory(value){
+      const creating=!form.hidden;
+      status.textContent='Saving…';
+      const controls=[categoryPicker,create,...form.elements];
+      controls.forEach(control=>control.disabled=true);
+      try {
+        const result=await reviewJson('/'+artifactId+'/category',{method:'POST',body:JSON.stringify({category:value})});
+        saved=result.category;
+        if(!Array.from(categoryPicker.options).some(option=>option.value===saved)){
+          categoryPicker.add(new Option(saved,saved));
+        }
+        document.getElementById('vstory-category').textContent=saved||(isBundle?'Bundle':'HTML');
+        form.hidden=true;
+        create.hidden=false;
+        create.setAttribute('aria-expanded','false');
+        status.textContent='';
+      } catch(error){
+        status.textContent=error.message||'Could not save category.';
+      } finally {
+        categoryPicker.value=saved;
+        controls.forEach(control=>control.disabled=false);
+        if(activeInspector==='details'&&document.activeElement===document.body){
+          (creating&&!form.hidden?input:categoryPicker).focus();
+        }
+      }
+    }
+    create.addEventListener('click',()=>editCategory(true));
+    document.getElementById('vcat-cancel').addEventListener('click',()=>editCategory(false));
+    form.addEventListener('keydown',event=>{
+      if(event.key==='Escape'){event.preventDefault();editCategory(false);}
     });
+    form.addEventListener('submit',event=>{
+      event.preventDefault();
+      if(input.value.trim())saveCategory(input.value.trim());
+      else input.focus();
+    });
+    categoryPicker.addEventListener('change',()=>saveCategory(categoryPicker.value));
   }
-

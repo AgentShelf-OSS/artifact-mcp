@@ -131,7 +131,7 @@ test("workspace-appearance at desktop moves the same navigation between rail and
     "workspace-nav-toggle": trigger, "workspace-drawer": drawer, "workspace-nav": nav, "workspace-rail": rail
   };
   const document = Object.assign(new EventTarget(), {
-    documentElement: root, getElementById: (id) => elements[id]
+    documentElement: root, getElementById: (id) => elements[id], querySelector: () => null
   });
   runInNewContext(navigationScript, {
     document,

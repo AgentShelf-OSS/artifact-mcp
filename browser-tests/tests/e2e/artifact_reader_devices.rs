@@ -190,6 +190,9 @@ async fn responsive(t: Ctx) -> Result<(), Error> {
                     Value::Null,
                 ).await? == json!(true)
             );
+            expect(&page.locator("#vreader-mini-chapters button").first())
+                .to_be_visible()
+                .await?;
             page.locator("#vreader-sections summary")
                 .press("Enter")
                 .await?;
@@ -217,6 +220,21 @@ async fn responsive(t: Ctx) -> Result<(), Error> {
             expect(&page.locator("#vreader-panel"))
                 .to_be_visible()
                 .await?;
+            if page.locator("#vreader-browse-voices").is_visible().await? {
+                page.locator("#vreader-browse-voices").click().await?;
+                expect(&page.locator("#vreader-voice-dialog"))
+                    .to_be_visible()
+                    .await?;
+                expect(&page.locator("#vreader-voice"))
+                    .to_be_visible()
+                    .await?;
+                page.locator("#vreader-voice-dialog")
+                    .press("Escape")
+                    .await?;
+                expect(&page.locator("#vreader-browse-voices"))
+                    .to_be_focused()
+                    .await?;
+            }
             let speed_lines = page
                 .evaluate(
                     r#"(() => {

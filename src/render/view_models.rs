@@ -41,6 +41,7 @@ pub struct ArtifactNavigation {
 
 #[derive(Clone, Debug)]
 pub struct ShellView {
+    pub categories: Vec<String>,
     pub account: WorkspaceAccountView,
     pub artifact: AuthorizedArtifact,
     pub navigation: ArtifactNavigation,

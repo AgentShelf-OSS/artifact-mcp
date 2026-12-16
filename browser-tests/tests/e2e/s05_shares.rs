@@ -390,8 +390,13 @@ async fn viewer_evidence(t: Ctx) -> Result<(), Error> {
             if let Some(dir) = evidence.as_ref().filter(|_| width != 320) {
                 capture(&page, dir, &format!("viewer-history-{width}-{theme}.png")).await?;
             }
-            page.get_by_role(Role::new("tab").exact_name("Share"))
-                .click()
+            page.keyboard().press("Escape").await?;
+            page.locator("#vshare-toggle").click().await?;
+            expect(&page.locator(".inspector-tabs"))
+                .to_be_hidden()
+                .await?;
+            expect(&page.locator("#inspector-title"))
+                .to_have_text(&format!("Share {title}"))
                 .await?;
             expect(&page.locator("[data-share-token]"))
                 .to_have_count(2)

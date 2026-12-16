@@ -18,18 +18,19 @@
           <div class="vreader-progress device-studio">Pick up where you left off <span id="vreader-progress"></span></div>
           <div class="vreader-head">
             <div><span class="vreader-kicker" id="vreader-source">Read aloud</span><h3 id="vreader-track"></h3><span id="vreader-part"></span></div>
-            <button id="vreader-save" type="button" class="vreader-control" disabled>Save place</button>
+            <div class="vreader-place-actions"><span id="vreader-saved-at" class="vreader-saved-at" hidden></span><button id="vreader-save" type="button" class="vreader-control" disabled>Save place</button></div>
           </div>
           <div class="vreader-wave" aria-hidden="true"></div>
           <div class="vreader-actions" role="group" aria-label="Playback controls">
             <button id="vreader-stop" type="button" class="vreader-control vreader-stop" aria-label="Stop reading">■</button>
             <button id="vreader-rewind" type="button" class="vreader-control" aria-label="Rewind 15 seconds">↶ 15</button>
-            <button id="vreader-prev" type="button" class="vreader-control vreader-skip" aria-label="Previous block">‹</button>
+            <button id="vreader-prev" type="button" class="vreader-control vreader-skip" aria-label="Previous chapter">‹</button>
             <button id="vreader-play" type="button" class="vreader-control vreader-play">Play</button>
-            <button id="vreader-next" type="button" class="vreader-control vreader-skip" aria-label="Next block">›</button>
+            <button id="vreader-next" type="button" class="vreader-control vreader-skip" aria-label="Next chapter">›</button>
             <button id="vreader-forward" type="button" class="vreader-control" aria-label="Forward 30 seconds">30 ↷</button>
             <label>Speed <select id="vreader-rate"><option value="0.75">0.75×</option><option value="0.8">0.8×</option><option value="0.9">0.9×</option><option value="1" selected>1×</option><option value="1.1">1.1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option><option value="2.5">2.5×</option><option value="3">3×</option></select></label>
           </div>
+          <div class="vreader-block-actions" role="group" aria-label="Audio block controls"><button id="vreader-prev-block" type="button" class="vreader-control">Previous block</button><button id="vreader-next-block" type="button" class="vreader-control">Next block</button></div>
           <div class="vreader-foot"><span id="vreader-status" role="status" aria-live="polite">Ready</span><button id="vreader-replay" type="button" class="vreader-control" disabled>Replay sentence</button></div>
         </div>
         <div class="vreader-navigator">
@@ -50,7 +51,9 @@
             <span class="vreader-kicker">Make it yours</span>
             <h3 id="vreader-preferences-title">Reading voice</h3>
             <div class="vreader-settings"><label>Voice <select id="vreader-voice"></select></label></div>
-            <div id="vreader-finder" class="vreader-finder" hidden><input id="vreader-voice-search" type="search" placeholder="Find a voice" aria-label="Find a voice" autocomplete="off"><div class="vreader-chips" role="group" aria-label="Filter voices"><button type="button" data-voice-filter="all" aria-pressed="true">All</button><button type="button" data-voice-filter="female" aria-pressed="false">Female</button><button type="button" data-voice-filter="male" aria-pressed="false">Male</button><button type="button" data-voice-filter="saved" aria-pressed="false">Saved</button></div><select id="vreader-voice-accent" aria-label="Accent" hidden><option value="">Any accent</option></select><button type="button" id="vreader-voice-save" class="vreader-save" aria-pressed="false">Save this voice</button><p id="vreader-voice-count" class="vreader-voice-count" aria-live="polite"></p></div>
+            <button type="button" id="vreader-browse-voices" class="vreader-control vreader-browse-voices" hidden>Browse voices</button>
+          <dialog id="vreader-voice-dialog" class="vreader-voice-dialog" aria-labelledby="vreader-voice-dialog-title"><div class="vreader-voice-dialog-head"><div><span class="vreader-kicker">Choose a narration voice</span><h3 id="vreader-voice-dialog-title">Browse voices</h3></div><button type="button" id="vreader-voice-dialog-close" class="vreader-control" aria-label="Close voice browser">×</button></div><div class="vreader-voice-selected"><span id="vreader-voice-initial" aria-hidden="true"></span><div><strong id="vreader-voice-name"></strong><small id="vreader-voice-description"></small></div></div>
+            <div id="vreader-finder" class="vreader-finder"><input id="vreader-voice-search" type="search" placeholder="Find a voice" aria-label="Find a voice" autocomplete="off"><div class="vreader-chips" role="group" aria-label="Filter voices"><button type="button" data-voice-filter="all" aria-pressed="true">All</button><button type="button" data-voice-filter="female" aria-pressed="false">Female</button><button type="button" data-voice-filter="male" aria-pressed="false">Male</button><button type="button" data-voice-filter="saved" aria-pressed="false">Saved</button></div><select id="vreader-voice-accent" aria-label="Accent" hidden><option value="">Any accent</option></select><button type="button" id="vreader-voice-save" class="vreader-save" aria-pressed="false">Save this voice</button><p id="vreader-voice-count" class="vreader-voice-count" aria-live="polite"></p></div><div class="vreader-voice-dialog-actions"><button type="button" id="vreader-voice-dialog-done" class="vreader-control">Done</button></div></dialog>
             <div id="vreader-style-panel" class="vreader-style-panel" hidden><div class="vreader-style-row"><label for="vreader-style">Reading style<select id="vreader-style"><option value="calm">Calm audiobook</option><option value="neutral">Neutral</option><option value="expressive">Expressive</option><option value="default">Model default</option><option value="custom">Custom instructions</option></select></label></div><label id="vreader-custom-label" class="vreader-custom" hidden>Delivery instructions<textarea id="vreader-custom" rows="3" maxlength="500" placeholder="Describe the pacing, tone, and emphasis you want."></textarea></label><p id="vreader-style-hint" class="vreader-style-hint">Steady pacing, restrained emotion, gentle emphasis.</p></div>
             <div class="vreader-preview-row"><button id="vreader-preview" type="button" class="vreader-control">Preview block</button></div>
           </div>
@@ -70,7 +73,7 @@
         <span id="vreader-seek-end" aria-hidden="true"></span>
       </div>
       <div class="vreader-mini-more">
-        <details id="vreader-sections"><summary>Read from a section</summary><button id="vreader-mini-next" type="button" class="vreader-control">Next block</button></details>
+        <details id="vreader-sections"><summary>Read from a section</summary><div id="vreader-mini-chapters" class="vreader-mini-chapters"></div><button id="vreader-mini-next" type="button" class="vreader-control">Next block</button></details>
         <button id="vreader-mini-replay" type="button" class="vreader-control" hidden>Replay sentence</button>
         <button id="vreader-mini-resume" type="button" class="vreader-mini-resume" hidden>Resume saved place</button>
       </div>`);
@@ -78,7 +81,6 @@
     box.insertAdjacentHTML('beforeend', '<button id="vreader-inline-read" class="vreader-inline-read" type="button" aria-label="Read from here" title="Read from here" hidden><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16l13 -8l-13 -8" /></svg><span>Read from here</span></button>');
     box.querySelector('#vreader-style-panel').insertAdjacentHTML('afterend', '<section id="vreader-cast" class="vreader-cast" hidden><div class="vreader-cast-head"><strong>Voices</strong><label><input id="vreader-character-voices" type="checkbox" checked> Character voices</label></div><div id="vreader-cast-roles"></div></section>');
     const readerPanel = box.querySelector('.vreader-panel');
-    const readingGroup = box.querySelector('.vreader-navigator');
     const listeningSettings = box.querySelector('.vreader-settings');
     const scrubber = box.querySelector('.vreader-seek');
     const wave = box.querySelector('.vreader-wave');
@@ -89,8 +91,6 @@
       wave.append(bar);
     }
     box.querySelector('#vreader-track').textContent = box.querySelector('#vreader-artifact').textContent = configLiteral('title');
-    const sectionPicker = readingGroup.querySelector('.vreader-navigator-row');
-    const sectionLabel = readingGroup.querySelector('label[for="vreader-outline"]');
     const toggle = document.createElement('button');
     toggle.id = 'vreader-toggle';
     toggle.type = 'button';
@@ -162,10 +162,8 @@
       compact = view === 'compact'; get('panel').hidden = view !== 'full'; get('mini').hidden = !compact;
       get('toggle').setAttribute('aria-expanded', String(view !== 'closed'));
       if (compact) {
-        get('sections').append(sectionLabel, sectionPicker);
         mini.querySelector('.vreader-mini-more').before(scrubber);
       } else {
-        readingGroup.querySelector('.vreader-pick-hint').before(sectionLabel, sectionPicker);
         wave.after(scrubber);
         get('sections').open = false;
       }

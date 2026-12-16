@@ -148,6 +148,7 @@ async fn discussion_mutation_header(t: Ctx) -> Result<(), Error> {
     page.get_by_role(Role::new("menuitem").name("Details"))
         .click()
         .await?;
+    page.locator("#vdiscussion summary").click().await?;
     let path = format!("/{id}/discussion/override");
     let response = page.wait_for_response(move |candidate| {
         candidate.url.contains(&path) && candidate.request.method == "PUT"

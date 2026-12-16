@@ -291,6 +291,7 @@ fn viewer_shell_uses_the_single_js_encoder_and_exact_opaque_origin_sandbox() {
     };
     let view = ShellView {
         account: Default::default(),
+        categories: vec!["Field & Travel".into()],
         artifact: authorized,
         navigation: ArtifactNavigation {
             previous_id: Some(ArtifactId::from("newer123456")),
@@ -321,6 +322,7 @@ fn viewer_shell_uses_the_single_js_encoder_and_exact_opaque_origin_sandbox() {
     );
     let html = renderer.shell(&view).expect("render viewer shell");
     assert!(html.contains("data-cast-enabled=\"1\""));
+    assert!(html.contains("<option>Field &#38; Travel</option>"));
     // Installing from the viewer page installs this artifact, named after its escaped title.
     assert!(html.contains(
         "<link rel=\"manifest\" href=\"/artifact1234/manifest.webmanifest\" crossorigin=\"use-credentials\">"
@@ -418,6 +420,7 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
     let shell = renderer
         .shell(&ShellView {
             account: Default::default(),
+            categories: vec!["Field & Travel".into()],
             artifact: authorized,
             navigation: ArtifactNavigation {
                 previous_id: Some(ArtifactId::from("newer123456")),

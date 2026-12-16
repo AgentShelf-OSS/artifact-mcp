@@ -51,6 +51,7 @@
       const value = seek.value;
       if (!currentSeek(block) || !limit || block.startValue === value) { paintSeek(); return; }
       const offset = Math.min(limit, Number(value));
+      clearedCheckpoint = null;
       if (seekRecording(offset)) return;
       if (stream) {
         if (!stream.seekTo(offset)) { paintSeek(); return; }
@@ -63,17 +64,31 @@
     for (const event of ['blur','pointercancel']) seek.addEventListener(event, () => { seekBlock = null; paintSeek(); });
     get('mini-forward').onclick = () => get('forward').click();
     get('save').onclick = () => {
+      if (savedPlace()) {
+        const cleared = clearSavedPlace();
+        status(cleared ? 'Saved place cleared. New playback progress will be saved.' : 'Could not clear this place.');
+        return;
+      }
+      clearedCheckpoint = null;
       const saved = savePlace();
       if (saved) placeSync.flush();
       status(saved ? 'Place saved' : 'Could not save this place.');
     };
-    // Use the validated outline and the same jump handler as the compact picker.
+    function jumpFromValue(value) {
+      if (get('outline').disabled || extraction || commentMode) return;
+      const detailMatch = /^detail:(\d+)$/.exec(value || ''), match = /^(section|chapter|detail):(\d+)$/.exec(value || '');
+      if (detailMatch) { readDetails(detailTargets[Number(detailMatch[1])]); return; }
+      if (!match) return;
+      clearedCheckpoint = null;
+      jumpTo(match[1] === 'chapter' ? {chapterIndex:Number(match[2])} : {ordinal:Number(match[2]),fingerprint:outlineFingerprint});
+    }
+    // The compact buttons and full picker share the validated outline action.
     get('chapters').onclick = event => {
       const button = event.target.closest('button');
       if (!button || get('outline').disabled) return;
       get('outline').value = button.value;
       paint();
-      get('jump').click();
+      jumpFromValue(button.value);
     };
     function renderChapters(select) {
       const list = get('chapters');
@@ -88,7 +103,29 @@
         row.textContent = option.textContent;
         list.append(row);
       }
+      const mini = get('mini-chapters');
+      mini.replaceChildren();
+      for (const group of select.querySelectorAll('optgroup')) {
+        if (!group.children.length) continue;
+        const section = document.createElement('section');
+        const heading = document.createElement('span');
+        heading.className = 'vreader-mini-chapter-group'; heading.textContent = group.label;
+        section.append(heading);
+        for (const option of group.children) {
+          const button = document.createElement('button');
+          button.type = 'button'; button.value = option.value; button.textContent = option.textContent;
+          button.setAttribute('aria-label', group.label + ': ' + option.textContent);
+          section.append(button);
+        }
+        mini.append(section);
+      }
+      mini.hidden = !mini.querySelector('button');
     }
+    get('mini-chapters').addEventListener('click', event => {
+      const button = event.target.closest('button[value]');
+      if (!button || get('outline').disabled) return;
+      jumpFromValue(button.value);
+    });
     get('mini-close').addEventListener('click', () => {
       if (!toggle.getClientRects().length) moreToggle.focus();
     });
@@ -104,6 +141,7 @@
     // Settings Escape stays inside the reader even when the viewer itself is expanded.
     readerPanel.addEventListener('keydown', event => {
       if (event.key !== 'Escape') return;
+      if (event.target.closest('dialog[open]')) return;
       event.preventDefault(); event.stopPropagation();
       get('minimize').click();
     });
@@ -174,7 +212,15 @@
       }
       stop('Preparing audio…', true); position = target; wants = true; loadCurrent();
     }
-    get('prev').onclick = () => skip(-1); get('next').onclick = () => skip(1);
+    get('prev-block').onclick = () => skip(-1);
+    get('next-block').onclick = () => skip(1);
+    function chapterStep(direction) {
+      const at = chapter && Number.isInteger(chapter.index) ? chapterOrder.indexOf(chapter.index) : -1;
+      const target = at + direction;
+      if (at >= 0 && target >= 0 && target < chapterOrder.length) { clearedCheckpoint = null; jumpTo({chapterIndex:chapterOrder[target]}); return; }
+      if (at < 0 && !chapterOrder.length) { clearedCheckpoint = null; skip(direction); }
+    }
+    get('prev').onclick = () => chapterStep(-1); get('next').onclick = () => chapterStep(1);
     get('mode').onchange = () => {
       const nextMode = get('mode').value;
       if (!availableVoices.length && !recordableScope(nextMode)) { get('mode').value = mode; return; }

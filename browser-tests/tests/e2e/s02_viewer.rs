@@ -676,7 +676,13 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
         expect(&title).to_be_focused().await?;
 
         revision.press("Space").await?;
-        expect(&page.get_by_role(Role::new("tab").exact_name("History")))
+        expect(&page.locator("#inspector-title"))
+            .to_have_text("Version history")
+            .await?;
+        expect(&page.locator(".inspector-tabs"))
+            .to_be_hidden()
+            .await?;
+        expect(&page.locator("#vinspector-close"))
             .to_be_focused()
             .await?;
         expect(&inspector.locator(".vhist-item.current"))
@@ -710,8 +716,18 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
             .not()
             .to_have_attribute("inert", "")
             .await?;
-        page.get_by_role(Role::new("tab").name("History"))
-            .click()
+        expect(&page.locator(".inspector-tabs"))
+            .to_be_hidden()
+            .await?;
+        expect(&page.locator("#inspector-title"))
+            .to_have_text(&format!("PW Chrome {}", t.org))
+            .await?;
+        expect(&page.locator("#vcat")).to_be_visible().await?;
+        expect(&page.locator("#vdetails-folders"))
+            .to_have_text("Unfiled")
+            .await?;
+        expect(&page.locator("#inspector-details .vreact.up"))
+            .to_be_visible()
             .await?;
         page.get_by_role(Role::new("button").name("Close inspector"))
             .click()
@@ -1077,6 +1093,10 @@ async fn feedback_panel_links(t: Ctx) -> Result<(), Error> {
     let feedback_id = feedback["id"].as_str().expect("feedback ID");
     page.reload().await?;
     let item = page.locator(&format!(".vfb-item[data-id=\"{feedback_id}\"]"));
+    page.locator("[data-feedback-thread-open]")
+        .first()
+        .click()
+        .await?;
     let delete = item.get_by_role(Role::new("button").exact_name("Delete"));
     delete.click().await?;
     let confirm = page.locator("dialog.artifact-confirm-dialog");
@@ -1119,6 +1139,19 @@ async fn discussion_details(t: Ctx) -> Result<(), Error> {
     page.get_by_role(Role::new("menuitem").name("Details"))
         .click()
         .await?;
+    page.locator("#vcat-new").click().await?;
+    page.locator("#vcat-input").fill("Field guides").await?;
+    page.locator("#vcat-edit .vcat-save").click().await?;
+    expect(&page.locator("#vcat"))
+        .to_have_value("Field guides")
+        .await?;
+    expect(&page.locator("#vstory-category"))
+        .to_have_text("Field guides")
+        .await?;
+    page.locator("#vcat").select_option(&[""]).await?;
+    expect(&page.locator("#vstory-category"))
+        .to_have_text("HTML")
+        .await?;
     expect(&page.get_by_role(Role::new("link").name(regex("Open Thread", "i"))))
         .to_have_count(0)
         .await?;
@@ -1126,6 +1159,10 @@ async fn discussion_details(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#vdiscussion-state"))
         .to_have_text("Artifact MCP only")
         .await?;
+    expect(&page.locator("#vdiscussion-actions"))
+        .to_be_hidden()
+        .await?;
+    page.locator("#vdiscussion summary").click().await?;
     expect(&page.get_by_role(Role::new("button").name("Keep discussion in Artifact MCP")))
         .to_be_visible()
         .await?;

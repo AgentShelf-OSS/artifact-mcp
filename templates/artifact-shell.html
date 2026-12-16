@@ -78,12 +78,12 @@
     <div class="vzoom-tools" id="vzoom-tools" role="group" aria-label="Zoom and pan" hidden><button class="vtool" type="button" data-zoom-step="-1" aria-label="Zoom out">&minus;</button><span id="vzoom-level" aria-live="polite">100%</span><button class="vtool" type="button" data-zoom-step="1" aria-label="Zoom in">+</button><button class="vtool" type="button" data-zoom-step="0">Fit</button></div>
   </div>
   <aside class="vstory" id="vstory" aria-label="About this artifact">
-    <div class="vstory-intro"><p class="vkicker">{% if has_category %}{{ category }}{% else %}{% if is_bundle %}Bundle{% else %}HTML{% endif %}{% endif %} <span aria-hidden="true">/</span> v{{ revision }}</p><h2 class="vstory-title">{{ title }}</h2><p class="vstory-meta">Published by {{ who }} · {{ org }}</p>{% if has_description %}<p class="vstory-lead">{{ description }}</p>{% endif %}</div>
+    <div class="vstory-intro"><p class="vkicker"><span id="vstory-category">{% if has_category %}{{ category }}{% else %}{% if is_bundle %}Bundle{% else %}HTML{% endif %}{% endif %}</span> <span aria-hidden="true">/</span> v{{ revision }}</p><h2 class="vstory-title">{{ title }}</h2><p class="vstory-meta">Published by {{ who }} · {{ org }}</p>{% if has_description %}<p class="vstory-lead">{{ description }}</p>{% endif %}</div>
     <section class="vguide" id="vguide" aria-labelledby="vguide-title" data-ui="review-guidance">
       <div class="vguide-body" aria-live="polite"><h2 id="vguide-title">Review this artifact</h2><p id="vguide-copy">Pin a note to any passage, leave general feedback, or share it when you are ready.</p><div class="vguide-actions" id="vguide-actions"></div></div>
       <button class="vguide-dismiss" id="vguide-dismiss" type="button" aria-label="Dismiss review guidance" title="Dismiss guidance">&#10005;</button>
     </section>
-    <div class="vstory-actions"><button class="vtool" type="button" data-inspector-open="history" aria-controls="vinspector" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5M12 7v5l3 2"></path></svg><span>History</span></button><button class="vtool" type="button" data-review-action="folders"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"></path></svg><span>Folders</span></button><button class="vtool" type="button" data-inspector-open="details" aria-controls="vinspector" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5M12 8h.01"></path></svg><span>Details</span></button></div>
+    <div class="vstory-actions"><button class="vreact fav vtool" data-act="fav" type="button" aria-label="Save to favorites" aria-pressed="{{ favorite }}">{{ icons.heart }}</button><button class="vtool" type="button" data-inspector-open="history" aria-controls="vinspector" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5M12 7v5l3 2"></path></svg><span>History</span></button><button class="vtool" type="button" data-review-action="folders"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"></path></svg><span>Folders</span></button><button class="vtool" type="button" data-inspector-open="details" aria-controls="vinspector" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5M12 8h.01"></path></svg><span>Details</span></button></div>
   </aside>
     <section class="vrecent" id="vrecent" data-org="{{ org }}" aria-labelledby="vrecent-title" data-loading><div class="vrecent-head"><h2 id="vrecent-title">Recently updated</h2><a href="/?browse=1">Browse all</a></div><ul class="vrecent-list" id="vrecent-list"></ul></section>
   </div>
@@ -99,17 +99,99 @@
   {% include "workspace-appearance.html" %}
   {% include "workspace-account.html" %}
   <div class="vinspector-backdrop" id="vinspector-backdrop" aria-hidden="true" hidden></div>
-  <aside class="vinspector" id="vinspector" aria-label="Artifact inspector" aria-hidden="true" tabindex="-1" inert>
+  <aside class="vinspector" id="vinspector" aria-labelledby="inspector-title" aria-hidden="true" tabindex="-1" inert>
     <div class="inspector-head"><h2 id="inspector-title">Artifact inspector</h2><button class="inspector-close" id="vinspector-close" type="button" aria-label="Close inspector">&#10005;</button></div>
     <div class="inspector-tabs" role="tablist" aria-label="Artifact inspector"><button class="inspector-tab" id="tab-feedback" data-inspector-tab="feedback" type="button" role="tab" aria-selected="false" aria-controls="inspector-feedback" tabindex="-1">Feedback <span class="vfb-count" {% if unresolved == 0 %}hidden{% endif %}>{{ unresolved }}</span></button><button class="inspector-tab" id="tab-details" data-inspector-tab="details" type="button" role="tab" aria-selected="false" aria-controls="inspector-details" tabindex="-1">Details</button><button class="inspector-tab" id="tab-share" data-inspector-tab="share" type="button" role="tab" aria-selected="false" aria-controls="inspector-share" tabindex="-1">Share</button><button class="inspector-tab" id="tab-history" data-inspector-tab="history" type="button" role="tab" aria-selected="false" aria-controls="inspector-history" tabindex="-1">History</button>{% if has_viewers %}<button class="inspector-tab" id="tab-audience" data-inspector-tab="audience" type="button" role="tab" aria-selected="false" aria-controls="inspector-audience" tabindex="-1">Audience</button>{% endif %}</div>
     <div class="inspector-body">
-      <section class="inspector-pane" id="inspector-feedback" role="tabpanel" aria-labelledby="tab-feedback" hidden><div class="vfb-list" id="vfb-list">{% if threads.is_empty() %}<div class="vfb-empty">No feedback yet. Leave the first note for the author.</div>{% else %}{% for thread in threads %}<section class="vfb-thread" data-thread-id="{{ thread.parent.id }}"><div class="vfb-item {% if thread.parent.resolved %}resolved{% endif %}" data-id="{{ thread.parent.id }}"><div class="vfb-m"><span>{{ thread.parent.viewer_email }}</span><span>{{ thread.parent.created_at }}{% if thread.parent.resolved %} &middot; <span class="vfb-res">Resolved</span>{% endif %}</span></div><div class="vfb-b">{{ thread.parent.body }}</div>{% if thread.parent.has_anchor_state %}<span class="vfb-anchor-state">{{ thread.parent.anchor_state }}</span><button class="vfb-copy-prompt" type="button" data-copy-prompt="{{ thread.parent.id }}">Copy prompt</button>{% endif %}{% if thread.parent.manageable %}<div class="vfb-manage"><button class="vfb-delete" type="button" data-feedback-action="delete">Delete</button>{% if !thread.parent.resolved %}<button class="vfb-resolve" type="button" data-feedback-action="resolve">Resolve</button>{% endif %}</div>{% endif %}</div><div class="vfb-replies">{% for reply in thread.replies %}<div class="vfb-item {% if reply.resolved %}resolved{% endif %}" data-id="{{ reply.id }}"><div class="vfb-m"><span>{{ reply.viewer_email }}</span><span>{{ reply.created_at }}{% if reply.resolved %} &middot; <span class="vfb-res">Resolved</span>{% endif %}</span></div><div class="vfb-b">{{ reply.body }}</div>{% if reply.has_anchor_state %}<span class="vfb-anchor-state">{{ reply.anchor_state }}</span><button class="vfb-copy-prompt" type="button" data-copy-prompt="{{ reply.id }}">Copy prompt</button>{% endif %}{% if reply.manageable %}<div class="vfb-manage"><button class="vfb-delete" type="button" data-feedback-action="delete">Delete</button>{% if !reply.resolved %}<button class="vfb-resolve" type="button" data-feedback-action="resolve">Resolve</button>{% endif %}</div>{% endif %}</div>{% endfor %}</div><form class="vfb-reply-form" data-parent-id="{{ thread.parent.id }}"><textarea maxlength="4000" aria-label="Reply to feedback" placeholder="Reply to this thread…"></textarea><button type="submit">Reply</button></form></section>{% endfor %}{% endif %}</div><form class="vfb-form" id="vfb-form"><textarea id="vfb-body" placeholder="Leave feedback for the author…" maxlength="4000" aria-label="Your feedback"></textarea><div class="vfb-actions"><span class="vfb-hint" id="vfb-hint" role="status"></span><button class="vfb-send" type="submit">Send feedback</button></div></form></section>
-      <section class="inspector-pane" id="inspector-details" role="tabpanel" aria-labelledby="tab-details" hidden><div class="vdetails"><dl class="vdetails-grid"><dt>Organization</dt><dd>{{ org }}</dd><dt>Publisher</dt><dd>{{ who }}</dd><dt>Format</dt><dd>{% if is_bundle %}Bundle{% else %}Single-page HTML{% endif %}</dd><dt>Version</dt><dd>v{{ revision }}</dd><dt>Bytes</dt><dd>{{ bytes }}</dd><dt>Category</dt><dd><span class="vcat-wrap"><button class="vcat" id="vcat" type="button" title="Set category" data-set="{% if has_category %}1{% else %}0{% endif %}">{% if has_category %}{{ category }}{% else %}Add category{% endif %}</button><form class="vcat-edit" id="vcat-edit" hidden><input id="vcat-input" type="text" maxlength="60" placeholder="Category" value="{{ category }}" aria-label="Artifact category"><button type="submit" class="vcat-save" aria-label="Save category">&#10003;</button></form></span></dd><dt>Discussion</dt><dd><section class="vdiscussion" id="vdiscussion"><strong class="vdiscussion-state" id="vdiscussion-state" tabindex="-1">Checking status…</strong><p class="vdiscussion-copy" id="vdiscussion-copy">Choose Artifact MCP only, the organization outbound mirror, or explicit two-way Discord sync.</p>{% if can_delete %}<div class="vdiscussion-actions" id="vdiscussion-actions" hidden></div>{% endif %}<p class="vdiscussion-boundary">Artifact MCP remains canonical. Discord replies do not grant Artifact MCP access, and local feedback remains available during recovery or Discord failures.</p><p class="vdiscussion-status" id="vdiscussion-status" role="status" aria-live="polite"></p></section></dd></dl></div></section>
+      <section class="inspector-pane" id="inspector-feedback" role="tabpanel" aria-labelledby="tab-feedback" hidden>
+        <div class="vfb-thread-navigation" id="vfb-thread-navigation" hidden><button id="vfb-back-to-list" type="button">← All feedback</button></div>
+        <p class="vfb-hint" id="vfb-hint" role="status" aria-live="polite"></p>
+        <div class="vfb-feedback-view" id="vfb-list-view">
+          <p class="vfb-intro">Notes and replies on this artifact.</p>
+          <div class="vfb-list" id="vfb-list" data-view="list">
+            {% if threads.is_empty() %}
+            <div class="vfb-empty">No feedback yet. Pin a note or leave general feedback.</div>
+            {% else %}
+              {% for thread in threads %}
+              <section class="vfb-thread" data-thread-id="{{ thread.parent.id }}">
+                <div class="vfb-item {% if thread.parent.resolved %}resolved{% endif %}" data-id="{{ thread.parent.id }}">
+                  <div class="vfb-m"><span>{{ thread.parent.viewer_email }}</span><span>{{ thread.parent.created_at }}{% if thread.parent.resolved %} &middot; <span class="vfb-res">Resolved</span>{% endif %}</span></div>
+                  <div class="vfb-b">{{ thread.parent.body }}</div>
+                  {% if thread.parent.has_anchor_state %}<span class="vfb-anchor-state">{{ thread.parent.anchor_state }}</span><button class="vfb-copy-prompt" type="button" data-copy-prompt="{{ thread.parent.id }}">Copy prompt</button>{% endif %}
+                  {% if thread.parent.manageable %}<div class="vfb-manage"><button class="vfb-delete" type="button" data-feedback-action="delete">Delete</button>{% if !thread.parent.resolved %}<button class="vfb-resolve" type="button" data-feedback-action="resolve">Resolve</button>{% endif %}</div>{% endif %}
+                </div>
+                <button class="vfb-thread-open" type="button" data-feedback-thread-open="{{ thread.parent.id }}">Open conversation</button>
+                <div class="vfb-replies">{% for reply in thread.replies %}
+                  <div class="vfb-item {% if reply.resolved %}resolved{% endif %}" data-id="{{ reply.id }}">
+                    <div class="vfb-m"><span>{{ reply.viewer_email }}</span><span>{{ reply.created_at }}{% if reply.resolved %} &middot; <span class="vfb-res">Resolved</span>{% endif %}</span></div>
+                    <div class="vfb-b">{{ reply.body }}</div>
+                    {% if reply.has_anchor_state %}<span class="vfb-anchor-state">{{ reply.anchor_state }}</span><button class="vfb-copy-prompt" type="button" data-copy-prompt="{{ reply.id }}">Copy prompt</button>{% endif %}
+                    {% if reply.manageable %}<div class="vfb-manage"><button class="vfb-delete" type="button" data-feedback-action="delete">Delete</button>{% if !reply.resolved %}<button class="vfb-resolve" type="button" data-feedback-action="resolve">Resolve</button>{% endif %}</div>{% endif %}
+                  </div>{% endfor %}
+                </div>
+                <form class="vfb-reply-form" data-parent-id="{{ thread.parent.id }}"><textarea maxlength="4000" aria-label="Reply to feedback" placeholder="Reply to this thread…"></textarea><span class="vfb-reply-hint" role="status" aria-live="polite"></span><button type="submit">Reply</button></form>
+              </section>
+              {% endfor %}
+            {% endif %}
+          </div>
+          <div class="vfb-list-actions" id="vfb-list-actions"><button class="vfb-pin-open" id="vfb-pin-open" type="button">Pin a note</button><button class="vfb-compose-open" id="vfb-compose-open" type="button">General feedback</button></div>
+        </div>
+        <div class="vfb-compose-view" id="vfb-compose-view" hidden>
+          <button class="vfb-compose-back" id="vfb-compose-back" type="button">← All feedback</button>
+          <form class="vfb-form" id="vfb-form"><label for="vfb-body">What would you like the author to know?</label><textarea id="vfb-body" placeholder="Leave feedback for the author…" maxlength="4000" aria-label="Your feedback"></textarea><div class="vfb-actions"><button class="vfb-send" type="submit">Send feedback</button></div></form>
+        </div>
+      </section>
+      <section class="inspector-pane" id="inspector-details" role="tabpanel" aria-labelledby="tab-details" hidden>
+        <div class="vdetails">
+          {% if has_description %}<p>{{ description }}</p>{% endif %}
+          <div class="vdetails-meta">{{ org }} · {{ who }} · {% if is_bundle %}Bundle{% else %}HTML{% endif %} · v{{ revision }}
+            <p id="vdetails-folders">Loading folders…</p>
+          </div>
+          {% if has_viewers %}<details class="vdetails-audience">
+            <summary>Audience · {{ views }} view{% if views != 1 %}s{% endif %}</summary>
+            {% include "artifact-audience.html" %}
+          </details>{% endif %}
+          <label for="vcat">Category</label>
+          <select id="vcat">
+            <option value="">Uncategorized</option>
+            {% if has_category %}<option selected>{{ category }}</option>{% endif %}
+            {% for name in categories %}<option>{{ name }}</option>{% endfor %}
+          </select>
+          <button type="button" id="vcat-new" aria-expanded="false" aria-controls="vcat-edit"><span aria-hidden="true">＋</span> New category</button>
+          <form class="vcat-edit" id="vcat-edit" hidden>
+            <input id="vcat-input" type="text" maxlength="60" placeholder="Category name" aria-label="New category name" required>
+            <button type="submit" class="vcat-save">Save</button>
+            <button type="button" id="vcat-cancel">Cancel</button>
+          </form>
+          <p id="vcat-status" role="status"></p>
+          <strong>Your reaction</strong>
+          <div class="vdetails-reactions">
+            <button class="vreact up" data-act="up" type="button" aria-pressed="{% if vote > 0 %}true{% else %}false{% endif %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg> Useful</button>
+            <button class="vreact down" data-act="down" type="button" aria-pressed="{% if vote < 0 %}true{% else %}false{% endif %}">{{ icons.comment }} Needs work</button>
+          </div>
+          <section class="vdiscussion" id="vdiscussion">
+            <strong>Discussion</strong>
+            <span class="vdiscussion-state" id="vdiscussion-state" tabindex="-1">Checking status…</span>
+            <details><summary>{% if can_delete %}{{ icons.comment }} Change discussion settings{% else %}About this discussion{% endif %}</summary>
+              <p class="vdiscussion-copy" id="vdiscussion-copy"></p>
+              {% if can_delete %}<div class="vdiscussion-actions" id="vdiscussion-actions" hidden></div>{% endif %}
+              <p class="vdiscussion-boundary">Artifact MCP remains canonical. Discord replies do not grant Artifact MCP access, and local feedback remains available during recovery or Discord failures.</p>
+            </details>
+            <p class="vdiscussion-status" id="vdiscussion-status" role="status" aria-live="polite"></p>
+          </section>
+        </div>
+      </section>
       <section class="inspector-pane" id="inspector-share" role="tabpanel" aria-labelledby="tab-share" hidden>
         {% include "artifact-share-panel.html" %}
+        <button type="button" class="vshare-done">Done</button>
       </section>
-      <section class="inspector-pane" id="inspector-history" role="tabpanel" aria-labelledby="tab-history" hidden><div class="vfb-list" id="vhist-list"><div class="vfb-empty">Open History to load versions.</div></div></section>
-      {% if has_viewers %}<section class="inspector-pane" id="inspector-audience" role="tabpanel" aria-labelledby="tab-audience" hidden><div class="vfb-list">{% if viewers.is_empty() %}<div class="vfb-empty">No audience views recorded yet.</div>{% else %}{% for viewer in viewers %}<div class="vfb-item"><div class="vfb-m"><span>{{ viewer.email }}</span><span>{{ viewer.count }} view{% if viewer.count_plural %}s{% endif %}</span></div><div class="vfb-b">Last seen {{ viewer.last_seen }}</div></div>{% endfor %}{% endif %}</div></section>{% endif %}
+      <section class="inspector-pane" id="inspector-history" role="tabpanel" aria-labelledby="tab-history" hidden>
+        <p class="vh-intro">{{ title }}. Restore creates a new version at the same URL.</p>
+        <div class="vfb-list" id="vhist-list"><div class="vfb-empty">Open History to load versions.</div></div>
+      </section>
+      {% if has_viewers %}<section class="inspector-pane" id="inspector-audience" role="tabpanel" aria-labelledby="tab-audience" hidden>
+        {% include "artifact-audience.html" %}
+      </section>{% endif %}
     </div>
   </aside>
   {% if can_delete %}<dialog class="delete-dialog" id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-copy">

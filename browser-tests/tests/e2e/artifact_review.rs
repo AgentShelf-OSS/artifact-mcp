@@ -19,6 +19,7 @@ const SPEC: &str = "artifact-review";
 const LONG_DOCUMENT: &str = include_str!("../fixtures/artifact-viewer/long-document.html");
 const DECK: &str = include_str!("../fixtures/artifact-viewer/deck.html");
 const ACTIONS: &str = "#vtitle-toggle,.vreact.fav,#vcomment-toggle,#vfeedback-open,#vshare-toggle,#vmore-toggle,#vexpand,#vpresent";
+const STUDIO_PHONE: &str = "#vcomment-toggle,#vfeedback-open,#vmore-toggle,#vexpand,#vpresent";
 const EXPANDED_ACTIONS: &str = "#vcollapse,.vreact.fav,#vcomment-toggle,#vfeedback-open,#vshare-toggle,#vmore-toggle,#vpresent";
 
 pub fn cases() -> Vec<Case> {
@@ -250,6 +251,7 @@ async fn long_document(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#vinspector"))
         .to_have_attribute("aria-hidden", "false")
         .await?;
+    page.locator("#vfb-compose-open").click().await?;
     page.locator("#vfb-body").fill("Draft on the plate").await?;
     capture(&page, "artifact-review-library-light-1440-expanded.png").await?;
 
@@ -288,6 +290,7 @@ async fn long_document(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#vinspector"))
         .to_have_attribute("aria-hidden", "false")
         .await?;
+    page.locator("#vfb-compose-open").click().await?;
     expect(&page.locator("#vfb-body"))
         .to_have_value("Draft on the plate")
         .await?;
@@ -610,7 +613,7 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
                 json!({"workspaceLayout": layout, "libraryTheme": theme, "studioTheme": theme}),
             )
             .await?;
-            for width in [320, 390, 768, 1024, 1440] {
+            for width in [320, 390, 410, 430, 768, 1024, 1440] {
                 page.set_viewport(width, 900, 1.0).await?;
                 page.goto(&format!("/{id}")).await?;
                 expect(&page.locator("html"))
@@ -626,6 +629,22 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
                         "#viewer-nav-toggle"
                     };
                     check_layout(&page, &format!("{ACTIONS},.vhome,.vsettings,{nav},.studio-discovery button:first-child,[data-dismiss-studio]"), &format!("{layout} {theme} {width}")).await?;
+                } else if width <= 600 {
+                    let share = if width >= 365 { ",#vshare-toggle" } else { "" };
+                    check_layout(
+                        &page,
+                        &format!("{STUDIO_PHONE}{share}"),
+                        &format!("{layout} {theme} {width}"),
+                    )
+                    .await?;
+                    expect(&page.locator(".vstory-actions .vreact.fav"))
+                        .to_be_visible()
+                        .await?;
+                    let height = page.locator(".vbar").bounding_box().await?.unwrap().height;
+                    assert!(
+                        height <= 54.,
+                        "Expected one toolbar row at {width}px, saw {height}px"
+                    );
                 } else {
                     check_layout(&page, ACTIONS, &format!("{layout} {theme} {width}")).await?;
                 }
@@ -883,7 +902,12 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
     page.evaluate("document.querySelector('#vdesk').scrollTop = 1000")
         .await?;
     let arrows = ".vwork-nav a[rel=prev],.vwork-nav a[rel=next]";
-    check_layout(&page, &format!("{ACTIONS},{arrows}"), "phone navigation").await?;
+    check_layout(
+        &page,
+        &format!("{STUDIO_PHONE},{arrows}"),
+        "phone navigation",
+    )
+    .await?;
     page.locator("#vexpand").click().await?;
     view(&page, "expanded").await?;
     check_layout(
@@ -1099,7 +1123,14 @@ async fn check_deck_toolbar(page: &Page, layout: &str, expanded: bool) -> Result
                 expect(&page.locator("#vinspector"))
                     .to_have_attribute("aria-modal", "true")
                     .await?;
-                "#vinspector-close,#tab-feedback,#tab-details,#tab-share,#tab-history".to_owned()
+                expect(&page.locator(".inspector-tabs"))
+                    .to_be_hidden()
+                    .await?;
+                if pane == "feedback" {
+                    "#vinspector-close,#vfb-compose-open,#vfb-pin-open".to_owned()
+                } else {
+                    "#vinspector-close,[data-share-copy],.vshare-done".to_owned()
+                }
             } else {
                 format!("{actions},{DECK_AND_BELL}{listen}")
             };

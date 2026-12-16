@@ -5,7 +5,7 @@
     // state being unavailable, leaves Listen on its local copy.
     const placeSync = (() => {
       const url = '/' + encodeURIComponent(artifactId) + '/state/listen-place?scope=viewer', MAX_BYTES = 48 * 1024, MAX_PAGES = 16;
-      const pages = {};
+      const pages = {}, clearedPages = new Set();
       let disabled = shellConfig.stateEnabled !== '1' || historicalView || !configLiteral('viewerEmail');
       let started = false, settled = disabled, dirty = false, busy = false, timer = null, lastWrite = 0, blockedUntil = 0, settle;
       const ready = disabled ? Promise.resolve() : new Promise(resolve => { settle = () => { settled = true; resolve(); }; });
@@ -15,7 +15,7 @@
       function entryOf(stored) { return {savedAt:Number(stored.savedAt), place:{version:2, current:stored.current, scopes:stored.scopes && typeof stored.scopes === 'object' ? stored.scopes : {}}}; }
       function load() {
         if (disabled || started) return ready; started = true;
-        const timeout = setTimeout(settle, 2500);
+        const timeout = setTimeout(() => { settle(); refreshSaved(); }, 2500);
         fetch(url, {cache:'no-store', credentials:'same-origin'}).then(response => {
           if (response.status === 404) return null;
           if (!response.ok) { if ([400, 401, 403, 503].includes(response.status)) disabled = true; return null; }
@@ -25,6 +25,8 @@
           if (value && value.version === 1 && value.pages && typeof value.pages === 'object' && !Array.isArray(value.pages)) {
             for (const [page, entry] of Object.entries(value.pages).slice(0, MAX_PAGES)) {
               if (page.length > 512 || !validEntry(entry)) continue;
+              // A late response must not reinstate a cleared place or discard other bundle pages.
+              if (clearedPages.has(page)) { dirty = true; continue; }
               pages[page] = entry;
               const local = readLocal(page);
               if (local && Number(local.savedAt) > entry.savedAt) { pages[page] = entryOf(local); dirty = true; continue; }
@@ -71,10 +73,16 @@
         ready, load, settled: () => settled,
         save(page, stored) {
           if (disabled || page === null || !stored || !Number.isFinite(stored.savedAt)) return;
-          if (pages[page] && pages[page].savedAt === stored.savedAt) return;
-          pages[page] = entryOf(stored); dirty = true; schedule();
+          const next = entryOf(stored);
+          if (pages[page] && JSON.stringify(pages[page].place) === JSON.stringify(next.place) && pages[page].savedAt === next.savedAt) return;
+          pages[page] = next; dirty = true; schedule();
         },
-        clear(page) { if (disabled || page === null || !settled || !pages[page]) return; delete pages[page]; dirty = true; write(true); },
+        clear(page) {
+          if (disabled || page === null) return;
+          clearedPages.add(page);
+          if (!pages[page]) return;
+          delete pages[page]; dirty = true; write(true);
+        },
         flush(force) {
           if (!dirty || disabled) return;
           // Pause and stop write at once, but never more than one write every 2 s; hiding or
@@ -92,9 +100,21 @@
         Number.isInteger(value.start) && Number.isInteger(value.end) && value.start <= value.ordinal && value.end >= value.ordinal &&
         typeof value.voice === 'string' && Array.from(get('rate').options).some(o => o.value === value.rate) && (value.version === 1 || typeof value.scopeKey === 'string' && value.scopeKey.length <= 500);
     }
+    function savedRecord() {
+      const key = checkpointKey();
+      if (!key) return null;
+      try {
+        const stored = JSON.parse(localStorage.getItem(key) || 'null');
+        if (stored && stored.version === 2 && stored.current) return stored;
+        if (validCheckpoint(stored)) return stored;
+      } catch (_) {}
+      return null;
+    }
     function savedPlace() {
       try {
-        const stored = JSON.parse(localStorage.getItem(checkpointKey()) || 'null');
+        const stored = savedRecord();
+        if (clearedCheckpoint && clearedCheckpoint.key === checkpointKey() &&
+            clearedCheckpoint.mode === mode && clearedCheckpoint.scopeKey === readerScopeKey) return null;
         let value = stored;
         if (stored && stored.version === 2 && stored.current) {
           value = stored.current;
@@ -121,7 +141,22 @@
         }
       } catch (_) {} return null;
     }
-    function refreshSaved() { get('resume').hidden = !savedPlace(); get('resume').disabled = !ready || !enabled || !!extraction; get('mini-resume').hidden = get('resume').hidden || !!queue.length || !!extraction; get('mini-resume').disabled = get('resume').disabled; }
+    function refreshSaved() {
+      const place = savedPlace(), saved = !!place;
+      get('resume').hidden = !saved;
+      get('resume').disabled = !ready || !enabled || !!extraction;
+      get('mini-resume').hidden = !saved || !!queue.length || !!extraction;
+      get('mini-resume').disabled = get('resume').disabled;
+      get('save').disabled = (saved ? !placeSync.settled() : loaded !== position || !queueKey || !contentFingerprint) ||
+        mode === 'selection' || previewEnd !== null || previewRequested || !!restoring;
+      get('save').textContent = saved ? 'Clear saved place' : 'Save place';
+      const stamp = get('saved-at');
+      stamp.hidden = !saved;
+      if (!place) { stamp.textContent = ''; return; }
+      const chapterTime = place.recorded && place.recordingRevision === recordingRevision && Number.isFinite(place.chapterTime);
+      stamp.textContent = chapterTime ? 'Saved at ' + timeLabel(place.chapterTime) :
+        'Saved at block ' + (place.ordinal + 1) + ' · ' + timeLabel(place.offset);
+    }
     function mediaOffset() {
       if (recording && loaded === position) return Math.max(0, audio.currentTime - recording.cues[position].startMs / 1000);
       if (!stream) return loaded === position ? audio.currentTime || 0 : pendingSeek;
@@ -158,12 +193,15 @@
       if (/Audio playback failed/i.test(text)) return 'Audio playback failed';
       return 'Speech is unavailable';
     }
+    let clearedCheckpoint = null;
     function savePlace() {
       const entry = queue[position];
       if (!entry || !queueKey || !contentFingerprint || (playbackConfig?.mode || mode) === 'selection' || previewEnd !== null || previewRequested || restoring || loaded !== position) return;
       try {
         const checkpoint = {version:2, fingerprint:contentFingerprint, ordinal:entry.ordinal, chunk:entry.chunk, offset:mediaOffset(), start:scopeStart, end:scopeEnd, chapterIndex:chapter?.index, voice:playbackConfig?.voice || voice, rate:get('rate').value, mode:playbackConfig?.mode || mode, scopeKey:readerScopeKey, style:playbackConfig?.style || get('style').value, custom:playbackConfig?.custom ?? get('custom').value};
-        if (recording) { checkpoint.recorded = true; checkpoint.recordingRevision = recordingRevision; }
+        if (clearedCheckpoint && clearedCheckpoint.key === queueKey && clearedCheckpoint.mode === checkpoint.mode && clearedCheckpoint.scopeKey === checkpoint.scopeKey && clearedCheckpoint.ordinal === checkpoint.ordinal && clearedCheckpoint.chunk === checkpoint.chunk && Math.abs(clearedCheckpoint.offset - checkpoint.offset) < 1) return false;
+        clearedCheckpoint = null;
+        if (recording) { checkpoint.recorded = true; checkpoint.recordingRevision = recordingRevision; checkpoint.chapterTime = audio.currentTime; }
         let stored = null; try { stored = JSON.parse(localStorage.getItem(queueKey) || 'null'); } catch (_) {}
         if (!stored || stored.version !== 2 || !stored.scopes || typeof stored.scopes !== 'object') stored = {version:2, current:null, scopes:{}};
         const scopeId = checkpoint.mode + '\u0000' + checkpoint.scopeKey;
@@ -173,6 +211,34 @@
         localStorage.setItem(queueKey, JSON.stringify(stored));
         placeSync.save(pageOfKey(queueKey), stored);
       } catch (_) { return false; }
+      refreshSaved();
+      return true;
+    }
+    function clearSavedPlace() {
+      const key = checkpointKey(), record = savedRecord();
+      if (!key || !record) return false;
+      const current = record.current || record;
+      const removed = savedPlace();
+      if (!removed) return false;
+      if (record.version === 2 && record.current && record.scopes && typeof record.scopes === 'object') {
+        delete record.scopes[removed.mode + '\u0000' + removed.scopeKey];
+        if (current.mode === removed.mode && current.scopeKey === removed.scopeKey) {
+          record.current = Object.values(record.scopes)[0] || null;
+        }
+      } else {
+        record.current = null;
+        record.scopes = {};
+      }
+      if (!record.current) {
+        try { localStorage.removeItem(key); } catch (_) { return false; }
+        placeSync.clear(pageOfKey(key));
+      } else {
+        record.savedAt = Date.now();
+        try { localStorage.setItem(key, JSON.stringify(record)); } catch (_) { return false; }
+        placeSync.save(pageOfKey(key), record);
+        placeSync.flush();
+      }
+      clearedCheckpoint = {key, mode, scopeKey:readerScopeKey, ordinal:removed.ordinal, chunk:removed.chunk, offset:removed.offset};
       refreshSaved();
       return true;
     }

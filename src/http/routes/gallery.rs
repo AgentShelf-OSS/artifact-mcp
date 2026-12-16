@@ -462,7 +462,14 @@ pub(crate) async fn authorized_shell(
             .cast_ids
             .contains(&(artifact.meta().id.0.clone(), artifact.meta().revision));
     let account = workspace_account(deps, &viewer).await;
+    // A missing registry should leave the current value and manual editor usable.
+    let categories = deps
+        .admin
+        .categories(&artifact.meta().org)
+        .await
+        .unwrap_or_default();
     let body = deps.pages.shell(&ShellView {
+        categories,
         account,
         artifact,
         navigation,

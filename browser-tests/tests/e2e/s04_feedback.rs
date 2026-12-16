@@ -132,6 +132,7 @@ async fn discussion_modes(t: Ctx) -> Result<(), Error> {
         .click()
         .await?;
 
+    page.locator("#vdiscussion summary").click().await?;
     expect(&page.get_by_role(Role::new("button").name("Keep discussion in Artifact MCP")))
         .to_be_visible()
         .await?;
