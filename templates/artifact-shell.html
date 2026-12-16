@@ -31,7 +31,7 @@
             </label>{% else %}<p class="workspace-org-label">{{ workspace.organization_label() }}</p>{% endif %}
           </div>
           <div class="viewer-library">
-            <a class="workspace-nav-item" href="/?browse=1" data-ui="nav-artifacts" data-filter-view="all" aria-label="All artifacts">{{ icons.move_org }}<span>All artifacts</span><small data-library-total="all"></small></a>
+            <a class="workspace-nav-item" href="/?browse=1&amp;view=all" data-ui="nav-artifacts" data-filter-view="all" aria-label="All artifacts">{{ icons.move_org }}<span>All artifacts</span><small data-library-total="all"></small></a>
             <a class="workspace-nav-item" href="/?browse=1&amp;view=favorites" data-filter-view="favorites">{{ icons.heart }}<span>Favorites</span><small data-library-total="favorites"></small></a>
             <a class="workspace-nav-item" href="/?browse=1&amp;view=review" data-filter-view="review">{{ icons.comment }}<span>{% if viewer_is_admin %}Needs review{% else %}My needs-work votes{% endif %}</span><small data-library-total="review"></small></a>
             {% if viewer_is_admin %}<a class="workspace-nav-item" href="/?browse=1&amp;view=hidden" data-filter-view="hidden">{{ icons.eye_off }}<span>Hidden</span><small data-library-total="hidden"></small></a>{% endif %}
@@ -50,7 +50,7 @@
       </div>
     </div>
     {% include "workspace-brand.html" %}
-    <a class="workspace-browse" href="/?browse=1" aria-label="Browse artifacts"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>Browse</a>
+    <a class="workspace-browse" href="/?browse=1&amp;view=all" aria-label="Browse artifacts"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>Browse</a>
     <a class="workspace-icon viewer-shortcut" href="/starters?catalog=1" aria-label="Starters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3 2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5Zm9 11 1 3 3 1-3 1-1 3-1-3-3-1 3-1Z"/></svg></a>
     <a class="workspace-icon viewer-inbox" href="/?browse=1&amp;inbox=1" aria-label="Feedback inbox"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a6 6 0 1 1 12 0v4l2 3H4l2-3Zm4 10q2 2 4 0"/></svg></a>
     <button id="vtheme" type="button" class="workspace-icon viewer-shortcut" aria-label="Change theme"><svg data-theme-icon="light" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg><svg data-theme-icon="dark" viewBox="0 0 24 24" aria-hidden="true" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></svg></button>
@@ -89,7 +89,7 @@
     </section>
     <div class="vstory-actions"><button class="vreact fav vtool" data-act="fav" type="button" aria-label="Save to favorites" aria-pressed="{{ favorite }}">{{ icons.heart }}</button><button class="vtool" type="button" data-inspector-open="history" aria-controls="vinspector" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5M12 7v5l3 2"></path></svg><span>History</span></button><button class="vtool" type="button" data-review-action="folders"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"></path></svg><span>Folders</span></button><button class="vtool" type="button" data-inspector-open="details" aria-controls="vinspector" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5M12 8h.01"></path></svg><span>Details</span></button></div>
   </aside>
-    <section class="vrecent" id="vrecent" data-org="{{ org }}" aria-labelledby="vrecent-title" data-loading><div class="vrecent-head"><h2 id="vrecent-title">Recently updated</h2><a href="/?browse=1">Browse all</a></div><ul class="vrecent-list" id="vrecent-list"></ul></section>
+    <section class="vrecent" id="vrecent" data-org="{{ org }}" aria-labelledby="vrecent-title" data-loading><div class="vrecent-head"><h2 id="vrecent-title">Recently updated</h2><a href="/?browse=1&amp;view=all">Browse all</a></div><ul class="vrecent-list" id="vrecent-list"></ul></section>
   </div>
   <div class="vshow-tools" id="vshow-tools" role="group" aria-label="Presentation controls" hidden><div class="vdeck-nav vshow-deck" role="group" aria-label="Slides" hidden><button class="vtool" type="button" data-deck-step="-1" aria-label="Previous slide" title="Previous slide">{{ icons.back }}</button><span class="vdeck-position">Slide 1 / 1</span><button class="vtool" type="button" data-deck-step="1" aria-label="Next slide" title="Next slide">{{ icons.forward }}</button></div><button class="vtool vpresent-exit" id="vpresent-exit" type="button" title="Exit presentation (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg><span>Exit presentation</span></button></div>
   <dialog id="viewer-new-folder" class="vreview-dialog" aria-labelledby="new-folder-title">

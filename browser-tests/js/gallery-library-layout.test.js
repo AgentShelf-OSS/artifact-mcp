@@ -308,6 +308,18 @@ test("grid cards carry the full card hierarchy and the Library offers the starte
   assert.match(css, /\.workspace-shell \.workspace-account \.workspace-identity > strong \{\s*overflow: hidden;\s*text-overflow: ellipsis;\s*white-space: nowrap;/);
 });
 
+test("All artifacts in navigation clears a previous search while keeping sort order", async () => {
+  await withGallery(async ({ win, doc }) => {
+    const nav = doc.querySelector('[data-ui="nav-artifacts"]');
+    assert.equal(doc.querySelectorAll(".card:not([hidden])").length, 1);
+    assert.equal(new URL(nav.href).searchParams.has("q"), false);
+    nav.click();
+    assert.equal(doc.getElementById("q").value, "");
+    assert.equal(doc.querySelectorAll(".card:not([hidden])").length, startCards.length);
+    assert.equal(new URL(win.location.href).searchParams.get("sort"), "title");
+  }, { layout: "studio", path: "/?browse=1&q=older&sort=title", cards: startCards });
+});
+
 test("the shortened account email keeps its full value as a tooltip", async () => {
   await withGallery(async ({ doc }) => {
     const identity = doc.querySelector(".workspace-identity > strong");

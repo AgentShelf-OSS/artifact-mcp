@@ -10,14 +10,22 @@
   const byId = id => document.getElementById(id);
   const icon = name => '<svg class="settings-icon" aria-hidden="true"><use href="#settings-icon-'+name+'"></use></svg>';
   const all = selector => [...document.querySelectorAll(selector)];
-  const backToWork = document.querySelector('.settings-back');
-  if (backToWork && document.referrer) {
+  function safeWorkspaceReturn(value, origin) {
     try {
-      const from = new URL(document.referrer);
-      if (from.origin === location.origin && !/^\/(settings|starters|api|cdn-cgi)(\/|$)/.test(from.pathname)) {
-        backToWork.href = from.href;
-      }
-    } catch (_error) {}
+      const candidate = new URL(value, origin);
+      if (candidate.origin !== origin ||
+          !(candidate.pathname === '/' || /^\/[A-Za-z0-9_-]+$/.test(candidate.pathname)) ||
+          /^\/(settings|starters|api|cdn-cgi)(\/|$)/.test(candidate.pathname)) return null;
+      return candidate.pathname + candidate.search + candidate.hash;
+    } catch (_error) {
+      return null;
+    }
+  }
+  const backToWork = document.querySelector('.settings-back');
+  if (backToWork) {
+    const requested = new URLSearchParams(location.search).get('return');
+    const destination = safeWorkspaceReturn(requested || document.referrer, location.origin);
+    if (destination) backToWork.href = destination;
   }
   const main = byId('settings-content');
   const accountName = document.querySelector('.workspace-identity strong');

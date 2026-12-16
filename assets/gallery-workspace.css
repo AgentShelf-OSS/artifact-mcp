@@ -188,14 +188,14 @@ html[data-workspace-layout="studio"] .library-main .collection-head h1 {
 .folders-view-tabs button { min-height: 40px; padding: 8px 14px; border: 1px solid var(--workspace-line); border-radius: 9px; background: var(--workspace-panel); color: var(--workspace-ink); font: 650 14px/1.2 var(--font-ui, system-ui, sans-serif); cursor: pointer; }
 .folders-view-tabs button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--workspace-accent) 45%, var(--workspace-line)); background: color-mix(in srgb, var(--workspace-accent) 14%, var(--workspace-panel)); }
 .gallery-folders-route .library-main .library-heading,
-.gallery-folders-route .library-main .studio-search-slot,
 .gallery-folders-route .library-main .collection-results > .artifact-grid,
 .gallery-folders-route .library-main .collection-results > .empty { display: none; }
 .gallery-folders-route .library-main .collection-results { display: block; }
 .gallery-folders-route .library-main .collection-surface { display: block; }
 .gallery-folders-route .library-main .collection-tools { display: none; }
-.gallery-inbox-route .library-main :is(#studio-search-slot,#collection-surface,#studio-start-note),
-.gallery-inbox-route .workspace-header .library-search { display: none !important; }
+.gallery-inbox-route .library-main :is(#collection-surface,#studio-start-note),
+:is(.gallery-folders-route,.gallery-inbox-route) #studio-search-slot,
+:is(.gallery-folders-route,.gallery-inbox-route) .workspace-header .library-search { display: none !important; }
 .gallery-inbox-route .workspace-content.library-main { max-width: 980px; margin-inline: auto; }
 .feedback-inbox { max-width: 900px; margin: 32px auto; padding: clamp(4px, 2vw, 20px); }
 .feedback-inbox[hidden] { display: none; }

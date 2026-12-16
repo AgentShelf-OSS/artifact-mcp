@@ -332,11 +332,11 @@ html[data-workspace-layout="library"] .artifact-workspace .vrecent { display: no
   pointer-events: none;
 }
 
-/* Zoom and pan: Expand on a narrow screen. */
+/* Zoom and pan: Expand through the tablet and short landscape breakpoints. */
 .artifact-workspace .vzoom-tools { grid-area: zoom; display: flex; align-items: center; justify-content: center; gap: 6px; padding-top: 10px; font: 600 13px var(--font-ui); }
 .artifact-workspace .vzoom-tools .vtool { border: 1px solid var(--workspace-line); }
-@media (min-width: 761px) { .artifact-workspace .vzoom-tools { display: none !important; } }
-@media (max-width: 760px) {
+@media (min-width: 901px) { .artifact-workspace .vzoom-tools { display: none !important; } }
+@media (max-width: 900px) {
   html[data-viewer-view="expanded"] .artifact-workspace .vstage { overflow: auto; overscroll-behavior: contain; }
   html[data-viewer-view="expanded"] .artifact-workspace .vstage .vframe { width: calc(100% * var(--vzoom, 1)); }
   html[data-viewer-view="expanded"] .artifact-workspace .vstage .vanchor-overlay { right: auto; width: calc(100% * var(--vzoom, 1)); }
@@ -666,8 +666,8 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
 }
 
 /* The details, history, feedback, and share panels use the prototype's centered
-   review dialog when launched from the toolbar or More menu. Expanded views keep
-   the existing docked inspector for comparison work. */
+   review dialog when launched from the toolbar or More menu. Expanded feedback
+   uses the prototype's right-side dialog or bottom sheet. */
 .artifact-workspace .vinspector-backdrop[hidden] { display: none; }
 .artifact-workspace .vinspector-backdrop {
   position: fixed;
@@ -697,8 +697,8 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
   opacity: 1;
 }
 #vinspector.is-sheet.is-edge {
-  inset: 50% 24px auto auto;
-  width: min(490px, calc(100vw - 48px));
+  inset: 50% 18px auto auto;
+  width: min(390px, 90vw);
   height: auto;
   border: 1px solid var(--workspace-line);
   border-radius: 17px;
@@ -795,13 +795,39 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
 #vinspector .vshare-done { align-self: flex-end; min-width: 64px; min-height: 44px; margin: 0 16px 16px; }
 #vinspector .artifact-share-panel { --share-muted: var(--workspace-muted); --share-surface: var(--workspace-bg); }
 #vinspector .artifact-share-create { background: var(--workspace-accent); color: var(--workspace-inverse); border-color: transparent; }
+
+/* Expanded feedback stays beside or below the artifact so reviewers can refer
+   to its content while they read or write a note. Other dialogs keep their
+   centered placement and blurred backdrop. */
+.artifact-workspace:has(#vinspector.is-edge.open) .vinspector-backdrop {
+  background: rgb(4 21 28 / .24);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+@media (max-width: 900px) {
+  html[data-viewer-view="expanded"] #vinspector.is-sheet.is-edge {
+    inset: auto 0 0;
+    width: 100%;
+    max-height: 64dvh;
+    border-radius: 18px 18px 0 0;
+    transform: translateY(10px);
+  }
+  html[data-viewer-view="expanded"] #vinspector.is-sheet.is-edge.open { transform: none; }
+}
+@media (min-width: 500px) and (max-width: 900px) and (max-height: 500px) {
+  #vinspector.is-edge .inspector-head { padding-top: 4px; }
+  #vinspector.is-edge .vfb-empty { padding-block: .5rem; }
+  #vinspector.is-edge #inspector-feedback .vfb-intro { display: none; }
+  #vinspector.is-edge #inspector-feedback .vfb-compose-view:not([hidden]) { flex-direction: row; align-items: center; padding-block: 6px; }
+  #vinspector.is-edge #inspector-feedback .vfb-form { flex: 1; min-width: 0; padding: 0; gap: 4px; }
+  #vinspector.is-edge #inspector-feedback .vfb-form textarea { min-height: 4rem; }
+}
 @media (max-width: 760px) {
-  #vinspector.is-sheet, #vinspector.is-sheet.is-edge {
+  #vinspector.is-sheet {
     width: calc(100vw - 28px);
     max-height: calc(100dvh - 32px);
     border-radius: 16px;
   }
-  #vinspector.is-sheet.is-edge { inset: 50% 14px auto auto; }
   #vinspector.is-sheet .inspector-head { padding: 12px 14px 0; }
   #vinspector .vdetails { padding-inline: 14px; }
   #vinspector :is(.vdetails button, .vdiscussion summary, .vh-actions > *, .vshare-done) { min-height: 44px; }

@@ -179,13 +179,13 @@
     if (node && node.textContent !== value) node.textContent = value;
   }
 
-  function destinationHref(view, folder) {
+  function destinationHref(view, folder, resetSearch) {
     var url = new URL(location.href);
     var target = new URL(url.pathname, url);
     if (url.searchParams.has("browse")) target.searchParams.set("browse", url.searchParams.get("browse"));
     writeFilters(target, {
-      q: search && search.value || "", view: view === "uncollected" ? "all" : view,
-      org: activeOrg, category: activeCategory, sort: sort && sort.value || "recent"
+      q: resetSearch ? "" : search && search.value || "", view: view === "uncollected" ? "all" : view,
+      org: activeOrg, category: resetSearch ? "all" : activeCategory, sort: sort && sort.value || "recent"
     });
     var presentation = url.searchParams.get("libraryView");
     if (presentation) target.searchParams.set("libraryView", presentation);
@@ -264,7 +264,14 @@
     if (inbox) inbox.hidden = !inboxRoute;
     if (content) content.hidden = inboxRoute;
     if (results) results.hidden = inboxRoute;
-    if (foldersPage) foldersPage.hidden = inboxRoute || !foldersRoute;
+    if (foldersPage) {
+      foldersPage.hidden = inboxRoute || !foldersRoute;
+      if (!foldersPage.hidden) {
+        var back = new URL("/?browse=1", location.href);
+        if (activeOrg !== "all") back.searchParams.set("org", activeOrg);
+        foldersPage.querySelector(".inbox-back").href = back.href;
+      }
+    }
     document.documentElement.classList.toggle("gallery-browse-route", browse && !inboxRoute);
     document.documentElement.classList.toggle("gallery-folders-route", foldersRoute && !inboxRoute);
     document.documentElement.classList.toggle("gallery-inbox-route", inboxRoute);
@@ -284,7 +291,7 @@
       if (current) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
       if (value !== "uncollected") setText(link.querySelector("small"), String(totals[value]));
-      link.setAttribute("href", destinationHref(value));
+      link.setAttribute("href", destinationHref(value, null, link === allArtifacts));
     });
     scopeLinks.forEach(function (link) {
       var value = link.dataset.scopeView;
@@ -367,7 +374,7 @@
     if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {
       event.preventDefault();
       saveLibraryState();
-      var href = destinationHref(link.dataset.filterView || link.dataset.scopeView || "all", link.dataset.railFolder);
+      var href = destinationHref(link.dataset.filterView || link.dataset.scopeView || "all", link.dataset.railFolder, link === allArtifacts);
       if (new URL(href, location.href).href !== location.href) history.pushState(null, "", href);
       restoreLibraryDestination();
     }
