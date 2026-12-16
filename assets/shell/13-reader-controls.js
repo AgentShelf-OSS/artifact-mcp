@@ -51,7 +51,6 @@
       const value = seek.value;
       if (!currentSeek(block) || !limit || block.startValue === value) { paintSeek(); return; }
       const offset = Math.min(limit, Number(value));
-      clearedCheckpoint = null;
       if (seekRecording(offset)) return;
       if (stream) {
         if (!stream.seekTo(offset)) { paintSeek(); return; }
@@ -64,13 +63,12 @@
     for (const event of ['blur','pointercancel']) seek.addEventListener(event, () => { seekBlock = null; paintSeek(); });
     get('mini-forward').onclick = () => get('forward').click();
     get('save').onclick = () => {
-      if (savedPlace()) {
-        const cleared = clearSavedPlace();
-        status(cleared ? 'Saved place cleared. New playback progress will be saved.' : 'Could not clear this place.');
+      if (atBookmark(bookmarkPlace())) {
+        const cleared = clearPlace(checkpointKey(), true);
+        status(cleared ? 'Bookmark cleared. Listening progress is still saved.' : 'Could not clear this place.');
         return;
       }
-      clearedCheckpoint = null;
-      const saved = savePlace();
+      const saved = saveBookmark();
       if (saved) placeSync.flush();
       status(saved ? 'Place saved' : 'Could not save this place.');
     };
@@ -79,7 +77,6 @@
       const detailMatch = /^detail:(\d+)$/.exec(value || ''), match = /^(section|chapter|detail):(\d+)$/.exec(value || '');
       if (detailMatch) { readDetails(detailTargets[Number(detailMatch[1])]); return; }
       if (!match) return;
-      clearedCheckpoint = null;
       jumpTo(match[1] === 'chapter' ? {chapterIndex:Number(match[2])} : {ordinal:Number(match[2]),fingerprint:outlineFingerprint});
     }
     // The compact buttons and full picker share the validated outline action.
@@ -184,8 +181,8 @@
       const playing = wants; stop('Skipping ahead…', true); position = target; pendingSeek = Math.max(0, Math.min(offset, 3599)); wants = playing; loadCurrent();
     }
     get('forward').onclick = () => forward(30);
-    get('resume').onclick = () => {
-      const saved = savedPlace(); if (!saved) return;
+    function resumeSaved(saved = resumePlace()) {
+      if (!saved) return;
       stop('Restoring saved place…'); restoring = saved;
       voice = saved.voice; get('voice').value = voice; get('rate').value = saved.rate; mode = saved.mode; get('mode').value = mode;
       if (!recordableScope(mode) && recordingRoot) announceNarration('This scope uses live voices.');
@@ -197,7 +194,8 @@
       if (['view','detail','section'].includes(mode) && saved.scopeKey) resume.scopeKey = saved.scopeKey;
       send('reader:resume', resume);
       extractionTimer = setTimeout(() => { if (extraction) stop('Could not restore this place. Start reading again.', false, 'Could not restore the saved place'); }, 5000); paint();
-    };
+    }
+    get('resume').onclick = () => resumeSaved();
     function skip(direction) {
       if (streamingVoice()) { const context = ensureAudioContext(); if (context && context.state === 'suspended') context.resume().catch(() => {}); }
       if (!queue.length) { wants = true; requestContent(false); return; }
@@ -217,8 +215,8 @@
     function chapterStep(direction) {
       const at = chapter && Number.isInteger(chapter.index) ? chapterOrder.indexOf(chapter.index) : -1;
       const target = at + direction;
-      if (at >= 0 && target >= 0 && target < chapterOrder.length) { clearedCheckpoint = null; jumpTo({chapterIndex:chapterOrder[target]}); return; }
-      if (at < 0 && !chapterOrder.length) { clearedCheckpoint = null; skip(direction); }
+      if (at >= 0 && target >= 0 && target < chapterOrder.length) { jumpTo({chapterIndex:chapterOrder[target]}); return; }
+      if (at < 0 && !chapterOrder.length) skip(direction);
     }
     get('prev').onclick = () => chapterStep(-1); get('next').onclick = () => chapterStep(1);
     get('mode').onchange = () => {

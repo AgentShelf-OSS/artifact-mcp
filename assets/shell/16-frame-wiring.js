@@ -102,7 +102,18 @@
         else moreMenu.querySelector('[data-reader-menu="full"]').click();
       } else if (destination === 'artifact' && fromReader) {
         document.getElementById('vreader-minimize').click();
-      } else opener.focus({preventScroll:true});
+      } else {
+        opener.focus({preventScroll:true});
+        if (destination === 'artifact' && nativeReader) {
+          // A direct Devices link can be closed before the voice request finishes.
+          const generation = permissionGeneration;
+          readerReady.then(() => {
+            if (generation === permissionGeneration && document.activeElement === opener && nativeReader.canListen()) {
+              moreMenu.querySelector('[data-reader-menu="compact"]').click();
+            }
+          });
+        }
+      }
     }
     document.querySelectorAll('[aria-controls="viewer-devices"]').forEach(trigger => trigger.addEventListener('click', openDevices));
     devicesPage.querySelector('#viewer-devices-listen').addEventListener('click', () => leaveDevices('listen'));

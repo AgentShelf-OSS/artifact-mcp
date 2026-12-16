@@ -87,10 +87,16 @@ async fn check_and_close(page: &Page, card: &Locator<'_>) -> Result<(), Error> {
         .to_have_attribute("href", format!("/{card_id}?panel=feedback").as_str())
         .await?;
     menu.locator(".menu-organize").click().await?;
-    expect(&menu.locator(".category-menu"))
+    expect(&menu.locator("[data-picker-new]"))
         .to_be_visible()
         .await?;
-    expect(&menu.locator(".collection-folder-select"))
+    expect(&menu.locator(".menu-organize-done"))
+        .to_be_visible()
+        .await?;
+    menu.locator("[data-organize-category] summary")
+        .click()
+        .await?;
+    expect(&menu.locator(".category-menu"))
         .to_be_visible()
         .await?;
     expect(&menu.locator("option[value=\"__create_category__\"]"))

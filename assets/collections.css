@@ -112,8 +112,6 @@ html[data-collection-density="large"] .collection-ribbon-card{flex-basis:320px}
 
 /* Inline folder membership control inside the artifact More menu. */
 .collection-folder-field{display:grid;gap:.3rem;margin-bottom:.55rem;color:var(--ink-3);font:700 .57rem var(--font-ui);letter-spacing:.04em;text-transform:uppercase}
-.collection-folder-select{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:2.15rem;padding:.35rem .45rem;border:1px solid var(--line);border-radius:5px;background:var(--card);color:var(--ink);font:.68rem var(--font-ui);text-align:left;cursor:pointer}
-.collection-folder-select:hover,.collection-folder-select:focus-visible{border-color:var(--brass);background:var(--ground-2)}
 .collection-folder-panel{display:grid;gap:.45rem;margin-top:.35rem;padding:.45rem;border:1px solid var(--line-2);border-radius:5px;background:var(--ground-2)}
 .collection-folder-panel[hidden]{display:none}
 .collection-folder-panel .picker-list{display:grid;gap:.15rem;max-height:11.25rem;overflow:auto}
@@ -126,7 +124,6 @@ html[data-collection-density="large"] .collection-ribbon-card{flex-basis:320px}
 
 /* Keep the format badge beside the selection control, with both readable. */
 .preview:has(>.collection-artifact-select) .format-badge{left:40px}
-.collection-folder-select>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .collection-folder-field{min-width:0;grid-template-columns:minmax(0,1fr)}
 .collection-folder-panel,.collection-folder-panel .picker-list{min-width:0}
 .collection-folder-panel .picker-row>span{min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.4}

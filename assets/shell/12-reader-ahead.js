@@ -362,7 +362,7 @@
       if (!mayContinue(index) || (index >= queue.length && ['section','chapter'].includes(get('sleep').value))) { stop('Sleep timer ended. Your place is saved.'); cancelSleep(); return; }
       if (index >= queue.length) {
         if (chapter && chapter.hasNext && ['page','here'].includes(mode)) { requestContent(true); return; }
-        const finishedKey = queueKey; stop('Finished'); try { if (finishedKey) localStorage.removeItem(finishedKey); } catch (_) {} if (finishedKey) placeSync.clear(pageOfKey(finishedKey)); refreshSaved(); return;
+        const finishedKey = queueKey; stop('Finished'); if (finishedKey) clearPlace(finishedKey, false); return;
       }
       playbackConfig = {voice, mode, style:get('style').value, custom:get('custom').value};
       loading = true; send('reader:highlight', {id:queue[index].id}); status('Preparing audio…'); paint();
@@ -461,7 +461,7 @@
       if (!queue.length && ['page','section'].includes(mode) && !placeSync.settled()) { paint(); placeSync.ready.then(() => { if (wants && !queue.length && !extraction && !loading) startFromSaved(); }); return; }
       if (!queue.length) startFromSaved(); else if (loaded === position) playLoaded(); else loadCurrent();
     };
-    function startFromSaved() { if (['page','section'].includes(mode) && savedPlace()?.mode === mode) get('resume').click(); else requestContent(false); }
+    function startFromSaved() { const automatic = savedPlace(); if (['page','section'].includes(mode) && automatic?.mode === mode) resumeSaved(automatic); else requestContent(false); }
     get('stop').onclick = () => { stop(); cancelSleep(); };
     get('sleep').onchange = () => { sleepDeadline = 0; sleepBoundary = null; if (wants || loaded >= 0) armSleep(); checkSleep(); };
     get('replay').onclick = () => {

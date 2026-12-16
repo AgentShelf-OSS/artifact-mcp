@@ -264,6 +264,17 @@ async fn mounted_review(t: Ctx) -> Result<(), Error> {
     fresh.set_viewport(320, 844, 1.0).await?;
     open_personal(&fresh).await?;
     check_overflow(&fresh, "Studio Appearance at 320").await?;
+    assert_eq!(
+        fresh.evaluate(r#"(() => {
+            const preview = document.querySelector('.appearance-preview-studio').getBoundingClientRect();
+            const title = document.querySelector('.appearance-choice:has([value="studio"]) strong').getBoundingClientRect();
+            const action = document.querySelector('[data-open-workspace]').getBoundingClientRect();
+            const theme = document.querySelector('[data-appearance-theme]').getBoundingClientRect();
+            return preview.left < title.left && action.bottom <= theme.top;
+        })()"#).await?,
+        json!(true),
+        "Mobile settings should pair each preview with its choice and put Open Studio before Color theme"
+    );
     fresh.keyboard().press("Escape").await?;
 
     let saved = t.request_as(&identity).get(APPEARANCE).await?.json();

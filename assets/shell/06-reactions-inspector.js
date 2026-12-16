@@ -1,6 +1,7 @@
   document.addEventListener('keydown',function(e){
     if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey) return;
     if(e.target.closest&&e.target.closest('input,textarea,select,[contenteditable],[role="menu"],dialog,[role="dialog"]')) return;
+    if(document.querySelector('#vreader-panel:not([hidden]), #viewer-devices:not([hidden]), [data-ui="personal-settings"]:not([hidden])')) return;
     // A connected slide deck or Present decides first; see reviewArrowDecision in 19-viewer-review.js.
     var decision=reviewArrowDecision({view:reviewView,deck:deckMain.ready},e.key);
     if(decision==='deck'){e.preventDefault();reviewDeckKey(e.key);return;}

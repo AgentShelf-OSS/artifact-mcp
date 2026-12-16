@@ -112,8 +112,11 @@ of the current revision, the shell also stores it in viewer-scope state (ADR-000
 - **Bounds.** At most 16 pages; the value stays under 48 KB (the oldest pages go first, then the
   per-scope history), well inside the 256 KB state value limit and the `keepalive` body limit. One
   key per artifact, out of the 64-key viewer-scope budget.
-- **Finished.** Finishing a reading removes the page from both copies (the key is deleted when no
-  page is left).
+- **Manual bookmark.** Save place stores one optional `bookmark` checkpoint per page alongside
+  `current`. Play and car autoplay continue from automatic progress. Resume saved place prefers
+  the bookmark. Saving at a new position replaces it. Clearing it retains automatic progress.
+- **Finished.** Finishing clears `current` and `scopes` in both copies. A page with a manual
+  bookmark keeps it. Otherwise the page is removed and an empty key is deleted.
 - **Fail open.** Historical views, signed-out viewers, a disabled state store, `4xx` answers and
   network failures leave Listen on its local copy, as before. Bundles keep their per-page
   semantics: each page has its own entry.

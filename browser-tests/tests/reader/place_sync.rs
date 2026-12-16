@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Neil Blackman
 //! `reader-place-sync` (ADR-0022): the saved Listen place follows the signed-in viewer to a
-//! second browser, keeps the new speeds, and "Finished" clears the server copy too, from
+//! second browser, keeps the new speeds, and "Finished" clears progress while retaining manual bookmarks. Adapted from
 //! `playwright/tests/reader-place-sync.cjs`.
 
 use std::{path::Path, time::Duration};
@@ -233,31 +233,54 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
         uploaded["pages"][""]["place"]["current"],
         saved["current"]
     );
-    // A paused reader can clear the saved position on both devices and save it again.
+    // A manual bookmark stays fixed while automatic playback progress continues to move.
     let save = first.locator("#vreader-save");
+    expect(&save).to_have_text("Save place").await?;
+    save.click().await?;
     expect(&first.locator("#vreader-saved-at"))
         .to_be_visible()
         .await?;
     expect(&save).to_have_text("Clear saved place").await?;
+    let pinned = checkpoint(&first).await?;
+    let bookmark = pinned["bookmark"].clone();
+    assert!(!bookmark.is_null(), "manual bookmark was not stored");
+    first.locator("#vreader-play").click().await?;
+    playing(&first).await?;
+    wait(1500).await;
+    first.locator("#vreader-play").click().await?;
+    let progressed = checkpoint(&first).await?;
+    assert!(
+        num(&progressed["current"]["offset"]) > num(&bookmark["offset"]),
+        "automatic progress did not move beyond the pinned bookmark: {progressed}"
+    );
+    assert_eq!(
+        progressed["bookmark"], bookmark,
+        "playback changed the manual bookmark"
+    );
+
+    expect(&save).to_have_text("Save place").await?;
+    // Resume explicitly uses the pinned place, even though automatic progress is newer.
+    first.locator("#vreader-resume").click().await?;
+    playing(&first).await?;
+    first.locator("#vreader-play").click().await?;
+    let resumed = checkpoint(&first).await?;
+    assert!(
+        (num(&resumed["current"]["offset"]) - num(&bookmark["offset"])).abs() < 0.65,
+        "Resume missed the bookmark: {resumed}"
+    );
+    expect(&save).to_have_text("Clear saved place").await?;
     save.click().await?;
     expect(&save).to_have_text("Save place").await?;
-    expect(&first.locator("#vreader-resume"))
-        .to_be_hidden()
-        .await?;
-    assert_eq!(checkpoint(&first).await?, Value::Null);
-    poll_place(
-        &fixture,
-        &id,
-        |value| value.is_null() || value["pages"][""].is_null(),
-        "cleared place kept on server",
-    )
-    .await?;
+    assert!(
+        !checkpoint(&first).await?["current"].is_null(),
+        "clearing a bookmark removed automatic progress"
+    );
     save.click().await?;
     expect(&save).to_have_text("Clear saved place").await?;
     poll_place(
         &fixture,
         &id,
-        |value| value["pages"][""]["place"]["current"]["ordinal"] == json!(1),
+        |value| value["pages"][""]["place"]["bookmark"].is_object(),
         "manual save did not reach server",
     )
     .await?;
@@ -327,7 +350,7 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
         "restored offset {restored_offset} < {saved_offset}"
     );
 
-    // Finishing clears both copies.
+    // Finishing clears automatic progress but retains the independent manual bookmark.
     fixture.worker().set_duration(0.3);
     second.locator("#vreader-next").click().await?;
     second
@@ -337,16 +360,23 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
             Duration::from_secs(10),
         )
         .await?;
-    assert_eq!(
-        checkpoint(&second).await?,
-        Value::Null,
-        "local place kept after Finished"
+    let after_finish = checkpoint(&second).await?;
+    assert!(
+        after_finish["current"].is_null(),
+        "automatic checkpoint kept after Finished: {after_finish}"
+    );
+    assert!(
+        after_finish["bookmark"].is_object(),
+        "manual bookmark was lost after Finished: {after_finish}"
     );
     poll_place(
         &fixture,
         &id,
-        |value| value.is_null() || value["pages"][""].is_null(),
-        "server place kept after Finished",
+        |value| {
+            value["pages"][""]["place"]["current"].is_null()
+                && value["pages"][""]["place"]["bookmark"].is_object()
+        },
+        "server automatic checkpoint or manual bookmark is incorrect after Finished",
     )
     .await?;
     assert_eq!(errors(&second), Vec::<String>::new());
@@ -354,6 +384,6 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
         ("mountedPlaybackAcrossViewsAndKeyboardSeek", json!(true)),
         ("crossDeviceResume", json!(true)),
         ("newRatesInCheckpoint", json!(true)),
-        ("finishedClearsServer", json!(true)),
+        ("manualBookmarkSurvivesAutoProgressAndFinish", json!(true)),
     ]))
 }

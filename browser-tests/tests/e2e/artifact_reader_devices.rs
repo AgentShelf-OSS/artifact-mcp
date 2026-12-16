@@ -25,6 +25,11 @@ pub fn cases() -> Vec<Case> {
         ),
         e2e_case!(
             SPEC,
+            "keeps workspace arrows local and returns from the inbox to the visible player",
+            panel_return
+        ),
+        e2e_case!(
+            SPEC,
             "reports independent device states for an admin and a viewer",
             device_states
         ),
@@ -225,8 +230,8 @@ async fn responsive(t: Ctx) -> Result<(), Error> {
                 expect(&page.locator("#vreader-voice-dialog"))
                     .to_be_visible()
                     .await?;
-                expect(&page.locator("#vreader-voice"))
-                    .to_be_visible()
+                expect(&page.locator("#vreader-voice-list button[aria-pressed=true]"))
+                    .to_contain_text("Fixture Voice")
                     .await?;
                 page.locator("#vreader-voice-dialog")
                     .press("Escape")
@@ -277,6 +282,109 @@ async fn responsive(t: Ctx) -> Result<(), Error> {
                 .await?;
         }
     }
+    Ok(())
+}
+
+async fn panel_return(t: Ctx) -> Result<(), Error> {
+    let identity = viewer(&t, "reader-return@example.test").await?;
+    appearance(&t, &identity, "studio", "dark").await?;
+    let id = publish(&t).await?;
+    let page = t.page_as(identity).await?;
+    page.set_viewport(390, 844, 1.0).await?;
+    page.route_glob(&format!("**/{id}/speech/voices"), |route| async move {
+        route
+            .fulfill(Response::json(
+                200,
+                &json!({
+                    "enabled":true,
+                    "voices":[
+                        {"id":"one","name":"George","tags":{"accent":"English","gender":"male"}},
+                        {"id":"two","name":"Alba","tags":{"accent":"French","gender":"female"}}
+                    ]
+                }),
+            ))
+            .await
+    })
+    .await?;
+    for (panel, close, expected) in [
+        ("devices", "#viewer-devices-back", "listen"),
+        ("reader", "#vreader-minimize", "listen"),
+        ("listen", "#vreader-mini-close", ""),
+    ] {
+        page.goto(&format!("/{id}?panel={panel}")).await?;
+        let button = page.locator(close);
+        expect(&button).to_be_visible().await?;
+        if panel != "listen" {
+            assert_local_arrows(&page, close).await?;
+        }
+        if panel == "reader" {
+            let browse = page.locator("#vreader-browse-voices");
+            browse.click().await?;
+            let search = page.locator("#vreader-voice-search");
+            search.fill("absent").await?;
+            let rows = page.locator("#vreader-voice-list button");
+            expect(&rows).to_have_count(0).await?;
+            expect(&page.locator("#vreader-voice"))
+                .to_have_value("one")
+                .await?;
+            search.fill("french").await?;
+            expect(&rows).to_have_count(1).await?;
+            rows.click().await?;
+            expect(&browse).to_be_focused().await?;
+            expect(&page.locator("#vreader-voice"))
+                .to_have_value("two")
+                .await?;
+            browse.click().await?;
+            expect(&rows).to_have_count(2).await?;
+            page.locator("#vreader-voice-save").click().await?;
+            page.locator("#vreader-voice-saved").check().await?;
+            expect(&rows).to_have_count(1).await?;
+            expect(&rows).to_contain_text("Alba").await?;
+            page.keyboard().press("Escape").await?;
+        }
+        button.click().await?;
+        let mini = page.locator("#vreader-mini");
+        if expected == "listen" {
+            expect(&mini).to_be_visible().await?;
+        } else {
+            expect(&mini).to_be_hidden().await?;
+        }
+        page.locator(".viewer-inbox").click().await?;
+        page.locator("#feedback-inbox .inbox-back").click().await?;
+        expect(&page.locator("#vdesk")).to_be_visible().await?;
+        let query = page
+            .evaluate("new URL(location.href).searchParams.get('panel') || ''")
+            .await?;
+        assert_eq!(query, json!(expected), "inbox return after {panel}");
+        if expected == "listen" {
+            expect(&mini).to_be_visible().await?;
+        }
+    }
+    page.locator("#vmore-toggle").click().await?;
+    page.locator("[data-action-settings]").click().await?;
+    assert_local_arrows(&page, "[data-personal-back]").await
+}
+
+async fn assert_local_arrows(page: &Page, selector: &str) -> Result<(), Error> {
+    // Supply a next link even in a single-artifact workspace. Catch the old handler
+    // without leaving the fixture when the regression fires.
+    let consumed = page.locator(selector).evaluate(r#"node => {
+        const nav = document.querySelector('.vwork-nav') || document.body.appendChild(document.createElement('div'));
+        nav.classList.add('vwork-nav');
+        const next = document.createElement('a');
+        next.rel = 'next';
+        next.href = '#unwanted';
+        nav.prepend(next);
+        const key = new KeyboardEvent('keydown', {key:'ArrowRight', bubbles:true, cancelable:true});
+        node.dispatchEvent(key);
+        next.remove();
+        return key.defaultPrevented;
+    }"#, Value::Null).await?;
+    assert_eq!(
+        consumed,
+        json!(false),
+        "viewer handled ArrowRight on {selector}"
+    );
     Ok(())
 }
 
