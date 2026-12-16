@@ -1603,6 +1603,128 @@ async fn analytics_failures_are_best_effort_but_notification_failures_are_not() 
 }
 
 #[tokio::test]
+async fn library_navigation_counts_follow_gallery_scope_and_viewer_permissions() {
+    let admin = Fake::standard();
+    let mut visible_acme = artifact(false);
+    visible_acme.id = ArtifactId::from("visible-acme");
+    let mut hidden_acme = artifact(false);
+    hidden_acme.id = ArtifactId::from("hidden-acme");
+    hidden_acme.hidden = true;
+    let mut visible_beta = artifact(false);
+    visible_beta.id = ArtifactId::from("visible-beta");
+    visible_beta.org = OrgId::from("beta");
+    let mut hidden_beta = artifact(false);
+    hidden_beta.id = ArtifactId::from("hidden-beta");
+    hidden_beta.org = OrgId::from("beta");
+    hidden_beta.hidden = true;
+    {
+        let mut state = admin.lock();
+        state.viewer = Viewer {
+            email: Some(EmailAddress::from("admin@example.test")),
+            org: Some(OrgId::from("admin")),
+            is_admin: true,
+        };
+        state.org_names = vec![OrgId::from("acme"), OrgId::from("empty")];
+        state.grouped = vec![
+            OrgArtifacts {
+                org: OrgId::from("acme"),
+                items: vec![visible_acme.clone(), hidden_acme.clone()],
+            },
+            OrgArtifacts {
+                org: OrgId::from("beta"),
+                items: vec![visible_beta.clone(), hidden_beta.clone()],
+            },
+        ];
+        state.reactions.insert(
+            visible_acme.id.clone(),
+            Reaction {
+                favorite: 1,
+                vote: -1,
+            },
+        );
+        state.reactions.insert(
+            visible_beta.id.clone(),
+            Reaction {
+                favorite: 1,
+                vote: 0,
+            },
+        );
+        state.sentiment.insert(
+            hidden_acme.id.clone(),
+            Sentiment {
+                down: 2,
+                ..Sentiment::default()
+            },
+        );
+        state.sentiment.insert(
+            visible_beta.id.clone(),
+            Sentiment {
+                down: 1,
+                ..Sentiment::default()
+            },
+        );
+        state.sentiment.insert(
+            hidden_beta.id.clone(),
+            Sentiment {
+                down: 1,
+                ..Sentiment::default()
+            },
+        );
+    }
+
+    let response = snapshot(&admin, Method::GET, "/api/library?view=navigation").await;
+    assert_eq!(response.0, StatusCode::OK);
+    assert_eq!(response.1[header::CACHE_CONTROL], "no-store");
+    let body: Value = serde_json::from_slice(&response.2).expect("navigation JSON");
+    assert_eq!(
+        body,
+        json!({"orgs": [
+            {"org":"acme", "all":2, "favorites":1, "review":1, "hidden":1},
+            {"org":"empty", "all":0, "favorites":0, "review":0, "hidden":0},
+            {"org":"beta", "all":2, "favorites":1, "review":2, "hidden":1}
+        ]})
+    );
+
+    let member = Fake::standard();
+    let mut own_hidden = artifact(false);
+    own_hidden.id = ArtifactId::from("own-hidden");
+    own_hidden.hidden = true;
+    own_hidden.owner_email = Some("member@acme.test".to_owned());
+    let mut another_hidden = artifact(false);
+    another_hidden.id = ArtifactId::from("another-hidden");
+    another_hidden.hidden = true;
+    another_hidden.owner_email = Some("someone-else@acme.test".to_owned());
+    {
+        let mut state = member.lock();
+        state.org_artifacts = vec![artifact(false), own_hidden.clone(), another_hidden];
+        state.reactions.insert(
+            ArtifactId::from(ID),
+            Reaction {
+                favorite: 1,
+                vote: -1,
+            },
+        );
+        state.reactions.insert(
+            own_hidden.id.clone(),
+            Reaction {
+                favorite: 1,
+                vote: 0,
+            },
+        );
+    }
+    let response = snapshot(&member, Method::GET, "/api/library?view=navigation").await;
+    assert_eq!(response.0, StatusCode::OK);
+    let body: Value = serde_json::from_slice(&response.2).expect("navigation JSON");
+    assert_eq!(
+        body,
+        json!({"orgs": [
+            {"org":"acme", "all":2, "favorites":2, "review":1, "hidden":1}
+        ]})
+    );
+    assert!(!body.to_string().contains("beta"));
+}
+
+#[tokio::test]
 async fn gallery_preserves_admin_registry_union_order_and_unsigned_cache_policy() {
     let admin = Fake::standard();
     {

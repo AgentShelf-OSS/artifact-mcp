@@ -24,14 +24,18 @@
       <div class="workspace-nav" id="workspace-nav">
         <div class="viewer-nav-brand">{% include "workspace-brand.html" %}</div>
         <nav aria-label="Primary">
-          <p class="workspace-org-label">{{ workspace.organization_label() }}</p>
-          <div class="workspace-destinations">
-            <a class="workspace-nav-item" href="/?browse=1" data-ui="nav-artifacts">{{ icons.move_org }}All artifacts</a>
-            <a class="workspace-nav-item" href="/?browse=1&amp;view=favorites">{{ icons.heart }}Favorites</a>
-            <a class="workspace-nav-item" href="/?browse=1&amp;view=review">{{ icons.comment }}{% if viewer_is_admin %}Needs review{% else %}My needs-work votes{% endif %}</a>
-            {% if viewer_is_admin %}<a class="workspace-nav-item" href="/?browse=1&amp;view=hidden">{{ icons.eye_off }}Hidden</a>{% endif %}
-            <a class="workspace-nav-item workspace-nav-heading" href="/?browse=1&amp;folders=1">Folders</a>
-            <a class="workspace-nav-item" href="/?browse=1&amp;collectionStatus=uncollected">{{ icons.folder }}Unfiled</a>
+          <div class="workspace-organization">
+            {% if viewer_is_admin %}<label class="workspace-org-label library-org-control">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3Z M9 20v-7h6v7"></path></svg>
+              <select id="org-filter" aria-label="Filter by organization" disabled><option value="all">All organizations</option></select>
+            </label>{% else %}<p class="workspace-org-label">{{ workspace.organization_label() }}</p>{% endif %}
+          </div>
+          <div class="viewer-library">
+            <a class="workspace-nav-item" href="/?browse=1" data-ui="nav-artifacts" data-filter-view="all" aria-label="All artifacts">{{ icons.move_org }}<span>All artifacts</span><small data-library-total="all"></small></a>
+            <a class="workspace-nav-item" href="/?browse=1&amp;view=favorites" data-filter-view="favorites">{{ icons.heart }}<span>Favorites</span><small data-library-total="favorites"></small></a>
+            <a class="workspace-nav-item" href="/?browse=1&amp;view=review" data-filter-view="review">{{ icons.comment }}<span>{% if viewer_is_admin %}Needs review{% else %}My needs-work votes{% endif %}</span><small data-library-total="review"></small></a>
+            {% if viewer_is_admin %}<a class="workspace-nav-item" href="/?browse=1&amp;view=hidden" data-filter-view="hidden">{{ icons.eye_off }}<span>Hidden</span><small data-library-total="hidden"></small></a>{% endif %}
+            <div id="workspace-folders">{% include "workspace-folder-nav.html" %}</div>
           </div>
           <div class="viewer-nav-secondary">
             <a class="workspace-nav-item" href="/starters?catalog=1" data-ui="nav-starters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3 2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5Zm9 11 1 3 3 1-3 1-1 3-1-3-3-1 3-1Z"/></svg>Starters</a>
@@ -88,6 +92,21 @@
     <section class="vrecent" id="vrecent" data-org="{{ org }}" aria-labelledby="vrecent-title" data-loading><div class="vrecent-head"><h2 id="vrecent-title">Recently updated</h2><a href="/?browse=1">Browse all</a></div><ul class="vrecent-list" id="vrecent-list"></ul></section>
   </div>
   <div class="vshow-tools" id="vshow-tools" role="group" aria-label="Presentation controls" hidden><div class="vdeck-nav vshow-deck" role="group" aria-label="Slides" hidden><button class="vtool" type="button" data-deck-step="-1" aria-label="Previous slide" title="Previous slide">{{ icons.back }}</button><span class="vdeck-position">Slide 1 / 1</span><button class="vtool" type="button" data-deck-step="1" aria-label="Next slide" title="Next slide">{{ icons.forward }}</button></div><button class="vtool vpresent-exit" id="vpresent-exit" type="button" title="Exit presentation (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg><span>Exit presentation</span></button></div>
+  <dialog id="viewer-new-folder" class="vreview-dialog" aria-labelledby="new-folder-title">
+    <form class="vreview-dialog-panel">
+      <div class="vreview-dialog-head"><h2 id="new-folder-title">New folder</h2><button type="button" class="vtool" data-cancel aria-label="Close">×</button></div>
+      <div class="vreview-folder-create">
+        {% if viewer_is_admin %}<label class="vreview-field">Organization<select name="org" required></select></label>{% endif %}
+        <label>Folder name<input name="name" required maxlength="80" autocomplete="off" placeholder="e.g. Weekend trips" autofocus></label>
+        <label>Description<input name="description" maxlength="500"></label>
+        <label class="vreview-field">Cover artifact<select name="cover"><option value="">First artifact</option></select></label>
+        <p class="vreview-dialog-note">A chosen cover also belongs to this folder.</p>
+        <label>Folder color<input type="color" name="color" value="#c8d8cf"></label>
+      </div>
+      <p class="vreview-dialog-status error" role="alert"></p>
+      <div class="vreview-dialog-actions"><button type="button" class="vtool" data-cancel>Cancel</button><button class="vtool vguide-primary" type="submit">Create folder</button></div>
+    </form>
+  </dialog>
   <dialog class="vreview-dialog" id="vreview-dialog" aria-labelledby="vreview-dialog-title"><form method="dialog" class="vreview-dialog-panel"><div class="vreview-dialog-head"><h2 id="vreview-dialog-title">Folders</h2><button class="vtool" value="cancel" aria-label="Close">&#10005;</button></div><div class="vreview-dialog-body" id="vreview-dialog-body"></div><p class="vreview-dialog-status" id="vreview-dialog-status" role="status" aria-live="polite"></p></form></dialog>
   </div>
   <dialog class="workspace-drawer" id="workspace-drawer" aria-labelledby="workspace-drawer-title">

@@ -459,7 +459,8 @@ test("gallery destinations keep feedback read state explicit and expose Browse a
   assert.match(template, /id="feedback-inbox"/);
   assert.match(template, /id="notif-seen"[^>]*>Mark all read/);
   assert.match(template, /id="folders-page"/);
-  assert.match(template, /data-gallery-folders/);
+  assert.match(template, /{% include "workspace-folder-nav.html" %}/);
+  assert.match(await readText("templates/workspace-folder-nav.html"), /data-gallery-folders/);
   assert.match(notifications, /notifSeen\.addEventListener\("click", markNotificationsSeen\)/);
   assert.doesNotMatch(notifications, /notifToggle\.addEventListener/);
   assert.match(filters, /url\.searchParams\.get\("folders"\) === "1"/);

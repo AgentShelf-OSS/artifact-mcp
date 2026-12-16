@@ -291,27 +291,10 @@ html[data-collection-density="large"] .collection-ribbon-card{flex-basis:320px}
 .collection-ribbon-card .org-dot,.collection-reel-card .org-dot{background:var(--k,var(--org-k,var(--ink-3)))}
 @media(max-width:760px){.collection-sheet-body .collection-face-actions button{min-height:44px}}
 
-.collection-rail-heading {
-display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 13px 4px 3px 12px;
-  min-height: 32px;
-}
-.workspace-shell .collection-rail-heading .workspace-nav-heading { margin: 0; }
-.workspace-shell .collection-rail-heading .workspace-icon { width: 32px; height: 32px; }
-.workspace-shell .collection-rail-heading [hidden] { display: none; }
-.workspace-shell #workspace-folders .collection-rail-folder svg {
-  color: color-mix(in srgb, var(--collection-color) 46%, var(--workspace-ink));
-  fill: color-mix(in srgb, var(--collection-color) 45%, transparent);
-}
-.collection-rail-org { display: block; font-size: 12px; font-weight: 400; }
 .collection-title-edit { flex: none; width: 36px; height: 36px; padding: 0; }
 .collection-title-edit[hidden] { display: none; }
 .collection-title-edit svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
 @media (max-width: 910px) {
-  .workspace-shell .collection-rail-heading .workspace-icon { width: 44px; height: 44px; }
   .collection-title-edit { width: 44px; height: 44px; }
 }
 /* Folder views clone the library card. The compact reel keeps the version and actions only. */

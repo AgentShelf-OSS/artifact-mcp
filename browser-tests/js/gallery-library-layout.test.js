@@ -8,7 +8,8 @@ test("gallery places search, organization and counted status in the shared works
   assert.match(template, /block nav_status %}[\s\S]*?data-filter-view="favorites"/);
   assert.match(template, /data-library-total="review"/);
   assert.match(template, /{% if viewer_is_admin %}<a[^>]*data-filter-view="hidden"/);
-  assert.match(template, /data-library-total="uncollected"/);
+  assert.match(template, /{% include "workspace-folder-nav.html" %}/);
+  assert.match(await readText("templates/workspace-folder-nav.html"), /data-library-total="uncollected"/);
   assert.match(template, /<noscript>[\s\S]*?\.workspace-rail \{ display: block; position: static;/);
   assert.match(template, /<section class="collection-tools" aria-label="Artifact library controls">/);
   assert.match(template, /id="library-filters-toggle"[^>]*aria-controls="library-filter-panel"/);

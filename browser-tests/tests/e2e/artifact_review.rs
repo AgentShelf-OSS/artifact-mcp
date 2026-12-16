@@ -1375,7 +1375,7 @@ async fn roles_and_delivery(t: Ctx) -> Result<(), Error> {
     page.get_by_role(Role::new("button").exact_name("New folder"))
         .click()
         .await?;
-    expect(&page.get_by_label("Folder name"))
+    expect(&dialog.get_by_label("Folder name"))
         .to_be_visible()
         .await?;
     page.get_by_role(Role::new("button").exact_name("Cancel"))

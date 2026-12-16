@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use browser_tests::reader::{Audio, ReaderCtx};
-use browser_tests::{Error, Page, WaitState};
+use browser_tests::{Error, Page, WaitState, expect};
 use serde_json::{Value, json};
 
 use crate::common::{errors, ordered};
@@ -693,6 +693,14 @@ pub async fn view_continuity_and_fallback(t: ReaderCtx) -> Result<String, Error>
         "() => !document.querySelector('#vreader-panel').hidden",
     )
     .await?;
+    expect(&page.locator(".vbar")).to_be_hidden().await?;
+    page.locator("#vreader-minimize").click().await?;
+    page.locator("#vexpand").press("Enter").await?;
+    condition(
+        &page,
+        "() => document.documentElement.dataset.viewerView === 'expanded'",
+    )
+    .await?;
     page.locator("#vpresent").press("Enter").await?;
     condition(
         &page,
@@ -700,8 +708,7 @@ pub async fn view_continuity_and_fallback(t: ReaderCtx) -> Result<String, Error>
     )
     .await?;
     page.locator("#vpresent-exit").click().await?;
-    condition(&page, "() => document.documentElement.dataset.viewerView === 'expanded' && !document.querySelector('#vreader-panel').hidden").await?;
-    page.locator("#vreader-minimize").press("Escape").await?;
+    condition(&page, "() => document.documentElement.dataset.viewerView === 'expanded' && !document.querySelector('#vreader-mini').hidden").await?;
     page.locator("#vcollapse").press("Enter").await?;
     condition(
         &page,

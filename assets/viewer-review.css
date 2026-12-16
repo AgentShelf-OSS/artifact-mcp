@@ -388,7 +388,7 @@ html[data-viewer-view="present"][data-workspace-layout] .artifact-workspace .vst
 .artifact-workspace .vreview-folders label { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px; border-radius: 8px; font: 600 14px var(--font-ui); }
 .artifact-workspace .vreview-folders label:hover { background: var(--workspace-hover); }
 .artifact-workspace .vreview-field { display: grid; gap: 6px; font: 600 13px var(--font-ui); }
-.artifact-workspace .vreview-field select { min-height: 38px; padding: 6px 8px; border: 1px solid var(--workspace-line); border-radius: 8px; background: var(--workspace-panel); color: var(--workspace-ink); }
+.artifact-workspace .vreview-field select { min-width: 0; max-width: 100%; min-height: 38px; padding: 6px 8px; border: 1px solid var(--workspace-line); border-radius: 8px; background: var(--workspace-panel); color: var(--workspace-ink); }
 .artifact-workspace .vreview-dialog-status { margin: 0; min-height: 1.2em; font-size: 13px; }
 .artifact-workspace .vreview-dialog-status.error { color: var(--danger); }
 .artifact-workspace .vreview-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
@@ -813,3 +813,11 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
 /* Match the workspace while the sandboxed document is still empty. */
 html[data-viewer-arrival="waiting"] .vstage { background: var(--workspace-panel); }
 html[data-viewer-arrival="waiting"] :is(#vframe, #vguide) { visibility: hidden; }
+
+.artifact-workspace .viewer-library #collection-rail-create { border: 0; border-radius: 9px; background: transparent; }
+.artifact-workspace .viewer-library #collection-rail-create:hover { background: var(--workspace-hover); }
+.artifact-workspace .viewer-library .collection-folders-link { margin: 0; text-decoration: none; }
+.artifact-workspace .viewer-library .collection-folders-link:hover { text-decoration: underline; }
+.artifact-workspace .viewer-library .workspace-nav-item small { color: var(--workspace-muted); }
+.artifact-workspace #viewer-new-folder :is(.vreview-folder-create, label, input) { min-width: 0; }
+.artifact-workspace #viewer-new-folder input[type=color] { width: 64px; padding: 4px; }
