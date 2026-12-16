@@ -40,14 +40,7 @@
   {% if viewer_is_admin %}<a class="workspace-nav-item" href="/?view=hidden" data-filter-view="hidden">{{ icons.eye_off }}<span>Hidden</span><small data-library-total="hidden">{{ hidden_total }}</small></a>{% endif %}
 {% endblock %}
 {% block nav_folders %}
-  <div class="collection-rail-heading">
-    <a class="workspace-nav-heading collection-folders-link" href="/?browse=1&amp;folders=1&amp;libraryView=reel" data-gallery-folders>Folders</a>
-    <button id="collection-rail-create" class="header-link workspace-icon" type="button" aria-label="New folder" title="New folder" hidden>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
-    </button>
-  </div>
-  <div id="collection-rail-rows"></div>
-  <a class="workspace-nav-item" href="/?collectionStatus=uncollected" data-filter-view="uncollected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5h6l2 2h10v13H3Z"></path></svg><span>Unfiled</span><small data-library-total="uncollected"></small></a>
+{% include "workspace-folder-nav.html" %}
 {% endblock %}
 {% block main_classes %} library-main{% endblock %}
 {% block header_feedback %}

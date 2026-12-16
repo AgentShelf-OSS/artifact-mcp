@@ -15,7 +15,7 @@ use crate::{
     error::AppError,
     http::ingress::ViewerCost,
     model::{ArtifactId, OrgArtifacts, OrgId, Reaction, ViewCounts, Viewer},
-    render::view_models::{ArtifactNavigation, GalleryView, ShellView},
+    render::view_models::{ArtifactNavigation, GalleryTotals, GalleryView, ShellView},
     security::access::{AccessPolicy, AuthorizedArtifact, resolve_for_viewer},
 };
 
@@ -232,15 +232,42 @@ async fn library(
         )
             .into_response();
     }
-    let sections = gallery_sections(&deps, &viewer).await;
-    let colors = deps.admin.color_map().await.unwrap_or_default();
-    // Studio's recent list needs versioned thumbnails. Preserve the native library payload.
-    let previews = super::raw::QueryValues::parse(uri.query())
-        .single("view")
-        .as_deref()
-        == Some("gallery720");
-    match sections {
-        Ok(sections) => (no_store, Json(library_body(sections, &colors, previews))).into_response(),
+    let view = super::raw::QueryValues::parse(uri.query()).single("view");
+    let result = async {
+        let sections = gallery_sections(&deps, &viewer).await?;
+        // Navigation uses the full gallery scope. The media list is capped and excludes hidden uploads.
+        if view.as_deref() == Some("navigation") {
+            let reactions = deps.engagement.reactions_for_viewer(&viewer).await?;
+            let sentiment = if viewer.is_admin {
+                deps.engagement.sentiment().await?
+            } else {
+                std::collections::BTreeMap::new()
+            };
+            let orgs = sections
+                .iter()
+                .map(|section| {
+                    let mut totals = serde_json::json!(GalleryTotals::count(
+                        &section.items,
+                        viewer.is_admin,
+                        &reactions,
+                        &sentiment,
+                    ));
+                    totals["org"] = section.org.0.as_str().into();
+                    totals
+                })
+                .collect::<Vec<_>>();
+            return Ok::<_, AppError>(serde_json::json!({ "orgs": orgs }));
+        }
+        let colors = deps.admin.color_map().await.unwrap_or_default();
+        Ok(library_body(
+            sections,
+            &colors,
+            view.as_deref() == Some("gallery720"),
+        ))
+    }
+    .await;
+    match result {
+        Ok(body) => (no_store, Json(body)).into_response(),
         Err(error) => {
             let mut response = error.into_response();
             response

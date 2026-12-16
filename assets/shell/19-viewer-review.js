@@ -124,7 +124,16 @@
   }
   function reviewChange(next,after){
     if(next===reviewView){if(after)after();return Promise.resolve();}
-    return reviewHold().then(function(){reviewApply(next);if(after)after();reviewRelease();});
+    return reviewHold().then(function(){
+      // A full page can open while the frame is still reporting its position.
+      if(next==='expanded' && document.querySelector('#vreader-panel:not([hidden]), #viewer-devices:not([hidden])'))return;
+      reviewApply(next);if(after)after();reviewRelease();
+    });
+  }
+  // Listen and Devices are workspace pages. Leave Expanded before moving
+  // focus so its toolbar cannot intercept Back or cover the new heading.
+  function reviewEnterWorkspace(){
+    if(reviewView==='expanded')reviewApply('review');
   }
   function reviewToggleExpand(){
     closeShellMenus();
@@ -399,7 +408,7 @@
           input.addEventListener('change',function(){
             var checked=input.checked;input.disabled=true;reviewDialogMessage('Saving…');
             reviewJson('/collections/'+encodeURIComponent(row.id)+'/memberships?org='+encodeURIComponent(row.org||reviewOrg),{method:checked?'POST':'DELETE',body:JSON.stringify({artifactIds:[artifactId]})})
-              .then(function(){reviewDialogMessage((checked?'Added to ':'Removed from ')+name.textContent+'.');})
+              .then(function(){refreshViewerLibrary();reviewDialogMessage((checked?'Added to ':'Removed from ')+name.textContent+'.');})
               .catch(function(error){input.checked=!checked;reviewDialogMessage(error.message||'Could not update the folder.',true);})
               .finally(function(){input.disabled=false;});
           });
@@ -421,7 +430,7 @@
         function saveFolder(){var name=input.value.trim();if(!name){input.focus();return;}create.disabled=true;reviewDialogMessage('Creating folder…');
           reviewJson('/collections',{method:'POST',body:JSON.stringify({org:reviewOrg,name:name,artifactIds:[artifactId]})})
             .then(function(){return reviewFolderRows();})
-            .then(function(result){rows=result;reviewDialogMessage('Folder created and artifact filed.');renderPicker();})
+            .then(function(result){rows=result;refreshViewerLibrary();reviewDialogMessage('Folder created and artifact filed.');renderPicker();})
             .catch(function(error){create.disabled=false;reviewDialogMessage(error.message||'Could not create folder.',true);});
         }
         create.addEventListener('click',saveFolder);input.addEventListener('keydown',function(event){if(event.key==='Enter'){event.preventDefault();saveFolder();}});input.focus();
@@ -433,7 +442,7 @@
     var nextHidden=button.getAttribute('data-hidden')!=='1';
     function save(){button.disabled=true;reviewJson('/'+artifactId+'/visibility',{method:'POST',body:JSON.stringify({hidden:nextHidden})}).then(function(body){
       var hidden=!!body.hidden;button.setAttribute('data-hidden',hidden?'1':'0');button.querySelector('span').textContent=hidden?'Unhide':'Hide';
-      if(hidden)location.href='/?view=hidden';else announce('Artifact shown in Gallery',false);
+      if(hidden)location.href='/?view=hidden';else {refreshViewerLibrary();announce('Artifact shown in Gallery',false);}
     }).catch(function(error){announce(error.message||'Could not change visibility',true);}).finally(function(){button.disabled=false;});}
     if(!nextHidden){save();return;}
     if(!reviewDialogOpen('Hide artifact?',button))return;

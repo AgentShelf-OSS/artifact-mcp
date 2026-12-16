@@ -673,18 +673,6 @@ dialog.card-menu .move-question{flex:1 1 100%}
   margin-inline: auto;
 }
 .workspace-shell .workspace-header .library-search input { font: 14px var(--font-ui); }
-.workspace-shell .workspace-organization .library-org-control { gap: 7px; padding-block: 0; }
-.workspace-shell .workspace-drawer .library-org-control { margin: 0 0 6px; }
-.library-org-control select {
-  min-width: 0;
-  min-height: 44px;
-  flex: 1;
-  padding-inline: 3px 0;
-  border: 0;
-  background: var(--workspace-panel);
-  color: var(--workspace-ink);
-  font: 550 13px var(--font-ui);
-}
 .library-main .library-heading {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

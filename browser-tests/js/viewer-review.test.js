@@ -256,3 +256,15 @@ test("the frame dispatcher routes view and deck messages only after its source g
   assert.match(compare.slice(0, 400), /event\.source!==compareFrame\.contentWindow/);
   assert.match(compare.slice(0, 400), /parseDeckMessage\(event\.data,deckCompare\.instance\)/);
 });
+
+test("viewer navigation totals track the selected organization including zero-count scopes", async () => {
+  const source = await readText("assets/shell/19-viewer-library.js");
+  const totals = runInNewContext(source.slice(0, source.indexOf("  function setupViewerLibrary")) + "\nviewerScopeTotals");
+  const rows = [
+    {org:"alpha", all:202, favorites:3, review:4, hidden:1},
+    {org:"beta", all:6, favorites:1, review:0, hidden:2},
+  ];
+  assert.deepEqual(plain(totals(rows, "all")), {all:208, favorites:4, review:4, hidden:3});
+  assert.deepEqual(plain(totals(rows, "beta")), {all:6, favorites:1, review:0, hidden:2});
+  assert.deepEqual(plain(totals([], "all")), {all:0, favorites:0, review:0, hidden:0});
+});

@@ -135,7 +135,7 @@
       const control = get('mini-play');
       (control.disabled ? get('expand') : control).focus();
     });
-    // Settings Escape stays inside the reader even when the viewer itself is expanded.
+    // Escape closes only the topmost reader surface.
     readerPanel.addEventListener('keydown', event => {
       if (event.key !== 'Escape') return;
       if (event.target.closest('dialog[open]')) return;

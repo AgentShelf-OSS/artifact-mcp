@@ -20,6 +20,11 @@ pub fn cases() -> Vec<Case> {
     vec![
         e2e_case!(
             SPEC,
+            "shares scoped navigation and creates a folder without leaving Devices",
+            viewer_navigation
+        ),
+        e2e_case!(
+            SPEC,
             "keeps compact reader and review controls reachable",
             responsive
         ),
@@ -267,8 +272,10 @@ async fn responsive(t: Ctx) -> Result<(), Error> {
                 .to_be_focused()
                 .await?;
             expect(&page.locator("html"))
-                .to_have_attribute("data-viewer-view", "expanded")
+                .to_have_attribute("data-viewer-view", "review")
                 .await?;
+            page.locator("#vexpand").click().await?;
+            expect(&page.locator("#vcollapse")).to_be_visible().await?;
             page.locator("#vmore-toggle").press("Enter").await?;
             page.locator("[data-reader-menu=full]")
                 .press("Enter")
@@ -276,7 +283,26 @@ async fn responsive(t: Ctx) -> Result<(), Error> {
             expect(&page.locator("#vreader-minimize"))
                 .to_be_focused()
                 .await?;
-            page.locator("#vreader-minimize").press("Escape").await?;
+            expect(&page.locator(".vbar")).to_be_hidden().await?;
+            let shortcut = if layout == "library" {
+                ".vreader-intro-actions"
+            } else {
+                ".vreader-side"
+            };
+            expect(&page.locator(&format!("{shortcut} .vreader-permissions")))
+                .to_be_visible()
+                .await?;
+            if layout == "library" {
+                expect(&page.locator(".vreader-intro-actions #vreader-resume"))
+                    .to_be_visible()
+                    .await?;
+            }
+            // Keyboard activation alone misses a toolbar obscuring this hit target.
+            page.locator("#vreader-minimize").click().await?;
+            expect(&page.locator("#vreader-mini"))
+                .to_be_visible()
+                .await?;
+            assert!(!page.url().contains("view=expanded"));
             expect(&page.locator("#vmore-toggle"))
                 .to_be_focused()
                 .await?;
@@ -385,6 +411,75 @@ async fn assert_local_arrows(page: &Page, selector: &str) -> Result<(), Error> {
         json!(false),
         "viewer handled ArrowRight on {selector}"
     );
+    Ok(())
+}
+
+async fn viewer_navigation(t: Ctx) -> Result<(), Error> {
+    let id = publish(&t).await?;
+    for (identity, layout, width) in [
+        (Identity::Admin, "studio", 390),
+        (
+            viewer(&t, "navigation-member@example.test").await?,
+            "library",
+            1440,
+        ),
+    ] {
+        appearance(&t, &identity, layout, "light").await?;
+        let page = t.page_as(identity).await?;
+        page.set_viewport(width, 844, 1.0).await?;
+        page.goto(&format!("/{id}?view=expanded&panel=devices"))
+            .await?;
+        expect(&page.locator("#viewer-devices-back"))
+            .to_be_visible()
+            .await?;
+        expect(&page.locator("html"))
+            .to_have_attribute("data-viewer-view", "review")
+            .await?;
+        let filter = page.locator("#org-filter");
+        if layout == "studio" {
+            page.locator("#workspace-nav-toggle").click().await?;
+            expect(&filter).to_be_enabled().await?;
+            filter.select_option(&[&t.org]).await?;
+            assert_eq!(
+                page.evaluate("new URL(document.querySelector('[data-filter-view=favorites]').href).searchParams.get('org')").await?,
+                json!(t.org)
+            );
+        } else {
+            expect(&filter).to_have_count(0).await?;
+            expect(&page.locator("[data-filter-view=hidden]"))
+                .to_have_count(0)
+                .await?;
+        }
+        let total = page.locator("[data-library-total=all]");
+        expect(&total).to_be_visible().await?;
+        let create = page.locator("#collection-rail-create");
+        expect(&create).to_be_visible().await?;
+        let name = format!("Reader folder {layout}");
+        create.click().await?;
+        page.locator("#viewer-new-folder [name=name]")
+            .fill(&name)
+            .await?;
+        page.locator("#viewer-new-folder [type=submit]")
+            .click()
+            .await?;
+        expect(&page.locator("#viewer-new-folder"))
+            .to_be_hidden()
+            .await?;
+        expect(&page.locator("#collection-rail-rows"))
+            .to_contain_text(&name)
+            .await?;
+        assert_eq!(
+            page.evaluate(&format!("Array.from(document.querySelectorAll('[data-rail-folder]')).find(a => a.querySelector('span').textContent === '{name}').querySelector('small').textContent")).await?,
+            json!("0")
+        );
+        if layout == "studio" {
+            page.keyboard().press("Escape").await?;
+        }
+        expect(&page.locator("#viewer-devices-back"))
+            .to_be_visible()
+            .await?;
+        assert!(page.url().contains(&id));
+    }
     Ok(())
 }
 

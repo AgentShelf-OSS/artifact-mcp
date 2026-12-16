@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use crate::{
     model::{
-        ArtifactId, OrgArtifacts, OrgId, Organization, PublisherKeySummary, Reaction, Sentiment,
-        ViewCounts, Viewer, ViewerNotification, ViewerView, WebhookSummary,
+        ArtifactId, ArtifactMeta, OrgArtifacts, OrgId, Organization, PublisherKeySummary, Reaction,
+        Sentiment, ViewCounts, Viewer, ViewerNotification, ViewerView, WebhookSummary,
     },
     ports::collections::ViewerAppearance,
     security::access::AuthorizedArtifact,
@@ -29,6 +29,39 @@ pub struct GalleryView {
     pub org_categories: BTreeMap<OrgId, Vec<String>>,
     pub notifications: Vec<ViewerNotification>,
     pub unread_notifications: u64,
+}
+
+/// Count only items already selected by the gallery's discovery policy.
+#[derive(Default, serde::Serialize)]
+pub(crate) struct GalleryTotals {
+    pub all: usize,
+    pub favorites: usize,
+    pub review: usize,
+    pub hidden: usize,
+}
+
+impl GalleryTotals {
+    pub fn count<'a>(
+        items: impl IntoIterator<Item = &'a ArtifactMeta>,
+        is_admin: bool,
+        reactions: &BTreeMap<ArtifactId, Reaction>,
+        sentiment: &BTreeMap<ArtifactId, Sentiment>,
+    ) -> Self {
+        let mut totals = Self::default();
+        for item in items {
+            let reaction = reactions.get(&item.id).copied().unwrap_or_default();
+            let needs_review = if is_admin {
+                sentiment.get(&item.id).is_some_and(|votes| votes.down > 0)
+            } else {
+                reaction.vote < 0
+            };
+            totals.all += 1;
+            totals.favorites += usize::from(reaction.favorite != 0);
+            totals.review += usize::from(needs_review);
+            totals.hidden += usize::from(item.hidden);
+        }
+        totals
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

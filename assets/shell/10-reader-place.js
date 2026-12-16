@@ -160,8 +160,8 @@
     }
     function refreshSaved() {
       const pinned = bookmarkPlace(), place = pinned || savedPlace(), saved = !!place;
-      get('resume').hidden = !saved;
-      get('resume').disabled = !ready || !enabled || !!extraction;
+      get('resume').hidden = false;
+      get('resume').disabled = !saved || !ready || !enabled || !!extraction;
       get('mini-resume').hidden = !saved || !!queue.length || !!extraction;
       get('mini-resume').disabled = get('resume').disabled;
       get('save').disabled = (pinned ? !placeSync.settled() : loaded !== position || !queueKey || !contentFingerprint) ||

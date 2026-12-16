@@ -12,7 +12,10 @@
           <span class="vreader-kicker" id="vreader-artifact"></span>
           <h2 id="vreader-title">Listen</h2>
           <div class="vreader-tabs"><strong>Listen</strong><button type="button" id="vreader-devices" class="vreader-control" aria-controls="viewer-devices">Device permissions</button></div>
-          <div class="vreader-intro"><span>Follow along, jump between sections, and come back to your saved place later.</span></div>
+          <div class="vreader-intro">
+            <span>Follow along, jump between sections, and come back to your saved place later.</span>
+            <div class="vreader-intro-actions"></div>
+          </div>
         </div>
         <div class="vreader-playback">
           <div class="vreader-progress device-studio">Pick up where you left off <span id="vreader-progress"></span></div>
@@ -77,6 +80,21 @@
       <div id="vreader-mini" class="vreader-mini" hidden role="region" aria-label="Compact audio player"><div id="vreader-mini-target" class="vreader-target" hidden><span id="vreader-mini-target-label"></span><button id="vreader-mini-target-read" type="button" class="vreader-control">Read from here</button><button id="vreader-mini-target-dismiss" type="button" class="vreader-control vreader-dismiss" aria-label="Dismiss reading suggestion">×</button></div>
       <div class="vreader-mini-row"><div class="vreader-mini-info"><span id="vreader-mini-meta" class="vreader-kicker">Listen</span><span id="vreader-mini-status" role="status" aria-live="polite">Ready</span></div><button id="vreader-mini-play" type="button" class="vreader-control vreader-play">Play</button><button id="vreader-mini-rewind" type="button" class="vreader-control" aria-label="Rewind 15 seconds">↶ 15</button><button id="vreader-mini-forward" type="button" class="vreader-control" aria-label="Forward 30 seconds">30 ↷</button><button id="vreader-expand" type="button" class="vreader-control" aria-label="Reader settings" title="Voice, speed, and reading settings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</button><button id="vreader-mini-close" type="button" class="vreader-control vreader-dismiss" aria-label="Stop and close audio player">×</button></div></div>
     `;
+    const resumeButton = box.querySelector('#vreader-resume');
+    const permissionsButton = box.querySelector('.vreader-permissions');
+    const introActions = box.querySelector('.vreader-intro-actions');
+    const chapterHeading = box.querySelector('.vreader-chapter-heading');
+    const side = box.querySelector('.vreader-side');
+    function placeLayoutActions() {
+      if (document.documentElement.dataset.workspaceLayout === 'studio') {
+        chapterHeading.append(resumeButton);
+        side.append(permissionsButton);
+      } else {
+        introActions.append(resumeButton, permissionsButton);
+      }
+    }
+    placeLayoutActions();
+    document.addEventListener('workspace-layout-change', placeLayoutActions);
     const mini = box.querySelector('#vreader-mini');
     box.querySelector('#vreader-mini-status').insertAdjacentHTML('beforebegin', '<strong id="vreader-mini-chapter" hidden></strong>');
     box.insertAdjacentHTML('beforeend', '<span id="vreader-narration-status" class="sr-only" role="status"></span>');
@@ -189,6 +207,7 @@
       if (view !== 'closed' && needsOutline) refreshOutline();
     }
     function openSettings(opener) {
+      reviewEnterWorkspace();
       settingsOpener = opener;
       setPlayerView('full'); get('minimize').focus({preventScroll:true});
       mount.closest('.artifact-workspace-main').scrollTop = 0;

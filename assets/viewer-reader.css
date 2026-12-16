@@ -171,6 +171,8 @@ html[data-viewer-view="review"] .artifact-workspace-main:has(.vreader-panel:not(
 .vreader-tabs :is(#vreader-devices,#viewer-devices-listen) { border-color: transparent; background: transparent; color: var(--dim); }
 .vreader-tabs strong { border-bottom: 2px solid var(--brass); color: var(--brass); }
 .vreader-intro { margin: 32px 0 0; justify-content: space-between; flex-wrap: wrap; color: var(--dim); line-height: 1.6; }
+.vreader-intro > span { flex: 1 1 300px; }
+.vreader-intro-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 #vreader-resume, #vreader-save { border-radius: 30px; padding: 7px 13px; min-height: 38px; }
 #vreader-save { color: var(--brass); background: var(--workspace-selected); border-color: transparent; }
 .artifact-workspace .vreader-panel :is(.vreader-playback,.vreader-navigator,.vreader-preferences) {
@@ -250,6 +252,7 @@ html[data-workspace-layout="studio"] .vreader-progress { display: flex; flex-wra
 #vreader-progress { color: var(--dim); font-size: 13px; }
 .vreader-chapter-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
 .vreader-panel .vreader-permissions { margin-top: 16px; color: var(--brass); white-space: normal; height: auto; text-align: left; }
+.vreader-panel .vreader-intro-actions :is(#vreader-resume,.vreader-permissions) { margin: 0; border-radius: 30px; padding: 7px 13px; min-height: 44px; color: var(--txt); border: 1px solid var(--line); background: var(--panel); }
 html[data-workspace-layout="studio"] .artifact-workspace-main:has(.vreader-panel:not([hidden])) .vdesk {
   grid-area: 4 / 1;
   width: calc((var(--listen-width) - 20px) / 1.42);

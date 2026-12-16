@@ -1,4 +1,5 @@
 use super::*;
+use crate::render::view_models::GalleryTotals;
 use crate::render::workspace::{WorkspaceSection, WorkspaceShell};
 
 pub(super) fn gallery_template<'a>(
@@ -45,10 +46,10 @@ pub(super) fn gallery_template<'a>(
         } else {
             viewer_org
         },
-        total: collection.artifacts.len(),
-        favorite_total: collection.favorite_total,
-        needs_review_total: collection.needs_review_total,
-        hidden_total: collection.hidden_total,
+        total: collection.totals.all,
+        favorite_total: collection.totals.favorites,
+        needs_review_total: collection.totals.review,
+        hidden_total: collection.totals.hidden,
         has_delete_actions,
         cards,
         chips: collection.chips,
@@ -62,9 +63,7 @@ pub(super) fn gallery_template<'a>(
 pub(super) struct GalleryCollection<'a> {
     is_admin: bool,
     artifacts: Vec<&'a ArtifactMeta>,
-    favorite_total: usize,
-    needs_review_total: usize,
-    hidden_total: usize,
+    totals: GalleryTotals,
     chips: Vec<GalleryChipTemplate>,
 }
 
@@ -81,29 +80,12 @@ pub(super) fn gallery_collection(view: &GalleryView) -> GalleryCollection<'_> {
             .cmp(modified(left).encode_utf16())
             .then_with(|| left.id.0.cmp(&right.id.0))
     });
-    let favorite_total = artifacts
-        .iter()
-        .filter(|artifact| {
-            view.reactions
-                .get(&artifact.id)
-                .is_some_and(|reaction| reaction.favorite != 0)
-        })
-        .count();
-    let needs_review_total = artifacts
-        .iter()
-        .filter(|artifact| {
-            if is_admin {
-                view.sentiment
-                    .get(&artifact.id)
-                    .is_some_and(|sentiment| sentiment.down > 0)
-            } else {
-                view.reactions
-                    .get(&artifact.id)
-                    .is_some_and(|reaction| reaction.vote < 0)
-            }
-        })
-        .count();
-    let hidden_total = artifacts.iter().filter(|artifact| artifact.hidden).count();
+    let totals = GalleryTotals::count(
+        artifacts.iter().copied(),
+        is_admin,
+        &view.reactions,
+        &view.sentiment,
+    );
     let chips = view
         .sections
         .iter()
@@ -114,9 +96,7 @@ pub(super) fn gallery_collection(view: &GalleryView) -> GalleryCollection<'_> {
     GalleryCollection {
         is_admin,
         artifacts,
-        favorite_total,
-        needs_review_total,
-        hidden_total,
+        totals,
         chips,
     }
 }

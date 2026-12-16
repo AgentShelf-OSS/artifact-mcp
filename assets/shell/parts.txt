@@ -18,6 +18,7 @@
 15-anchors-comments.js
 16-csv-download.js
 19-viewer-review.js
+19-viewer-library.js
 16-frame-wiring.js
 17-discussion-category.js
 18-history-audience.js

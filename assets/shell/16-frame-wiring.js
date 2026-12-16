@@ -78,6 +78,7 @@
     let opener, previousScroll;
     function openDevices(event) {
       opener = event?.currentTarget.closest('#vreader-panel') ? event.currentTarget : moreToggle;
+      reviewEnterWorkspace();
       previousScroll = main.scrollTop;
       closeMore(true);
       devicesPage.hidden = false;
