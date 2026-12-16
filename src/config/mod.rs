@@ -50,7 +50,7 @@ pub use oauth_server::{
 };
 pub use preview::PreviewConfig;
 pub use random::{OsRandom, RandomSource};
-pub use seed_keys::{SeedKey, SeedKeys};
+pub use seed_keys::{SeedKey, SeedKeys, is_placeholder_key_secret};
 pub use stale_guard::{
     DEFAULT_STALE_GUARD_MIN_SEGMENTS, DEFAULT_STALE_GUARD_MIN_SHARE, StaleGuardConfig,
     StaleGuardMode,
