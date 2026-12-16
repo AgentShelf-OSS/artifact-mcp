@@ -234,6 +234,19 @@ async fn responsive(t: Ctx) -> Result<(), Error> {
             expect(&page.locator("#vreader-panel"))
                 .to_be_visible()
                 .await?;
+            if layout == "studio" {
+                let label_clear = page.evaluate(r#"(() => {
+                    const canvas = document.querySelector('#vcanvas');
+                    const label = getComputedStyle(canvas, '::before');
+                    const frame = document.querySelector('#vframe').getBoundingClientRect();
+                    const bottom = parseFloat(label.top) + parseFloat(label.height)
+                        + (label.boxSizing === "border-box" ? 0 : ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth']
+                            .reduce((sum, key) => sum + parseFloat(label[key]), 0));
+                    return label.content.includes("YOUR READING DESK")
+                        && frame.top >= canvas.getBoundingClientRect().top + bottom;
+                })()"#).await?;
+                assert_eq!(label_clear, json!(true), "reading desk label at {width}px");
+            }
             if page.locator("#vreader-browse-voices").is_visible().await? {
                 page.locator("#vreader-browse-voices").click().await?;
                 expect(&page.locator("#vreader-voice-dialog"))
@@ -379,6 +392,19 @@ async fn panel_return(t: Ctx) -> Result<(), Error> {
         } else {
             expect(&mini).to_be_hidden().await?;
         }
+        assert_eq!(
+            page.evaluate("new URL(location.href).searchParams.get('panel') || ''")
+                .await?,
+            json!(expected),
+            "address after closing {panel}"
+        );
+        page.reload().await?;
+        expect(&page.locator("#vdesk")).to_be_visible().await?;
+        if expected == "listen" {
+            expect(&mini).to_be_visible().await?;
+        } else {
+            expect(&mini).to_be_hidden().await?;
+        }
         page.locator(".viewer-inbox").click().await?;
         page.locator("#feedback-inbox .inbox-back").click().await?;
         expect(&page.locator("#vdesk")).to_be_visible().await?;
@@ -390,6 +416,18 @@ async fn panel_return(t: Ctx) -> Result<(), Error> {
             expect(&mini).to_be_visible().await?;
         }
     }
+    page.goto(&format!("/{id}?panel=reader")).await?;
+    page.locator("#vreader-devices").click().await?;
+    page.reload().await?;
+    expect(&page.locator("#viewer-devices-back"))
+        .to_be_visible()
+        .await?;
+    page.locator("#viewer-devices-listen").click().await?;
+    page.reload().await?;
+    expect(&page.locator("#vreader-minimize"))
+        .to_be_visible()
+        .await?;
+    page.keyboard().press("Escape").await?;
     page.locator("#vmore-toggle").click().await?;
     page.locator("[data-action-settings]").click().await?;
     assert_local_arrows(&page, "[data-personal-back]").await

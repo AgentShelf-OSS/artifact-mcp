@@ -487,6 +487,22 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
   html[data-workspace-layout="studio"] .artifact-workspace .vmid { margin: 0 0 6px; }
   html[data-workspace-layout="studio"] .artifact-workspace .vmid .vtitle { max-width: none; }
 }
+/* Keep the title menu and the review actions on one row on tablets.
+   Deck controls still have their own row when needed. */
+@container viewer (min-width: 601px) and (max-width: 1000px) {
+  html[data-workspace-layout="studio"][data-viewer-view="review"] .artifact-workspace .vbar:has(.vdeck-nav[hidden]) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "nav title tools";
+  }
+  html[data-workspace-layout="studio"][data-viewer-view="review"] .artifact-workspace .vmid { margin: 0 8px 0 0; }
+  html[data-workspace-layout="studio"][data-viewer-view="review"] .artifact-workspace .vmid .vmeta { display: none; }
+  html[data-workspace-layout="studio"][data-viewer-view="review"] .artifact-workspace .vmid .vtitle { font: 600 15px/1.3 var(--font-ui); }
+}
+@container viewer (min-width: 761px) and (max-width: 1000px) {
+  .artifact-workspace .vbar:has(.vdeck-nav[hidden]):has(.vpush-toggle[hidden]) .vreview-tools :is(.vcomment-toggle, .vfeedback-open) > span:not(.vfb-count) {
+    position: static; width: auto; height: auto; clip: auto;
+  }
+}
 @media (max-width: 910px), (max-height: 500px) {
   html[data-workspace-layout="library"] .artifact-workspace-header { min-height: 52px; }
   .artifact-workspace .vmid { margin-block: 4px 8px; }
@@ -593,7 +609,11 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
     & .vwork-nav { margin: 0; padding: 0; border: 0; gap: 0; }
     & .vreview-tools { min-width: 0; justify-content: space-between; gap: 0; }
     & .vreview-tools .vpresent { padding-inline: 6px; }
-    @media (max-width: 429px) {
+    @media (min-width: 389px) and (max-width: 429px) {
+      & .vreview-tools .vpresent { padding-inline: 3px; gap: 3px; font-size: 11px; }
+      & .vreview-tools .vpresent svg { width: 14px; }
+    }
+    @media (max-width: 388px) {
       & .vreview-tools .vpresent { padding: 0; width: 44px; }
       & .vreview-tools .vpresent > span:not(.vfb-count) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     }

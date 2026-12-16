@@ -605,7 +605,8 @@ async fn back_link_restores_scroll(t: Ctx) -> Result<(), Error> {
 
     // The Library viewer has the workspace bell on wide screens.
     page.set_viewport(1440, 900, 1.0).await?;
-    page.goto(&viewer_href).await?;
+    page.locator("#q").fill(&title).await?;
+    open.click().await?;
     page.locator(".viewer-inbox").click().await?;
     expect(&page.locator("#feedback-inbox"))
         .to_be_visible()
@@ -617,7 +618,12 @@ async fn back_link_restores_scroll(t: Ctx) -> Result<(), Error> {
         "inbox return lost the viewer URL: {} != {viewer_href}",
         page.url()
     );
-    Ok(())
+    page.keyboard().press("Escape").await?;
+    expect(&page.locator("#q")).to_have_value(&title).await?;
+    open.click().await?;
+    expect(&page.locator(".vhome")).to_be_visible().await?;
+    page.keyboard().press("/").await?;
+    expect(&page.locator("#q")).to_be_focused().await
 }
 
 async fn scoped_results(t: Ctx) -> Result<(), Error> {

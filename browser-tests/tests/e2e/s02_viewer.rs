@@ -44,7 +44,7 @@ pub fn cases() -> Vec<Case> {
         ),
         e2e_case!(
             SPEC,
-            "anchored composer uses bridge pixels and stays clamped at desktop, tablet, and mobile sizes",
+            "anchored composer stays centered at desktop, tablet, and mobile sizes",
             anchored_composer_clamped
         ),
         e2e_case!(
@@ -824,6 +824,24 @@ async fn anchored_composer_draft(t: Ctx) -> Result<(), Error> {
         .await?;
     let composer = page.locator("#vanchor-composer");
     expect(&composer).to_be_visible().await?;
+    assert!(
+        composer
+            .evaluate("element => element.open", Value::Null)
+            .await?
+            .as_bool()
+            .unwrap_or(false)
+    );
+    assert_eq!(
+        composer.get_attribute("aria-modal").await?.as_deref(),
+        Some("true")
+    );
+    assert_eq!(
+        page.evaluate("document.activeElement.id").await?.as_str(),
+        Some("vanchor-body")
+    );
+    expect(&composer.locator("#vanchor-composer-title"))
+        .to_have_text("Pin a note")
+        .await?;
     composer
         .get_by_label("Anchored feedback")
         .fill("Please revise the target copy.")
@@ -831,10 +849,62 @@ async fn anchored_composer_draft(t: Ctx) -> Result<(), Error> {
     expect(&composer.get_by_role(Role::new("button").name("Copy prompt")))
         .to_be_visible()
         .await?;
+    composer
+        .get_by_role(Role::new("button").name("Choose another spot"))
+        .click()
+        .await?;
+    expect(&composer).to_be_hidden().await?;
+    assert!(
+        page.locator("body")
+            .evaluate(
+                "element => element.classList.contains('vpinning')",
+                Value::Null
+            )
+            .await?
+            .as_bool()
+            .unwrap_or(false)
+    );
+    frame
+        .locator("body")
+        .evaluate(
+            "() => parent.postMessage({ type: 'anchor:picked', version: 2, kind: 'element', path: 'main > p', nodeId: 'target', quote: 'anchor target', x: 0.7, y: 0.65, approx: false }, '*')",
+            Value::Null,
+        )
+        .await?;
+    expect(&composer).to_be_visible().await?;
+    expect(&composer.get_by_label("Anchored feedback"))
+        .to_have_value("Please revise the target copy.")
+        .await?;
+    for (width, height) in [(844, 390), (390, 844)] {
+        page.set_viewport(width, height, 1.0).await?;
+        let bounds = composer.bounding_box().await?.expect("modal has bounds");
+        assert!(
+            (bounds.x + bounds.width / 2.0 - f64::from(width) / 2.0).abs() < 2.0,
+            "{bounds:?}"
+        );
+        assert!(
+            (bounds.y + bounds.height / 2.0 - f64::from(height) / 2.0).abs() < 2.0,
+            "{bounds:?}"
+        );
+    }
+    page.mouse().click(4.0, 4.0).await?;
+    expect(&composer).to_be_hidden().await?;
+    page.locator("#vcomment-toggle").click().await?;
+    expect(&composer.get_by_label("Anchored feedback"))
+        .to_have_value("Please revise the target copy.")
+        .await?;
+    page.keyboard().press("Escape").await?;
+    expect(&composer).to_be_hidden().await?;
+    page.locator("#vcomment-toggle").click().await?;
+    expect(&composer).to_be_visible().await?;
+    expect(&composer.get_by_label("Anchored feedback"))
+        .to_have_value("Please revise the target copy.")
+        .await?;
     for target in [
         composer.get_by_role(Role::new("button").name("Copy prompt")),
         composer.get_by_role(Role::new("button").name("Add comment")),
         composer.get_by_role(Role::new("button").name("Cancel anchored comment")),
+        composer.get_by_role(Role::new("button").name("Choose another spot")),
     ] {
         let bounds = target.bounding_box().await?;
         let bounds = bounds.unwrap_or_else(|| panic!("{} has no box", target.describe()));
@@ -865,7 +935,7 @@ async fn anchored_composer_draft(t: Ctx) -> Result<(), Error> {
         .unwrap_or(Value::Null);
     let expected = json!({
         "version": 2, "kind": "element", "path": "main > p", "nodeId": "target",
-        "quote": "anchor target", "approx": false, "x": 0.2, "y": 0.3,
+        "quote": "anchor target", "approx": false, "x": 0.7, "y": 0.65,
     });
     for (field, value) in expected.as_object().into_iter().flatten() {
         assert_eq!(&anchor[field], value, "anchor.{field} in {anchor}");
@@ -875,6 +945,12 @@ async fn anchored_composer_draft(t: Ctx) -> Result<(), Error> {
         .await?;
     expect(&composer.get_by_role(Role::new("button").name("Saved")))
         .to_be_disabled()
+        .await?;
+    expect(&composer.locator("#vanchor-reselect"))
+        .to_be_hidden()
+        .await?;
+    expect(&composer.locator("#vanchor-dismiss"))
+        .to_be_enabled()
         .await?;
     expect(&composer.get_by_label("Anchored feedback"))
         .to_have_value("Please revise the target copy.")
@@ -934,12 +1010,14 @@ async fn anchored_composer_clamped(t: Ctx) -> Result<(), Error> {
         assert!(bounds.x >= 0.0, "{bounds:?}");
         assert!(bounds.x + bounds.width <= width, "{bounds:?} in {width}");
         assert!(bounds.y + bounds.height <= height, "{bounds:?} in {height}");
-        if width <= 760.0 {
-            assert!(
-                bounds.y + bounds.height > height - 6.0,
-                "{bounds:?} in {height}"
-            );
-        }
+        assert!(
+            (bounds.x + bounds.width / 2.0 - width / 2.0).abs() < 2.0,
+            "{bounds:?} in {width}"
+        );
+        assert!(
+            (bounds.y + bounds.height / 2.0 - height / 2.0).abs() < 2.0,
+            "{bounds:?} in {height}"
+        );
         page.keyboard().press("Escape").await?;
     }
     assert_eq!(console_errors(&page, false), Vec::<String>::new());

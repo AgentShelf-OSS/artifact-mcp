@@ -660,6 +660,22 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
                 } else {
                     check_layout(&page, ACTIONS, &format!("{layout} {theme} {width}")).await?;
                 }
+                if layout == "studio" && width <= 768 {
+                    let header = page.evaluate(r#"(() => {
+                        const box = selector => document.querySelector(selector).getBoundingClientRect();
+                        const brand = box('.artifact-workspace-header .workspace-brand strong');
+                        const browse = box('.artifact-workspace-header .workspace-browse');
+                        return brand.height <= 32 && brand.right <= browse.left
+                            && box('.artifact-workspace-header .brand-mark').width > 0
+                            && (innerWidth < 390 || box('#vpresent span').width > 1)
+                            && box('.vbar').height <= 60;
+                    })()"#).await?;
+                    assert_eq!(
+                        header,
+                        json!(true),
+                        "Studio header and toolbar at {width}px"
+                    );
+                }
                 let more = page.locator("#vmore-toggle");
                 more.click().await?;
                 expect(&page.locator("#vmore-heading"))

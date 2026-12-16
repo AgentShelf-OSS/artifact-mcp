@@ -1,7 +1,21 @@
   document.addEventListener('keydown',function(e){
     if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey) return;
     if(e.target.closest&&e.target.closest('input,textarea,select,[contenteditable],[role="menu"],dialog,[role="dialog"]')) return;
-    if(document.querySelector('#vreader-panel:not([hidden]), #viewer-devices:not([hidden]), [data-ui="personal-settings"]:not([hidden])')) return;
+    if(document.querySelector('#workspace-rail:popover-open')) return;
+    if(document.querySelector('dialog[open],#vanchor-composer:not([hidden]),#vinspector.open,#vreader-panel:not([hidden]),#viewer-devices:not([hidden]),[data-ui="personal-settings"]:not([hidden])')||document.body.classList.contains('vpinning')) return;
+    if(e.key==='/'&&reviewView!=='present'){
+      if(document.querySelector('#vreader-mini:not([hidden])')) return;
+      e.preventDefault();
+      try{sessionStorage.setItem('artifact-focus-search','1');}catch(_){}
+      var browseLink=document.querySelector('.workspace-browse');
+      location.assign(browseLink?.href||'/?browse=1');
+      return;
+    }
+    if(e.key==='Escape'&&reviewView==='review'&&document.documentElement.dataset.workspaceLayout==='library'){
+      if(document.querySelector('#vreader-mini:not([hidden])')) return;
+      var libraryLink=document.querySelector('.vhome');
+      if(libraryLink&&libraryLink.getClientRects().length){e.preventDefault();location.assign(libraryLink.href);return;}
+    }
     // A connected slide deck or Present decides first; see reviewArrowDecision in 19-viewer-review.js.
     var decision=reviewArrowDecision({view:reviewView,deck:deckMain.ready},e.key);
     if(decision==='deck'){e.preventDefault();reviewDeckKey(e.key);return;}

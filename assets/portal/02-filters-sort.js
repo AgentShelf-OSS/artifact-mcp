@@ -144,6 +144,7 @@
   }
 
   function saveLibraryState() {
+    if (new URL(location.href).searchParams.get("inbox") === "1") return;
     clearTimeout(libraryStateTimer);
     libraryStateTimer = 0;
     performanceStats.stateWrites += 1;
