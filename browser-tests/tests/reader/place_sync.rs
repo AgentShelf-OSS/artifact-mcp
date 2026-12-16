@@ -233,6 +233,34 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
         uploaded["pages"][""]["place"]["current"],
         saved["current"]
     );
+    // A paused reader can clear the saved position on both devices and save it again.
+    let save = first.locator("#vreader-save");
+    expect(&first.locator("#vreader-saved-at"))
+        .to_be_visible()
+        .await?;
+    expect(&save).to_have_text("Clear saved place").await?;
+    save.click().await?;
+    expect(&save).to_have_text("Save place").await?;
+    expect(&first.locator("#vreader-resume"))
+        .to_be_hidden()
+        .await?;
+    assert_eq!(checkpoint(&first).await?, Value::Null);
+    poll_place(
+        &fixture,
+        &id,
+        |value| value.is_null() || value["pages"][""].is_null(),
+        "cleared place kept on server",
+    )
+    .await?;
+    save.click().await?;
+    expect(&save).to_have_text("Clear saved place").await?;
+    poll_place(
+        &fixture,
+        &id,
+        |value| value["pages"][""]["place"]["current"]["ordinal"] == json!(1),
+        "manual save did not reach server",
+    )
+    .await?;
     assert_eq!(errors(&first), Vec::<String>::new());
     first.close().await;
 

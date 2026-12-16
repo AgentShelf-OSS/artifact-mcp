@@ -172,9 +172,9 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
         .locator(".ch-head[data-artifact-reader-active]")
         .wait_for(WaitState::Visible)
         .await?;
-    page.locator("#vreader-next").click().await?;
+    page.locator("#vreader-next-block").click().await?;
     word_highlight(&page, "First").await?;
-    page.locator("#vreader-next").click().await?;
+    page.locator("#vreader-next-block").click().await?;
     word_highlight(&page, "Second").await?;
     page.locator("#vreader-play").click().await?;
     page.wait_for_function_with_timeout(
@@ -438,13 +438,19 @@ pub async fn chapter_clock(t: ReaderCtx) -> Result<String, Error> {
         Some("Chapter 2")
     );
 
+    // Full Listen steps by chapter. Block controls stay available within a chapter.
+    page.locator("#vreader-expand").press("Enter").await?;
+    page.locator("#vreader-prev").click().await?;
+    word_highlight(&page, "First").await?;
+    page.locator("#vreader-next").click().await?;
+    word_highlight(&page, "Fourth").await?;
+    page.locator("#vreader-minimize").press("Escape").await?;
     page.locator("#vreader-sections summary")
         .press("Enter")
         .await?;
-    page.locator("#vreader-outline")
-        .select_option(&["chapter:0"])
+    page.locator("#vreader-mini-chapters button[value='chapter:0']")
+        .press("Enter")
         .await?;
-    page.locator("#vreader-jump").press("Enter").await?;
     word_highlight(&page, "First").await?;
     assert_eq!(
         frame
@@ -503,6 +509,13 @@ pub async fn chapter_clock(t: ReaderCtx) -> Result<String, Error> {
     assert_eq!(checkpoint["chapterIndex"], json!(0));
     assert_eq!(checkpoint["ordinal"], json!(2));
     assert_eq!(checkpoint["recordingRevision"], json!(1));
+    assert_eq!(
+        page.locator("#vreader-saved-at")
+            .text_content()
+            .await?
+            .as_deref(),
+        Some("Saved at 0:02")
+    );
     let offset = checkpoint["offset"].as_f64().expect("saved cue offset");
     assert!((0.5..0.7).contains(&offset), "{checkpoint}");
     assert_no_speech(&page);

@@ -422,15 +422,10 @@
     get('mini-resume').onclick = () => get('resume').click();
     get('mini-rewind').onclick = () => get('rewind').click();
     get('mini-replay').onclick = () => get('replay').click();
-    get('mini-next').onclick = () => get('next').click();
+    get('mini-next').onclick = () => get('next-block').click();
     get('mini-close').onclick = () => { stop(); cancelSleep(); setPlayerView('closed'); get('toggle').focus(); };
     get('outline').onchange = paint;
-    get('jump').onclick = () => {
-      const value = get('outline').value, detailMatch = /^detail:(\d+)$/.exec(value), match = /^(section|chapter|detail):(\d+)$/.exec(value);
-      if (detailMatch && detailTargets[Number(detailMatch[1])]) { readDetails(detailTargets[Number(detailMatch[1])]); return; }
-      if (!match) return;
-      jumpTo(match[1] === 'chapter' ? {chapterIndex:Number(match[2])} : {ordinal:Number(match[2]),fingerprint:outlineFingerprint});
-    };
+    get('jump').onclick = () => jumpFromValue(get('outline').value);
     get('inline-read').onclick = get('target-read').onclick = get('mini-target-read').onclick = event => {
       if (clickedTarget) { jumpTo({ordinal:clickedTarget.ordinal,fingerprint:clickedTarget.fingerprint}); if (event.currentTarget === get('inline-read')) get(compact ? 'mini-play' : 'play').focus(); }
     };
@@ -449,7 +444,7 @@
     if (commentToggle) new MutationObserver(() => { pickMode(); if (commentMode) clearTarget(); paint(); }).observe(commentToggle, {attributes:true,attributeFilter:['aria-pressed']});
     new ResizeObserver(placeTargetAction).observe(document.querySelector('.vbar'));
     window.addEventListener('resize', placeTargetAction);
-    document.addEventListener('keydown', event => { if (event.key === 'Escape' && !get('panel').hidden && !event.defaultPrevented) closeSettings(); });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape' && !get('panel').hidden && !event.defaultPrevented && !document.querySelector('dialog[open]')) closeSettings(); });
     get('play').onclick = () => {
       if (captureActive) return;
       try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) {}

@@ -180,6 +180,24 @@ async fn phone_dark_gallery(t: Ctx) -> Result<(), Error> {
             .iter()
             .any(|request| request.url.ends_with("/notifications/seen"))
     );
+    page.goto("/?browse=1&view=favorites").await?;
+    expect(&page.locator("#page-title"))
+        .to_have_text("Favorites")
+        .await?;
+    page.locator("#notif-toggle").click().await?;
+    assert_eq!(
+        page.locator(".feedback-inbox .inbox-back")
+            .evaluate(
+                r#"link => { const target = new URL(link.href); return target.pathname + target.search; }"#,
+                Value::Null,
+            )
+            .await?,
+        json!("/?browse=1&view=favorites")
+    );
+    page.locator(".feedback-inbox .inbox-back").click().await?;
+    expect(&page.locator("#page-title"))
+        .to_have_text("Favorites")
+        .await?;
     page.goto("/?browse=1&folders=1").await?;
     expect(&page.locator("#folders-page"))
         .to_be_visible()
@@ -575,6 +593,21 @@ async fn back_link_restores_scroll(t: Ctx) -> Result<(), Error> {
         .to_be_visible()
         .await?;
     assert_eq!(page.evaluate("window.scrollY").await?, json!(0));
+
+    // The Library viewer has the workspace bell on wide screens.
+    page.set_viewport(1440, 900, 1.0).await?;
+    page.goto(&viewer_href).await?;
+    page.locator(".viewer-inbox").click().await?;
+    expect(&page.locator("#feedback-inbox"))
+        .to_be_visible()
+        .await?;
+    page.locator(".feedback-inbox .inbox-back").click().await?;
+    expect(&page.locator(".vhome")).to_be_visible().await?;
+    assert!(
+        page.url().ends_with(viewer_href.as_str()),
+        "inbox return lost the viewer URL: {} != {viewer_href}",
+        page.url()
+    );
     Ok(())
 }
 

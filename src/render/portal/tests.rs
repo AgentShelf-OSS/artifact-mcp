@@ -129,8 +129,8 @@ mod portal_characterization_tests {
                 digest(admin_html.as_bytes())
             ],
             [
-                "b75df4b8f36b46938ac0cdcf9bbaa65448366d287b9f8e24d3fb18c786447b83",
-                "bfbaa60c897e49e2188f12a3534318afd5876bd51b2f901a2455c5f46b034f15",
+                "42a086a8c6e9ec90972940556cd43d31b5e40693e1411fdf6cb1788fe7d06c10",
+                "f6c550077d0fc275b01cb5179b931a7fd5ccee43799b5f3190985f25f6908e88",
             ]
         );
     }
@@ -177,6 +177,7 @@ mod portal_characterization_tests {
             external_deleted_at: None,
         };
         let view = ShellView {
+            categories: vec!["Guides".into()],
             account: Default::default(),
             artifact: authorized,
             navigation: crate::render::view_models::ArtifactNavigation {

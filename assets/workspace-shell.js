@@ -7,6 +7,37 @@
   const nav = document.getElementById('workspace-nav');
   const phone = matchMedia('(max-width: 910px)');
 
+  // Keep the workspace destination when a viewer opens the feedback inbox. The
+  // gallery updates its URL as filters change, so save that state before leaving.
+  document.addEventListener('click', event => {
+    const link = event.target.closest('#notif-toggle, .viewer-inbox');
+    if (!link || link.target || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (document.querySelector('.feedback-inbox:not([hidden])')) return;
+    const destination = new URL(link.href, location.href);
+    if (destination.searchParams.get('inbox') === '1') {
+      window.ArtifactPortal?.saveLibraryState?.();
+      try {
+        const current = new URL(location.href);
+        current.hash = '';
+        destination.searchParams.set('return', current.pathname + current.search);
+        link.href = destination.href;
+      } catch (_) {}
+    }
+  }, true);
+
+  const inboxBack = document.querySelector('.feedback-inbox .inbox-back');
+  if (inboxBack && new URL(location.href).searchParams.get('inbox') === '1') {
+    try {
+      const destination = new URL(location.href).searchParams.get('return');
+      const safe = destination && new URL(destination, location.origin);
+      const allowedPath = safe && (safe.pathname === '/' || /^\/[A-Za-z0-9_-]+$/.test(safe.pathname));
+      if (safe && safe.origin === location.origin && allowedPath) {
+        inboxBack.href = safe.href;
+        if (safe.pathname !== '/') inboxBack.textContent = '← Back to work';
+      }
+    } catch (_) {}
+  }
+
   // Keep the selected organization when entering Administration from work.
   document.addEventListener('click', event => {
     const link = event.target.closest('a[href="/settings"]');

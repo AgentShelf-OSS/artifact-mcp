@@ -371,18 +371,30 @@
     return fetch(url,options).then(function(response){return response.json().catch(function(){return {};}).then(function(body){if(!response.ok)throw new Error(body.message||body.error||'Request failed.');return body;});});
   }
   if(reviewDialog)reviewDialog.addEventListener('close',function(){var target=reviewDialogReturn;reviewDialogReturn=null;if(reviewVisible(target))target.focus({preventScroll:true});});
+  function reviewFolderRows(){
+    return reviewJson('/collections?org='+encodeURIComponent(reviewOrg)+'&include=projection').then(function(body){
+      return body.collections.filter(row=>row&&typeof row.id==='string'&&(!row.org||row.org===reviewOrg));
+    });
+  }
+  function filedHere(row){return Array.isArray(row.artifactIds)&&row.artifactIds.includes(artifactId);}
+  function loadDetailFolders(){
+    const label=document.getElementById('vdetails-folders');
+    label.textContent='Loading folders…';
+    reviewFolderRows().then(rows=>{
+      label.textContent=rows.filter(filedHere).map(row=>row.name).join(', ')||'Unfiled';
+    }).catch(()=>{label.textContent='Folder information unavailable.';});
+  }
   function reviewFolders(trigger){
     if(!reviewDialogOpen('Organize',trigger))return;
     var note=document.createElement('p');note.className='vreview-dialog-note';note.textContent='Loading folders in '+reviewOrg+'…';reviewDialogBody.appendChild(note);
-    reviewJson('/collections?org='+encodeURIComponent(reviewOrg)+'&include=projection').then(function(body){
-      var rows=(Array.isArray(body.collections)?body.collections:[]).filter(function(row){return row&&typeof row.id==='string'&&(!row.org||row.org===reviewOrg);});
+    reviewFolderRows().then(function(rows){
       function renderPicker(){
         reviewDialogBody.textContent='';
         var intro=document.createElement('p');intro.className='vreview-dialog-note';intro.textContent=rows.length?'Filing keeps this artifact, its link and its permissions in place.':'No folders in '+reviewOrg+' yet. Create one here to file this artifact.';reviewDialogBody.appendChild(intro);
         var list=document.createElement('div');list.className='vreview-folders';reviewDialogBody.appendChild(list);
         rows.forEach(function(row){
           var label=document.createElement('label'),input=document.createElement('input'),name=document.createElement('span');
-          input.type='checkbox';input.checked=Array.isArray(row.artifactIds)&&row.artifactIds.map(String).indexOf(artifactId)>=0;input.disabled=row.editable===false;input.setAttribute('data-folder-id',row.id);
+          input.type='checkbox';input.checked=filedHere(row);input.disabled=row.editable===false;input.setAttribute('data-folder-id',row.id);
           name.textContent=String(row.name||'Untitled folder');label.appendChild(input);label.appendChild(name);list.appendChild(label);
           input.addEventListener('change',function(){
             var checked=input.checked;input.disabled=true;reviewDialogMessage('Saving…');
@@ -408,8 +420,8 @@
         cancel.addEventListener('click',renderPicker);
         function saveFolder(){var name=input.value.trim();if(!name){input.focus();return;}create.disabled=true;reviewDialogMessage('Creating folder…');
           reviewJson('/collections',{method:'POST',body:JSON.stringify({org:reviewOrg,name:name,artifactIds:[artifactId]})})
-            .then(function(){return reviewJson('/collections?org='+encodeURIComponent(reviewOrg)+'&include=projection');})
-            .then(function(result){rows=(Array.isArray(result.collections)?result.collections:[]).filter(function(row){return row&&typeof row.id==='string'&&(!row.org||row.org===reviewOrg);});reviewDialogMessage('Folder created and artifact filed.');renderPicker();})
+            .then(function(){return reviewFolderRows();})
+            .then(function(result){rows=result;reviewDialogMessage('Folder created and artifact filed.');renderPicker();})
             .catch(function(error){create.disabled=false;reviewDialogMessage(error.message||'Could not create folder.',true);});
         }
         create.addEventListener('click',saveFolder);input.addEventListener('keydown',function(event){if(event.key==='Enter'){event.preventDefault();saveFolder();}});input.focus();
@@ -436,7 +448,7 @@
     reviewJson('/api/library').then(function(body){
       var orgs=(Array.isArray(body.orgs)?body.orgs:[]).map(function(row){return row&&row.org;}).filter(function(org){return typeof org==='string'&&org&&org!==reviewOrg;});
       if(!orgs.length){reviewDialogMessage('No other organization is available.');return;}
-      var label=document.createElement('label'),select=document.createElement('select'),move=document.createElement('button'),category=document.getElementById('vcat-input');
+      var label=document.createElement('label'),select=document.createElement('select'),move=document.createElement('button'),category=document.getElementById('vcat');
       label.className='vreview-field';label.textContent='Destination organization';orgs.forEach(function(org){select.appendChild(new Option(org,org));});label.appendChild(select);
       move.type='button';move.className='vtool vguide-primary';move.textContent='Move artifact';reviewDialogBody.appendChild(label);reviewDialogBody.appendChild(move);select.focus();
       move.addEventListener('click',function(){move.disabled=true;reviewDialogMessage('Moving…');reviewJson('/'+artifactId+'/move',{method:'POST',body:JSON.stringify({org:select.value,category:category?category.value:''})}).then(function(){location.href=reviewRoot.dataset.workspaceLayout==='studio'?'/':'/?browse=1';}).catch(function(error){move.disabled=false;reviewDialogMessage(error.message||'Could not move the artifact.',true);});});

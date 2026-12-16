@@ -331,3 +331,45 @@ html[data-workspace-layout="studio"] .artifact-workspace .vinspector {
 .vreader.is-recorded .vreader-style-panel,
 .vreader.is-recorded .vreader-preview-row,
 .vreader.is-recorded .vreader-cast {display:none}
+
+/* Feedback opens as a list, a selected conversation, or a separate composer. */
+#inspector-feedback {min-height:0;overflow:auto}
+#inspector-feedback .vfb-hint:empty, #inspector-feedback .vfb-list[hidden], #inspector-feedback .vfb-feedback-view[hidden] {display:none}
+#inspector-feedback .vfb-hint:not(:empty) {padding:0 1rem}
+#inspector-feedback .vfb-list-actions {flex-wrap:wrap}
+#inspector-feedback .vfb-intro {margin:0;padding:.7rem 1rem 0;color:var(--dim);font-size:.76rem;line-height:1.45}
+#inspector-feedback .vfb-list {padding:.7rem 1rem;gap:.6rem}
+#inspector-feedback .vfb-list[data-view="list"] .vfb-replies,
+#inspector-feedback .vfb-list[data-view="list"] .vfb-reply-form,
+#inspector-feedback .vfb-list[data-view="list"] .vfb-manage,
+#inspector-feedback .vfb-list[data-view="list"] [data-copy-prompt] {display:none}
+#inspector-feedback .vfb-list[data-view="thread"] .vfb-thread-open {display:none}
+#inspector-feedback .vfb-thread-open,
+#inspector-feedback .vfb-pin-open,
+#inspector-feedback .vfb-compose-open,
+#inspector-feedback .vfb-compose-back,
+#inspector-feedback .vfb-thread-navigation button {min-height:44px;padding:.48rem .72rem;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--txt);font:650 .8125rem var(--font-ui);cursor:pointer}
+#inspector-feedback .vfb-thread-open {align-self:flex-start;margin-top:-.25rem;color:var(--brass)}
+#inspector-feedback .vfb-thread-open:hover,
+#inspector-feedback .vfb-pin-open:hover,
+#inspector-feedback .vfb-compose-open:hover,
+#inspector-feedback .vfb-compose-back:hover,
+#inspector-feedback .vfb-thread-navigation button:hover {border-color:var(--brass)}
+#inspector-feedback .vfb-feedback-view.thread-selected .vfb-intro {display:none}
+#inspector-feedback .vfb-list-actions {display:flex;flex:none;gap:.5rem;padding:.65rem 1rem .85rem;border-top:1px solid var(--line)}
+#inspector-feedback .vfb-hint {flex:none;margin:.35rem 1rem 0}
+#inspector-feedback .vfb-hint:empty,
+#inspector-feedback .vfb-reply-hint:empty {display:none}
+#inspector-feedback .vfb-reply-form {align-items:center;flex-wrap:wrap}
+#inspector-feedback .vfb-reply-hint {flex:1 0 100%;color:var(--dim);font:.62rem/1.35 var(--font-ui)}
+#inspector-feedback .vfb-reply-hint.error {color:var(--danger)}
+#inspector-feedback .vfb-pin-open {border-color:var(--workspace-accent);background:var(--workspace-accent);color:var(--workspace-inverse)}
+#inspector-feedback .vfb-thread-navigation {flex:none;padding:.55rem 1rem 0}
+#inspector-feedback .vfb-compose-view {display:flex;min-height:0;flex:1;flex-direction:column;gap:.7rem;padding:.55rem 1rem .8rem}
+#inspector-feedback .vfb-compose-view[hidden],
+#inspector-feedback .vfb-thread-navigation[hidden],
+#inspector-feedback .vfb-list-actions[hidden] {display:none}
+#inspector-feedback .vfb-compose-view .vfb-form {gap:.6rem;padding:.6rem 0;border:0}
+#inspector-feedback .vfb-compose-view .vfb-form label {color:var(--dim);font:.72rem/1.4 var(--font-ui)}
+#inspector-feedback .vfb-compose-view .vfb-form textarea {min-height:7rem}
+#inspector-feedback .vfb-thread[hidden] {display:none}

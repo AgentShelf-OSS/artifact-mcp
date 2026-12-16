@@ -167,6 +167,7 @@ async fn mounted_review(t: Ctx) -> Result<(), Error> {
         Value::Null,
     ).await?;
     assert_eq!(scroll, json!(650));
+    page.locator("#vfb-compose-open").click().await?;
     page.locator("#vfb-body")
         .fill("Draft feedback on section two")
         .await?;
