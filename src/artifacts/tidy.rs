@@ -16,9 +16,8 @@ const BATCH_DAYS: i64 = 14;
 /// Similar names from one publisher that make a batch.
 const BATCH_SIZE: usize = 3;
 
-/// `idle` counts from the last content change or visit. Administrator visits are recorded only
-/// since migration 46, so an organization that teammates do not visit counts from that day at
-/// the earliest: before it, "no visit" can mean "read by an administrator every day".
+/// `idle` counts from the last content change or recorded visit. Administrator visits are recorded
+/// only since migration 46, so `recorded` says for how many days a missing visit means anything.
 /// `protected` covers everything that shows an artifact is wanted, and a recent choice to keep it.
 const FACTS_SQL: &str = "\
 SELECT a.id, a.org, a.client_id, a.title, a.category,
@@ -26,11 +25,9 @@ SELECT a.id, a.org, a.client_id, a.title, a.category,
     COALESCE((SELECT MAX(r.created_at) FROM artifact_revisions r WHERE r.artifact_id = a.id),
       CASE a.revision WHEN 1 THEN a.created_at ELSE a.updated_at END),
     COALESCE((SELECT MAX(v.last_viewed_at) FROM artifact_views v WHERE v.artifact_id = a.id), ''),
-    COALESCE(a.last_opened_at, ''),
-    CASE WHEN a.org IN (SELECT org FROM artifact_views
-      WHERE last_viewed_at > datetime('now', '-60 days')) THEN ''
-      ELSE COALESCE((SELECT applied_at FROM schema_migrations WHERE version = 46), '') END
-  )) AS INTEGER) AS idle,
+    COALESCE(a.last_opened_at, ''))) AS INTEGER) AS idle,
+  CAST(julianday('now') - (SELECT julianday(applied_at) FROM schema_migrations WHERE version = 46)
+    AS INTEGER) AS recorded,
   a.last_opened_at IS NOT NULL
     OR EXISTS (SELECT 1 FROM artifact_views v WHERE v.artifact_id = a.id) AS opened,
   COALESCE(a.kept_at > datetime('now', '-180 days'), 0)
@@ -52,6 +49,7 @@ struct Facts {
     title: String,
     category: String,
     idle: i64,
+    recorded: i64,
     opened: bool,
     protected: bool,
 }
@@ -73,6 +71,7 @@ pub fn suggestions(conn: &Connection) -> Result<BTreeMap<ArtifactId, String>, Ap
                 category: row.get("category")?,
                 // A date that SQLite cannot read counts as in use.
                 idle: row.get::<_, Option<i64>>("idle")?.unwrap_or(0),
+                recorded: row.get::<_, Option<i64>>("recorded")?.unwrap_or(0),
                 opened: row.get("opened")?,
                 protected: row.get("protected")?,
             })
@@ -104,16 +103,17 @@ fn suggest(facts: &[Facts]) -> BTreeMap<ArtifactId, String> {
                 .and_then(|idle| Some((idle.len(), *idle.iter().min()?)))
                 .filter(|(_, idle)| *idle >= BATCH_DAYS);
             let category = item.category.trim();
+            let unvisited = item.idle.min(item.recorded);
             let reason = if ["archive", "archived"]
                 .iter()
                 .any(|name| category.eq_ignore_ascii_case(name))
             {
                 format!("Someone put it in the {category} category.")
-            } else if !item.opened && item.idle >= NEVER_OPENED_DAYS {
-                format!("No recorded visit. Last changed {} days ago.", item.idle)
+            } else if !item.opened && unvisited >= NEVER_OPENED_DAYS {
+                format!("Nobody has opened it. Last changed {} days ago.", item.idle)
             } else if let Some((size, idle)) = batch {
-                format!("One of {size} with similar names, all unused for {idle} days.")
-            } else if item.idle >= UNUSED_DAYS {
+                format!("One of {size} with similar names. No recorded use for {idle} days.")
+            } else if unvisited >= UNUSED_DAYS {
                 format!("Unused for {} days.", item.idle)
             } else {
                 return None;
@@ -157,6 +157,7 @@ mod tests {
             title: title.to_owned(),
             category: String::new(),
             idle,
+            recorded: 400,
             opened: true,
             protected: false,
         }
@@ -194,8 +195,25 @@ mod tests {
         assert_eq!(suggested(&facts), ["unopened-60", "unused-180", "marked"]);
         assert_eq!(
             suggest(&facts)[&ArtifactId::from("unopened-60")],
-            "No recorded visit. Last changed 60 days ago."
+            "Nobody has opened it. Last changed 60 days ago."
         );
+    }
+
+    #[test]
+    fn a_missing_visit_means_nothing_before_visits_were_recorded() {
+        let mut facts = [item("never", "never", 300), item("unused", "unused", 300)];
+        facts[0].opened = false;
+        for (recorded, expected) in [
+            (59, &[][..]),
+            (60, &["never"]),
+            (179, &["never"]),
+            (180, &["never", "unused"]),
+        ] {
+            for item in &mut facts {
+                item.recorded = recorded;
+            }
+            assert_eq!(suggested(&facts), expected, "{recorded} days recorded");
+        }
     }
 
     #[test]
