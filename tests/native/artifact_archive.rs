@@ -512,6 +512,9 @@ async fn tidy_up_suggests_unused_work_until_someone_opens_or_keeps_it() {
                     .cloned()
                     .collect()
             };
+            // Only an administrator reads here so far, and their earlier visits are unknown.
+            assert!(suggested(&page(ADMIN).await).is_empty());
+            web(&router, MEMBER, "GET", &format!("/{fresh}"), None).await;
             let gallery = page(ADMIN).await;
             assert_eq!(
                 suggested(&gallery),

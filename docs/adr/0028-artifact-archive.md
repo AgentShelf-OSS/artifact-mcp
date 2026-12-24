@@ -53,7 +53,8 @@ archived automatically.
 
 "Use" is a content change or a visit. Category and visibility edits do not count, because they
 also change `updated_at`. Administrator visits are recorded in `last_opened_at` at most once a day.
-They stay out of audience analytics.
+They stay out of audience analytics. Older administrator visits are unknown, so in an organization
+with no teammate visit in the last 60 days the clock starts when migration 46 runs.
 
 An artifact is never suggested when it is hidden, is a favorite, has a public link, feedback, live
 data, saved state or an armed reminder, or was kept in the last 180 days. A viewer sees only

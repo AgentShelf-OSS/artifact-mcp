@@ -16,15 +16,21 @@ const BATCH_DAYS: i64 = 14;
 /// Similar names from one publisher that make a batch.
 const BATCH_SIZE: usize = 3;
 
-/// `idle` counts from the last content change or visit. `protected` covers everything that
-/// shows an artifact is wanted, and a recent choice to keep it.
+/// `idle` counts from the last content change or visit. Administrator visits are recorded only
+/// since migration 46, so an organization that teammates do not visit counts from that day at
+/// the earliest: before it, "no visit" can mean "read by an administrator every day".
+/// `protected` covers everything that shows an artifact is wanted, and a recent choice to keep it.
 const FACTS_SQL: &str = "\
 SELECT a.id, a.org, a.client_id, a.title, a.category,
   CAST(julianday('now') - julianday(MAX(
     COALESCE((SELECT MAX(r.created_at) FROM artifact_revisions r WHERE r.artifact_id = a.id),
       CASE a.revision WHEN 1 THEN a.created_at ELSE a.updated_at END),
     COALESCE((SELECT MAX(v.last_viewed_at) FROM artifact_views v WHERE v.artifact_id = a.id), ''),
-    COALESCE(a.last_opened_at, ''))) AS INTEGER) AS idle,
+    COALESCE(a.last_opened_at, ''),
+    CASE WHEN a.org IN (SELECT org FROM artifact_views
+      WHERE last_viewed_at > datetime('now', '-60 days')) THEN ''
+      ELSE COALESCE((SELECT applied_at FROM schema_migrations WHERE version = 46), '') END
+  )) AS INTEGER) AS idle,
   a.last_opened_at IS NOT NULL
     OR EXISTS (SELECT 1 FROM artifact_views v WHERE v.artifact_id = a.id) AS opened,
   COALESCE(a.kept_at > datetime('now', '-180 days'), 0)
