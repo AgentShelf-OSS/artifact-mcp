@@ -623,6 +623,8 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
 }
 /* Phones: 44 px targets. Publisher details stay in the title menu. */
 @media (max-width: 760px) {
+  .artifact-workspace :is(.vguide-actions, .vstory-actions) .vtool { min-width: 44px; min-height: 44px; }
+  .artifact-workspace .vguide-dismiss { width: 44px; height: 44px; }
   .artifact-workspace .vbar,
   html[data-workspace-layout="studio"]:where([data-viewer-view="review"]) .artifact-workspace .vbar {
     grid-template-columns: auto auto auto minmax(0, 1fr);
@@ -634,7 +636,7 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
   .artifact-workspace .vmid .vmeta, html[data-workspace-layout="studio"] .artifact-workspace .vmid .vmeta { display: contents; }
   .artifact-workspace .vmid .vmeta > :not(.vrevision) { display: none; }
   .artifact-workspace .vmid .vrevision { grid-column: 2; grid-row: 1; min-width: 44px; min-height: 44px; border: 1px solid var(--workspace-line); border-radius: 9px; }
-  .artifact-workspace .vmid .vtitle { min-height: 44px; align-items: center; }
+  .artifact-workspace .vmid .vtitle { min-height: 44px; align-content: center; }
   .artifact-workspace .vmid .vtitle, html[data-workspace-layout="studio"] .artifact-workspace .vmid .vtitle { font: 500 21px/1.15 var(--workspace-display); letter-spacing: -.015em; }
   .artifact-workspace .vwork-nav { padding-inline-end: 4px; margin-inline-end: 4px; }
   .artifact-workspace .vdeck-nav { margin-inline-end: 4px; }

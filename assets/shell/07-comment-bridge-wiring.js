@@ -25,11 +25,11 @@
   });
   const {feedbackRows,feedbackThreads,feedbackItems,fbCounts,fbHint,openFeedbackThread,authorLabel,
     sendFeedback,appendFeedback,copyAnchorPrompt,buildAnchorPrompt,feedbackPayload,loadDiscussion,
-    reviewJson,reviewFolderRows,filedHere}=inspectorContent;
+    reviewJson,reviewFolderRows,filedHere,serverTime}=inspectorContent;
   function finiteFraction(value){return typeof value==='number'&&Number.isFinite(value)?Math.max(0,Math.min(1,value)):null;}
   function positiveFraction(value){var n=finiteFraction(value);return n!==null&&n>0?n:null;}
   function markerInitial(value){var text=String(value||'');try{var match=text.match(/[\p{L}\p{N}]/u);return match?match[0].toUpperCase():'?';}catch(_){var fallback=text.match(/[A-Za-z0-9]/);return fallback?fallback[0].toUpperCase():'?';}}
-  function relativeAge(value){var when=Date.parse(value||'');if(!Number.isFinite(when))return 'recently';var delta=Math.max(0,Math.floor((Date.now()-when)/1000));if(delta<60)return 'just now';if(delta<3600)return Math.floor(delta/60)+'m ago';if(delta<86400)return Math.floor(delta/3600)+'h ago';return Math.floor(delta/86400)+'d ago';}
+  function relativeAge(value){var when=serverTime(value);if(!Number.isFinite(when))return 'recently';var delta=Math.max(0,Math.floor((Date.now()-when)/1000));if(delta<60)return 'just now';if(delta<3600)return Math.floor(delta/60)+'m ago';if(delta<86400)return Math.floor(delta/3600)+'h ago';return Math.floor(delta/86400)+'d ago';}
   function clamp(value,min,max){return Math.max(min,Math.min(max,value));}
   function markerPreviewPlacement(anchor,stageRect,previewRect){var width=Math.max(120,previewRect.width||208),height=Math.max(48,previewRect.height||54),left=clamp(anchor.x-(width/2),8,Math.max(8,stageRect.width-width-8)),aboveTop=anchor.y-height-8,belowTop=anchor.y+(anchor.h||24)+8,aboveFits=aboveTop>=8,belowFits=belowTop+height<=stageRect.height-8,above=aboveFits||(!belowFits&&anchor.y>stageRect.height/2),top=clamp(above?aboveTop:belowTop,8,Math.max(8,stageRect.height-height-8));return {left:Math.round(left-anchor.x),top:Math.round(top-anchor.y),vertical:above?'above':'below'};}
   function pinFromRow(row){

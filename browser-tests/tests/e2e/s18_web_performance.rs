@@ -24,6 +24,11 @@ pub fn cases() -> Vec<Case> {
         ),
         e2e_case!(
             SPEC,
+            "portal pages are compressed and artifact bodies are not",
+            compressed_pages
+        ),
+        e2e_case!(
+            SPEC,
             "search preserves sort and skips inactive collection cards",
             search_preserves_sort
         ),
@@ -59,6 +64,47 @@ fn path_of(url: &str) -> &str {
 
 fn id_of(row: &Value) -> String {
     row["id"].as_str().unwrap_or("").to_owned()
+}
+
+/// The listener's `no-transform` keeps the edge from compressing, so the origin must.
+async fn compressed_pages(t: Ctx) -> Result<(), Error> {
+    let key = t.publisher_key().await?;
+    let body = format!(
+        "<!doctype html><main>{}</main>",
+        "<p>Plain body.</p>".repeat(200)
+    );
+    let id = id_of(&t.publish(&key, "Compression fixture", &body, None).await?);
+    for (path, gzip) in [
+        ("/".to_owned(), true),
+        (format!("/{id}"), true),
+        ("/settings".to_owned(), true),
+        ("/starters?catalog=1".to_owned(), true),
+        ("/starters/decision-brief".to_owned(), true),
+        (format!("/raw/{id}"), false),
+    ] {
+        let plain = t.request().get(&path).await?;
+        let response = t
+            .request()
+            .send("GET", &path, None, &[("Accept-Encoding", "gzip")])
+            .await?;
+        assert_eq!((plain.status, response.status), (200, 200), "{path}");
+        assert_eq!(plain.header("content-encoding"), None, "{path}");
+        assert_eq!(
+            response.header("content-encoding"),
+            gzip.then_some("gzip"),
+            "{path}"
+        );
+        if gzip {
+            assert_eq!(response.header("vary"), Some("Accept-Encoding"), "{path}");
+            assert!(
+                response.body.len() * 3 < plain.body.len(),
+                "{path}: {} of {} bytes",
+                response.body.len(),
+                plain.body.len()
+            );
+        }
+    }
+    Ok(())
 }
 
 async fn workspace_asset_cache(t: Ctx) -> Result<(), Error> {

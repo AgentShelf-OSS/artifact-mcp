@@ -197,7 +197,7 @@ html[data-workspace-layout="studio"] .artifact-workspace-main:has(.vreader-panel
 .artifact-workspace-main:has(.vreader-panel:not([hidden])) .vstory { display: none; }
 .vreader-panel > * { min-width: 0; overflow-wrap: anywhere; }
 .vreader-heading { grid-area: 1 / 1 / 2 / -1; margin-block: 16px 24px; }
-.artifact-workspace .vreader-minimize { margin: 0 0 14px; padding: 0; font-size: 14px; }
+.artifact-workspace .vreader-minimize { margin: 0 0 14px -8px; padding: 0 8px; font-size: 14px; }
 .vreader-panel .vreader-kicker { display: block; color: var(--dim); font: 750 10px/1.4 var(--font-ui); letter-spacing: .14em; }
 #vreader-artifact { color: var(--brass); font-size: 11px; }
 #vreader-title { font: 520 clamp(30px, 3.2vw, 52px)/1.12 var(--workspace-display); letter-spacing: -.035em; margin: 8px 0 18px; }
@@ -210,6 +210,7 @@ html[data-workspace-layout="studio"] .artifact-workspace-main:has(.vreader-panel
 .vreader-intro > span { flex: 1 1 300px; }
 .vreader-intro-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 #vreader-resume, #vreader-save { border-radius: 30px; padding: 7px 13px; min-height: 38px; }
+@media (max-width: 760px) { #vreader-resume, #vreader-save { min-height: 44px; } }
 #vreader-save { color: var(--brass); background: var(--workspace-selected); border-color: transparent; }
 .artifact-workspace .vreader-panel :is(.vreader-playback,.vreader-navigator,.vreader-preferences) {
   position: static;
@@ -405,7 +406,7 @@ html[data-workspace-layout="studio"] .device-library,
 .viewer-devices button:disabled { cursor: default; opacity: .75; }
 .viewer-devices button:enabled:hover { color: var(--brass); }
 .viewer-devices button:focus-visible { outline: 2px solid var(--workspace-focus); outline-offset: 2px; }
-#viewer-devices-back { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+#viewer-devices-back { display: flex; align-items: center; gap: 8px; margin: 0 0 16px -8px; padding: 0 8px; }
 .viewer-devices svg { stroke: currentColor; fill: none; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; width: 18px; height: 18px; }
 .device-label { display: block; font: 750 9px/1.5 var(--font-ui); text-transform: uppercase; letter-spacing: .14em; color: var(--dim); }
 .viewer-devices header .device-label { color: var(--brass); font-size: 11px; }

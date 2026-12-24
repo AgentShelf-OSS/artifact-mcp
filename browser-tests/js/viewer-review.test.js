@@ -84,8 +84,9 @@ test("one arrow decision covers review, decks and Present", () => {
   assert.equal(reviewDeckTarget("ArrowRight", 1, 5), 2);
 });
 
-function frameHarness({ scrollY = 0 } = {}) {
-  const listeners = {};
+function frameHarness({ scrollY = 0, location } = {}) {
+  const listeners = {}, documentListeners = {};
+  let modal = null;
   const posted = [];
   const parent = { postMessage: (message, origin) => posted.push({ message: JSON.parse(JSON.stringify(message)), origin }) };
   const section = { id: "plate", tagName: "SECTION", parentElement: null, isConnected: true, getBoundingClientRect: () => ({ top: -100, height: 400 }) };
@@ -98,12 +99,16 @@ function frameHarness({ scrollY = 0 } = {}) {
     scrollY,
     innerWidth: 800,
     addEventListener: (type, listener) => { listeners[type] = listener; },
-    getComputedStyle: () => ({ display: "block" }),
+    getComputedStyle: () => ({ display: "block", visibility: "visible" }),
     scrollBy: (x, y) => { scrolls.push([x, y]); box.top -= y; window.scrollY += y; },
   };
   window.parent = parent;
-  const document = { body: {}, documentElement: {}, elementFromPoint: () => block, querySelector: () => overlayOpen ? {} : null };
-  runInNewContext(frameView, { window, document });
+  const document = {
+    body: {}, documentElement: {}, elementFromPoint: () => block, querySelector: () => overlayOpen ? {} : null,
+    querySelectorAll: () => modal ? [{ getClientRects: () => modal.shown ? [{}] : [] }] : [],
+    addEventListener: (type, listener) => { documentListeners[type] = listener; },
+  };
+  runInNewContext(frameView, { window, document, location, URL, Array, getComputedStyle: window.getComputedStyle });
   return {
     posted,
     scrolls,
@@ -111,9 +116,11 @@ function frameHarness({ scrollY = 0 } = {}) {
     window,
     fire(type, event = {}) { listeners[type](event); },
     send(data, source = parent) { listeners.message({ source, data }); },
-    key(key, defaultPrevented = false) { listeners.keydown({ key, defaultPrevented, target }); },
+    key(key, defaultPrevented = false) { listeners.keydown({ key, defaultPrevented, target: {}, composedPath: () => [target] }); },
     target(value) { target = value; },
     overlay(value) { overlayOpen = value; },
+    modal(value) { modal = value; },
+    follow(link) { documentListeners.click({ target: { closest: () => link } }); return link.href; },
   };
 }
 
@@ -148,6 +155,28 @@ test("the guest view helper leaves Escape to overlays and editable controls", ()
   h.target({ matches: () => false, closest: () => null });
   h.key("Escape");
   assert.deepEqual(h.posted.at(-1).message, { type: "view:escape" });
+});
+
+test("a custom modal keeps Escape until it closes", () => {
+  const h = frameHarness();
+  h.modal({ shown: true });
+  h.key("Escape");
+  assert.equal(h.posted.length, 0);
+  h.modal({ shown: false });
+  h.key("Escape");
+  assert.equal(h.posted.length, 1, "a hidden modal does not hold Escape");
+});
+
+test("pages opened inside an earlier bundle version keep the comparison helper", () => {
+  const origin = "https://artifacts.test";
+  const h = frameHarness({ location: { origin, pathname: "/raw/book/rev/2/index.html" } });
+  assert.equal(h.follow({ href: origin + "/raw/book/rev/2/two.html#top" }), origin + "/raw/book/rev/2/two.html?compare=1#top");
+  for (const href of [origin + "/raw/book/rev/3/two.html", origin + "/raw/book/rev/2/two.html?x=1", "https://elsewhere.test/raw/book/rev/2/two.html"]) {
+    assert.equal(h.follow({ href }), href);
+  }
+  assert.equal(h.follow({ href: origin + "/raw/book/rev/2/two.html", target: "_blank" }), origin + "/raw/book/rev/2/two.html");
+  const current = frameHarness({ location: { origin, pathname: "/raw/book/index.html" } });
+  assert.equal(current.follow({ href: origin + "/raw/book/two.html" }), origin + "/raw/book/two.html");
 });
 
 test("a late restore leaves a new reading position alone", () => {

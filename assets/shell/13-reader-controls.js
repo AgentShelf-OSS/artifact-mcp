@@ -195,7 +195,13 @@
       send('reader:resume', resume);
       extractionTimer = setTimeout(() => { if (extraction) stop('Could not restore this place. Start reading again.', false, 'Could not restore the saved place'); }, 5000); paint();
     }
-    get('resume').onclick = () => resumeSaved();
+    get('resume').onclick = () => {
+      if (placeSync.settled() || wants || queue.length) { resumeSaved(); return; }
+      // Another device may have a newer place; wait for it briefly, as Play does (ADR-0022).
+      wants = true; status('Checking your saved place…'); paint();
+      const context = streamingVoice() ? ensureAudioContext() : null; if (context?.state === 'suspended') context.resume().catch(() => {});
+      placeSync.ready.then(() => { if (!wants || queue.length || extraction || loading) return; if (resumePlace()) resumeSaved(); else startFromSaved(); });
+    };
     function skip(direction) {
       if (streamingVoice()) { const context = ensureAudioContext(); if (context && context.state === 'suspended') context.resume().catch(() => {}); }
       if (!queue.length) { wants = true; requestContent(false); return; }
