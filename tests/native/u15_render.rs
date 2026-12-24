@@ -109,6 +109,7 @@ fn gallery_renders_fixed_clock_state_and_escapes_hostile_metadata() {
         }],
         reactions: BTreeMap::new(),
         sentiment: BTreeMap::new(),
+        tidy: BTreeMap::new(),
         view_counts: BTreeMap::new(),
         org_colors: BTreeMap::new(),
         org_categories: BTreeMap::from([(
@@ -512,6 +513,7 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
         ],
         reactions: BTreeMap::new(),
         sentiment: BTreeMap::new(),
+        tidy: BTreeMap::new(),
         view_counts: BTreeMap::new(),
         org_colors: BTreeMap::new(),
         org_categories: BTreeMap::new(),

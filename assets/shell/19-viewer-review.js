@@ -541,7 +541,7 @@
     // Restore removes the notice that holds its button, so keyboard focus needs another place.
     var refocus=notice.contains(button)&&document.activeElement===button;
     button.disabled=true;
-    reviewJson('/api/archive',{method:'POST',body:JSON.stringify({artifactIds:[artifactId],archived:archived})}).then(function(){
+    reviewJson('/api/archive',{method:'POST',body:JSON.stringify({artifactIds:[artifactId],action:archived?'archive':'keep'})}).then(function(){
       notice.hidden=!archived;
       document.getElementById('varchive-label').textContent=archived?'Restore from archive':'Archive';
       if(refocus)moreToggle.focus();else closeShellMenus();

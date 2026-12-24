@@ -38,6 +38,8 @@ pub struct GalleryView {
     pub sections: Vec<OrgArtifacts>,
     pub reactions: BTreeMap<ArtifactId, Reaction>,
     pub sentiment: BTreeMap<ArtifactId, Sentiment>,
+    /// Artifacts this viewer may archive that look finished, each with the reason (ADR-0028).
+    pub tidy: BTreeMap<ArtifactId, String>,
     pub view_counts: BTreeMap<ArtifactId, ViewCounts>,
     pub org_colors: BTreeMap<OrgId, Option<String>>,
     pub org_categories: BTreeMap<OrgId, Vec<String>>,

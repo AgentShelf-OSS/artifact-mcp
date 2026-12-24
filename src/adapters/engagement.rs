@@ -96,6 +96,9 @@ impl EngagementService for ProductionEngagement {
         let org = artifact.meta().org.clone();
         let viewer = viewer.clone();
         Box::pin(async move {
+            if viewer.is_admin {
+                return views::record_admin_open_pooled(&pool, artifact_id).await;
+            }
             if !views::should_record(&viewer) {
                 return Ok(());
             }

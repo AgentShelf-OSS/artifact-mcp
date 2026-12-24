@@ -23,6 +23,7 @@ pub(super) struct Icons {
     pub(super) trash: TrustedStatic,
     pub(super) eye_off: TrustedStatic,
     pub(super) archive: TrustedStatic,
+    pub(super) tidy: TrustedStatic,
     pub(super) comment: TrustedStatic,
     pub(super) share: TrustedStatic,
     pub(super) more: TrustedStatic,
@@ -89,6 +90,9 @@ pub(super) const ICONS: Icons = Icons {
     archive: TrustedStatic::new(
         r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v5H3ZM5 9v11h14V9M10 13h4"/></svg>"#,
     ),
+    tidy: TrustedStatic::new(
+        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4l-8 8M9 10l5 5-3 6-8-8ZM7 13l-1 2m4 1-1 2"/></svg>"#,
+    ),
     comment: TrustedStatic::new(
         r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13a5 5 0 0 1-5 5H9l-6 4V8a5 5 0 0 1 5-5h8a5 5 0 0 1 5 5ZM8 9h8M8 13h5"/></svg>"#,
     ),
@@ -120,6 +124,7 @@ pub(super) struct GalleryTemplate<'a> {
     pub(super) needs_review_total: usize,
     pub(super) hidden_total: usize,
     pub(super) archived_total: usize,
+    pub(super) tidy_total: usize,
     pub(super) has_delete_actions: bool,
     pub(super) more_cards: bool,
     pub(super) cards: Vec<CardTemplate>,
@@ -168,6 +173,7 @@ pub(super) struct CardTemplate {
     pub(super) is_bundle: bool,
     pub(super) hidden: bool,
     pub(super) archived: bool,
+    pub(super) tidy: Option<String>,
     pub(super) favorite: bool,
     pub(super) vote: i8,
     pub(super) needs_review: bool,

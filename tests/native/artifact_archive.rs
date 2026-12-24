@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
 use artifact_mcp::{
     artifacts::lifecycle::{FaultPoint, ScriptedFaults, testing::RawLifecycleTestExt as _},
     config::{AppConfig, Secret, SeedKeys},
-    model::{ArtifactContent, ArtifactId, ArtifactUpdate},
+    model::{ArchiveAction, ArtifactContent, ArtifactId, ArtifactUpdate},
     ports::ArtifactService as _,
     security::access::AccessPolicy,
 };
@@ -174,10 +174,14 @@ async fn archiving_changes_only_the_lists_and_is_audited_once_per_artifact() {
 
     let archived = fixture
         .store
-        .set_archived(vec![authorized(&first)], true, mutation_audit())
+        .set_archived(
+            vec![authorized(&first)],
+            ArchiveAction::Archive,
+            mutation_audit(),
+        )
         .await
         .expect("archive");
-    assert_eq!(archived, [first.id.clone()]);
+    assert_eq!(archived, std::slice::from_ref(&first.id));
     let row = fixture.reload(&first).expect("archived row");
     assert!(row.archived_at.is_some());
     assert_eq!(row.updated_at, first.updated_at, "not a content change");
@@ -188,24 +192,31 @@ async fn archiving_changes_only_the_lists_and_is_audited_once_per_artifact() {
         .store
         .set_archived(
             vec![authorized(&first), authorized(&second)],
-            true,
+            ArchiveAction::Archive,
             mutation_audit(),
         )
         .await
         .expect("archive both");
-    assert_eq!(again, [second.id.clone()]);
+    assert_eq!(again, std::slice::from_ref(&second.id));
     let ids = |archived| fixture.store.list_org_ids(&first.org, true, archived);
     assert_eq!(ids(false).await.expect("library"), Vec::<ArtifactId>::new());
     assert_eq!(ids(true).await.expect("archive").len(), 2);
 
     let restored = fixture
         .store
-        .set_archived(vec![authorized(&first)], false, mutation_audit())
+        .set_archived(
+            vec![authorized(&first)],
+            ArchiveAction::Undo,
+            mutation_audit(),
+        )
         .await
         .expect("restore");
-    assert_eq!(restored, [first.id.clone()]);
+    assert_eq!(restored, std::slice::from_ref(&first.id));
     assert_eq!(fixture.reload(&first).expect("row"), first);
-    assert_eq!(ids(false).await.expect("library"), [first.id.clone()]);
+    assert_eq!(
+        ids(false).await.expect("library"),
+        std::slice::from_ref(&first.id)
+    );
     for (operation, expected) in [("artifact.archive", 2), ("artifact.unarchive", 1)] {
         assert_eq!(
             fixture.count(&format!(
@@ -312,9 +323,9 @@ async fn archived_artifacts_leave_every_list_and_return_to_their_folder() {
             assert!(viewer.contains("<strong>1</strong> / 1"));
 
             let restored = web_json(&router, ADMIN, "POST", "/api/archive",
-                Some(json!({ "artifactIds": [old, kept], "archived": false }))).await;
+                Some(json!({ "artifactIds": [old, kept], "action": "undo" }))).await;
             assert_eq!(restored, json!({
-                "archived": false, "changed": [old], "unchanged": [kept], "refused": []
+                "changed": [old], "unchanged": [kept], "refused": []
             }));
             let folders = web_json(&router, MEMBER, "GET", "/collections?org=acme&include=projection", None).await;
             assert_eq!(folders["collections"][0]["artifactCount"], 2);
@@ -358,7 +369,7 @@ async fn only_people_who_manage_an_artifact_can_archive_it() {
                         email,
                         "POST",
                         "/api/archive",
-                        Some(json!({ "artifactIds": [target], "archived": true })),
+                        Some(json!({ "artifactIds": [target], "action": "archive" })),
                     )
                     .await,
                 );
@@ -371,10 +382,11 @@ async fn only_people_who_manage_an_artifact_can_archive_it() {
 
             let too_many: Vec<_> = (0..101).map(|index| format!("artifact{index}")).collect();
             for body in [
-                json!({ "artifactIds": [], "archived": true }),
-                json!({ "artifactIds": too_many, "archived": true }),
-                json!({ "artifactIds": [7], "archived": true }),
+                json!({ "artifactIds": [], "action": "archive" }),
+                json!({ "artifactIds": too_many, "action": "archive" }),
+                json!({ "artifactIds": [7], "action": "archive" }),
                 json!({ "artifactIds": [id] }),
+                json!({ "artifactIds": [id], "action": "delete" }),
             ] {
                 let (status, text) = web(&router, ADMIN, "POST", "/api/archive", Some(body)).await;
                 assert_eq!(status, StatusCode::BAD_REQUEST, "{text}");
@@ -394,4 +406,178 @@ async fn only_people_who_manage_an_artifact_can_archive_it() {
     )
     .await
     .expect("archive runtime");
+}
+
+/// Make every artifact but one look as if its content is 70 days old.
+fn age_content_except(database: &std::path::Path, id: &str) {
+    rusqlite::Connection::open(database)
+        .expect("open database")
+        .execute(
+            "UPDATE artifact_revisions SET created_at = datetime('now', '-70 days') \
+             WHERE artifact_id <> ?1",
+            [id],
+        )
+        .expect("age the content");
+}
+
+/// The card's suggestion reason, if the page suggests archiving it.
+fn suggestion<'a>(gallery: &'a str, id: &str) -> Option<&'a str> {
+    let start = gallery.find(&format!("data-id=\"{id}\"")).expect("card");
+    let card = gallery[start..]
+        .split("</article>")
+        .next()
+        .expect("card end");
+    card.split("class=\"tidy-reason\">")
+        .nth(1)?
+        .split('<')
+        .next()
+}
+
+#[tokio::test]
+async fn tidy_up_suggests_unused_work_until_someone_opens_or_keeps_it() {
+    let temp = TempDir::new("tidy");
+    let database = temp.0.join("artifacts.db");
+    runtime::run_with_bind(
+        config_for(&temp.0),
+        Arc::new(Observer),
+        |_host, _port, router| async move {
+            web_json(
+                &router,
+                ADMIN,
+                "POST",
+                "/settings/orgs",
+                Some(json!({ "name": "acme", "domain": "acme.test" })),
+            )
+            .await;
+            let mut ids = Vec::new();
+            for title in [
+                "Fresh plan",
+                "Forgotten",
+                "Favorite",
+                "Shared",
+                "Discussed",
+                "Opened by admin",
+                "Kept",
+                "Restored",
+            ] {
+                ids.push(publish(&router, "owner-secret", title).await);
+            }
+            let [
+                fresh,
+                forgotten,
+                favorite,
+                shared,
+                discussed,
+                opened,
+                kept,
+                restored,
+            ] = ids.as_slice()
+            else {
+                panic!("eight artifacts");
+            };
+            web_json(
+                &router,
+                MEMBER,
+                "POST",
+                &format!("/{favorite}/react"),
+                Some(json!({ "favorite": true })),
+            )
+            .await;
+            web_json(
+                &router,
+                ADMIN,
+                "POST",
+                &format!("/{shared}/share"),
+                Some(json!({ "expires": "never" })),
+            )
+            .await;
+            web_json(
+                &router,
+                MEMBER,
+                "POST",
+                &format!("/{discussed}/feedback"),
+                Some(json!({ "body": "Later" })),
+            )
+            .await;
+            // Everything but the first was made 70 days ago.
+            age_content_except(&database, fresh);
+
+            let page = |email: &'static str| {
+                let router = router.clone();
+                async move { web(&router, email, "GET", "/?cards=all", None).await.1 }
+            };
+            let suggested = |gallery: &str| -> Vec<String> {
+                ids.iter()
+                    .filter(|id| suggestion(gallery, id).is_some())
+                    .cloned()
+                    .collect()
+            };
+            let gallery = page(ADMIN).await;
+            assert_eq!(
+                suggested(&gallery),
+                [forgotten, opened, kept, restored].map(Clone::clone)
+            );
+            assert_eq!(
+                suggestion(&gallery, forgotten),
+                Some("No recorded visit. Last changed 70 days ago.")
+            );
+            assert!(gallery.contains("data-library-total=\"tidy\">4<"));
+            // A member cannot archive this publisher's work, so nothing is suggested to them.
+            assert!(suggested(&page(MEMBER).await).is_empty());
+
+            // An administrator's visit counts as use, without joining the audience numbers.
+            assert_eq!(
+                web(&router, ADMIN, "GET", &format!("/{opened}"), None)
+                    .await
+                    .0,
+                StatusCode::OK
+            );
+            let answer = web_json(
+                &router,
+                ADMIN,
+                "POST",
+                "/api/archive",
+                Some(json!({ "artifactIds": [kept], "action": "keep" })),
+            )
+            .await;
+            assert_eq!(
+                answer,
+                json!({ "changed": [], "unchanged": [kept], "refused": [] })
+            );
+            for action in ["archive", "keep"] {
+                web_json(
+                    &router,
+                    ADMIN,
+                    "POST",
+                    "/api/archive",
+                    Some(json!({ "artifactIds": [restored], "action": action })),
+                )
+                .await;
+            }
+            // Undo is not a decision to keep.
+            for action in ["archive", "undo"] {
+                web_json(
+                    &router,
+                    ADMIN,
+                    "POST",
+                    "/api/archive",
+                    Some(json!({ "artifactIds": [forgotten], "action": action })),
+                )
+                .await;
+            }
+            let gallery = page(ADMIN).await;
+            assert_eq!(suggested(&gallery), std::slice::from_ref(forgotten));
+            let stats = tool(
+                &router,
+                "owner-secret",
+                "artifact_stats",
+                json!({ "id": opened }),
+            )
+            .await;
+            assert_eq!(stats["structuredContent"]["views"], 0, "{stats}");
+            Ok(())
+        },
+    )
+    .await
+    .expect("tidy runtime");
 }

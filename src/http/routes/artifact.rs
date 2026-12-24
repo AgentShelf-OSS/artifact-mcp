@@ -21,8 +21,8 @@ use crate::{
     },
     mcp::protocol::OrderedJson,
     model::{
-        ArtifactId, ArtifactPublicView, ArtifactRevision, CreateShare, OrgId, PublicShare,
-        ReactionUpdate, ShareToken, Timestamp, Viewer,
+        ArchiveAction, ArtifactId, ArtifactPublicView, ArtifactRevision, CreateShare, OrgId,
+        PublicShare, ReactionUpdate, ShareToken, Timestamp, Viewer,
     },
     security::{
         access::{AccessPolicy, AuthorizedArtifact, FORBIDDEN_MESSAGE, resolve_for_viewer},
@@ -294,11 +294,10 @@ async fn set_visibility(
 /// Artifacts per archive request, as for folder memberships.
 const MAX_ARCHIVE_IDS: usize = 100;
 
-/// `changed` and `unchanged` are artifacts this viewer manages. `refused` holds the rest,
+/// `changed` moved to or from the archive. `unchanged` was already in place. `refused` holds the rest,
 /// without saying whether an artifact exists.
 #[derive(Serialize)]
 struct ArchiveResponse {
-    archived: bool,
     changed: Vec<ArtifactId>,
     unchanged: Vec<ArtifactId>,
     refused: Vec<String>,
@@ -338,10 +337,16 @@ async fn set_archived_result(
     if !AccessPolicy::is_signed_in(&viewer) {
         return Err(AppError::Forbidden(FORBIDDEN_MESSAGE.to_owned()));
     }
-    let archived = body
-        .get("archived")
-        .and_then(OrderedJson::as_bool)
-        .ok_or_else(|| AppError::Validation("archived must be a boolean".to_owned()))?;
+    let action = match body.get("action").and_then(OrderedJson::as_str) {
+        Some("archive") => ArchiveAction::Archive,
+        Some("keep") => ArchiveAction::Keep,
+        Some("undo") => ArchiveAction::Undo,
+        _ => {
+            return Err(AppError::Validation(
+                "action must be archive, keep or undo".to_owned(),
+            ));
+        }
+    };
     let ids = body
         .get("artifactIds")
         .and_then(OrderedJson::as_array)
@@ -372,11 +377,10 @@ async fn set_archived_result(
     let mut unchanged: Vec<_> = managed.iter().map(|item| item.meta().id.clone()).collect();
     let changed = deps
         .artifacts
-        .set_archived(managed, archived, viewer_audit(&viewer, audit_request_id)?)
+        .set_archived(managed, action, viewer_audit(&viewer, audit_request_id)?)
         .await?;
     unchanged.retain(|id| !changed.contains(id));
     Ok(ArchiveResponse {
-        archived,
         changed,
         unchanged,
         refused,

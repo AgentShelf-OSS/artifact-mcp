@@ -205,6 +205,23 @@ async fn gallery_result(
     let org_colors = deps.admin.color_map().await?;
     let org_categories = deps.admin.categories_for_orgs(&orgs).await?;
 
+    // Suggestions are a convenience, so the library opens without them after a failure.
+    let mut tidy = deps
+        .artifacts
+        .tidy_suggestions()
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(error = %error, "tidy suggestions unavailable");
+            std::collections::BTreeMap::new()
+        });
+    let managed: std::collections::BTreeSet<_> = sections
+        .iter()
+        .flat_map(|section| &section.items)
+        .filter(|item| AccessPolicy::viewer_can_manage_artifact(&viewer, item))
+        .map(|item| &item.id)
+        .collect();
+    tidy.retain(|id, _| managed.contains(id));
+
     let cards = gallery_cards(query);
     let body = deps.pages.gallery(&GalleryView {
         cards,
@@ -213,6 +230,7 @@ async fn gallery_result(
         sections,
         reactions,
         sentiment,
+        tidy,
         view_counts,
         org_colors,
         org_categories,
@@ -575,11 +593,10 @@ pub(crate) async fn authorized_shell(
 }
 
 async fn record_shell_view(deps: &AppDeps, artifact: &AuthorizedArtifact, viewer: &Viewer) {
-    if !viewer.is_admin
-        && viewer
-            .email
-            .as_ref()
-            .is_some_and(|email| !email.0.is_empty())
+    if viewer
+        .email
+        .as_ref()
+        .is_some_and(|email| !email.0.is_empty())
         && let Err(error) = deps.engagement.record_view(artifact, viewer).await
     {
         tracing::warn!(
