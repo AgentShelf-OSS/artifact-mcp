@@ -40,12 +40,17 @@ body.access-page{display:block;padding:0;place-items:initial;background:var(--bg
 .access-kv dt{color:var(--muted)}
 .access-kv dd{min-width:0;margin:0;overflow-wrap:anywhere}
 .access-kv ul{display:grid;gap:4px;margin:0;padding:0;list-style:none}
-.access-revoke>summary{display:flex;width:max-content;margin-left:auto;list-style:none}
-.access-revoke>summary::-webkit-details-marker{display:none}
-.access-revoke[open]{flex:1 1 100%}
-.access-confirm{margin-top:12px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--side)}
-.access-confirm p{margin:0 0 12px;color:var(--ink)}
-.access-confirm form{margin:0}
+/* The grants document uses the signed-in gateway palette. */
+.access-main .personal-tabs{display:flex;flex-wrap:wrap;gap:16px;margin:18px 0 22px;border-bottom:1px solid var(--line)}
+.access-main .personal-tabs a{display:inline-flex;align-items:center;min-height:44px;border-bottom:2px solid transparent;font:650 14px/1.25 var(--sans);text-decoration:none;color:var(--muted)}
+.access-main .personal-tabs a:hover{color:var(--ink)}
+.access-main .personal-tabs [aria-current]{border-color:currentColor;color:var(--accent)}
+:root[data-workspace-layout="studio"] .access-main .personal-tabs{gap:8px;border:none}
+:root[data-workspace-layout="studio"] .personal-tabs a{padding:0 12px;border:1px solid var(--line);border-radius:999px}
+:root[data-workspace-layout="studio"] .personal-tabs [aria-current]{background:var(--solid);border-color:var(--solid);color:var(--inverse)}
+.access-bar .access-account a{white-space:nowrap}
+.access-main .artifact-confirm-dialog{--brass:var(--accent)}
+@media(max-width:480px){.access-bar .brand strong{display:none}.access-bar .access-account a{padding:0 10px}}
 .danger{border-color:var(--hot);background:var(--hot);color:var(--inverse)}
 .danger:hover{background:color-mix(in srgb,var(--hot) 86%,var(--ink));border-color:color-mix(in srgb,var(--hot) 86%,var(--ink))}
 .access-empty{padding:28px;border:1px dashed var(--line);border-radius:14px;background:var(--side)}
@@ -54,5 +59,4 @@ body.access-page{display:block;padding:0;place-items:initial;background:var(--bg
 .access-main .hint{margin-top:18px;padding-top:0;border-top:0}
 :root[data-workspace-layout="studio"] .access-bar{background:var(--bg)}
 @media(max-width:615px){.access-identity{display:none}.access-kv{grid-template-columns:minmax(0,1fr);gap:2px}.access-kv dd{margin-bottom:10px}.access-empty{padding:20px}}
-@media(max-width:380px){.access-bar .brand strong{display:none}}
-@media(forced-colors:active){.danger{border-color:ButtonText}.access-flash,.access-confirm{border:1px solid CanvasText}}
+@media(forced-colors:active){.danger{border-color:ButtonText}.access-flash,.access-main .personal-tabs [aria-current]{border:1px solid CanvasText}}

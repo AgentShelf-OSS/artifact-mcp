@@ -155,7 +155,13 @@ test("reader pages results, opens a historical bundle revision, handles refusal 
     await until(() => find("preview-fallback").hidden, "thumbnail decoded");
     assert.equal(find("preview").querySelector("img").alt, "Thumbnail of Launch calendar");
     assert.equal(find("position").textContent, "1 / 2");
-    assert.equal(find("previous").disabled, true);
+    assert.equal(find("previous").disabled, false);
+    click("previous");
+    await title(nextArtifact.title);
+    assert.equal(find("position").textContent, "2 / 2");
+    click("next");
+    await title(artifact.title);
+    assert.equal(find("position").textContent, "1 / 2");
     for (const id of ["share-action", "visibility-action", "delete-action"]) assert.equal(find(id).hidden, true);
 
     // A sibling sends valid-looking RPC. Only the parent can provide results or theme updates.
@@ -199,11 +205,12 @@ test("reader pages results, opens a historical bundle revision, handles refusal 
     assert.equal(frame.contentDocument.activeElement, find("feedback-body"));
     find("feedback-body").value = "  Confirm the freeze date.  ";
     find("feedback-body").dispatchEvent(new frame.contentWindow.Event("input", { bubbles: true }));
+    find("next").focus();
     click("next");
     await title(nextArtifact.title);
     assert.equal(find("feedback-action").hidden, true);
-    assert.equal(find("next").disabled, true);
-    assert.equal(frame.contentDocument.activeElement, find("previous"));
+    assert.equal(find("next").disabled, false);
+    assert.equal(frame.contentDocument.activeElement, find("next"));
     click("previous");
     await title(artifact.title);
     click("feedback-action");

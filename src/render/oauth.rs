@@ -27,6 +27,9 @@ use super::{
 
 const CARD_CSS: TrustedStatic = TrustedStatic::new(include_str!("../../assets/not-signed-in.css"));
 const OAUTH_CSS: TrustedStatic = TrustedStatic::new(include_str!("../../assets/oauth.css"));
+const DIALOG_CSS: TrustedStatic = TrustedStatic::new(include_str!("../../assets/dialogs.css"));
+const GRANTS_SCRIPT: TrustedStatic =
+    TrustedStatic::new(include_str!("../../assets/oauth-grants.js"));
 
 /// The `<html>` appearance attributes read by the shared workspace theme script.
 struct PageLook {
@@ -126,6 +129,8 @@ struct GrantsTemplate<'a> {
     theme_boot: TrustedStatic,
     css: TrustedStatic,
     oauth_css: TrustedStatic,
+    dialog_css: TrustedStatic,
+    grants_script: TrustedStatic,
     look: PageLook,
     app_name: &'a str,
     app_brand: &'a str,
@@ -133,6 +138,9 @@ struct GrantsTemplate<'a> {
     email: &'a str,
     role: &'static str,
     revoked: bool,
+    return_to: &'a str,
+    appearance_to: &'a str,
+    connected_to: &'a str,
     grants: Vec<GrantRow<'a>>,
 }
 
@@ -157,6 +165,9 @@ pub struct GrantsViewer<'a> {
     pub email: &'a str,
     pub is_admin: bool,
     pub appearance: &'a ViewerAppearance,
+    pub return_to: &'a str,
+    pub appearance_to: &'a str,
+    pub connected_to: &'a str,
 }
 
 /// The heading context and text of a message page.
@@ -259,6 +270,8 @@ pub fn grants_page(
         theme_boot: WORKSPACE_THEME_BOOT,
         css: CARD_CSS,
         oauth_css: OAUTH_CSS,
+        dialog_css: DIALOG_CSS,
+        grants_script: GRANTS_SCRIPT,
         look: PageLook::new(Some(viewer.appearance)),
         app_name: &config.app_name,
         app_brand: &config.app_brand,
@@ -266,6 +279,9 @@ pub fn grants_page(
         email: viewer.email,
         role: if viewer.is_admin { "Admin" } else { "Member" },
         revoked,
+        return_to: viewer.return_to,
+        appearance_to: viewer.appearance_to,
+        connected_to: viewer.connected_to,
         grants: grants
             .iter()
             .map(|grant| GrantRow {
@@ -400,6 +416,9 @@ mod tests {
         };
         let appearance = ViewerAppearance::default();
         let viewer = GrantsViewer {
+            return_to: "/work",
+            appearance_to: "/work?personal=1",
+            connected_to: "/settings/oauth?return_to=%2Fwork",
             email: "a@acme.test",
             is_admin: true,
             appearance: &appearance,
@@ -407,6 +426,9 @@ mod tests {
         let html = grants_page(&AppConfig::default(), &viewer, &[grant], true).expect("page");
         assert!(html.contains("Read artifacts, collections, revisions and data bindings"));
         assert!(html.contains("All organizations"));
+        assert!(html.contains("href=\"/work\""));
+        assert!(html.contains("href=\"/work?personal=1\""));
+        assert!(html.contains("data-open-revoke=\"revoke-grant1\""));
         assert!(html.contains("action=\"/settings/oauth/grants/grant1/revoke\""));
         assert!(html.contains("name=\"token\" value=\"form-token\""));
         assert!(html.contains("role=\"status\""));

@@ -444,7 +444,7 @@
     if (commentToggle) new MutationObserver(() => { pickMode(); if (commentMode) clearTarget(); paint(); }).observe(commentToggle, {attributes:true,attributeFilter:['aria-pressed']});
     new ResizeObserver(placeTargetAction).observe(document.querySelector('.vbar'));
     window.addEventListener('resize', placeTargetAction);
-    document.addEventListener('keydown', event => { if (event.key === 'Escape' && !get('panel').hidden && !event.defaultPrevented && !document.querySelector('dialog[open]')) closeSettings(); });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape' && !get('panel').hidden && !document.querySelector('#viewer-devices:not([hidden])') && !event.defaultPrevented && !document.querySelector('dialog[open]')) closeSettings(); });
     get('play').onclick = () => {
       if (captureActive) return;
       try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) {}

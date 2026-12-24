@@ -156,6 +156,33 @@ test("the shell focuses the feedback named by its fid deep-link parameter", () =
   assert.match(SHELL_ASSET, /focusFeedback\(requestedFeedback\)/);
 });
 
+test("conversation actions focus the reply while resolved and linked notes keep reading focus", () => {
+  const list = document.createElement("div");
+  list.innerHTML = '<div class="vfb-thread"><button data-feedback-thread-open="7">Open conversation</button>' +
+    '<div class="vfb-item" data-id="7"></div><form class="vfb-reply-form"><textarea></textarea></form></div>';
+  document.body.append(list);
+  try {
+    const row = {id:7}, thread = list.firstElementChild, note = list.querySelector(".vfb-item");
+    const start = SHELL_ASSET.indexOf("  function openFeedbackThread(");
+    const end = SHELL_ASSET.indexOf("  function discordAuthor(", start);
+    assert.ok(start >= 0 && end > start);
+    list.dataset.view = "list";
+    const open = runInNewContext(SHELL_ASSET.slice(start, end) + "\nopenFeedbackThread", {
+      document, fbList:list, feedbackThreads:{7:thread}, feedbackItems:{7:note}, feedbackRows:[row],
+    });
+    list.querySelector("button").click();
+    assert.equal(document.activeElement, list.querySelector("textarea"));
+    open(7);
+    assert.equal(document.activeElement, note);
+    row.resolved_at = "2026-01-01";
+    list.querySelector("button").focus();
+    list.querySelector("button").click();
+    assert.equal(document.activeElement, note);
+  } finally {
+    list.remove();
+  }
+});
+
 test("viewer shell menus keep the inspector inert when closed and support keyboard navigation", () => {
   assert.match(SHELL_ASSET, /inspector\.removeAttribute\('inert'\)/);
   assert.match(SHELL_ASSET, /inspector\.setAttribute\('inert',''\)/);
@@ -308,6 +335,82 @@ test("early state handshake accepts only the artifact frame and drains once", as
   assert.equal(boot.take(), null);
   assert.equal(listeners.has("message"), false);
   assert.equal(window.__artifactMcpStateBoot, undefined);
+});
+
+test("viewer arrival accepts explicit same-origin navigation without a referrer", async () => {
+  const boot = await readText("assets/viewer-boot.js");
+  const frame = {}, dataset = { workspaceLayout: "studio" }, moves = [], values = new Map();
+  const location = new URL("/current", "https://example.test");
+  const loadListeners = new Set();
+  let timer;
+  const document = {
+    referrer: "",
+    documentElement: { dataset },
+    addEventListener(type, listener) { if (type === "load") loadListeners.add(listener); },
+    removeEventListener(type, listener) { if (type === "load") loadListeners.delete(listener); },
+    getElementById(id) {
+      if (id === "vframe") return frame;
+      if (id === "vrecent") return { dataset: { org: "Studio" } };
+      return { animate(_frames, timing) { moves.push(timing.duration); } };
+    }
+  };
+  const sessionStorage = {
+    getItem: key => values.get(key) ?? null,
+    removeItem: key => values.delete(key),
+    setItem: (key, value) => values.set(key, value)
+  };
+  values.set("artifact-viewer-transition", JSON.stringify({ from: "/previous", to: "/current", at: Date.now() }));
+  const window = { addEventListener() {} };
+  window.top = window;
+  runInNewContext(boot, {
+    window, document, location, URL, URLSearchParams,
+    sessionStorage, Date,
+    matchMedia: () => ({ matches: false }),
+    setTimeout: fn => { timer = fn; return 1; }, clearTimeout() { timer = null; }
+  });
+  assert.equal(values.get("artifact-studio-return"), "/current", "the return path is saved before the frame load");
+  for (const listener of [...loadListeners]) listener({ target: frame });
+  assert.deepEqual(moves, [320, 280]);
+  assert.equal(values.has("artifact-viewer-transition"), false);
+  assert.equal(values.get("artifact-studio-return"), "/current");
+  assert.equal(timer, null);
+
+  values.set("artifact-viewer-transition", JSON.stringify({ from: "/previous", to: "/other", at: Date.now() }));
+  runInNewContext(boot, {
+    window, document, location, URL, URLSearchParams,
+    sessionStorage, Date,
+    matchMedia: () => ({ matches: false }),
+    setTimeout: fn => { timer = fn; return 1; }, clearTimeout() { timer = null; }
+  });
+  for (const listener of [...loadListeners]) listener({ target: frame });
+  assert.deepEqual(moves, [320, 280], "a switch marker animates only its selected destination");
+  assert.equal(dataset.viewerArrival, undefined, "a mismatched destination is revealed without animation");
+});
+
+test("viewers opened in Library still update the Studio return destination", async () => {
+  // Open A in Studio, then B and C in Library: switching to Studio and going Back must reach C.
+  const boot = await readText("assets/viewer-boot.js");
+  const values = new Map();
+  for (const [path, layout] of [["/a", "studio"], ["/b", "library"], ["/c", "library"]]) {
+    const document = {
+      referrer: "",
+      documentElement: { dataset: { workspaceLayout: layout } },
+      addEventListener() {}, removeEventListener() {},
+      getElementById(id) { return id === "vframe" ? {} : null; }
+    };
+    const window = { addEventListener() {} };
+    window.top = window;
+    runInNewContext(boot, {
+      window, document, location: new URL(path, "https://example.test"), URL, URLSearchParams,
+      sessionStorage: {
+        getItem: key => values.get(key) ?? null,
+        removeItem: key => values.delete(key),
+        setItem: (key, value) => values.set(key, value)
+      },
+      Date, matchMedia: () => ({ matches: false })
+    });
+    assert.equal(values.get("artifact-studio-return"), path);
+  }
 });
 
 test("viewer arrival waits for its own frame, respects reduced motion and releases stalled loads", async () => {
@@ -500,7 +603,7 @@ test("viewer keyboard shortcuts preserve open surfaces and route Browse and Esca
     if (selector.includes("#vreader-mini")) return compact ? {} : null;
     if (selector === ".workspace-browse") return { href: "/?browse=1&view=all&org=homelab" };
     if (selector === ".vhome") return { href: "/?browse=1", getClientRects: () => [{}] };
-    if (selector === '.vwork-nav a[rel="next"]') return { href: "/next" };
+    if (selector === '.vwork-nav a[rel="next"]') return { click: () => calls.push("/next") };
     return null;
   };
   const press = key => document.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));

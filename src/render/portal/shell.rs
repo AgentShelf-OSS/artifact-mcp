@@ -75,6 +75,11 @@ pub(super) fn shell_template<'a>(
     let (previous_id, next_id) = shell_navigation(view);
     let viewers = shell_viewers(view);
     Ok(ShellTemplate {
+        inspector_only: view.inspector_only,
+        owner: meta
+            .owner_email
+            .as_deref()
+            .filter(|email| view.viewer.is_admin && !email.is_empty()),
         workspace: WorkspaceShell::new(
             &renderer.site_host,
             &renderer.app_name,

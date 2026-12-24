@@ -12,7 +12,8 @@ test("gallery places search, organization and counted status in the shared works
   assert.match(await readText("templates/workspace-folder-nav.html"), /data-library-total="uncollected"/);
   assert.match(template, /<noscript>[\s\S]*?\.workspace-rail \{ display: block; position: static;/);
   assert.match(template, /<section class="collection-tools" aria-label="Artifact library controls">/);
-  assert.match(template, /id="library-filters-toggle"[^>]*aria-controls="library-filter-panel"/);
+  assert.match(template, /class="folder-views"[^>]+data-gallery-folders/);
+  assert.doesNotMatch(template, /library-filter-panel/);
   assert.match(template, /<select id="category-filter" aria-label="Filter by category">/);
   assert.match(template, /<select id="sort" aria-label="Sort artifacts">/);
   assert.match(template, /data-layout="grid"[^>]*aria-label="Grid"/);
@@ -57,7 +58,8 @@ test("gallery foundation keeps three, two, then one responsive columns and state
   assert.match(script, /window\.addEventListener\("pagehide", function \(\) \{ saveLibraryState\(\); \}\)/);
   assert.match(script, /window\.addEventListener\("pageshow", function \(event\) \{/);
   assert.match(script, /if \(!event\.persisted\) return;/);
-  assert.match(script, /requestAnimationFrame\(function \(\) \{ window\.scrollTo\(0, returnScrollY\); \}\)/);
+  assert.match(script, /restoreScrollPosition\(position\)/);
+  assert.match(script, /window\.scrollTo\(\{ top: returnScrollY, left: 0, behavior: "instant" \}\)/);
   assert.match(script, /localStorage\.setItem\("artifact-layout"/);
   assert.match(script, /orgFilter\.addEventListener\("change"/);
   assert.match(script, /categoryFilter\.addEventListener\("change"/);
@@ -140,7 +142,7 @@ test("gallery adds the Studio invitation, Browse scope links and search slot wit
     readText("assets/gallery-workspace.css"),
   ]);
   // The invitation sits in the title row so it never shifts the library or its popovers.
-  assert.match(template, /<span class="count" id="count"[\s\S]*?<\/span><\/span>\s*{% if !workspace\.discovery_dismissed\(\) %}<div class="studio-discovery library-discovery" data-ui="studio-discovery" role="group" aria-label="Studio layout">/);
+  assert.match(template, /<h1 id="page-title"[^>]*>All artifacts<\/h1>\s*{% if !workspace\.discovery_dismissed\(\) %}<div class="studio-discovery library-discovery" data-ui="studio-discovery" role="group" aria-label="Studio layout">/);
   assert.match(template, /data-ui="studio-discovery"[^>]*>\s*<button type="button" data-open-appearance[^>]*aria-describedby="studio-discovery-copy">[\s\S]*?Try Studio<\/button>/);
   assert.match(template, /<button type="button" data-dismiss-studio aria-label="Dismiss Studio suggestion">/);
   assert.match(template, /<a class="studio-return" href="\/" data-ui="studio-return">/);
@@ -149,7 +151,7 @@ test("gallery adds the Studio invitation, Browse scope links and search slot wit
     assert.match(template, new RegExp(`data-scope-view="${view}"`));
   }
   assert.match(template, /{% if viewer_is_admin %}<a class="studio-scope"[^>]*data-scope-view="hidden"/);
-  assert.match(template, /{% if viewer_is_admin %}<button type="button" class="studio-scope studio-scope-org" data-studio-org/);
+  assert.match(template, /{% if viewer_is_admin %}<select class="studio-scope studio-scope-org" data-studio-org/);
   // Studio links must not reuse the navigation's selectors, which tests and handlers expect once.
   const scopes = template.slice(template.indexOf('data-ui="studio-scopes"'), template.indexOf('<section class="collection-tools"'));
   assert.doesNotMatch(scopes, /data-filter-view|id="org-filter"/);
@@ -160,23 +162,27 @@ test("gallery adds the Studio invitation, Browse scope links and search slot wit
   assert.match(css, /html\[data-workspace-layout="studio"\] \.library-main \.studio-scopes \{ display: flex; \}/);
 });
 
-async function withGallery(run, { layout = "library", path = "/", cards = [], appearance = "studio" } = {}) {
+async function withGallery(run, { layout = "library", path = "/", cards = [], appearance = "studio", studioReturn = null, noReferrer = false } = {}) {
   const frame = document.createElement("iframe");
   frame.src = "/__harness__/blank.html";
   const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
   document.body.append(frame);
   await loaded;
   const script = await readParts("assets/portal");
+  const workspace = await readText("assets/workspace-shell.js");
   try {
     const win = frame.contentWindow;
     const doc = win.document;
     doc.documentElement.dataset.workspaceLayout = layout;
+    if (noReferrer) Object.defineProperty(doc, "referrer", { configurable: true, value: "" });
+    if (studioReturn) win.sessionStorage.setItem("artifact-studio-return", studioReturn);
     doc.body.innerHTML = `<header><div class="workspace-header-content"><label class="search library-search"><input id="q" type="search"></label></div>
       <button id="workspace-nav-toggle" hidden>Menu</button></header>
-      <nav><a data-ui="nav-artifacts" href="/"><span>All artifacts</span><small></small></a>
+      <dialog id="workspace-drawer"></dialog>
+      <div id="workspace-rail"><nav id="workspace-nav"><a data-ui="nav-artifacts" href="/"><span>All artifacts</span><small></small></a>
         <a data-filter-view="favorites" href="/?view=favorites"><span>Favorites</span><small></small></a>
         <a data-filter-view="review" href="/?view=review"><span>Needs review</span><small></small></a>
-        <a data-filter-view="uncollected" href="/?collectionStatus=uncollected"><span>Unfiled</span><small></small></a></nav>
+        <a data-filter-view="uncollected" href="/?collectionStatus=uncollected"><span>Unfiled</span><small></small></a></nav></div>
       <main><a class="studio-return" href="/" data-ui="studio-return">Studio</a><p id="studio-kicker">alpha</p>
         <h1 id="page-title" tabindex="-1">All artifacts</h1><span id="count"><span></span><span></span></span>
         <a data-scope-view="all" href="/?browse=1">All artifacts</a><a data-scope-view="favorites" href="/?browse=1&view=favorites">Favorites</a>
@@ -185,6 +191,7 @@ async function withGallery(run, { layout = "library", path = "/", cards = [], ap
         <div id="artifact-grid" data-layout="grid">${cards.map(card => `<article class="card" data-id="${card.id}" data-org="alpha" data-category="" data-hidden="${card.hidden ? 1 : 0}" data-fav="${card.fav ? 1 : 0}" data-vote="0" data-needs-review="0" data-q="${card.id}" data-updated="${card.updated}" data-views="0"><h3 class="card-title">${card.id}</h3></article>`).join("")}</div>
         <div id="empty" hidden><h2 id="empty-title"></h2><p id="empty-copy"></p><button data-empty-action="reset" hidden>Clear filters</button><a data-empty-action="starters" hidden>Use a starter</a></div>
         <div class="toast" id="toast"></div></main>
+      <dialog id="vinspector"><h2 id="inspector-title"></h2><div class="inspector-body"></div></dialog>
       <dialog id="account-appearance"><button>Back to work</button></dialog>
       <div class="workspace-identity"><strong> appearance-owner@example.test </strong><small>Member</small></div>`;
     win.history.replaceState(null, "", path);
@@ -194,6 +201,7 @@ async function withGallery(run, { layout = "library", path = "/", cards = [], ap
       return Promise.resolve({ ok: true, json: async () => ({ workspaceLayout: appearance }) });
     };
     const navigated = [];
+    win.eval(workspace);
     win.eval(script.replace(/location\.assign\(/g, "window.__assign("));
     win.__assign = url => navigated.push(url);
     await run({ win, doc, requests, navigated });
@@ -281,6 +289,28 @@ test("a filtered empty result offers Clear filters and the Studio return has an 
   }, { layout: "studio", path: "/?browse=1", cards: startCards });
 });
 
+test("Studio Browse returns to its saved artifact when the document has no referrer", async () => {
+  await withGallery(async ({ win, doc }) => {
+    assert.equal(doc.referrer, "");
+    const back = doc.querySelector('[data-ui="studio-return"]');
+    assert.equal(back.getAttribute("href"), "/older-artifact");
+  }, { layout: "studio", path: "/?browse=1", studioReturn: "/older-artifact", noReferrer: true });
+});
+
+test("gallery-card navigation records an explicit viewer return when referrers are disabled", async () => {
+  const script = await readText("assets/workspace-shell.js");
+  assert.match(script, /if \(event\.defaultPrevented \|\| event\.button !== 0 \|\| event\.metaKey \|\| event\.ctrlKey \|\| event\.shiftKey \|\| event\.altKey\) return;/);
+  const record = new Function("location", "sessionStorage", script.slice(script.indexOf("  function rememberViewerTransition"), script.indexOf("  window.ArtifactWorkspace.rememberViewerTransition")) + "\nreturn rememberViewerTransition;");
+  const values = [];
+  const track = record(new URL("https://example.test/?browse=1"), {setItem: (key, value) => values.push(JSON.parse(value))});
+  for (const target of ["https://other.test/artifact", "/settings", "/raw/foo", "/?browse=1"]) track(target);
+  assert.equal(values.length, 0);
+  track("/article?view=expanded");
+  assert.equal(values.length, 1);
+  assert.equal(values[0].from, "/");
+  assert.equal(values[0].to, "/article");
+});
+
 test("grid cards carry the full card hierarchy and the Library offers the starter catalogue", async () => {
   const [template, css] = await Promise.all([
     readText("templates/gallery.html"),
@@ -343,9 +373,8 @@ test("the artifact grid offers Compact and Large previews and Large keeps two de
     const win = frame.contentWindow;
     const doc = win.document;
     doc.body.innerHTML = `<input id="q"><select id="sort"><option value="recent">Last updated</option></select>
-      <select id="category-filter"><option value="all">All</option></select>
-      <section class="collection-tools"><div class="library-filters"><button id="library-filters-toggle" hidden>Filters</button>
-        <div id="library-filter-panel"></div></div><div class="layout-toggle"><button data-layout="grid">Grid</button><button data-layout="list">List</button></div>
+      <section class="collection-tools"><select id="category-filter"><option value="all">Category</option></select>
+        <div class="layout-toggle"><button data-layout="grid">Grid</button><button data-layout="list">List</button></div>
         <button data-reset-filters>Clear</button></section>
       <div id="collection-config" hidden></div><div id="collection-surface"></div>
       <div id="artifact-grid" data-layout="grid"></div>`;
@@ -386,4 +415,35 @@ test("the artifact grid offers Compact and Large previews and Large keeps two de
   } finally {
     frame.remove();
   }
+});
+
+test("gallery inspector ignores replaced requests and rejects non-inspector HTML", async () => {
+  await withGallery(async ({ win, doc }) => {
+    const dialog = doc.getElementById("vinspector");
+    const pending = [];
+    win.fetch = (url, init) => new Promise(resolve => pending.push({url, init, resolve}));
+    const open = (card, mode) => {
+      const link = doc.createElement("a");
+      link.href = "/" + card.dataset.id + "?panel=" + mode;
+      card.append(link);
+      link.click();
+    };
+    const [first, second] = doc.querySelectorAll(".card");
+    open(first, "details");
+    assert.equal(dialog.open, true);
+    dialog.close();
+    open(second, "history");
+    assert.equal(pending[0].init.signal.aborted, true);
+    assert.equal(pending[1].url, "/second");
+    assert.equal(pending[1].init.headers["x-artifact-inspector"], "1");
+    assert.equal(pending[1].init.redirect, "error");
+    pending[1].resolve(new Response("<p id=unexpected>Sign in</p>"));
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(dialog.querySelector("#unexpected"), null);
+    assert.match(dialog.textContent, /Could not load/);
+    pending[0].resolve(new Response("<p id=stale>Old card</p>", {headers: {"x-artifact-inspector": "1"}}));
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(dialog.querySelector("#stale"), null);
+    assert.equal(dialog.querySelector("h2").textContent, "Version history");
+  }, {cards: [{id:"first", updated:"2026-03-01"}, {id:"second", updated:"2026-01-01"}]});
 });

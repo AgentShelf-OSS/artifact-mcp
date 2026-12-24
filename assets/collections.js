@@ -34,6 +34,7 @@
   var ribbonPages = {};
   var savedPreferences = null;
   var presentationBeforeSave;
+  var presentationFailureUrl;
   var preferenceVersion = 0;
   var canonicalCardIndex = null;
   var canonicalCardIndexKey = "";
@@ -316,15 +317,15 @@
     var empty = '<div class="collection-empty">' + (current.artifactCount ? 'No artifacts match the current filters.' : 'This folder is ready for its first artifact.') + '</div>';
     var paging = '<div class="collection-reel-paging"><button class="pager" type="button" data-reel-prev aria-label="Previous reel page"' + (reelPage ? '' : ' disabled') + '>‹</button><small>' + (currentArtifacts.length ? (reelPage + 1) + ' / ' + pageCount : '0 / 0') + '</small><button class="pager" type="button" data-reel-next aria-label="Next reel page"' + (reelPage + 1 < pageCount ? '' : ' disabled') + '>›</button></div>';
     var tools = '<button type="button" data-collection-open="' + escapeHtml(current.id) + '">Open folder ↗</button>' +
-      '<button type="button" data-reel-pin aria-label="' + (reelPinned ? 'Unpin' : 'Pin') + ' preview reel">' + (reelPinned ? 'Unpin' : 'Pin open') + '</button>' + paging +
+      '<button type="button" data-reel-pin aria-label="' + (reelPinned ? 'Unpin' : 'Pin') + ' preview reel">' + (reelPinned ? 'Unpin' : 'Pin open') + '</button>' + paging + organizeButton(current) +
       (current.editable ? '<button type="button" data-collection-edit="' + escapeHtml(current.id) + '" aria-label="Edit folder">Edit</button>' : '') +
       '<button class="pager" type="button" data-reel-close aria-label="Close preview reel">' + icon('close') + '</button>';
-    return shelf + '<section class="collection-reel" aria-label="Preview reel for ' + escapeHtml(current.name) + '"><header class="collection-reel-head"><strong class="collection-reel-title"><span>' + (reelPinned ? 'Pinned open' : 'Peeking at') + ' / </span>' + escapeHtml(current.name) + '</strong><div class="collection-reel-tools">' + tools + '</div></header><div class="collection-reel-track">' + reelItems.map(function (artifact) { return '<div class="collection-reel-card">' + cardMarkup(artifact, true) + '</div>'; }).join('') + (currentArtifacts.length ? '' : empty) + '</div></section>';
+    return shelf + '<section class="collection-reel" aria-label="Preview reel for ' + escapeHtml(current.name) + '"><header class="collection-reel-head"><strong class="collection-reel-title"><span>' + (reelPinned ? 'Pinned open' : 'Peeking at') + ' / </span>' + escapeHtml(current.name) + '</strong><div class="collection-reel-tools">' + tools + '</div></header>' + folderDescription(current) + '<div class="collection-reel-track">' + reelItems.map(function (artifact) { return '<div class="collection-reel-card">' + cardMarkup(artifact, true) + '</div>'; }).join('') + (currentArtifacts.length ? '' : empty) + '</div></section>';
   }
   function renderSheets() {
     return '<header class="collection-shelf-heading"><h2>Your folders</h2></header><div class="collection-sheet">' + state.collections.map(function (collection) {
       var allRows = collectionArtifacts(collection).map(artifactData); var rows = previewRows(collection, 4); var count = allRows.length === 1 ? "1" : allRows.length === 2 ? "2" : allRows.length === 3 ? "3" : "more";
-      return '<article class="collection-sheet-card" data-match="' + (collection.artifactCount > 0 && allRows.length === 0 ? "0" : "1") + '" data-collection-id="' + escapeHtml(collection.id) + '" style="--collection-color:' + escapeHtml(collection.color) + '"><div class="collection-sheet-cover" data-count="' + count + '">' + rows.map(function (a) { return '<span class="sheet-shot">' + previewImage(a) + '</span>'; }).join("") + (rows.length ? "" : '<span class="collection-peek-empty">'+(collection.artifactCount?"No matching artifacts":"Empty folder")+'</span>') + '</div><div class="collection-sheet-body"><h3>' + escapeHtml(collection.name) + '</h3><p>' + escapeHtml(collectionCountLabel(collection)) + ' · ' + escapeHtml(collection.org) + '</p><div class="collection-face-actions"><button type="button" data-collection-open="' + escapeHtml(collection.id) + '">Open folder</button>' + (collection.editable ? '<button type="button" data-collection-edit="'+escapeHtml(collection.id)+'" aria-label="Edit '+escapeHtml(collection.name)+'">Edit</button>' : '') + '</div></div></article>';
+      return '<article class="collection-sheet-card" data-match="' + (collection.artifactCount > 0 && allRows.length === 0 ? "0" : "1") + '" data-collection-id="' + escapeHtml(collection.id) + '" style="--collection-color:' + escapeHtml(collection.color) + '"><div class="collection-sheet-cover" data-count="' + count + '">' + rows.map(function (a) { return '<span class="sheet-shot">' + previewImage(a) + '</span>'; }).join("") + (rows.length ? "" : '<span class="collection-peek-empty">'+(collection.artifactCount?"No matching artifacts":"Empty folder")+'</span>') + '</div><div class="collection-sheet-body"><h3>' + escapeHtml(collection.name) + '</h3><p>' + escapeHtml(collectionCountLabel(collection)) + ' · ' + escapeHtml(collection.org) + '</p>' + folderDescription(collection) + '<div class="collection-face-actions"><button type="button" data-collection-open="' + escapeHtml(collection.id) + '">Open folder</button>' + organizeButton(collection) + (collection.editable ? '<button type="button" data-collection-edit="'+escapeHtml(collection.id)+'" aria-label="Edit '+escapeHtml(collection.name)+'">Edit</button>' : '') + '</div></div></article>';
     }).join("") + '</div>';
   }
   function orderedCollections() {
@@ -338,7 +339,7 @@
       var pageSize=reelPageSize(),page=Math.min(ribbonPages[collection.id]||0,Math.max(0,Math.ceil(rows.length/pageSize)-1));ribbonPages[collection.id]=page;
       var pageRows=rows.slice(page*pageSize,(page+1)*pageSize);
       var body = isCollapsed ? '<div class="collection-ribbon-fan" aria-label="Preview fan">' + rows.slice(0, 3).map(function (a, i) { return '<span style="--i:' + i + '">' + previewImage(a) + '</span>'; }).join("") + '</div>' : '<div class="collection-ribbon-cards">' + pageRows.map(function (a) { return '<div class="collection-ribbon-card">' + cardMarkup(a, true) + '</div>'; }).join("") + (rows.length ? "" : '<div class="collection-empty">'+(collection.artifactCount?"No matching artifacts":"Empty folder")+'</div>') + '</div>';
-      return '<article class="collection-ribbon ' + (isCollapsed ? "is-collapsed" : "") + '" draggable="true" data-match="' + (collection.artifactCount > 0 && rows.length === 0 ? "0" : "1") + '" data-collection-id="' + escapeHtml(collection.id) + '" data-ribbon-id="' + escapeHtml(collection.id) + '" style="--collection-color:' + escapeHtml(collection.color) + '"><header class="collection-ribbon-head"><button class="collection-ribbon-grip" type="button" draggable="true" data-ribbon-drag aria-label="Reorder ' + escapeHtml(collection.name) + '">' + icon("grip") + '</button><div class="collection-ribbon-title"><button type="button" data-collection-open="' + escapeHtml(collection.id) + '">' + escapeHtml(collection.name) + '</button><small>' + escapeHtml(collectionCountLabel(collection)) + ' · ' + escapeHtml(collection.org) + '</small></div><div class="collection-ribbon-tools">' + (!isCollapsed ? '<button type="button" data-ribbon-page="-1" aria-label="Previous artifacts in '+escapeHtml(collection.name)+'" '+(page===0?'disabled':'')+'>‹</button><button type="button" data-ribbon-page="1" aria-label="Next artifacts in '+escapeHtml(collection.name)+'" '+((page+1)*pageSize>=rows.length?'disabled':'')+'>›</button>':'') + (collection.editable ? '<button type="button" data-collection-edit="'+escapeHtml(collection.id)+'" aria-label="Edit '+escapeHtml(collection.name)+'">Edit</button>' : '') + '<button type="button" data-ribbon-move="up" aria-label="Move ' + escapeHtml(collection.name) + ' up">' + icon("up") + '</button><button type="button" data-ribbon-move="down" aria-label="Move ' + escapeHtml(collection.name) + ' down">' + icon("down") + '</button><button type="button" data-ribbon-collapse aria-expanded="' + (!isCollapsed) + '">' + (isCollapsed ? "Expand" : "Collapse") + '</button></div></header><div class="collection-ribbon-body">' + body + '</div></article>';
+      return '<article class="collection-ribbon ' + (isCollapsed ? "is-collapsed" : "") + '" draggable="true" data-match="' + (collection.artifactCount > 0 && rows.length === 0 ? "0" : "1") + '" data-collection-id="' + escapeHtml(collection.id) + '" data-ribbon-id="' + escapeHtml(collection.id) + '" style="--collection-color:' + escapeHtml(collection.color) + '"><header class="collection-ribbon-head"><button class="collection-ribbon-grip" type="button" draggable="true" data-ribbon-drag aria-label="Reorder ' + escapeHtml(collection.name) + '">' + icon("grip") + '</button><div class="collection-ribbon-title"><button type="button" data-collection-open="' + escapeHtml(collection.id) + '">' + escapeHtml(collection.name) + '</button><small>' + escapeHtml(collectionCountLabel(collection)) + ' · ' + escapeHtml(collection.org) + '</small></div><div class="collection-ribbon-tools">' + (!isCollapsed ? '<button type="button" data-ribbon-page="-1" aria-label="Previous artifacts in '+escapeHtml(collection.name)+'" '+(page===0?'disabled':'')+'>‹</button><button type="button" data-ribbon-page="1" aria-label="Next artifacts in '+escapeHtml(collection.name)+'" '+((page+1)*pageSize>=rows.length?'disabled':'')+'>›</button>':'') + organizeButton(collection) + (collection.editable ? '<button type="button" data-collection-edit="'+escapeHtml(collection.id)+'" aria-label="Edit '+escapeHtml(collection.name)+'">Edit</button>' : '') + '<button type="button" data-ribbon-move="up" aria-label="Move ' + escapeHtml(collection.name) + ' up">' + icon("up") + '</button><button type="button" data-ribbon-move="down" aria-label="Move ' + escapeHtml(collection.name) + ' down">' + icon("down") + '</button><button type="button" data-ribbon-collapse aria-expanded="' + (!isCollapsed) + '">' + (isCollapsed ? "Expand" : "Collapse") + '</button></div></header>' + folderDescription(collection) + '<div class="collection-ribbon-body">' + body + '</div></article>';
     }).join("") + '</div>';
   }
   function renderFolderRail() {
@@ -372,16 +373,25 @@
     collectionPerformance.renders += 1;
     var shelf=surface.querySelector(".collection-grid"),shelfScroll=shelf?shelf.scrollLeft:0;
     var active=document.activeElement,focusSelector=null;
-    if(surface.contains(active)){
+    if (surface.contains(active) && active.hasAttribute("data-organize-folder")) {
+      focusSelector = '[data-organize-folder="' + CSS.escape(active.dataset.organizeFolder) + '"]';
+    } else if(surface.contains(active)){
       var row=active.closest("[data-ribbon-id]");
       if(row){var attr=["data-ribbon-collapse","data-ribbon-move","data-ribbon-drag","data-ribbon-page"].find(function(name){return active.hasAttribute(name);});if(attr)focusSelector='[data-ribbon-id="'+CSS.escape(row.dataset.ribbonId)+'"] ['+attr+(active.getAttribute(attr)?'="'+CSS.escape(active.getAttribute(attr))+'"':'')+']';}
       else {var name=["data-collection-peek","data-reel-pin","data-reel-close","data-reel-prev","data-reel-next"].find(function(attr){return active.hasAttribute(attr);});if(name)focusSelector='['+name+(active.getAttribute(name)?'="'+CSS.escape(active.getAttribute(name))+'"':'')+']';}
     }
     var selected=state.collections.find(function(row){return row.id===state.selected;});
-    var body=selected ? '<div class="collection-folder-heading"><button type="button" data-collection-back>← Collections</button></div>' : view === "sheets" ? renderSheets() : view === "ribbons" ? renderRibbons() : view === "all" ? "" : renderReel();
+    var body = "";
+    if (selected) {
+      var back = view === "all" ? "" : '<button type="button" data-collection-back>← Folders</button>';
+      var actions = back + organizeButton(selected);
+      body = (actions ? '<div class="collection-folder-heading">' + actions + '</div>' : "") + folderDescription(selected);
+    } else if (view !== "all") {
+      body = view === "sheets" ? renderSheets() : view === "ribbons" ? renderRibbons() : renderReel();
+    }
     if(!selected && !state.collections.length && view !== "all")body='<div class="collection-empty">No folders yet.</div>';
-    renderSurface(view === "all" ? "" : body);
-    surface.hidden = view === "all";
+    renderSurface(body);
+    surface.hidden = !body;
     surface.dataset.view = view;
     surface.querySelectorAll(".collection-artifact-card").forEach(function (card) {
       window.ArtifactPortal.revealCardPreview(card);
@@ -421,7 +431,10 @@
   }
   function updateSelection() {
     var node=document.getElementById("collection-selection");
-    if(!node){node=document.createElement("div");node.id="collection-selection";node.className="collection-selection";node.setAttribute("aria-label","Selected artifacts");node.innerHTML='<span role="status"></span><button type="button" data-bulk-collect>Add to folders</button><button type="button" data-bulk-clear>Clear selection</button>';document.getElementById("library-controls")?.after(node);node.querySelector("[data-bulk-collect]").addEventListener("click",function(){folderPicker("collection:selection");});node.querySelector("[data-bulk-clear]").addEventListener("click",function(){selectedArtifacts.clear();updateSelection();});}
+    if(!node){node=document.createElement("div");node.id="collection-selection";node.className="collection-selection";node.setAttribute("aria-label","Selected artifacts");node.innerHTML='<span role="status"></span><button type="button" data-bulk-collect>Add to folders</button><button type="button" data-bulk-clear>Clear selection</button>';node.querySelector("[data-bulk-collect]").addEventListener("click",function(){folderPicker("collection:selection");});node.querySelector("[data-bulk-clear]").addEventListener("click",function(){selectedArtifacts.clear();updateSelection();});}
+    var inFolders = document.documentElement.classList.contains("gallery-folders-route");
+    var anchor = inFolders ? document.querySelector(".folders-page-heading") : document.getElementById("library-controls");
+    if (anchor && node.previousElementSibling !== anchor) anchor.after(node);
     node.hidden=selectedArtifacts.size===0;node.querySelector("span").textContent=selectedArtifacts.size+" selected";
     document.querySelectorAll("[data-collection-select]").forEach(function(input){var checked=selectedArtifacts.has(input.dataset.collectionSelect);if(input.checked!==checked){input.checked=checked;collectionPerformance.selectionWrites+=1;}});
   }
@@ -433,6 +446,14 @@
     var viewport=window.visualViewport,top=viewport?viewport.offsetTop:0,bottom=top+(viewport?viewport.height:innerHeight);
     var toolbar=document.getElementById("library-controls"),bar=toolbar&&toolbar.getBoundingClientRect();
     if(bar&&getComputedStyle(toolbar).position==="sticky"&&bar.top<=top+1)top=Math.max(top,bar.bottom);
+    // Selecting a card can move the shelf under the pointer. Its hover preview
+    // must leave the bulk actions above the shelf reachable.
+    var selection = document.getElementById("collection-selection");
+    if (selection && !selection.hidden) top = Math.max(top, selection.getBoundingClientRect().bottom);
+    // The shortcut can move the shelf under a stationary pointer. Leave the
+    // return link and view tabs available above any unpinned preview.
+    var folders = document.getElementById("folders-page");
+    if (folders && !folders.hidden) top = Math.max(top, folders.getBoundingClientRect().bottom);
     var rect=anchor.getBoundingClientRect(),surfaceRect=surface.getBoundingClientRect(),gap=12;
     reel.style.maxHeight="";
     var above=Math.max(0,rect.top-top-gap-12),below=Math.max(0,bottom-rect.bottom-gap-12);
@@ -454,11 +475,18 @@
         state.preferences = body.preferences || body;
         savedPreferences = JSON.parse(JSON.stringify(state.preferences));
         presentationBeforeSave = undefined;
+        presentationFailureUrl = undefined;
       }).catch(function(error){
         if (version !== preferenceVersion) return;
         saveTimer = 0;
         state.preferences = savedPreferences || {};
-        if (presentationBeforeSave !== undefined) {
+        if (presentationFailureUrl !== undefined) {
+          var rollbackUrl = presentationFailureUrl;
+          presentationFailureUrl = undefined;
+          history.replaceState(history.state, "", rollbackUrl);
+          presentationBeforeSave = undefined;
+          window.ArtifactPortal?.restoreDestination?.();
+        } else if (presentationBeforeSave !== undefined) {
           replacePresentation(presentationBeforeSave);
           presentationBeforeSave = undefined;
         }
@@ -505,6 +533,7 @@
   }
   function syncLocation() {
     presentationBeforeSave = undefined;
+    presentationFailureUrl = undefined;
     usePresentation(new URL(location.href).searchParams.get("libraryView"));
     if (libraryOrg() !== state.org || !projectionReady) refresh();
     else applyProjectionScope();
@@ -556,38 +585,42 @@
     // The admin identity is an access role, not a registered organization.
     var orgs = Array.from(new Set(Array.from(document.querySelectorAll("#org-filter option")).map(function(option){return option.value;}).filter(function(org){return org && org !== "all";}))).sort();
     var initialOrg = editing ? collection.org : selectedOrg || (state.org === "all" ? (isAdmin ? "" : viewerOrg) : state.org);
-    var orgField = !editing && isAdmin && state.org === "all" ? '<label>Organization<select name="org" required' + (selectedOrg ? ' disabled' : '') + '><option value="">Choose an organization…</option>' + orgs.map(function(org){return '<option value="'+escapeHtml(org)+'">'+escapeHtml(org)+'</option>';}).join("") + '</select></label>' : '';
-    var colors = [{value:"#e4d3b4",label:"Sand"},{value:"#c8d8cf",label:"Sage"},{value:"#cbd7e5",label:"Slate"},{value:"#e2c9ce",label:"Rose"}];
-    var initialColor = collection?.color || colors[0].value;
-    if (!colors.some(function(color){return color.value.toLowerCase() === initialColor.toLowerCase();})) colors.push({value:initialColor,label:"Custom"});
-    var colorMarkup = colors.map(function(color){return '<label class="collection-color-option"><input type="radio" name="color" value="'+escapeHtml(color.value)+'"'+(color.value.toLowerCase() === initialColor.toLowerCase() ? ' checked' : '')+'><span class="collection-color-swatch" style="--swatch:'+escapeHtml(color.value)+'" aria-hidden="true"></span><span>'+color.label+'</span></label>';}).join("");
     var dialog = document.createElement("dialog");
-    dialog.className = "category-dialog collection-create-dialog";
-    dialog.innerHTML = '<form method="dialog" class="category-panel"><div class="dialog-head"><div><p class="eyebrow">A place for related ideas</p><h2>'+(editing ? 'Edit folder' : 'Create a folder')+'</h2></div><button type="button" data-dialog-close aria-label="Close">×</button></div><div class="collection-create-layout"><div class="collection-create-fields">'+orgField+'<label>Folder name <span class="collection-field-note">Up to 80 characters</span><input name="name" maxlength="80" required autocomplete="off" placeholder="e.g. Interface experiments"></label><label>A little context <span class="collection-field-note">Optional</span><textarea name="description" aria-label="'+(editing ? 'Description' : 'A little context')+'" maxlength="500" placeholder="What belongs here?"></textarea></label><fieldset class="collection-color-field"><legend>Folder color</legend><div class="collection-color-options">'+colorMarkup+'</div></fieldset><label class="collection-cover-field">Cover preview<select name="coverArtifactId"><option value="">First artifact</option></select></label><p class="category-error" role="alert"></p></div><aside class="collection-create-preview" data-folder-live-preview aria-live="polite"><p class="collection-preview-kicker">Your folder, as it will look</p><div class="collection-preview-face"><div class="collection-preview-papers"></div><div class="collection-preview-face-content"><strong>Your new folder</strong><span></span></div></div><p class="collection-preview-help">The first collected artifact becomes the cover. A chosen cover stays fixed until you change it.</p></aside></div><div class="category-actions">'+(editing ? '<button type="button" class="collection-delete-folder">Delete folder</button>' : '<p class="collection-create-note">Artifacts can belong to more than one folder.</p>')+'<button type="button" data-dialog-close>Cancel</button><button type="submit" class="solid" value="'+(editing ? 'save' : 'create')+'">'+(editing ? 'Save changes' : 'Create folder')+'</button></div></form>';
-    showCollectionDialog(dialog, restoreTarget || document.activeElement, onClose);
+    dialog.className = "collection-create-dialog";
+    dialog.setAttribute("closedby", "any");
+    dialog.append(document.getElementById("folder-editor-template").content.cloneNode(true));
     var form = dialog.querySelector("form");
     var submit = form.querySelector("button[type=submit]");
-    function targetOrg(){return form.elements.org ? form.elements.org.value : initialOrg;}
-    function colorValue(){return form.elements.color.value;}
+    var org = form.elements.org;
+    if (org) {
+      if (editing || state.org !== "all" || selectedOrg) org.closest("label").remove();
+      else orgs.forEach(function(value) { org.add(new Option(value, value)); });
+    }
+    if (editing) {
+      dialog.querySelector("h2").textContent = "Edit folder";
+      submit.textContent = "Save changes";
+      submit.value = "save";
+      dialog.querySelector(".collection-delete-folder").hidden = false;
+    }
     form.elements.name.value = collection?.name || "";
     form.elements.description.value = collection?.description || "";
-    if(form.elements.org) form.elements.org.value = initialOrg;
-    function updatePreview(){
-      var coverId = form.elements.coverArtifactId.value;
-      var count = new Set(initialArtifactIds.concat(coverId ? [coverId] : [])).size;
-      var cover = cards.find(function(card){return card.dataset.id === (coverId || initialArtifactIds[0]);});
-      var source = cover?.querySelector(".pv, img");
-      var face = dialog.querySelector(".collection-preview-face");
-      face.style.setProperty("--collection-color",colorValue());
-      var channels = colorValue().slice(1).match(/.{2}/g).map(function(channel){var value=parseInt(channel,16)/255;return value <= .04045 ? value/12.92 : Math.pow((value+.055)/1.055,2.4);});
-      face.style.setProperty("--collection-ink",channels[0]*.2126+channels[1]*.7152+channels[2]*.0722 > .18 ? "#17232d" : "#ffffff");
-      dialog.querySelector(".collection-preview-face-content strong").textContent = form.elements.name.value.trim() || "Your new folder";
-      dialog.querySelector(".collection-preview-face-content span").textContent = count + " artifact" + (count === 1 ? "" : "s") + " · " + (targetOrg() || "Choose an organization");
-      dialog.querySelector(".collection-preview-papers").innerHTML = source?.src ? '<img src="'+escapeHtml(source.src)+'" alt="">' : '';
-    }
+    function targetOrg(){return form.elements.org ? form.elements.org.value : initialOrg;}
+    var updatePreview = window.ArtifactWorkspace.setupFolderEditor(form, initialOrg, collection?.color || "#c8d8cf", initialArtifactIds);
+    showCollectionDialog(dialog, restoreTarget || document.activeElement, onClose);
     function updateCovers(){
       var previous = form.elements.coverArtifactId.value;
-      form.elements.coverArtifactId.innerHTML = '<option value="">First artifact</option>' + cards.filter(function(card){return card.dataset.org === targetOrg() && (!editing || initialArtifactIds.indexOf(card.dataset.id) >= 0);}).map(function(card){return '<option value="'+escapeHtml(card.dataset.id)+'">'+escapeHtml(card.querySelector(".card-title")?.textContent || card.dataset.id)+'</option>';}).join("");
+      var cover = form.elements.coverArtifactId;
+      cover.replaceChildren(new Option("Automatic", ""));
+      for (var card of cards) {
+        if(card.dataset.org !== targetOrg() || (editing && !initialArtifactIds.includes(card.dataset.id))) continue;
+        var option = new Option(card.querySelector(".card-title")?.textContent || card.dataset.id, card.dataset.id);
+        var thumbnail = card.querySelector(".pv, img")?.src;
+        if (thumbnail) {
+          option.dataset.thumbnail = thumbnail;
+          if (card.dataset.id === initialArtifactIds[0]) cover.options[0].dataset.thumbnail = thumbnail;
+        }
+        cover.add(option);
+      }
       // Preserve covers outside the currently filtered artifact grid when editing.
       if(editing && collection.coverArtifactId && !Array.from(form.elements.coverArtifactId.options).some(function(option){return option.value === collection.coverArtifactId;})) form.elements.coverArtifactId.add(new Option("Current cover",collection.coverArtifactId));
       form.elements.coverArtifactId.value = previous || "";
@@ -597,9 +630,6 @@
     form.elements.coverArtifactId.value = collection?.coverArtifactId || "";
     updatePreview();
     form.elements.org?.addEventListener("change",updateCovers);
-    form.elements.name.addEventListener("input",updatePreview);
-    form.elements.coverArtifactId.addEventListener("change",updatePreview);
-    form.querySelectorAll('input[name="color"]').forEach(function(input){input.addEventListener("change",updatePreview);});
     if(!editing && isAdmin && state.org === "all" && !orgs.length){form.querySelector(".category-error").textContent = "Create an organization before adding a folder.";submit.disabled = true;}
     if(editing) dialog.querySelector(".collection-delete-folder").addEventListener("click",function(){deleteCollection(collection.id,function(){dialog.close("deleted");});});
     form.elements.name.focus();
@@ -608,7 +638,7 @@
       if(!event.submitter || event.submitter !== submit || submit.disabled) return;
       var name = form.elements.name.value.trim();
       if(!name){form.elements.name.setCustomValidity("Enter a folder name.");form.elements.name.reportValidity();return;}
-      var body = {org:targetOrg(),name:name,description:form.elements.description.value.trim(),color:colorValue(),coverArtifactId:form.elements.coverArtifactId.value || (editing ? null : undefined)};
+      var body = {org:targetOrg(),name:name,description:form.elements.description.value.trim(),color:form.elements.color.value,coverArtifactId:form.elements.coverArtifactId.value || (editing ? null : undefined)};
       if(!body.org) return;
       if(!editing) body.artifactIds = Array.from(new Set(initialArtifactIds.concat(form.elements.coverArtifactId.value || [])));
       submit.disabled = true;
@@ -661,11 +691,105 @@
     var collection = state.collections.find(function (row) { return row.id === collectionId; });
     if (!collection) return;
     window.ArtifactPortal?.saveLibraryState();
+    clearTimeout(leaveTimer);
+    reelId = null;
+    reelPinned = false;
     var url = new URL(location.href);
     url.searchParams.set("collection", collectionId);
     url.searchParams.delete("collectionStatus");
     history.pushState(null, "", url);
     applyProjectionScope();
+  }
+  function organizeButton(collection) {
+    if (!collection.editable) return "";
+    return '<button type="button" data-organize-folder="' + escapeHtml(collection.id) +
+      '" aria-label="Organize ' + escapeHtml(collection.name) + '">Organize</button>';
+  }
+  function folderDescription(collection) {
+    return collection.description ? '<p class="folder-description">' + escapeHtml(collection.description) + '</p>' : "";
+  }
+  function organizeFolder(id) {
+    var collection = state.collections.find(function (row) { return row.id === id; });
+    if (!collection?.editable) return;
+    // The active search and folder hide nonmembers. Use the complete authorized grid.
+    var members = new Set(collection.artifactIds);
+    var cards = Array.from(canonicalCards().byId.values()).filter(function (card) {
+      return card.dataset.org === collection.org;
+    });
+    // Show extra context only for ambiguous titles, including in the phone list.
+    var titleCategories = new Map();
+    var options = cards.map(function (card) {
+      var title = card.querySelector(".card-title")?.textContent.trim() || card.dataset.id;
+      var category = card.dataset.category || "";
+      var categories = titleCategories.get(title) || new Map();
+      categories.set(category, (categories.get(category) || 0) + 1);
+      titleCategories.set(title, categories);
+      return { id: card.dataset.id, title, category, categories, thumbnail: card.querySelector(".pv")?.getAttribute("src") };
+    });
+    var dialog = document.createElement("dialog");
+    dialog.className = "category-dialog collection-picker-dialog folder-members";
+    dialog.innerHTML = '<form class="category-panel"><div class="dialog-head"><h2>Organize ' +
+      escapeHtml(collection.name) + '</h2><button type="button" data-dialog-close aria-label="Close">×</button></div>' +
+      '<div class="category-body"><p>Select the artifacts that should appear here. Removing a reference keeps the original in place.</p>' +
+      '<div class="picker-list">' + options.map(function ({ id, title, category, categories, thumbnail }) {
+        var context = "";
+        if (categories.get(category) > 1) context = [category, id].filter(Boolean).join(" · ");
+        else if (categories.size > 1) context = category || id;
+        var accessibleTitle = context ? title + " · " + context : title;
+        return '<label class="picker-row"><input type="checkbox" aria-label="' + escapeHtml(accessibleTitle) + '" value="' + escapeHtml(id) + '"' +
+          (members.has(id) ? ' checked' : '') + '>' + (thumbnail ? '<img class="picker-thumbnail" src="' + escapeHtml(thumbnail) + '" alt="" loading="lazy">' : '') +
+          '<span class="picker-copy"><span class="picker-title">' + escapeHtml(title) + '</span>' +
+          (context ? '<small class="picker-context">' + escapeHtml(context) + '</small>' : '') + '</span></label>';
+      }).join("") + (cards.length ? '' : '<p>No artifacts in this organization yet.</p>') +
+      '</div><p class="category-error" role="alert"></p></div>' +
+      '<div class="category-actions"><button type="submit">Save members</button></div></form>';
+    dialog.querySelectorAll(".picker-thumbnail").forEach(function (thumbnail) {
+      thumbnail.addEventListener("error", function () { thumbnail.hidden = true; }, { once: true });
+    });
+    showCollectionDialog(dialog, function () {
+      return surface.querySelector('[data-organize-folder="' + CSS.escape(id) + '"]');
+    });
+    var form = dialog.querySelector("form");
+    var submit = form.querySelector("button[type=submit]");
+    var inputs = Array.from(form.querySelectorAll("input"));
+    var error = form.querySelector(".category-error");
+    var saving = false;
+    dialog.addEventListener("cancel", function (event) { if (saving) event.preventDefault(); });
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      if (saving) return;
+      var changes = inputs.filter(function (input) { return input.checked !== input.defaultChecked; });
+      if (!changes.length) { dialog.close(); return; }
+      saving = true;
+      error.textContent = "";
+      submit.textContent = "Saving…";
+      for (var control of form.elements) control.disabled = true;
+      var completed = 0;
+      try {
+        // Make room in a full folder first. Each request accepts up to 100 IDs.
+        for (var adding of [false, true]) {
+          var group = changes.filter(function (input) { return input.checked === adding; });
+          for (var start = 0; start < group.length; start += 100) {
+            var batch = group.slice(start, start + 100);
+            await endpoint("/collections/" + encodeURIComponent(id) + "/memberships", {
+              method: adding ? "POST" : "DELETE",
+              body: JSON.stringify({ artifactIds: batch.map(function (input) { return input.value; }) })
+            });
+            batch.forEach(function (input) { input.defaultChecked = input.checked; });
+            completed += batch.length;
+          }
+        }
+        await refresh();
+        dialog.close("saved");
+      } catch (failure) {
+        if (completed) await refresh();
+        error.textContent = (completed ? "Some changes were saved. " : "") + failure.message;
+        saving = false;
+        for (var control of form.elements) control.disabled = false;
+        submit.textContent = "Save members";
+        submit.focus();
+      }
+    });
   }
   function folderPicker(target) {
     var artifactId = target.indexOf("collection:") === 0 ? "" : target;
@@ -677,7 +801,7 @@
     var selected = allowedCollections.filter(function (collection) { return selectedIds.some(function (id) { return collection.artifactIds.indexOf(id) >= 0; }); }).map(function (collection) { return collection.id; });
     var restoreFocus=document.activeElement;
     var dialog = document.createElement("dialog"); dialog.className = "category-dialog collection-picker-dialog";
-    dialog.innerHTML = '<form method="dialog" class="category-panel"><div class="dialog-head"><div><p class="eyebrow">Organize artifact</p><h2>Choose folders</h2></div><button type="button" data-dialog-close value="cancel" aria-label="Close">×</button></div><div class="category-body"><div class="picker-list">' + allowedCollections.map(function (collection) { return '<label class="picker-row"><input type="checkbox" value="' + escapeHtml(collection.id) + '"' + (selected.indexOf(collection.id) >= 0 ? " checked" : "") + '>' + escapeHtml(collection.name) + '<small>' + escapeHtml(collection.org) + '</small></label>'; }).join("") + '</div><p class="category-error"></p></div><div class="category-actions"><button type="button" data-dialog-close value="cancel">Cancel</button><button type="submit" class="solid" value="save">Save folders</button></div></form>';
+    dialog.innerHTML = '<form method="dialog" class="category-panel"><div class="dialog-head"><div><p class="eyebrow">Organize artifact</p><h2>Choose folders</h2></div><button type="button" data-dialog-close value="cancel" aria-label="Close">×</button></div><div class="category-body"><div class="picker-list">' + allowedCollections.map(function (collection) { return '<label class="picker-row"><input type="checkbox" value="' + escapeHtml(collection.id) + '"' + (selected.indexOf(collection.id) >= 0 ? " checked" : "") + '>' + escapeHtml(collection.name) + '<small>' + escapeHtml(collection.org) + '</small></label>'; }).join("") + '</div><button type="button" data-picker-new>＋ New folder</button><p class="category-error"></p></div><div class="category-actions"><button type="button" data-dialog-close value="cancel">Cancel</button><button type="submit" class="solid" value="save">Save folders</button></div></form>';
     showCollectionDialog(dialog, restoreFocus);
     dialog.querySelectorAll('.picker-row input').forEach(function(input){var row=allowedCollections.find(function(c){return c.id===input.value;});var count=selectedIds.filter(function(id){return row.artifactIds.indexOf(id)>=0;}).length;input.checked=count===selectedIds.length;input.indeterminate=count>0&&count<selectedIds.length;input.addEventListener("change",function(){input.dataset.changed="1";});});
     dialog.querySelector("[data-picker-new]").addEventListener("click", function (event) {
@@ -695,15 +819,20 @@
     endpoint("/collections/" + encodeURIComponent(collectionId) + "/memberships", { method: "POST", body: JSON.stringify({ artifactIds: ids }) }).then(function () { status("Added " + ids.length + " artifact" + (ids.length === 1 ? "" : "s") + " to the folder", "success"); return refresh(); }).catch(function (error) { status(error.message, "error"); });
   }
   function bindViewEvents() {
+    surface.querySelectorAll("[data-organize-folder]").forEach(function (button) {
+      button.addEventListener("click", function () { organizeFolder(button.dataset.organizeFolder); });
+    });
     surface.querySelector("[data-collection-back]")?.addEventListener("click",function(){window.ArtifactCollections.setScope(null);});
     surface.querySelectorAll("[data-shelf-scroll]").forEach(function (button) { button.addEventListener("click", function () { var rail = surface.querySelector(".collection-grid"); if (rail) rail.scrollBy({ left: Number(button.dataset.shelfScroll) * Math.max(240, rail.clientWidth * .72), behavior: "smooth" }); }); });
     surface.querySelectorAll("[data-collection-open]").forEach(function (button) { button.addEventListener("click", function () { openFolder(button.dataset.collectionOpen); }); });
     surface.querySelectorAll(".collection-face[data-collection-id]").forEach(function (face) {
-      face.addEventListener("mouseenter", function () { if (artifactDragging || reelPinned || reelId === face.dataset.collectionId || dismissedPreviewId === face.dataset.collectionId) return;dismissedPreviewId=null; reelId = face.dataset.collectionId; reelPage = 0; render(); });
+      face.addEventListener("mouseenter", function () { if (matchMedia("(hover: none)").matches || artifactDragging || reelPinned || reelId === face.dataset.collectionId || dismissedPreviewId === face.dataset.collectionId) return;dismissedPreviewId=null; reelId = face.dataset.collectionId; reelPage = 0; render(); });
     });
     surface.querySelectorAll("[data-collection-peek]").forEach(function (button) {
-      button.addEventListener("mouseenter", function () { if (artifactDragging || reelPinned || reelId === button.dataset.collectionPeek || dismissedPreviewId === button.dataset.collectionPeek) return;dismissedPreviewId=null; reelId = button.dataset.collectionPeek; reelPage = 0; render(); });
+      button.addEventListener("mouseenter", function () { if (matchMedia("(hover: none)").matches || artifactDragging || reelPinned || reelId === button.dataset.collectionPeek || dismissedPreviewId === button.dataset.collectionPeek) return;dismissedPreviewId=null; reelId = button.dataset.collectionPeek; reelPage = 0; render(); });
       button.addEventListener("focus", function () {
+        // Pointer focus precedes click. Replacing the button here loses a tap.
+        if (!button.matches(":focus-visible")) return;
         if (suppressPreviewFocus || reelPinned || reelId === button.dataset.collectionPeek || dismissedPreviewId === button.dataset.collectionPeek) return;
         reelId = button.dataset.collectionPeek;
         reelPage = 0;
@@ -732,6 +861,7 @@
     if (!input) return;
     if (input.checked) selectedArtifacts.add(input.dataset.collectionSelect); else selectedArtifacts.delete(input.dataset.collectionSelect);
     updateSelection();
+    placeReel();
   });
   document.addEventListener("dragstart", function (event) {
     var card = event.target.closest("[data-collection-artifact]");
@@ -785,11 +915,12 @@
     launchCreate: launchCreate,
     getState: function () { var library = window.ArtifactPortal && window.ArtifactPortal.getLibraryState ? window.ArtifactPortal.getLibraryState() : {}; return { preferences: state.preferences, selected: state.selected, org: state.org, view: view, status: collectionStatus === "uncollected" ? "uncollected" : library.status || "all", query: library.q || "", category: library.category || "all", sort: library.sort || "recent", collections: state.collections.slice(), uncollectedCount: state.uncollectedCount, projectionReady: projectionReady }; },
     getPerformanceStats: function () { return Object.assign({}, collectionPerformance); },
-    setView: function (next) {
+    setView: function (next, rollbackUrl) {
       if (!["reel", "sheets", "ribbons", "all"].includes(next)) return;
       if (presentationBeforeSave === undefined) {
         presentationBeforeSave = new URL(location.href).searchParams.get("libraryView");
       }
+      presentationFailureUrl = typeof rollbackUrl === "string" ? rollbackUrl : undefined;
       replacePresentation(next);
       savePreferences({ view: next });
       render();

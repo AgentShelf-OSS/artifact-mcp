@@ -7,6 +7,13 @@
   // See `assets/portal.js`: portal mutations use a non-simple header as a stateless CSRF signal.
   var nativeFetch=window.fetch;
   window.fetch=function portalFetch(input,init){var options=init||{},method=String(options.method||(input&&input.method)||'GET').toUpperCase();if(method==='POST'||method==='PUT'||method==='PATCH'||method==='DELETE'){var headers=new Headers(options.headers||(input&&input.headers));headers.set('x-artifact-mutation','1');options=Object.assign({},options,{headers:headers});}return nativeFetch.call(window,input,options);};
+  // The origin sends Retry-After in seconds. Only retry optional, read-only loads.
+  // A missing or unreadable value waits 10 s, zero waits 1 s, and the wait is capped at 5 min.
+  function viewerRetryDelay(response) {
+    if (response.status !== 429 && response.status !== 503) return 0;
+    const value = response.headers?.get('Retry-After'), seconds = value === null || value === undefined || String(value).trim() === '' ? NaN : Number(value);
+    return 1000 * (Number.isFinite(seconds) && seconds >= 0 ? Math.min(Math.max(seconds, 1), 300) : 10);
+  }
   var shellConfig=document.getElementById('shell-config').dataset;
   function configLiteral(name){return JSON.parse(shellConfig[name]);}
   var artifactId=configLiteral('artifactId'),prevId=configLiteral('prevId'),nextId=configLiteral('nextId'),bundleRawPrefix=configLiteral('bundleRawPrefix'),versionQuery=configLiteral('versionQuery');

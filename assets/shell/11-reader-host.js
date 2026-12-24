@@ -42,7 +42,12 @@
         Object.entries(handlers).forEach(([action,handler]) => { try { session.setActionHandler(action,handler); } catch (_) {} });
       } catch (_) {}
     }
-    function paint() { if (recordingRoot) showNarration(); updateMediaSession(!queue.length && !loading); get('replay').disabled = replaySentenceStart() === null; get('rewind').disabled = loaded < 0; get('forward').disabled = loaded < 0 || !!extraction; refreshSaved(); box.classList.toggle('is-playing', wants); box.classList.toggle('is-loading', loading); get('play').textContent = wants ? 'Pause' : loaded >= 0 || loading ? 'Resume' : 'Play'; get('play').setAttribute('aria-label', wants ? 'Pause reading' : loaded >= 0 || loading ? 'Resume reading' : 'Start reading'); get('play').disabled = !enabled || !ready || (!wants && supportsStyle() && get('style').value === 'custom' && !instructions()); get('preview').disabled = !enabled || !ready || (supportsStyle() && get('style').value === 'custom' && !instructions()); get('stop').disabled = !queue.length && !extraction;
+    function paint() { if (recordingRoot) showNarration(); updateMediaSession(!queue.length && !loading); get('replay').disabled = replaySentenceStart() === null; get('rewind').disabled = loaded < 0; get('forward').disabled = loaded < 0 || !!extraction; refreshSaved(); box.classList.toggle('is-playing', wants); box.classList.toggle('is-loading', loading); get('play').textContent = wants ? 'Pause' : loaded >= 0 || loading ? 'Resume' : 'Play'; get('play').setAttribute('aria-label', wants ? 'Pause reading' : loaded >= 0 || loading ? 'Resume reading' : 'Start reading');
+      const invalidStyle = supportsStyle() && get('style').value === 'custom' && !instructions();
+      get('play').disabled = !enabled || !ready || (!wants && invalidStyle);
+      get('preview').disabled = !enabled || !ready || wants || invalidStyle;
+      sampleButton.disabled = !enabled || !ready || captureActive || recordedMode() || !availableVoices.length || invalidStyle;
+      get('stop').disabled = !queue.length && !extraction;
       get('mini-play').textContent = wants ? 'Pause' : 'Play';
       get('source').textContent = recordedMode() ? 'Read aloud · Audiobook' : 'Read aloud · Live';
       get('part').textContent = chapter?.label || queue[position]?.sectionLabel || '';
@@ -67,7 +72,7 @@
       get('mini-meta').textContent = sourceName + ' · ' + get('rate').value + '×';
       get('mini-chapter').hidden = !recordedMode() || !chapter;
       get('mini-chapter').textContent = chapter?.label || '';
-      get('sections').firstElementChild.textContent = recordedMode() && chapterOrder.length ? 'Chapters' : 'Read from a section';
+      updateMiniSectionsLabel();
       get('mini-replay').hidden = !recording || get('replay').disabled;
       get('mini-play').title = get('play').getAttribute('aria-label');
       get('mini-play').disabled = get('play').disabled;
@@ -91,6 +96,16 @@
       get('target-read').disabled = get('mini-target-read').disabled = get('inline-read').disabled = !canJump;
       placeTargetAction();
     }
+    function updateMiniSectionsLabel() {
+      const summary = get('sections').firstElementChild;
+      if (!summary) return;
+      summary.textContent = document.documentElement.dataset.viewerDeck === '1'
+        ? 'Read from a slide'
+        : recordedMode() && chapterOrder.length ? 'Chapters' : 'Read from a section';
+    }
+    new MutationObserver(updateMiniSectionsLabel).observe(document.documentElement, {
+      attributes: true, attributeFilter: ['data-viewer-deck'],
+    });
     function replaySentenceStart() {
       const entry = queue[position];
       if (!entry || loaded !== position || typeof Intl.Segmenter !== 'function') return null;
@@ -129,7 +144,8 @@
       return audioContext;
     }
     function stop(message, preserve, reason) {
-      savePlace(); placeSync.flush(); pendingSeek = 0; restoring = null; failure = reason || ''; clearAhead();
+      cancelVoicePreview();
+      savePlace(true); placeSync.flush(); pendingSeek = 0; restoring = null; failure = reason || ''; clearAhead();
       epoch++; wants = false; loading = false; extraction = ''; previewEnd = null; previewRequested = false; clearTimeout(extractionTimer);
       controller.abort(); controller = new AbortController(); clearTimeout(pauseTimer); pauseTimer = null; cache.clear();
       streamRequests.forEach(work => { work.then(response => response.body?.cancel()).catch(() => {}); });

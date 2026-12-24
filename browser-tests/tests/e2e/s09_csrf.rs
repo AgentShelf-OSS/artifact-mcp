@@ -42,7 +42,7 @@ async fn portal_action_header(t: Ctx) -> Result<(), Error> {
     let id = artifact["id"].as_str().unwrap_or("").to_owned();
 
     page.goto(&format!("/{id}")).await?;
-    let favorite = page.locator(".vreact.fav");
+    let favorite = page.locator(".vreview-tools .vreact.fav");
     let react = format!("/{id}/react");
     let response = page.wait_for_response(move |candidate| {
         candidate.url.contains(&react) && candidate.request.method == "POST"
@@ -144,7 +144,7 @@ async fn discussion_mutation_header(t: Ctx) -> Result<(), Error> {
     let id = artifact["id"].as_str().unwrap_or("").to_owned();
 
     page.goto(&format!("/{id}")).await?;
-    page.locator("#vtitle-toggle").click().await?;
+    page.locator("#vmore-toggle").click().await?;
     page.get_by_role(Role::new("menuitem").name("Details"))
         .click()
         .await?;

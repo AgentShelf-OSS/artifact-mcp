@@ -1278,3 +1278,56 @@ async fn the_pooled_reaction_path_runs_on_the_blocking_pool() {
         AppError::Validation("vote must be -1, 0, or 1.".to_owned())
     );
 }
+
+#[test]
+fn notes_inserted_after_marking_read_in_the_same_second_remain_unread() {
+    let fixture = Fixture::new("notify-ties");
+    let conn = fixture.conn();
+    insert_artifact(&conn, "artifact-a", "acme", "Acme report");
+    let reader = email("viewer@acme.test");
+    notifications::mark_seen(&conn, &reader).unwrap();
+    let at = notifications::watermark(&conn, &reader).unwrap().unwrap();
+    for id in ["z-before", "a-after"] {
+        insert_feedback(
+            &conn,
+            id,
+            "artifact-a",
+            "acme",
+            "author@acme.test",
+            "note",
+            &at.0,
+        );
+    }
+    // Pin the boundary without waiting for the clock to change. IDs deliberately
+    // sort in the opposite order of arrival.
+    conn.execute(
+        "UPDATE notification_reads SET seen_ids = json_array('z-before')",
+        [],
+    )
+    .unwrap();
+    for viewer in [member(&reader.0, "acme"), admin(&reader.0)] {
+        let rows = notifications::recent_for_viewer(&conn, &viewer, 30).unwrap();
+        assert_eq!(notifications::unread_count(&conn, &viewer).unwrap(), 1);
+        assert!(!rows[0].unread);
+        assert!(rows[1].unread);
+    }
+    notifications::mark_seen(&conn, &reader).unwrap();
+    assert_eq!(
+        notifications::unread_count(&conn, &admin(&reader.0)).unwrap(),
+        0
+    );
+    let second = notifications::watermark(&conn, &reader).unwrap().unwrap();
+    insert_feedback(
+        &conn,
+        "newest",
+        "artifact-a",
+        "acme",
+        "author@acme.test",
+        "note",
+        &second.0,
+    );
+    assert_eq!(
+        notifications::unread_count(&conn, &admin(&reader.0)).unwrap(),
+        1
+    );
+}

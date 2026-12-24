@@ -5,14 +5,14 @@ const start = shell.indexOf("  // Viewer review protocol.");
 const end = shell.indexOf("  // End viewer review protocol.", start);
 assert.ok(start > 0 && end > start, "the shell carries the viewer review protocol");
 const raw = runInNewContext(
-  shell.slice(start, end) + "\n({ parseDeckMessage, deckGoMessage, parseViewPosition, reviewArrowDecision, reviewDeckTarget })",
+  shell.slice(start, end) + "\n({ parseDeckMessage, deckGoMessage, parseViewPosition, reviewCompareEscape, reviewArrowDecision, reviewDeckTarget })",
   {},
 );
 // Results cross from the sandbox realm; compare them as plain data.
 const plain = (value) => (value === null || value === undefined ? value : JSON.parse(JSON.stringify(value)));
 const protocol = Object.fromEntries(Object.entries(raw).map(([name, fn]) => [name, (...args) => plain(fn(...args))]));
-const frameView = await readText("assets/viewer-frame-view.js");
-const template = await readText("templates/artifact-shell.html");
+const frameView = await readText("assets/viewer-frame-view.js") + await readText("assets/viewer-frame-escape.js");
+const template = (await readText("templates/artifact-shell.html")) + (await readText("templates/artifact-shell-config.html"));
 const review = await readText("templates/artifact-viewer-review.html");
 const css = await readText("assets/viewer-review.css");
 
@@ -56,6 +56,19 @@ test("view positions accept only bounded request IDs and sections", () => {
   assert.equal(parseViewPosition({ type: "view:escape" }), null);
 });
 
+test("compare Escape accepts only an unhandled message from the active comparison frame", () => {
+  const { reviewCompareEscape } = protocol;
+  const source = {};
+  const event = { source, data: { type: "view:escape" } };
+  assert.equal(reviewCompareEscape(event, source, true, "review", false), true);
+  assert.equal(reviewCompareEscape(event, {}, true, "review", false), false);
+  assert.equal(reviewCompareEscape(event, source, false, "review", false), false);
+  assert.equal(reviewCompareEscape(event, source, true, "present", false), false);
+  assert.equal(reviewCompareEscape(event, source, true, "review", true), false);
+  assert.equal(reviewCompareEscape({ source, data: ["view:escape"] }, source, true, "review", false), false);
+  assert.equal(reviewCompareEscape({ source, data: { type: "artifact-deck:ready" } }, source, true, "review", false), false);
+});
+
 test("one arrow decision covers review, decks and Present", () => {
   const { reviewArrowDecision, reviewDeckTarget } = protocol;
   assert.equal(reviewArrowDecision({ view: "review", deck: false }, "ArrowRight"), "artifact");
@@ -79,6 +92,8 @@ function frameHarness({ scrollY = 0 } = {}) {
   const box = { top: -20, height: 100 };
   const block = { id: "", tagName: "P", parentElement: section, isConnected: true, getBoundingClientRect: () => ({ ...box }) };
   const scrolls = [];
+  let overlayOpen = false;
+  let target = { matches: () => false, closest: () => null };
   const window = {
     scrollY,
     innerWidth: 800,
@@ -87,7 +102,7 @@ function frameHarness({ scrollY = 0 } = {}) {
     scrollBy: (x, y) => { scrolls.push([x, y]); box.top -= y; window.scrollY += y; },
   };
   window.parent = parent;
-  const document = { body: {}, documentElement: {}, elementFromPoint: () => block };
+  const document = { body: {}, documentElement: {}, elementFromPoint: () => block, querySelector: () => overlayOpen ? {} : null };
   runInNewContext(frameView, { window, document });
   return {
     posted,
@@ -96,7 +111,9 @@ function frameHarness({ scrollY = 0 } = {}) {
     window,
     fire(type, event = {}) { listeners[type](event); },
     send(data, source = parent) { listeners.message({ source, data }); },
-    key(key, defaultPrevented = false) { listeners.keydown({ key, defaultPrevented }); },
+    key(key, defaultPrevented = false) { listeners.keydown({ key, defaultPrevented, target }); },
+    target(value) { target = value; },
+    overlay(value) { overlayOpen = value; },
   };
 }
 
@@ -117,6 +134,20 @@ test("the guest view helper keeps a reading place and reports unhandled Escape",
   h.send({ type: "view:hold", requestId: "v3" }, {});
   h.send({ type: "artifact-deck:go", version: 1, instance: "x", index: 1 });
   assert.equal(h.posted.length, count, "handled keys, foreign sources and deck commands stay with the document");
+});
+
+test("the guest view helper leaves Escape to overlays and editable controls", () => {
+  const h = frameHarness();
+  h.overlay(true);
+  h.key("Escape");
+  assert.equal(h.posted.length, 0, "a nested dialog or popover gets Escape first");
+  h.overlay(false);
+  h.target({ matches: (selector) => selector.includes("input"), closest: () => null });
+  h.key("Escape");
+  assert.equal(h.posted.length, 0, "editable controls get Escape first");
+  h.target({ matches: () => false, closest: () => null });
+  h.key("Escape");
+  assert.deepEqual(h.posted.at(-1).message, { type: "view:escape" });
 });
 
 test("a late restore leaves a new reading position alone", () => {
@@ -186,7 +217,7 @@ test("the viewer keeps one sandboxed frame and an empty, narrower compare frame"
   for (const hook of ["vanchor-overlay", "vanchor-composer", "vinspector", "shell-config", "vshow-tools", "vcompare-reveal"]) {
     assert.match(template, new RegExp(`id="${hook}"`), hook);
   }
-  for (const hook of ["vshare-toggle", "vexpand", "vpresent", "vdeck-nav", "vtitle-toggle", "vcomment-toggle"]) {
+  for (const hook of ["vshare-toggle", "vexpand", "vpresent", "vdeck-nav", "vcomment-toggle"]) {
     assert.match(review, new RegExp(`id="${hook}"`), hook);
   }
   assert.match(review, /data-workspace-slot="review-toolbar"/);
@@ -235,6 +266,35 @@ test("Library desktop navigation yields to the drawer and owns Escape while open
   assert.equal(open, false);
 });
 
+test("dismissing guidance focuses the first visible story action", () => {
+  const start = shell.indexOf("  if(reviewGuideDismiss)");
+  const end = shell.indexOf("  if(reviewGuideActions)", start);
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  try {
+    const doc = frame.contentDocument;
+    doc.body.innerHTML = `<section><button>Dismiss</button></section>
+      <div class="vstory-actions"><button>Favorite</button><button>History</button></div>`;
+    const [dismiss, favorite, history] = doc.querySelectorAll("button");
+    const guide = doc.querySelector("section");
+    runInNewContext(shell.slice(start, end), {
+      document: doc, reviewGuide: guide, reviewGuideDismiss: dismiss,
+      reviewVisible: button => button.getClientRects().length > 0,
+      localStorage: { setItem() {} }, REVIEW_GUIDE_KEY: "test",
+    });
+    for (const hidden of [true, false]) {
+      guide.hidden = false;
+      favorite.hidden = hidden;
+      dismiss.focus();
+      dismiss.click();
+      assert.ok(guide.hidden);
+      assert.equal(doc.activeElement, hidden ? history : favorite);
+    }
+  } finally {
+    frame.remove();
+  }
+});
+
 test("Present hides and disables every private review surface", () => {
   const rule = css.slice(css.indexOf('html[data-viewer-view="present"] .artifact-workspace :is('));
   const hidden = rule.slice(0, rule.indexOf("{"));
@@ -252,9 +312,11 @@ test("the frame dispatcher routes view and deck messages only after its source g
   const route = shell.indexOf("if(reviewHandleFrame(data))return;");
   assert.ok(guard > 0 && route > guard && route - guard < 200);
   assert.ok(shell.indexOf("function reviewHandleFrame") < guard, "the review part loads before frame dispatch");
-  const compare = shell.slice(shell.indexOf("// The comparison frame may speak only the deck handshake"));
-  assert.match(compare.slice(0, 400), /event\.source!==compareFrame\.contentWindow/);
-  assert.match(compare.slice(0, 400), /parseDeckMessage\(event\.data,deckCompare\.instance\)/);
+  const compare = shell.slice(shell.indexOf("// The comparison frame may send only Escape"));
+  assert.match(compare.slice(0, 600), /event\.source!==compareFrame\.contentWindow/);
+  assert.match(compare.slice(0, 600), /parseDeckMessage\(event\.data,deckCompare\.instance\)/);
+  assert.match(compare, /reviewCompareEscape\(event,compareFrame\.contentWindow,compareOpen,reviewView,reviewTrustedDialogOpen\(\)\)/);
+  assert.match(compare, /reviewCompareClose\(\);reviewCompareReturnFocus\(\);return/);
 });
 
 test("viewer navigation totals track the selected organization including zero-count scopes", async () => {

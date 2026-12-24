@@ -64,9 +64,13 @@ async fn assigned_category_in_settings(t: Ctx) -> Result<(), Error> {
         .get_by_role(Role::new("button").exact_name("Manage categories"))
         .click()
         .await?;
-    expect(&organization.get_by_text(&category))
-        .to_be_visible()
-        .await
+    expect(
+        &organization
+            .locator(".org-values-dialog[open]")
+            .get_by_text(&category),
+    )
+    .to_be_visible()
+    .await
 }
 
 async fn create_and_delete_category(t: Ctx) -> Result<(), Error> {

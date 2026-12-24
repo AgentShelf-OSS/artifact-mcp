@@ -43,11 +43,17 @@ pub(crate) async fn resolve_page_artifact(
     headers: &HeaderMap,
     id: &str,
 ) -> Result<(Viewer, AuthorizedArtifact), AppError> {
+    resolve_page_read(deps, headers, id, ViewerCost::Read).await
+}
+
+pub(super) async fn resolve_page_read(
+    deps: &AppDeps,
+    headers: &HeaderMap,
+    id: &str,
+    cost: ViewerCost,
+) -> Result<(Viewer, AuthorizedArtifact), AppError> {
     let viewer = deps.viewer_identity.resolve(headers).await?;
-    if !deps
-        .ingress
-        .allow_verified_viewer(headers, &viewer, ViewerCost::Read)
-    {
+    if !deps.ingress.allow_verified_viewer(headers, &viewer, cost) {
         return Err(AppError::RateLimited);
     }
     let artifact = resolve_for_viewer(deps.artifacts.as_ref(), &viewer, id).await?;
@@ -115,9 +121,25 @@ async fn gallery(State(deps): State<AppDeps>, uri: OriginalUri, headers: HeaderM
     {
         return AppError::RateLimited.into_response();
     }
-    match gallery_result(&deps, viewer, &headers, uri.0.query()).await {
+    match gallery_result(&deps, viewer.clone(), &headers, uri.0.query()).await {
         Ok(response) => response,
         Err(error) => {
+            // Only an authenticated document request gets the retry page. The API
+            // and clients requesting JSON retain the standard error envelope.
+            if matches!(error, AppError::Internal | AppError::Unavailable(_))
+                && AccessPolicy::is_signed_in(&viewer)
+                && headers
+                    .get(header::ACCEPT)
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|value| value.split(',').any(|mime| mime.trim() == "text/html"))
+            {
+                let account = workspace_account(&deps, &viewer).await;
+                if let Ok(body) =
+                    crate::render::portal::gallery_unavailable(&deps.config, &viewer, account)
+                {
+                    return html_response(error.http_status(), body, true);
+                }
+            }
             let mut response = error.into_response();
             response
                 .headers_mut()
@@ -450,18 +472,28 @@ async fn shell_result(
     query: Option<&str>,
 ) -> Result<Response, AppError> {
     let (viewer, artifact) = resolve_page_artifact(deps, headers, id).await?;
-    authorized_shell(deps, viewer, artifact, query).await
+    authorized_shell(deps, headers, viewer, artifact, query).await
 }
 
 pub(crate) async fn authorized_shell(
     deps: &AppDeps,
+    headers: &HeaderMap,
     viewer: Viewer,
     artifact: AuthorizedArtifact,
     query: Option<&str>,
 ) -> Result<Response, AppError> {
-    record_shell_view(deps, &artifact, &viewer).await;
+    // The gallery uses the same authorized controls without opening the artifact.
+    // Only a visit to the actual viewer should contribute to audience analytics.
+    let inspector_only = headers
+        .get("x-artifact-inspector")
+        .is_some_and(|value| value == "1");
+    let navigation = if inspector_only {
+        ArtifactNavigation::default()
+    } else {
+        record_shell_view(deps, &artifact, &viewer).await;
+        shell_navigation(deps, &artifact, &viewer).await?
+    };
     let (view_counts, viewers) = shell_analytics(deps, &artifact, &viewer).await;
-    let navigation = shell_navigation(deps, &artifact, &viewer).await?;
     let feedback = deps.engagement.list_feedback(&artifact).await?;
     let reaction = deps.engagement.reaction(&artifact, &viewer).await?;
     let org_accent = deps
@@ -488,7 +520,11 @@ pub(crate) async fn authorized_shell(
             .config
             .cast_ids
             .contains(&(artifact.meta().id.0.clone(), artifact.meta().revision));
-    let account = workspace_account(deps, &viewer).await;
+    let account = if inspector_only {
+        workspace_account(deps, &viewer).await
+    } else {
+        super::appearance::workspace_with_inbox(deps, &viewer).await
+    };
     // A missing registry should leave the current value and manual editor usable.
     let categories = deps
         .admin
@@ -496,6 +532,7 @@ pub(crate) async fn authorized_shell(
         .await
         .unwrap_or_default();
     let body = deps.pages.shell(&ShellView {
+        inspector_only,
         categories,
         account,
         artifact,
@@ -515,7 +552,13 @@ pub(crate) async fn authorized_shell(
         org_accent,
         cast_enabled,
     })?;
-    Ok(html_response(StatusCode::OK, body, true))
+    let mut response = html_response(StatusCode::OK, body, true);
+    if inspector_only {
+        response
+            .headers_mut()
+            .insert("x-artifact-inspector", HeaderValue::from_static("1"));
+    }
+    Ok(response)
 }
 
 async fn record_shell_view(deps: &AppDeps, artifact: &AuthorizedArtifact, viewer: &Viewer) {

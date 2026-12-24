@@ -46,6 +46,7 @@ function appearanceHarness(initial = {}, legacy = null) {
   });
   const matchMedia = () => Object.assign(eventTarget(), { matches: true });
   runInNewContext(appearanceScript, {
+    URL, URLSearchParams, location: new URL("https://artifact.test/"),
     document, matchMedia, localStorage, CustomEvent,
     window: { scrollTo() {} },
     fetch(url, options) {
@@ -81,6 +82,81 @@ test("workspace-appearance boots each layout with its own saved or default theme
       matchMedia: () => ({ matches: systemDark })
     });
     assert.equal(dataset.theme, expected);
+  }
+});
+
+test("Personal settings preserves the viewer, dismisses a reopened account and yields to gallery navigation", () => {
+  const doc = document.implementation.createHTMLDocument();
+  doc.documentElement.dataset.workspaceLayout = "studio";
+  doc.body.innerHTML = `
+    <div class="workspace-content"><iframe id="vframe"></iframe></div>
+    <section data-ui="personal-settings" hidden>
+      <button data-personal-back></button><button data-open-workspace></button>
+      <a data-ui="connected-apps"></a>
+    </section>
+    <dialog id="workspace-account-dialog"><button data-open-personal></button></dialog>`;
+  const workspace = { scrollTo() {} };
+  const visits = [];
+  runInNewContext(appearanceScript, {
+    URL, URLSearchParams, document: doc, window: workspace, CustomEvent,
+    matchMedia: () => new EventTarget(), location: Object.assign(new URL("https://artifact.test/abc?panel=reader#here"), { assign: url => visits.push(url) })
+  });
+  const personal = doc.querySelector("section");
+  const account = doc.querySelector("dialog");
+  const main = doc.querySelector(".workspace-content");
+  const launch = doc.querySelector("[data-open-workspace]");
+  const closed = [];
+  personal.addEventListener("close", event => closed.push(event.detail.preserveNavigation));
+  workspace.ArtifactWorkspace.openPersonal();
+  assert.ok(main.hidden);
+  const apps = new URL(personal.querySelector("a").getAttribute("href"), "https://artifact.test");
+  assert.equal(apps.searchParams.get("return_to"), "/abc?panel=reader#here");
+  assert.equal(apps.searchParams.get("appearance_to"), "/abc?panel=reader&personal=1#here");
+  account.open = true;
+  account.querySelector("button").click();
+  assert.ok(!account.open && !personal.hidden);
+  launch.click();
+  assert.ok(personal.hidden && !main.hidden);
+  assert.deepEqual(visits, []);
+  doc.getElementById("vframe").remove();
+  workspace.ArtifactWorkspace.openPersonal();
+  workspace.ArtifactWorkspace.closePersonal({ preserveNavigation: true });
+  workspace.ArtifactWorkspace.closePersonal();
+  assert.ok(personal.hidden && !main.hidden);
+  assert.deepEqual(closed, [false, true]);
+  workspace.ArtifactWorkspace.openPersonal();
+  launch.click();
+  assert.deepEqual(visits, ["/"]);
+});
+
+test("wide Library settings shares the viewer rail and releases it on layout change or close", async () => {
+  const frame = document.createElement("iframe");
+  frame.width = "911";
+  document.body.append(frame);
+  try {
+    const doc = frame.contentDocument;
+    doc.documentElement.dataset.workspaceLayout = "library";
+    const style = doc.createElement("style");
+    style.textContent = ":root { --workspace-rail-width: 212px; }" +
+      await readText("assets/viewer-reader.css") + await readText("assets/workspace-appearance.css");
+    doc.head.append(style);
+    doc.body.className = "artifact-workspace";
+    doc.body.innerHTML = '<div class="artifact-workspace-main"><div class="viewer-nav-popover" popover></div></div>' +
+      '<section class="workspace-appearance"></section>';
+    const rail = doc.querySelector("[popover]"), personal = doc.querySelector("section");
+    assert.equal(rail.getBoundingClientRect().right,212);
+    assert.equal(personal.getBoundingClientRect().left,212);
+    frame.width = "910";
+    assert.equal(rail.getBoundingClientRect().width,0);
+    assert.equal(personal.getBoundingClientRect().left,0);
+    frame.width = "1440";
+    doc.documentElement.dataset.workspaceLayout = "studio";
+    assert.equal(rail.getBoundingClientRect().width,0);
+    doc.documentElement.dataset.workspaceLayout = "library";
+    personal.hidden = true;
+    assert.equal(rail.getBoundingClientRect().width,0);
+  } finally {
+    frame.remove();
   }
 });
 
@@ -135,7 +211,7 @@ test("workspace-appearance at desktop moves the same navigation between rail and
     documentElement: root, getElementById: (id) => elements[id], querySelector: () => null
   });
   runInNewContext(navigationScript, {
-    document,
+    document, window: {},
     matchMedia: () => Object.assign(new EventTarget(), { matches: false })
   });
   assert.equal(nav.parentNode, rail);
@@ -171,6 +247,24 @@ test("Administration return URL follows the active viewer surface and clears sta
   }
 });
 
+test("Administration carries the current filtered workspace in an explicit return URL", () => {
+  const declaration = navigationScript.match(/  function workspaceAdminReturnUrl\(href, panel, isViewer\) \{[\s\S]*?\n  \}/);
+  const viewerDeclaration = navigationScript.match(/  function workspaceReturnUrl\(href, panel\) \{[\s\S]*?\n  \}/);
+  assert.ok(declaration && viewerDeclaration, "the explicit administration return helper is present");
+  const workspaceAdminReturnUrl = runInNewContext(
+    `${viewerDeclaration[0]}\n${declaration[0]}\nworkspaceAdminReturnUrl`,
+    { URL, location: { href: "https://artifact.test/settings" } }
+  );
+  assert.equal(
+    workspaceAdminReturnUrl("https://artifact.test/?browse=1&q=small&org=Studio&view=favorites", undefined, false),
+    "/?browse=1&q=small&org=Studio&view=favorites"
+  );
+  assert.equal(
+    workspaceAdminReturnUrl("https://artifact.test/older?panel=reader", "reader", true),
+    "/older?panel=reader"
+  );
+});
+
 test("Administration accepts only same-origin work destinations for Back to work", () => {
   const declaration = settingsScript.match(/  function safeWorkspaceReturn\(value, origin\) \{[\s\S]*?\n  \}/);
   assert.ok(declaration, "safe workspace return helper is present");
@@ -179,6 +273,12 @@ test("Administration accepts only same-origin work destinations for Back to work
     safeWorkspaceReturn("/artifact?panel=devices", "https://artifact.test"),
     "/artifact?panel=devices"
   );
+  for (const path of ["/starters?catalog=1&q=notes", "/starters/decision-brief?starter=decision-brief"]) {
+    assert.equal(safeWorkspaceReturn(path, "https://artifact.test"), path);
+  }
+  for (const path of ["/starters", "/starters/decision-brief/preview/", "https://evil.test/starters?catalog=1"]) {
+    assert.equal(safeWorkspaceReturn(path, "https://artifact.test"), null);
+  }
   assert.equal(safeWorkspaceReturn("https://evil.test/artifact", "https://artifact.test"), null);
   assert.equal(safeWorkspaceReturn("/settings?return=%2Fartifact", "https://artifact.test"), null);
   assert.equal(safeWorkspaceReturn("//evil.test/path", "https://artifact.test"), null);
@@ -190,15 +290,17 @@ test("Listen and Devices keep reload on the visible panel without adding history
     <button id="workspace-nav-toggle"></button><dialog id="workspace-drawer"></dialog>
     <div id="workspace-rail"><nav id="workspace-nav"></nav></div><div id="vframe"></div>
     <section id="vreader-panel"></section><section id="vreader-mini" hidden></section>
-    <section id="viewer-devices" hidden></section>`;
+    <section id="viewer-devices" hidden></section>
+    <aside id="vinspector" class="open"><button data-inspector-tab="history" aria-selected="true"></button></aside>`;
   const location = new URL("https://artifact.test/abc?version=3&panel=reader#section");
   const state = { key: 9 };
   const history = { state, replaceState(saved, title, url) {
     assert.equal(saved, state);
     location.href = url;
   } };
+  const workspace = {};
   runInNewContext(navigationScript, {
-    document: doc, URL, location, history, MutationObserver,
+    window: workspace, document: doc, URL, location, history, MutationObserver,
     matchMedia: () => Object.assign(new EventTarget(), { matches: false })
   });
   const devices = doc.getElementById("viewer-devices");
@@ -213,7 +315,37 @@ test("Listen and Devices keep reload on the visible panel without adding history
   mini.hidden = false;
   await Promise.resolve();
   assert.equal(location.searchParams.get("panel"), "listen");
+  const inspector = doc.getElementById("vinspector");
+  inspector.querySelector("button").dataset.inspectorTab = "share";
+  workspace.ArtifactWorkspace.syncViewerLocation();
+  assert.equal(location.searchParams.get("panel"), "listen");
+  inspector.classList.remove("open");
+  workspace.ArtifactWorkspace.syncViewerLocation();
+  assert.equal(location.searchParams.get("panel"), "listen");
   mini.hidden = true;
   await Promise.resolve();
   assert.equal(location.href, "https://artifact.test/abc?version=3#section");
+});
+
+test("delayed account dismissal preserves focus already moved to search", () => {
+  const doc = document.implementation.createHTMLDocument();
+  doc.body.innerHTML = `
+    <button data-open-account></button><input id="q">
+    <section data-ui="personal-settings" hidden></section>
+    <dialog id="workspace-account-dialog"></dialog>`;
+  const opener = doc.querySelector("button");
+  const search = doc.querySelector("#q");
+  let focused = search;
+  Object.defineProperty(doc, "activeElement", { get: () => focused });
+  opener.getClientRects = () => [{}];
+  opener.focus = () => { focused = opener; };
+  runInNewContext(appearanceScript, {
+    URL, URLSearchParams, location: new URL("https://artifact.test/"),
+    document: doc, window: {}, CustomEvent, matchMedia: () => new EventTarget()
+  });
+  doc.querySelector("dialog").dispatchEvent(new Event("close"));
+  assert.equal(focused, search);
+  focused = doc.body;
+  doc.querySelector("dialog").dispatchEvent(new Event("close"));
+  assert.equal(focused, opener);
 });

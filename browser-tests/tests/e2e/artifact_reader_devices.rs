@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use browser_tests::{
-    Error, Page, Response,
+    Error, Page, Response, Role,
     e2e::{Case, Ctx, Identity, encode_component},
     e2e_case, expect,
     http::Body,
@@ -377,9 +377,9 @@ async fn panel_return(t: Ctx) -> Result<(), Error> {
             expect(&page.locator("#vreader-voice"))
                 .to_have_value("two")
                 .await?;
+            page.locator("#vreader-voice-save").click().await?;
             browse.click().await?;
             expect(&rows).to_have_count(2).await?;
-            page.locator("#vreader-voice-save").click().await?;
             page.locator("#vreader-voice-saved").check().await?;
             expect(&rows).to_have_count(1).await?;
             expect(&rows).to_contain_text("Alba").await?;
@@ -416,6 +416,31 @@ async fn panel_return(t: Ctx) -> Result<(), Error> {
             expect(&mini).to_be_visible().await?;
         }
     }
+    page.goto(&format!("/{id}?panel=reader")).await?;
+    page.locator("#vreader-devices").click().await?;
+    page.locator("#viewer-devices-back")
+        .press("Shift+Tab")
+        .await?;
+    page.keyboard().press("Escape").await?;
+    expect(&page.locator("#viewer-devices"))
+        .to_be_visible()
+        .await?;
+    expect(&page.locator("#vreader-panel"))
+        .to_be_hidden()
+        .await?;
+    page.locator("#viewer-devices-listen").click().await?;
+    expect(&page.locator("#vreader-panel"))
+        .to_be_visible()
+        .await?;
+    expect(&page.locator("#vreader-mini"))
+        .to_be_hidden()
+        .await?;
+    assert_eq!(
+        page.evaluate("new URL(location.href).searchParams.get('panel') || ''")
+            .await?,
+        json!("reader")
+    );
+
     page.goto(&format!("/{id}?panel=reader")).await?;
     page.locator("#vreader-devices").click().await?;
     page.reload().await?;
@@ -481,7 +506,10 @@ async fn viewer_navigation(t: Ctx) -> Result<(), Error> {
         if layout == "studio" {
             page.locator("#workspace-nav-toggle").click().await?;
             expect(&filter).to_be_enabled().await?;
-            filter.select_option(&[&t.org]).await?;
+            expect(&filter).to_have_value(&t.org).await?;
+            page.locator("#workspace-drawer [data-filter-view=all]")
+                .click()
+                .await?;
             expect(&page.locator("#page-title")).to_be_visible().await?;
             expect(&filter).to_have_value(&t.org).await?;
             page.locator("#q").fill("Field observations").await?;
@@ -509,8 +537,20 @@ async fn viewer_navigation(t: Ctx) -> Result<(), Error> {
         expect(&create).to_be_visible().await?;
         let name = format!("Reader folder {layout}");
         create.click().await?;
+        expect(&page.locator("#viewer-new-folder"))
+            .to_be_visible()
+            .await?;
+        page.mouse().click(3.0, 3.0).await?;
+        expect(&page.locator("#viewer-new-folder"))
+            .to_be_hidden()
+            .await?;
+        expect(&create).to_be_focused().await?;
+        create.click().await?;
         page.locator("#viewer-new-folder [name=name]")
             .fill(&name)
+            .await?;
+        expect(&page.locator("#viewer-new-folder [data-folder-live-preview]"))
+            .to_contain_text(&name)
             .await?;
         page.locator("#viewer-new-folder [type=submit]")
             .click()
@@ -614,6 +654,22 @@ async fn device_states(t: Ctx) -> Result<(), Error> {
                 .to_have_text(label)
                 .await?;
         }
+        page.frame_locator("#vframe").locator("body").evaluate(
+            r#"() => parent.postMessage(
+                {type:'download:csv',filename:'device-status.csv',rows:[['Header'],['example']]}, '*')"#,
+            Value::Null,
+        )
+        .await?;
+        expect(&devices.locator("[data-device-status=csv]"))
+            .to_have_text("Waiting for your download confirmation")
+            .await?;
+        let confirmation = page.get_by_role(Role::new("dialog").exact_name("Download CSV?"));
+        expect(&confirmation).to_be_visible().await?;
+        page.keyboard().press("Escape").await?;
+        expect(&confirmation).to_have_count(0).await?;
+        expect(&devices.locator("[data-device-status=csv]"))
+            .to_have_text("No download requested")
+            .await?;
         assert_eq!(devices.evaluate(
             "devices => devices.scrollWidth <= devices.clientWidth && document.documentElement.scrollWidth <= innerWidth",
             Value::Null,

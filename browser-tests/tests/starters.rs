@@ -287,6 +287,52 @@ async fn catalog_filters_restore_on_back_and_prompt_uses_edits_and_keyboard() ->
     );
     page.keyboard().press("Escape").await?;
     expect(&use_starter).to_be_focused().await?;
+
+    // Try sample and All starters are separate documents. The tab-scoped handoff must
+    // preserve both the prompt inputs and a hand-edited prompt across each navigation.
+    use_starter.click().await?;
+    topic.fill("Release coordination").await?;
+    page.locator("#starter-prompt [name=audience]")
+        .fill("Launch team")
+        .await?;
+    page.locator("#starter-prompt [name=sources]")
+        .fill("Schedule and sign-off criteria")
+        .await?;
+    page.get_by_role(Role::new("button").exact_name("Review prompt"))
+        .click()
+        .await?;
+    text.fill("Manually edited release prompt").await?;
+    page.locator("#starter-prompt-sample").click().await?;
+    ready(&page, "1").await?;
+    page.locator(".starter-title [data-use-starter]")
+        .click()
+        .await?;
+    expect(&page.locator("#starter-prompt [name=topic]"))
+        .to_have_value("Release coordination")
+        .await?;
+    expect(&page.locator("#starter-prompt [name=audience]"))
+        .to_have_value("Launch team")
+        .await?;
+    expect(&page.locator("#starter-prompt [name=sources]"))
+        .to_have_value("Schedule and sign-off criteria")
+        .await?;
+    expect(&page.locator("#starter-prompt-text"))
+        .to_have_value("Manually edited release prompt")
+        .await?;
+    page.locator("#starter-prompt-all").click().await?;
+    page.locator("[data-starter=kanban-tracker] [data-select-starter]")
+        .click()
+        .await?;
+    page.locator("[data-starter=kanban-tracker] [data-use-starter]")
+        .click()
+        .await?;
+    expect(&page.locator("#starter-prompt [name=topic]"))
+        .to_have_value("Release coordination")
+        .await?;
+    expect(&page.locator("#starter-prompt-text"))
+        .to_have_value("Manually edited release prompt")
+        .await?;
+    page.keyboard().press("Escape").await?;
     Ok(())
 }
 

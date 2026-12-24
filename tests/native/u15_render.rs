@@ -90,6 +90,8 @@ fn gallery_renders_fixed_clock_state_and_escapes_hostile_metadata() {
         parent_id: None,
         resolved: false,
         has_anchor: false,
+        artifact_revision: 2,
+        has_replies: true,
         unread: true,
     };
     let view = GalleryView {
@@ -121,6 +123,8 @@ fn gallery_renders_fixed_clock_state_and_escapes_hostile_metadata() {
     assert!(html.contains("1.3 MB"));
     assert!(html.contains("Just now"));
     assert!(html.contains("/thumbnails/artifact1234?v=deadbeefcafebabe"));
+    assert!(html.contains("Replied · v2"));
+    assert!(html.contains("notif-preview"));
     assert!(html.contains("/gallery.js\"></script>"));
     assert!(!html.contains("markNotificationsSeen"));
     assert!(html.contains("<option value=\"Runbooks\">Runbooks (0)</option>"));
@@ -197,6 +201,7 @@ fn settings_renders_management_surfaces_without_trusting_runtime_values() {
             organization: org,
             webhooks: vec![WebhookSummary {
                 id: WebhookId::from("webhook-1"),
+                paused: false,
                 label: attack.to_owned(),
                 events: vec![WebhookEvent::Published, WebhookEvent::Feedback],
                 url: format!("https://masked.invalid/{attack}"),
@@ -290,6 +295,7 @@ fn viewer_shell_uses_the_single_js_encoder_and_exact_opaque_origin_sandbox() {
         external_deleted_at: None,
     };
     let view = ShellView {
+        inspector_only: false,
         account: Default::default(),
         categories: vec!["Field & Travel".into()],
         artifact: authorized,
@@ -321,6 +327,13 @@ fn viewer_shell_uses_the_single_js_encoder_and_exact_opaque_origin_sandbox() {
         "\"\\u003c\\u003e\\u0026\\u2028\\u2029\\\"🎉\""
     );
     let html = renderer.shell(&view).expect("render viewer shell");
+    assert!(!html.contains("vdetails-owner"));
+    let mut admin = view.clone();
+    admin.viewer.is_admin = true;
+    admin.inspector_only = true;
+    let details = renderer.shell(&admin).expect("admin inspector");
+    assert!(details.contains("vdetails-owner"));
+    assert!(details.contains("Owner · &#60;/script&#62;"));
     assert!(html.contains("data-cast-enabled=\"1\""));
     assert!(html.contains("<option>Field &#38; Travel</option>"));
     // Installing from the viewer page installs this artifact, named after its escaped title.
@@ -362,8 +375,8 @@ fn viewer_shell_uses_the_single_js_encoder_and_exact_opaque_origin_sandbox() {
     assert!(html.contains("data-thread-id=\"feedback-1\""));
     assert!(html.contains("id=\"vdelete-trigger\""));
     assert!(html.contains("id=\"delete-dialog\""));
-    assert!(html.contains("id=\"vtitle-toggle\""));
-    assert!(html.contains("id=\"vtitle-menu\" role=\"menu\""));
+    assert!(html.contains("id=\"vheading\""));
+    assert!(!html.contains("id=\"vtitle-toggle\""));
     assert!(html.contains("id=\"vcomment-toggle\""));
     assert!(html.contains("id=\"vcomment-toggle\" type=\"button\" title=\"Pin a note to a place in the artifact\" aria-pressed=\"false\"><svg"));
     assert!(html.contains("<span>Pin a note</span></button>"));
@@ -379,8 +392,7 @@ fn viewer_shell_uses_the_single_js_encoder_and_exact_opaque_origin_sandbox() {
     assert!(html.contains("id=\"vshare-toggle\""));
     assert!(html.contains("id=\"vmore-menu\" role=\"menu\""));
     assert!(html.contains("title=\"Back to artifact library\""));
-    assert!(html.contains("role=\"menuitemcheckbox\""));
-    assert!(html.contains("aria-checked=\"true\""));
+    assert!(html.contains(r#"data-act="down" type="button" aria-pressed="true""#));
 }
 
 #[test]
@@ -419,6 +431,7 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
     let feedback = parity_feedback(attack);
     let shell = renderer
         .shell(&ShellView {
+            inspector_only: false,
             account: Default::default(),
             categories: vec!["Field & Travel".into()],
             artifact: authorized,
@@ -512,6 +525,8 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
             parent_id: None,
             resolved: false,
             has_anchor: false,
+            artifact_revision: 2,
+            has_replies: true,
             unread: true,
         }],
         unread_notifications: 1,

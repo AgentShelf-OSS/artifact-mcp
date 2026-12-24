@@ -47,6 +47,7 @@
 
   const view = el('div', { className: 'library-view', id: 'library-view' });
   const viewToggle = el('button', { type: 'button', id: 'library-view-toggle', className: 'library-tool-button' }, 'View');
+  viewToggle.setAttribute('aria-label', 'View options');
   viewToggle.setAttribute('aria-expanded', 'false');
   viewToggle.setAttribute('aria-controls', 'library-view-menu');
   viewToggle.setAttribute('aria-haspopup', 'dialog');
@@ -73,8 +74,13 @@
     const button = el('button', { type: 'button', className: 'library-view-choice' }, label);
     button.dataset.libraryView = value;
     button.addEventListener('click', () => {
-      window.ArtifactCollections?.setView(value);
       setMenu(false, true);
+      const foldersPage = document.getElementById('folders-page');
+      if (value !== 'all' && foldersPage?.hidden) {
+        window.ArtifactPortal.enterFolders(value);
+        return;
+      }
+      window.ArtifactCollections?.setView(value);
     });
     folderGroup.append(button);
   }
@@ -103,18 +109,6 @@
   phone.addEventListener('change', placeCreateShortcut);
   placeCreateShortcut();
 
-  const filters = document.getElementById('library-filters-toggle');
-  const filterPanel = document.getElementById('library-filter-panel');
-  const filterGroup = filters.closest('.library-filters');
-  filters.hidden = false;
-  function setFilters(open, focus) {
-    filterPanel.hidden = !open;
-    filters.setAttribute('aria-expanded', String(open));
-    if (!open && focus) filters.focus();
-  }
-  setFilters(false);
-  filters.addEventListener('click', () => setFilters(filterPanel.hidden));
-
   function setMenu(open, focus) {
     viewToggle.setAttribute('aria-expanded', String(open));
     if (open && !menu.open) menu.showModal();
@@ -123,9 +117,13 @@
   }
 
   menu.addEventListener('close', () => {
+    // Native focus restoration precedes this queued event. A shortcut can
+    // already have moved focus to search or reopened the menu.
+    if (menu.open) return;
     const wasExpanded = viewToggle.getAttribute('aria-expanded') === 'true';
-    viewToggle.setAttribute('aria-expanded', 'false');
-    if (wasExpanded) viewToggle.focus({ preventScroll: true });
+    viewToggle.setAttribute('aria-label', 'View options');
+  viewToggle.setAttribute('aria-expanded', 'false');
+    if (wasExpanded && document.activeElement === document.body) viewToggle.focus({ preventScroll: true });
   });
   menu.addEventListener('click', event => {
     if (event.target !== menu) return;
@@ -135,20 +133,6 @@
     if (outside) menu.close();
   });
   viewToggle.addEventListener('click', () => setMenu(!menu.open));
-  document.addEventListener('click', event => {
-    if (event.target.closest('dialog') || document.querySelector('dialog[open]')) return;
-    if (!filterPanel.hidden && !filterGroup.contains(event.target)) setFilters(false);
-  });
-  document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || filterPanel.hidden || document.querySelector('dialog[open]')) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    setFilters(false, true);
-  }, true);
-  filterGroup.addEventListener('focusout', event => {
-    if (!filterPanel.hidden && event.relatedTarget && !filterGroup.contains(event.relatedTarget) && !document.querySelector('dialog[open]')) setFilters(false);
-  });
-
   const chips = el('div', { id: 'library-active-filters', className: 'library-active-filters', hidden: true });
   chips.setAttribute('role', 'group');
   chips.setAttribute('aria-label', 'Active filters');

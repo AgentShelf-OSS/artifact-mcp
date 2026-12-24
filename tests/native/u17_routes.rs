@@ -927,6 +927,39 @@ async fn resolved_share_variants_share_the_canonical_verified_budget_while_inval
 }
 
 #[tokio::test]
+async fn thumbnail_limits_are_independent_of_viewer_reads_at_both_admission_stages() {
+    for (source, viewer) in [(1, 20), (20, 1)] {
+        let fake = Fake::standard();
+        let mut config = AppConfig::default();
+        config.ingress.reads_per_window = source;
+        config.ingress.verified_viewers_per_window = viewer;
+        let app = build_router(deps_with_config(&fake, config));
+        let get = |path: String| {
+            app.clone()
+                .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+        };
+        for i in 0..3 {
+            let response = get(format!("/thumbnails/{ID}?v={DIGEST}&position={i}"))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+        let limited = get(format!("/thumbnails/{ID}?view=gallery720"))
+            .await
+            .unwrap();
+        assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            get(format!("/raw/{ID}")).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            get(format!("/raw/{ID}")).await.unwrap().status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+    }
+}
+
+#[tokio::test]
 async fn resolved_viewers_are_scoped_by_verified_identity_not_cookie_variants_on_one_nat() {
     let fake = Fake::standard();
     let mut config = AppConfig::default();
@@ -1555,6 +1588,60 @@ async fn gallery_uses_a_separate_image_and_never_caches_a_temporary_fallback() {
 }
 
 #[tokio::test]
+async fn gallery_inspector_authorizes_the_artifact_without_counting_a_view() {
+    for accessible in [true, false] {
+        let fake = Fake::standard();
+        if !accessible {
+            fake.lock().meta.as_mut().unwrap().org = OrgId::from("different");
+        }
+        let mut dependencies = deps(&fake);
+        dependencies.pages = Arc::new(
+            artifact_mcp::render::portal::AskamaPageRenderer::from_config(&dependencies.config),
+        );
+        let response = build_router(dependencies)
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/{ID}"))
+                    .header("x-artifact-inspector", "1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(!fake.calls().contains(&"engagement.record_view".to_owned()));
+        if accessible {
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()["x-artifact-inspector"], "1");
+            assert!(
+                response.headers()[header::CACHE_CONTROL]
+                    .to_str()
+                    .unwrap()
+                    .contains("no-store")
+            );
+            let html = String::from_utf8(response_body(response).await).unwrap();
+            for id in [
+                "inspector-details",
+                "inspector-history",
+                "inspector-feedback",
+            ] {
+                assert!(html.contains(id), "{id}");
+            }
+            for absent in [
+                "<iframe",
+                "<script",
+                "inspector-audience",
+                "vdiscussion-actions",
+            ] {
+                assert!(!html.contains(absent), "{absent}");
+            }
+        } else {
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+            assert!(!response.headers().contains_key("x-artifact-inspector"));
+        }
+    }
+}
+
+#[tokio::test]
 async fn analytics_failures_are_best_effort_but_notification_failures_are_not() {
     let gallery = Fake::standard();
     gallery.fail("engagement.view_counts_for_orgs");
@@ -1575,6 +1662,23 @@ async fn analytics_failures_are_best_effort_but_notification_failures_are_not() 
     assert_eq!(failed.0, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(failed.1[header::CACHE_CONTROL], "no-store");
     assert_eq!(failed.2, br#"{"error":"internal error"}"#);
+
+    let document = build_router(deps(&notifications))
+        .oneshot(
+            Request::builder()
+                .uri("/?browse=1&q=Juniper")
+                .header(header::ACCEPT, "text/html,application/xhtml+xml")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(document.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(document.headers()[header::CACHE_CONTROL], "no-store");
+    let html = String::from_utf8(response_body(document).await).unwrap();
+    assert!(html.contains("Library unavailable"));
+    assert!(html.contains(r#"<a href="">Try again</a>"#));
+    assert!(!html.contains("internal error"));
 
     let shell = Fake::standard();
     shell.fail("engagement.record_view");

@@ -43,7 +43,7 @@
         if(!Array.from(categoryPicker.options).some(option=>option.value===saved)){
           categoryPicker.add(new Option(saved,saved));
         }
-        document.getElementById('vstory-category').textContent=saved||(isBundle?'Bundle':'HTML');
+        options.onCategory(saved);
         form.hidden=true;
         create.hidden=false;
         create.setAttribute('aria-expanded','false');
@@ -53,7 +53,7 @@
       } finally {
         categoryPicker.value=saved;
         controls.forEach(control=>control.disabled=false);
-        if(activeInspector==='details'&&document.activeElement===document.body){
+        if(categoryPicker.isConnected&&categoryPicker.getClientRects().length&&document.activeElement===document.body){
           (creating&&!form.hidden?input:categoryPicker).focus();
         }
       }

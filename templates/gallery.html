@@ -50,14 +50,17 @@
       <a class="library-starter" href="/starters?catalog=1" data-ui="use-starter" title="Use a starter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg><span>Use a starter</span></a>
 {% endblock %}
 {% block content %}
+<template id="folder-editor-template">{% include "workspace-folder-editor.html" %}</template>
 <div id="collection-config" hidden data-viewer-email="{{ workspace.viewer_email }}" data-viewer-org="{{ viewer_org }}" data-viewer-admin="{% if viewer_is_admin %}1{% else %}0{% endif %}"></div>
     <section class="feedback-inbox" id="feedback-inbox" aria-labelledby="inbox-title" hidden>
       <a class="inbox-back" href="/?browse=1">← Back to Browse</a>
       <header class="inbox-heading"><div><p class="studio-kicker">Workspace</p><h1 id="inbox-title">Feedback inbox</h1><p>Notes and replies on artifacts you follow.</p></div><button id="notif-seen" class="inbox-mark-read" type="button"{% if unread_notifications == 0 %} disabled{% endif %}>Mark all read</button></header>
       <div class="inbox-list">{% if notifications.is_empty() %}<div class="notif-empty">No feedback yet.</div>{% else %}{% for notification in notifications %}<a class="notif-row{% if notification.unread %} unread{% endif %}" href="{{ notification.href }}">
-        <span class="notif-meta"><strong>{{ notification.viewer_email }}</strong><time>{{ notification.relative_time }}</time></span>
+        <span class="notif-preview" aria-hidden="true">{% if let Some(src) = notification.thumbnail %}<img src="{{ src }}" loading="lazy" alt="">{% else %}{{ icons.comment }}{% endif %}</span>
+        <span class="notif-content"><span class="notif-meta"><strong>{{ notification.viewer_email }}</strong><time>{{ notification.relative_time }}</time></span>
         <span class="notif-artifact">{{ notification.artifact_title }}</span>
         <span class="notif-snippet">{{ notification.snippet }}</span>
+        <span class="notif-state">{{ notification.status }} · v{{ notification.revision }}</span></span>{{ icons.forward }}
       </a>{% endfor %}{% endif %}</div>
     </section>
     <div class="library-heading">
@@ -68,7 +71,6 @@
         </div>
         <div class="library-title">
           <h1 id="page-title" tabindex="-1">All artifacts</h1>
-          <span class="count" id="count" role="status" aria-live="polite" aria-atomic="true"><span aria-hidden="true">{{ total }}</span><span class="sr-only">{{ total }} of {{ total }} shown</span></span>
           {% if !workspace.discovery_dismissed() %}<div class="studio-discovery library-discovery" data-ui="studio-discovery" role="group" aria-label="Studio layout">
             <button type="button" data-open-appearance aria-controls="account-appearance" aria-describedby="studio-discovery-copy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3a6 6 0 0 0 6 6 6 6 0 0 0-6 6 6 6 0 0 0-6-6 6 6 0 0 0 6-6Zm9 9a4 4 0 0 0 4 4 4 4 0 0 0-4 4 4 4 0 0 0-4-4 4 4 0 0 0 4-4Z"></path></svg>Try Studio</button>
             <span id="studio-discovery-copy">Open one artifact at a time, with more room to review.</span>
@@ -80,7 +82,7 @@
         </div>
       </section>
       <div class="studio-scopes" role="group" aria-label="Browse scope" data-ui="studio-scopes">
-        {% if viewer_is_admin %}<button type="button" class="studio-scope studio-scope-org" data-studio-org aria-haspopup="dialog" aria-controls="workspace-drawer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 4 9 5 9-5M3 16l9 5 9-5"></path></svg><span id="studio-org-label">All organizations</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button>{% endif %}
+        {% if viewer_is_admin %}<select class="studio-scope studio-scope-org" data-studio-org aria-label="Browse by organization"></select>{% endif %}
         <a class="studio-scope" href="/?browse=1" data-scope-view="all">All artifacts</a>
         <a class="studio-scope" href="/?browse=1&amp;view=favorites" data-scope-view="favorites">Favorites</a>
         <a class="studio-scope" href="/?browse=1&amp;view=review" data-scope-view="review">{% if viewer_is_admin %}Needs review{% else %}My needs-work votes{% endif %}</a>
@@ -88,21 +90,16 @@
         <a class="studio-scope" href="/?browse=1&amp;collectionStatus=uncollected" data-scope-view="uncollected">Unfiled</a>
       </div>
       <section class="collection-tools" aria-label="Artifact library controls">
-        <div class="library-filters">
-          <button id="library-filters-toggle" class="library-tool-button" type="button" aria-label="Filters" aria-controls="library-filter-panel" aria-expanded="false" hidden>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h5m4 0h9M3 17h9m4 0h5M8 5v4m8 6v4"/></svg><span>Filters</span>
-          </button>
-          <div id="library-filter-panel" class="library-filter-panel">
-            <label class="select-control"><span class="category-label">Category</span><select id="category-filter" aria-label="Filter by category">
-              <option value="all">All categories</option>
-              {% for category in categories %}<option value="{{ category.key }}">{{ category.label }} ({{ category.count }})</option>{% endfor %}
-              {% if viewer_is_admin %}<option value="__create_category__">+ Category</option>{% endif %}
-            </select></label>
-          </div>
-        </div>
+        <label class="select-control category-control">
+          <select id="category-filter" aria-label="Filter by category">
+            <option value="all">Category</option>
+            {% for category in categories %}<option value="{{ category.key }}">{{ category.label }} ({{ category.count }})</option>{% endfor %}
+            {% if viewer_is_admin %}<option value="__create_category__">+ Category</option>{% endif %}
+          </select>
+        </label>
         <label class="select-control sort-control">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"/></svg>
-          <select id="sort" aria-label="Sort artifacts"><option value="recent">Last updated</option><option value="views">Most viewed</option><option value="title">Title A–Z</option></select>
+          <select id="sort" aria-label="Sort artifacts"><option value="recent">Recent</option><option value="views">Views</option><option value="title">Title A–Z</option></select>
         </label>
         <div class="layout-toggle" role="group" aria-label="Artifact layout">
           <button type="button" data-layout="grid" aria-pressed="true" aria-label="Grid" title="Grid"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z"/></svg></button>
@@ -123,6 +120,10 @@
     <p class="studio-start-note" id="studio-start-note" role="status"></p>
     <section id="collection-surface" class="collection-surface" aria-label="Collections" hidden><p class="collection-status" role="status"></p></section>
     <section class="collection-results" aria-label="Artifact results">
+      <div class="results-heading">
+        <span class="results-count" id="count" role="status" aria-live="polite" aria-atomic="true"><span aria-hidden="true">{{ total }}</span><span aria-hidden="true" id="results-unit"> artifacts</span><span class="sr-only">{{ total }} of {{ total }} shown</span></span>
+        <a class="folder-views" href="/?browse=1&amp;folders=1&amp;libraryView=reel" data-gallery-folders>{{ icons.folder }}Folder views</a>
+      </div>
       <span id="org-category-data" hidden data-json="{{ org_category_json }}" data-can-create="{% if viewer_is_admin %}1{% else %}0{% endif %}"></span>
         <div class="artifact-grid" id="artifact-grid" data-layout="grid"{% if !viewer_is_admin %} data-org-scoped{% endif %}>
           {% for card in cards %}<article class="card{% if card.hidden %} is-hidden{% endif %}" data-ui="artifact-card" data-id="{{ card.id }}" data-org="{{ card.org }}" data-category="{{ card.category }}" data-hidden="{% if card.hidden %}1{% else %}0{% endif %}" data-fav="{% if card.favorite %}1{% else %}0{% endif %}" data-vote="{{ card.vote }}" data-needs-review="{% if card.needs_review %}1{% else %}0{% endif %}" data-owned="{% if card.is_owned_by_viewer %}1{% else %}0{% endif %}"
@@ -136,7 +137,7 @@
               <span class="format-badge {% if card.is_bundle %}bundle{% else %}single{% endif %}">{% if card.is_bundle %}Bundle{% else %}HTML{% endif %}</span>
             </div>
             <div class="label">
-              <div class="card-overline"><span class="org-tag"><span class="org-dot"></span><span><span class="card-organization">{{ card.org }} · </span>{{ card.category_label }}</span><span class="hidden-tag">Hidden</span></span><button class="act save{% if card.favorite %} active{% endif %}" data-action="favorite" type="button" title="{% if card.favorite %}Remove from favorites{% else %}Save to favorites{% endif %}" aria-pressed="{% if card.favorite %}true{% else %}false{% endif %}" aria-label="{% if card.favorite %}Remove{% else %}Save{% endif %} {{ card.title }} {% if card.favorite %}from{% else %}to{% endif %} favorites">{{ icons.heart }}<span>{% if card.favorite %}Favorited{% else %}Favorite{% endif %}</span></button></div>
+              <div class="card-overline"><span class="org-tag"><span class="org-dot"></span><span><span class="card-organization">{{ card.org }} · </span><span class="card-category">{{ card.category_label }}</span></span><span class="hidden-tag">Hidden</span></span><button class="act save{% if card.favorite %} active{% endif %}" data-action="favorite" type="button" title="{% if card.favorite %}Remove from favorites{% else %}Save to favorites{% endif %}" aria-pressed="{% if card.favorite %}true{% else %}false{% endif %}" aria-label="{% if card.favorite %}Remove{% else %}Save{% endif %} {{ card.title }} {% if card.favorite %}from{% else %}to{% endif %} favorites">{{ icons.heart }}<span>{% if card.favorite %}Favorited{% else %}Favorite{% endif %}</span></button></div>
               <h3 class="card-title"><a href="/{{ card.id }}">{{ card.title }}</a></h3>
               {% if card.has_description %}<p class="desc">{{ card.description }}</p>{% else %}<p class="desc desc-empty">No description supplied.</p>{% endif %}
               <div class="facts">
@@ -171,6 +172,11 @@
         </div>
     </section>
 
+    {% if viewer_is_admin %}<template id="first-reaction">
+      <div class="sentiment" role="group">
+        <span title="Favorites">{{ icons.heart }}0</span><span title="Positive votes">{{ icons.up }}0</span><span title="Negative votes">{{ icons.down }}0</span>
+      </div>
+    </template>{% endif %}
     <template id="card-menu-template">
       <header class="menu-head"><h2 class="menu-heading"></h2><button class="menu-close" type="button" data-menu-close data-close-actions aria-label="Close actions">{{ icons.close }}</button></header>
       <div class="menu-grid vaction-grid" aria-label="Artifact actions">
@@ -213,11 +219,15 @@
         <div class="category-actions"><button class="category-cancel" type="button">Cancel</button><button class="category-submit" type="submit">Create category</button></div>
       </form>
     </dialog>
+    <dialog class="vinspector is-sheet" id="vinspector" closedby="any" aria-labelledby="inspector-title">
+      <form method="dialog" class="inspector-head"><h2 id="inspector-title"></h2><button class="inspector-close" type="submit" aria-label="Close inspector" autofocus>✕</button></form>
+      <div class="inspector-body"></div>
+    </dialog>
     <dialog class="share-dialog" id="share-dialog" aria-labelledby="share-title" data-public-base-url="{{ public_base_url }}">
       <form method="dialog" class="dialog-head"><h2 id="share-title">Share artifact</h2><button class="dialog-close" value="cancel" aria-label="Close share dialog" autofocus>×</button></form>
       {% include "artifact-share-panel.html" %}
     </dialog>
-    {% if has_delete_actions %}<dialog class="delete-dialog" id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-copy">
+    {% if has_delete_actions %}<dialog class="delete-dialog" id="delete-dialog" closedby="any" aria-labelledby="delete-title" aria-describedby="delete-copy">
       <form method="dialog" class="delete-panel">
         <div class="dialog-head"><div><p class="eyebrow">Permanent action</p><h2 id="delete-title">Delete artifact?</h2></div><button class="dialog-close" value="cancel" aria-label="Close delete dialog">×</button></div>
         <div class="delete-body">
@@ -228,9 +238,9 @@
         <div class="delete-actions"><button class="delete-cancel" value="cancel" type="submit">Cancel</button><button class="delete-confirm" id="delete-confirm" type="button">Delete artifact</button></div>
       </form>
     </dialog>{% endif %}
-    {% if has_delete_actions %}<dialog class="visibility-dialog" id="visibility-dialog" aria-labelledby="visibility-title" aria-describedby="visibility-copy">
+    {% if has_delete_actions %}<dialog class="visibility-dialog" id="visibility-dialog" closedby="any" aria-labelledby="visibility-title" aria-describedby="visibility-copy">
       <form method="dialog" class="delete-panel"><div class="dialog-head"><div><p class="eyebrow">Gallery visibility</p><h2 id="visibility-title">Hide this artifact?</h2></div><button class="dialog-close" value="cancel" aria-label="Cancel">×</button></div><div class="delete-body"><p id="visibility-copy">Hidden artifacts stay available to people who have a direct link. Existing public links keep working.</p><p id="visibility-error" role="status" aria-live="polite"></p></div><div class="delete-actions"><button class="visibility-cancel" value="cancel" type="submit">Cancel</button><button class="delete-confirm" id="visibility-confirm" type="button">Hide artifact</button></div></form>
-    </dialog><dialog class="move-dialog" id="move-dialog" aria-labelledby="move-title" aria-describedby="move-copy">
+    </dialog><dialog class="move-dialog" id="move-dialog" closedby="any" aria-labelledby="move-title" aria-describedby="move-copy">
       <form method="dialog" class="delete-panel"><div class="dialog-head"><div><p class="eyebrow">Organization change</p><h2 id="move-title">Move this artifact?</h2></div><button class="dialog-close" value="cancel" aria-label="Cancel">×</button></div><div class="delete-body"><p id="move-copy">Moving to another organization removes its folder memberships and artifact key. Active public share links will be revoked.</p><p id="move-context"></p><p id="move-error" role="status" aria-live="polite"></p></div><div class="delete-actions"><button class="move-cancel" value="cancel" type="submit">Cancel</button><button class="delete-confirm" id="move-confirm" type="button">Move artifact</button></div></form>
     </dialog>{% endif %}
 {% endblock %}

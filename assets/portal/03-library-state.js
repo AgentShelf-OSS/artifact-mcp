@@ -1,29 +1,119 @@
-  // The viewer's Back link is deliberately a clean `href="/"`. Preserve a return snapshot
-  // only when the viewer was opened from this library, rather than writing on every scroll.
-  document.addEventListener("click", function (event) {
-    var artifactLink = event.target.closest(".card a[href]");
-    if (!artifactLink || artifactLink.hasAttribute("download") || /\/raw\//.test(artifactLink.pathname || "")) return;
-    if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && ["history","details","feedback"].includes(new URLSearchParams(artifactLink.search).get("panel"))) {
-      const card = artifactLink.closest(".card");
-      const source = artifactLink.matches(".card-history,.card-review") ? artifactLink.classList.contains("card-history") ? ".card-history" : ".card-review" : "[data-action=more]";
-      history.replaceState({...history.state, panelCard:card.dataset.id, panelSource:source}, "");
-      try { sessionStorage.setItem("artifact-card-panel", artifactLink.pathname + artifactLink.search); } catch (_error) {}
-    }
+  function rememberLibraryReturn() {
     saveLibraryState();
     try { sessionStorage.setItem("artifact-library-return", "1"); } catch (_error) {}
+  }
+
+  function restoreScrollPosition(position) {
+    window.scrollTo({ top: position, left: 0, behavior: "instant" });
+  }
+
+  // Dialogs keep the current search, folder, scroll position and actual card instance.
+  // Direct URLs and modified clicks still open the viewer's docked inspector.
+  const cardInspector = document.getElementById("vinspector");
+  const feedbackDrafts = new Map();
+  let cardRequest, activeDrafts;
+
+  // Each card owns a session-only map. An empty parent ID denotes general feedback.
+  function draftField(parentId) {
+    if (!parentId) return cardInspector.querySelector("#vfb-body");
+    return cardInspector.querySelector('.vfb-reply-form[data-parent-id="' + CSS.escape(parentId) + '"] textarea');
+  }
+  cardInspector?.addEventListener("input", function (event) {
+    if (!activeDrafts || !event.target.matches("#vfb-body, .vfb-reply-form textarea")) return;
+    const parentId = event.target.closest(".vfb-reply-form")?.dataset.parentId || "";
+    if (event.target.value) activeDrafts.set(parentId, event.target.value);
+    else activeDrafts.delete(parentId);
+  });
+  cardInspector?.addEventListener("close", function () {
+    if (cardInspector.open) return;
+    activeDrafts = null;
+    cardRequest?.abort();
+    cardInspector.querySelector(".inspector-body").replaceChildren();
+  });
+
+  async function inspectCard(link, mode) {
+    const card = link.closest(".card");
+    const title = card.querySelector(".card-title").textContent.trim();
+    const body = cardInspector.querySelector(".inspector-body");
+    const heading = cardInspector.querySelector("#inspector-title");
+    activeDrafts = null;
+    const request = new AbortController();
+    cardRequest?.abort();
+    cardRequest = request;
+    closeMenu(link.closest(".card-menu"), true);
+    heading.textContent = mode === "history" ? "Version history" : mode === "feedback" ? title + " feedback" : title;
+    body.textContent = "Loading…";
+    cardInspector.showModal();
+    function openViewer(query) {
+      rememberLibraryReturn();
+      cardInspector.close();
+      location.assign(link.pathname + "?" + query);
+    }
+    try {
+      const response = await fetch(link.pathname, {
+        headers: { "x-artifact-inspector": "1" }, redirect: "error", signal: request.signal
+      });
+      // Only the trusted, autoescaped inspector fragment is valid here. Never
+      // insert a sign-in response, full viewer, or raw artifact into the gallery.
+      if (!response.ok || response.headers.get("x-artifact-inspector") !== "1") throw new Error();
+      const fragment = await response.text();
+      if (request.signal.aborted || !cardInspector.open) return;
+      body.innerHTML = fragment;
+      const config = body.querySelector("#shell-config").dataset;
+      const panel = body.querySelector("#inspector-" + mode);
+      panel.hidden = false;
+      panel.setAttribute("role", "group");
+      panel.setAttribute("aria-labelledby", "inspector-title");
+      const draftKey = JSON.parse(config.artifactId);
+      const drafts = feedbackDrafts.get(draftKey) || new Map();
+      const content = window.ArtifactInspector(config, {
+        announce: toast,
+        onPin: () => openViewer("panel=pin"),
+        onCompare: (_, revision) => openViewer("compare=" + revision),
+        onPreview: (_, revision) => openViewer("panel=history&preview=" + revision),
+        onDraftSent: (parentId, text) => {
+          // A response can arrive after closing, reopening, or typing a newer draft.
+          if (drafts.get(parentId)?.trim() !== text) return;
+          drafts.delete(parentId);
+          if (activeDrafts !== drafts) return;
+          const field = draftField(parentId);
+          if (field?.value.trim() === text) field.value = "";
+        },
+        onReaction: result => updateCardVote(card.dataset.id, result.vote, config.viewerIsAdmin === "1"),
+        onCategory: category => updateCardCategory(card, category)
+      });
+      content.open(mode);
+      if (mode === "feedback") {
+        activeDrafts = drafts;
+        feedbackDrafts.set(draftKey, drafts);
+        drafts.forEach((value, parentId) => {
+          const field = draftField(parentId);
+          if (field) field.value = value;
+        });
+      }
+      body.scrollTop = 0;
+    } catch (_error) {
+      if (request.signal.aborted || !cardInspector.open) return;
+      body.textContent = "Could not load this panel. Close it and try again.";
+    }
+  }
+
+  document.addEventListener("click", function (event) {
+    const link = event.target.closest(".card a[href]");
+    if (!link || link.hasAttribute("download") || /\/raw\//.test(link.pathname || "")) return;
+    if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const mode = new URLSearchParams(link.search).get("panel");
+    if (cardInspector && ["history", "details", "feedback"].includes(mode)) {
+      event.preventDefault();
+      inspectCard(link, mode);
+      return;
+    }
+    rememberLibraryReturn();
   }, true);
   window.addEventListener("pagehide", function () { saveLibraryState(); });
   // A browser Back can revive this document from bfcache without rerunning restoreLibraryState.
   // Its DOM already has the prior library state, so discard the one-shot marker immediately.
   window.addEventListener("pageshow", function (event) {
-    const state = history.state;
-    if (state?.panelCard) {
-      const card = Array.from(document.querySelectorAll(".card")).find(row => row.dataset.id === state.panelCard);
-      const source = card?.querySelector(state.panelSource);
-      requestAnimationFrame(() => source?.focus({preventScroll:true}));
-      const {panelCard, panelSource, ...rest} = state;
-      history.replaceState(rest, "");
-    }
     if (!event.persisted) return;
     try { sessionStorage.removeItem("artifact-library-return"); } catch (_error) {}
   });
@@ -92,7 +182,7 @@
     document.addEventListener("collections:rendered", function () {
       var scope = window.ArtifactCollections?.getState();
       if (scope?.selected === state.collection || (state.collectionStatus === "uncollected" && scope?.status === "uncollected")) {
-        requestAnimationFrame(function () { window.scrollTo(0, scrollY); });
+        requestAnimationFrame(function () { restoreScrollPosition(scrollY); });
       }
     }, { once: true });
     return null;
@@ -114,7 +204,10 @@
     if (window.ArtifactCollections) window.ArtifactCollections.syncLocation();
     else applyFilters();
   }
-  window.addEventListener("popstate", restoreLibraryDestination);
+  window.addEventListener("popstate", function () {
+    window.ArtifactWorkspace?.closePersonal?.({ preserveNavigation: true });
+    restoreLibraryDestination();
+  });
 
   try {
     if (sessionStorage.getItem("artifact-focus-search") === "1") {

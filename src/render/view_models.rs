@@ -15,6 +15,7 @@ use crate::{
 pub struct WorkspaceAccountView {
     pub appearance: ViewerAppearance,
     pub connected_apps: bool,
+    pub unread_notifications: Option<u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -74,6 +75,7 @@ pub struct ArtifactNavigation {
 
 #[derive(Clone, Debug)]
 pub struct ShellView {
+    pub inspector_only: bool,
     pub categories: Vec<String>,
     pub account: WorkspaceAccountView,
     pub artifact: AuthorizedArtifact,

@@ -15,7 +15,7 @@
   var scopeLinks = Array.from(document.querySelectorAll("[data-scope-view]"));
   var studioKicker = document.getElementById("studio-kicker");
   var memberScope = studioKicker ? studioKicker.textContent.trim() : "";
-  var studioOrgLabel = document.getElementById("studio-org-label");
+  var studioOrg = document.querySelector("[data-studio-org]");
   var studioNote = document.getElementById("studio-start-note");
   var emptyReset = document.querySelector('[data-empty-action="reset"]');
   var emptyStarters = document.querySelector('[data-empty-action="starters"]');
@@ -72,7 +72,7 @@
     if (!categoryFilter) return;
     var rows = sortCategoryRows(categoryRows(activeOrg));
     categoryFilter.replaceChildren();
-    appendOption(categoryFilter, "all", "All categories", preferred === "all");
+    appendOption(categoryFilter, "all", "Category", preferred === "all");
     rows.forEach(function (row) {
       appendOption(categoryFilter, row.name, (row.name || "Uncategorized") + " (" + Number(row.count || 0) + ")", preferred === row.name);
     });
@@ -188,11 +188,45 @@
       q: resetSearch ? "" : search && search.value || "", view: view === "uncollected" ? "all" : view,
       org: activeOrg, category: resetSearch ? "all" : activeCategory, sort: sort && sort.value || "recent"
     });
-    var presentation = url.searchParams.get("libraryView");
-    if (presentation) target.searchParams.set("libraryView", presentation);
+    // Folder presentation belongs to Folders. Scope links start a clean grid.
     if (folder) target.searchParams.set("collection", folder);
     if (view === "uncollected") target.searchParams.set("collectionStatus", "uncollected");
     return target.pathname + target.search;
+  }
+
+  function foldersReturnHref(studio) {
+    // The Studio header remembers which artifact opened Browse.
+    if (studio && studioReturn?.pathname !== "/" && studioReturn?.origin === location.origin) {
+      return studioReturn.href;
+    }
+    var target = new URL(location.href);
+    var previous = history.state?.foldersReturn || target.searchParams.get("foldersReturn");
+    if (typeof previous === "string") {
+      try {
+        var saved = new URL(previous, location.href);
+        if (saved.origin === location.origin && saved.pathname === "/") target = saved;
+      } catch (_error) {}
+    }
+    for (var key of ["folders", "libraryView", "inbox", "return", "foldersReturn"]) target.searchParams.delete(key);
+    if (studio) target.searchParams.set("browse", "1");
+    return target.pathname + target.search;
+  }
+
+  function enterFolders(presentation) {
+    if (foldersPage && !foldersPage.hidden) return;
+    saveLibraryState();
+    var current = new URL(location.href);
+    // Keep the previous filters for Back. They have no visible controls on Folders.
+    var target = new URL("/?browse=1&folders=1", current);
+    if (activeOrg !== "all") target.searchParams.set("org", activeOrg);
+    var view = ["reel", "sheets", "ribbons"].includes(presentation) ? presentation : "reel";
+    target.searchParams.set("libraryView", view);
+    var foldersReturn = current.pathname + current.search;
+    target.searchParams.set("foldersReturn", foldersReturn);
+    history.pushState({ foldersReturn: foldersReturn }, "", target);
+    restoreLibraryDestination();
+    if (presentation) window.ArtifactCollections?.setView(view, current.href);
+    foldersPage?.querySelector('[data-folder-view="' + view + '"]')?.focus();
   }
 
   document.addEventListener("collections:rendered", function () {
@@ -206,7 +240,7 @@
     }
     var folders = document.querySelectorAll("[data-rail-folder]");
     if (!folders.length) return;
-    var base = destinationHref("all");
+    var base = destinationHref("all", null, true);
     var prefix = base + (base.includes("?") ? "&" : "?") + "collection=";
     folders.forEach(function (link) {
       var href = prefix + encodeURIComponent(link.dataset.railFolder);
@@ -263,14 +297,16 @@
     var content = document.querySelector(".library-heading");
     var results = document.querySelector(".collection-results");
     if (inbox) inbox.hidden = !inboxRoute;
-    if (content) content.hidden = inboxRoute;
+    if (content) content.hidden = inboxRoute || foldersRoute;
     if (results) results.hidden = inboxRoute;
     if (foldersPage) {
       foldersPage.hidden = inboxRoute || !foldersRoute;
       if (!foldersPage.hidden) {
-        var back = new URL("/?browse=1", location.href);
-        if (activeOrg !== "all") back.searchParams.set("org", activeOrg);
-        foldersPage.querySelector(".inbox-back").href = back.href;
+        var back = foldersPage.querySelector(".inbox-back");
+        var inStudio = document.documentElement.dataset.workspaceLayout === "studio";
+        back.href = foldersReturnHref(inStudio);
+        var returnLabel = inStudio ? "Studio" : "Library";
+        back.textContent = "← " + returnLabel;
       }
     }
     document.documentElement.classList.toggle("gallery-browse-route", browse && !inboxRoute);
@@ -288,11 +324,11 @@
     var destination = unfiled ? "uncollected" : activeView;
     statusLinks.forEach(function (link) {
       var value = link.dataset.filterView;
-      var current = !folderRow && value === destination;
+      var current = !foldersRoute && !folderRow && value === destination;
       if (current) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
       if (value !== "uncollected") setText(link.querySelector("small"), String(totals[value]));
-      link.setAttribute("href", destinationHref(value, null, link === allArtifacts));
+      link.setAttribute("href", destinationHref(value, null, true));
     });
     scopeLinks.forEach(function (link) {
       var value = link.dataset.scopeView;
@@ -307,9 +343,10 @@
     setText(pageTitle, folderRow?.name || title);
     var scopeName = !orgFilter ? memberScope : activeOrg === "all" ? "All organizations" : activeOrg;
     setText(studioKicker, folderRow ? scopeName + " · Folder" : scopeName);
-    setText(studioOrgLabel, activeOrg === "all" ? "All organizations" : activeOrg);
+    if (studioOrg) studioOrg.value = activeOrg;
     if (grid) grid.toggleAttribute("data-org-scoped", !orgFilter || activeOrg !== "all");
     setText(count?.firstElementChild, shown === inScope ? String(shown) : shown + " / " + inScope);
+    setText(document.getElementById("results-unit"), shown === 1 && inScope === 1 ? " artifact" : " artifacts");
     setText(count?.lastElementChild, shown + " of " + inScope + " shown");
     if (empty) empty.hidden = shown !== 0;
     var filtered = !!term || activeCategory !== "all";
@@ -365,17 +402,28 @@
     }
     var foldersLink = event.target.closest("[data-gallery-folders]");
     if (foldersLink) {
-      var target = new URL(foldersLink.href);
-      if (activeOrg !== "all") target.searchParams.set("org", activeOrg);
-      else target.searchParams.delete("org");
-      foldersLink.href = target.href;
-      saveLibraryState();
+      var href = new URL(foldersLink.href);
+      if (activeOrg !== "all") href.searchParams.set("org", activeOrg);
+      else href.searchParams.delete("org");
+      foldersLink.href = href.href;
+    }
+    if (foldersLink && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {
+      event.preventDefault();
+      window.ArtifactWorkspace?.closePersonal?.({ preserveNavigation: true });
+      enterFolders();
+      return;
     }
     var link = event.target.closest("[data-filter-view], [data-scope-view], [data-rail-folder]");
     if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {
       event.preventDefault();
       saveLibraryState();
-      var href = destinationHref(link.dataset.filterView || link.dataset.scopeView || "all", link.dataset.railFolder, link === allArtifacts);
+      var workspaceNavigation = link.hasAttribute("data-filter-view") || link.hasAttribute("data-rail-folder");
+      if (workspaceNavigation) window.ArtifactWorkspace?.closePersonal?.({ preserveNavigation: true });
+      var href = destinationHref(
+        link.dataset.filterView || link.dataset.scopeView || "all",
+        link.dataset.railFolder,
+        workspaceNavigation || link === allArtifacts
+      );
       if (new URL(href, location.href).href !== location.href) history.pushState(null, "", href);
       restoreLibraryDestination();
     }

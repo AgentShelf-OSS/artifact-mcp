@@ -65,7 +65,7 @@ pub(super) async fn settings(State(deps): State<AppDeps>, headers: HeaderMap) ->
         });
     }
 
-    let account = crate::http::routes::appearance::workspace_account(&deps, &viewer).await;
+    let account = crate::http::routes::appearance::workspace_with_inbox(&deps, &viewer).await;
     let html = match deps.pages.settings(&SettingsView {
         account,
         viewer,

@@ -25,46 +25,17 @@
   }
 
   var studioReturn = document.querySelector('[data-ui="studio-return"]');
-  if (studioReturn) {
-    var returnPath = null;
-    try {
-      var from = document.referrer ? new URL(document.referrer) : null;
-      if (from && from.origin === location.origin && /^\/[A-Za-z0-9_-]+$/.test(from.pathname) &&
-          !/^\/(starters|settings)$/.test(from.pathname)) {
-        returnPath = from.pathname;
-        sessionStorage.setItem("artifact-studio-return", returnPath);
-      } else {
-        returnPath = sessionStorage.getItem("artifact-studio-return");
-      }
-    } catch (_error) {}
-    function updateReturnLink() {
-      var studio = root.dataset.workspaceLayout === "studio";
-      var label = studio ? "Studio" : "Library";
-      var returnLabel = studioReturn.querySelector("span");
-      if (returnLabel) returnLabel.textContent = label;
-      studioReturn.setAttribute("href", studio && returnPath && /^\/[A-Za-z0-9_-]+$/.test(returnPath) ? returnPath : "/");
-      studioReturn.setAttribute("aria-label", "Back to " + label);
-    }
-    updateReturnLink();
-    document.addEventListener("workspace-layout-change", updateReturnLink);
-  }
 
   // The rail shortens a long account email to one line. Keep the full value on hover.
   var identity = document.querySelector(".workspace-identity > strong");
   if (identity && !identity.title) identity.title = identity.textContent.trim();
 
-  var studioOrg = document.querySelector("[data-studio-org]");
-  var navToggle = document.getElementById("workspace-nav-toggle");
-  var navDrawer = document.getElementById("workspace-drawer");
-  if (studioOrg && navToggle && navDrawer && orgFilter) {
-    studioOrg.addEventListener("click", function () {
-      if (navToggle.hidden) return;
-      navToggle.click();
-      if (!navDrawer.open) return;
-      orgFilter.focus();
-      navDrawer.addEventListener("close", function () {
-        requestAnimationFrame(function () { studioOrg.focus({ preventScroll: true }); });
-      }, { once: true });
+  // Reuse the drawer's authorized options and change handler for inline filtering.
+  if (studioOrg && orgFilter) {
+    studioOrg.replaceChildren(...Array.from(orgFilter.options, option => option.cloneNode(true)));
+    studioOrg.addEventListener("change", function () {
+      orgFilter.value = studioOrg.value;
+      orgFilter.dispatchEvent(new Event("change", { bubbles: true }));
     });
   }
 
@@ -118,7 +89,11 @@
   }
 
   if (appearanceDialog) {
-    appearanceDialog.addEventListener("close", function () {
+    appearanceDialog.addEventListener("close", function (event) {
+      if (event.detail?.preserveNavigation) {
+        pendingStudioStart = false;
+        return;
+      }
       if (!pendingStudioStart || root.dataset.workspaceLayout !== "studio") return;
       pendingStudioStart = false;
       startStudio();
@@ -128,7 +103,9 @@
 
   var returnScrollY = restoreLibraryState();
   applyFilters();
-  if (returnScrollY !== null) requestAnimationFrame(function () { window.scrollTo(0, returnScrollY); });
+  if (returnScrollY !== null) requestAnimationFrame(function () {
+    window.scrollTo({ top: returnScrollY, left: 0, behavior: "instant" });
+  });
 
   // Collection views render the same artifact actions in a different arrangement. Keep
   // their integration on this trusted portal surface so they reuse the gallery's existing
@@ -148,6 +125,8 @@
     revealCardPreview: revealCardPreview,
     saveLibraryState: saveLibraryState,
     getPerformanceStats: function () { return Object.assign({}, performanceStats); },
+    restoreDestination: restoreLibraryDestination,
+    enterFolders: enterFolders,
     clearFilters: function () {
       activeView = "all"; activeOrg = "all"; activeCategory = "all";
       if (search) search.value = "";

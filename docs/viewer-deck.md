@@ -40,8 +40,9 @@ slide position. The arrow keys, **Home** and **End** then move slides when the v
 Keys pressed inside the deck stay with the deck.
 
 When a reviewer compares versions, the earlier revision loads in its own sandboxed frame from
-the history route. That frame receives its own `hello` and may send only these deck messages.
-The viewer keeps it on the same slide as the current version.
+the history route with `?compare=1`. That frame receives its own `hello`. The viewer accepts
+only the deck handshake and an unhandled `view:escape` from that pane. The comparison
+representation adds only the Escape handler. The viewer keeps both panes on the same slide.
 
 Raw, history and public links serve the artifact unchanged. A deck must therefore keep its own
 navigation for those standalone views.

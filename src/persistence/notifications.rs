@@ -1,14 +1,14 @@
 //! Viewer notification projections and read watermarks.
 //!
-//! Notifications are a projection of tenant-scoped viewer feedback joined against one durable per-viewer watermark row in `notification_reads` (v20 `notification-read-watermarks`).
+//! Notifications are a projection of tenant-scoped viewer feedback joined against one durable per-viewer watermark row in `notification_reads` (v20 and v44).
 //!
 //! # Semantics preserved
 //!
-//! * **Separate admin and member queries.** The module prepares separate admin and member statements. The member statement adds `a.org = @org`; the admin statement has no org filter at all, so an admin sees every tenant. [`recent_for_viewer`] and [`unread_count`] select between them on [`Viewer::is_admin`].
-//! * **Self-authored feedback is never a notification.** `f.viewer_email <> @email` in all four statements.
-//! * **`unread` is computed against the watermark, not stored.** `f.created_at > COALESCE(r.seen_at, @epoch)` with [`EPOCH`] as the never-seen default. The join `LEFT JOIN notification_reads r ON r.viewer_email = @email` is deliberately uncorrelated with `f` — one watermark applies to every row.
+//! * **Separate admin and member scopes.** The module prepares separate admin and member statements. The member statement adds `a.org = @org`; the admin statement has no org filter at all, so an admin sees every tenant. [`recent_for_viewer`] and [`unread_count`] select between them on [`Viewer::is_admin`].
+//! * **Self-authored feedback is never a notification.** `f.viewer_email <> @email` in both projections.
+//! * **`unread` is computed against the watermark, not stored.** Ties use the IDs visible at mark time. A legacy NULL boundary retains the original inclusive read semantics. The join `LEFT JOIN notification_reads r ON r.viewer_email = @email` is deliberately uncorrelated with `f` — one watermark applies to every row.
 //! * **Ordering is observable.** `ORDER BY f.created_at DESC, f.id DESC` feeds an ordered JSON array into the gallery, so the tiebreaker on `f.id` is load-bearing whenever two comments share a second.
-//! * **The watermark only moves forward.** `SET seen_at = MAX(notification_reads.seen_at, excluded.seen_at)` — a clock that jumps backwards, or a late-arriving request, cannot resurrect notifications the viewer already dismissed.
+//! * **The watermark only moves forward.** `WHERE excluded.seen_at >= notification_reads.seen_at` — a clock that jumps backwards, or a late-arriving request, cannot resurrect notifications the viewer already dismissed.
 //! * **Missing identity degrades to the empty string**, not to an error: `String(viewer.email || "")` / `String(viewer.org || "")`. An empty email matches no feedback author, so every row stays "not mine" and unread.
 //!
 //! # Not best-effort
@@ -36,54 +36,29 @@ pub const DEFAULT_LIMIT: usize = 30;
 /// Upper clamp applied to any requested limit.
 pub const MAX_LIMIT: usize = 100;
 
-const RECENT_ADMIN_SQL: &str = "\
-SELECT f.id, f.artifact_id, a.title AS artifact_title, a.org,
-       f.body, f.viewer_email, f.author_source, f.external_author_id,
-       f.external_author_display, f.created_at, f.parent_id,
-       (f.resolved_at IS NOT NULL) AS resolved,
-       (f.anchor_x IS NOT NULL AND f.anchor_y IS NOT NULL) AS has_anchor,
-       (f.created_at > COALESCE(r.seen_at, @epoch)) AS unread
-FROM feedback f
-JOIN artifacts a ON a.id = f.artifact_id AND a.org = f.org
-LEFT JOIN notification_reads r ON r.viewer_email = @email
-WHERE (f.viewer_email IS NULL OR f.viewer_email <> @email)
-ORDER BY f.created_at DESC, f.id DESC
-LIMIT @limit";
+// One predicate for the badge and the inbox. Snapshot only the second at the
+// boundary, using the existing feedback_created_idx. IDs are random and cannot
+// be ordered by arrival. A legacy NULL snapshot means all ties were read.
+const UNREAD: &str = "(f.created_at > COALESCE(r.seen_at, @epoch)
+    OR (f.created_at = r.seen_at AND r.seen_ids IS NOT NULL
+        AND f.id NOT IN (SELECT value FROM json_each(r.seen_ids))))";
 
-const RECENT_MEMBER_SQL: &str = "\
-SELECT f.id, f.artifact_id, a.title AS artifact_title, a.org,
-       f.body, f.viewer_email, f.author_source, f.external_author_id,
-       f.external_author_display, f.created_at, f.parent_id,
-       (f.resolved_at IS NOT NULL) AS resolved,
-       (f.anchor_x IS NOT NULL AND f.anchor_y IS NOT NULL) AS has_anchor,
-       (f.created_at > COALESCE(r.seen_at, @epoch)) AS unread
-FROM feedback f
-JOIN artifacts a ON a.id = f.artifact_id AND a.org = f.org
-LEFT JOIN notification_reads r ON r.viewer_email = @email
-WHERE a.org = @org AND (f.viewer_email IS NULL OR f.viewer_email <> @email)
-ORDER BY f.created_at DESC, f.id DESC
-LIMIT @limit";
+fn notification_scope(viewer: &Viewer) -> &'static str {
+    if viewer.is_admin {
+        ""
+    } else {
+        "AND a.org = @org"
+    }
+}
 
-const COUNT_ADMIN_SQL: &str = "\
-SELECT COUNT(*) AS count
-FROM feedback f
-JOIN artifacts a ON a.id = f.artifact_id AND a.org = f.org
-LEFT JOIN notification_reads r ON r.viewer_email = @email
-WHERE (f.viewer_email IS NULL OR f.viewer_email <> @email)
-  AND f.created_at > COALESCE(r.seen_at, @epoch)";
-
-const COUNT_MEMBER_SQL: &str = "\
-SELECT COUNT(*) AS count
-FROM feedback f
-JOIN artifacts a ON a.id = f.artifact_id AND a.org = f.org
-LEFT JOIN notification_reads r ON r.viewer_email = @email
-WHERE a.org = @org AND (f.viewer_email IS NULL OR f.viewer_email <> @email)
-  AND f.created_at > COALESCE(r.seen_at, @epoch)";
-
-const MARK_SEEN_SQL: &str = "\
-INSERT INTO notification_reads (viewer_email, seen_at) VALUES (?, datetime('now'))
+// SQLite keeps 'now' fixed during a statement. The snapshot and the write
+// therefore share a single time and a single serialization point.
+const MARK_SEEN_SQL: &str = "
+INSERT INTO notification_reads (viewer_email, seen_at, seen_ids)
+VALUES (?, datetime('now'), (SELECT json_group_array(id) FROM feedback WHERE created_at = datetime('now')))
 ON CONFLICT(viewer_email) DO UPDATE
-SET seen_at = MAX(notification_reads.seen_at, excluded.seen_at)";
+SET seen_at = excluded.seen_at, seen_ids = excluded.seen_ids
+WHERE excluded.seen_at >= notification_reads.seen_at";
 
 /// `Math.max(1, Math.min(100, Number(limit) || 30))`.
 ///
@@ -128,13 +103,24 @@ pub fn recent_for_viewer(
     let org = viewer_org(viewer);
     let bound = i64::try_from(normalize_limit(limit)).unwrap_or(i64::MAX);
 
-    let sql = if viewer.is_admin {
-        RECENT_ADMIN_SQL
-    } else {
-        RECENT_MEMBER_SQL
-    };
+    let scope = notification_scope(viewer);
+    let sql = format!(
+        "SELECT f.id, f.artifact_id, a.title, a.org,
+                f.body, f.viewer_email, f.author_source, f.external_author_id,
+                f.external_author_display, f.created_at, f.parent_id,
+                (f.resolved_at IS NOT NULL),
+                (f.anchor_x IS NOT NULL AND f.anchor_y IS NOT NULL),
+                {UNREAD}, f.artifact_revision,
+                EXISTS (SELECT 1 FROM feedback reply WHERE reply.parent_id = f.id
+                        AND reply.org = f.org AND reply.artifact_id = f.artifact_id)
+         FROM feedback f
+         JOIN artifacts a ON a.id = f.artifact_id AND a.org = f.org
+         LEFT JOIN notification_reads r ON r.viewer_email = @email
+         WHERE (f.viewer_email IS NULL OR f.viewer_email <> @email) {scope}
+         ORDER BY f.created_at DESC, f.id DESC LIMIT @limit"
+    );
     let mut stmt = conn
-        .prepare(sql)
+        .prepare(&sql)
         .map_err(|error| crate::error::internal("prepare notifications", error))?;
 
     // The admin statement has no @org placeholder; binding one would be an unknown-parameter error.
@@ -189,6 +175,8 @@ pub fn recent_for_viewer(
                 resolved: row.get::<_, i64>(11)? != 0,
                 has_anchor: row.get::<_, i64>(12)? != 0,
                 unread: row.get::<_, i64>(13)? != 0,
+                artifact_revision: row.get::<_, i64>(14)?.unsigned_abs(),
+                has_replies: row.get(15)?,
             })
         })
         .map_err(|error| crate::error::internal("query notifications", error))?;
@@ -204,18 +192,21 @@ pub fn unread_count(conn: &Connection, viewer: &Viewer) -> Result<u64, AppError>
     let email = viewer_email(viewer);
     let org = viewer_org(viewer);
 
-    let sql = if viewer.is_admin {
-        COUNT_ADMIN_SQL
-    } else {
-        COUNT_MEMBER_SQL
-    };
+    let scope = notification_scope(viewer);
+    let sql = format!(
+        "SELECT COUNT(*) FROM feedback f
+         JOIN artifacts a ON a.id = f.artifact_id AND a.org = f.org
+         LEFT JOIN notification_reads r ON r.viewer_email = @email
+         WHERE (f.viewer_email IS NULL OR f.viewer_email <> @email) {scope}
+           AND {UNREAD}"
+    );
     let mut params: Vec<(&str, &dyn rusqlite::ToSql)> =
         vec![("@email", &email), ("@epoch", &EPOCH)];
     if !viewer.is_admin {
         params.push(("@org", &org));
     }
 
-    conn.query_row(sql, &params[..], |row| row.get::<_, i64>(0))
+    conn.query_row(&sql, &params[..], |row| row.get::<_, i64>(0))
         .map(|count| u64::try_from(count).unwrap_or(0))
         .map_err(|error| crate::error::internal("count notifications", error))
 }

@@ -82,6 +82,38 @@ pub(super) async fn delete_org(
     Json(serde_json::json!({ "name": name, "removed": removed })).into_response()
 }
 
+pub(super) async fn update_org_label(
+    State(deps): State<AppDeps>,
+    Path(name): Path<String>,
+    request: Request,
+) -> Response {
+    let (_viewer, body, audit) = match admin_json_request(&deps, request).await {
+        Ok(authorized) => authorized,
+        Err(response) => return response,
+    };
+    if !super::object_keys_allowed(&body, &["label"]) {
+        return AppError::Validation("Invalid organization update.".to_owned()).into_response();
+    }
+    let Some(label) = body.get("label").and_then(Value::as_str) else {
+        return AppError::Validation("Display label must be text.".to_owned()).into_response();
+    };
+    let audit = match target_audit(audit, &name) {
+        Ok(audit) => audit,
+        Err(error) => return error.into_response(),
+    };
+    match deps
+        .admin
+        .update_org_label(OrgId(name.clone()), label.to_owned(), audit)
+        .await
+    {
+        Ok(Some(label)) => Json(serde_json::json!({"name": name, "label": label})).into_response(),
+        Ok(None) => {
+            AppError::NotFound(format!("Organization \"{name}\" not found")).into_response()
+        }
+        Err(error) => error.into_response(),
+    }
+}
+
 pub(super) async fn add_domain(
     State(deps): State<AppDeps>,
     Path(name): Path<String>,
@@ -399,6 +431,40 @@ pub(super) async fn update_webhook_events(
             &OrgId(name.clone()),
             &id.into(),
             &events,
+            match target_audit(audit, &name) {
+                Ok(audit) => audit,
+                Err(error) => return error.into_response(),
+            },
+        )
+        .await
+    {
+        Ok(Some(webhook)) => Json(webhook).into_response(),
+        Ok(None) => AppError::NotFound("Webhook not found".to_owned()).into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+pub(super) async fn update_webhook_paused(
+    State(deps): State<AppDeps>,
+    Path((name, id)): Path<(String, String)>,
+    request: Request,
+) -> Response {
+    let (_viewer, body, audit) = match admin_json_request(&deps, request).await {
+        Ok(authorized) => authorized,
+        Err(response) => return response,
+    };
+    if !super::object_keys_allowed(&body, &["paused"]) {
+        return AppError::Validation("Invalid webhook pause update.".to_owned()).into_response();
+    }
+    let Some(paused) = body.get("paused").and_then(Value::as_bool) else {
+        return AppError::Validation("paused must be a boolean.".to_owned()).into_response();
+    };
+    match deps
+        .admin
+        .set_webhook_paused(
+            &OrgId(name.clone()),
+            &id.into(),
+            paused,
             match target_audit(audit, &name) {
                 Ok(audit) => audit,
                 Err(error) => return error.into_response(),

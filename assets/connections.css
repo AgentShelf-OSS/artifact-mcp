@@ -6,7 +6,6 @@
 .conn-directory, .conn-detail-region, .conn-detail { min-width: 0; }
 .conn-detail-region:has(#conn-detail[hidden]):not(:has(.conn-status:not(:empty), .conn-error:not([hidden]))) { display: none; }
 #connections-workspace .conn-directory { position: static; border: 0; background: none; box-shadow: none; }
-#connections-workspace .workspace-heading h2 { font-size: clamp(24px, 3vw, 34px); }
 
 .conn-directory .conn-toolbar {
   display: flex;

@@ -10,9 +10,14 @@ test("quotes fields and protects formula prefixes with UTF-8 and CRLF output", (
     ['RÉSUMÉ, "draft"', "  =2+2", "line 1\nline 2", "\uFEFF  +45"],
     ["\ttext", "  @SUM(12)", "-12", "   safe"],
   ]));
-  assert.deepEqual({ ...result }, {
+  assert.deepEqual(structuredClone(result), {
     filename: "report-1.2.csv", rowCount: 2,
     content: `"Title","Value","Notes","Other"\r\n"RÉSUMÉ, ""draft""","'  =2+2","line 1\nline 2","'\uFEFF  +45"\r\n"'\ttext","'  @SUM(12)","'-12","   safe"\r\n`,
+    previewRows: [
+      ["Title", "Value", "Notes", "Other"],
+      ["RÉSUMÉ, \"draft\"", "'  =2+2", "line 1\nline 2", "'\uFEFF  +45"],
+      ["'\ttext", "'  @SUM(12)", "'-12", "   safe"],
+    ],
   });
   assert.equal(encode(request([["Header"]])).rowCount, 0);
 });
@@ -33,6 +38,18 @@ test("rejects other types, URLs, unsafe filenames, binary, and nonrectangular da
   for (const message of invalid) assert.equal(encode(message), null);
   assert.equal(encode(request([Array(64).fill("")], "a".repeat(60) + ".csv")).rowCount, 0);
   assert.equal(encode(request(Array(10001).fill([""]))).rowCount, 10000);
+});
+
+test("previews only a few bounded rows using spreadsheet-safe values", () => {
+  const result = encode(request([
+    ["Name", "Value"], ["A", "1"], ["B", "2"], ["C", "3"], ["D", "4"], ["E", "5"], ["F", "6"],
+  ]));
+  assert.equal(result.rowCount, 6);
+  assert.equal(result.previewRows.length, 5);
+  assert.equal(result.previewRows[0][0], "Name");
+  assert.equal(result.previewRows.at(-1)[0], "D");
+  const long = encode(request([["Value"], ["x".repeat(500)]]));
+  assert.equal(long.previewRows[1][0].length, 160);
 });
 
 test("counts encoded bytes including CRLF, escaping and spreadsheet protection", () => {

@@ -36,13 +36,16 @@
         }
       } catch (_) {}
     }
-    const scope = () => filter ? selectedOrg : reviewOrg;
+    const studio = document.getElementById('studio-organization');
+    const inStudio = () => studio && reviewRoot.dataset.workspaceLayout === 'studio';
+    const scope = () => filter && !inStudio() ? selectedOrg : reviewOrg;
     function scopeLinks() {
       for (const link of document.querySelectorAll('.viewer-library a, .artifact-workspace-header .workspace-browse, .vrecent-head a')) {
-        link.setAttribute('href', viewerLibraryHref(link.href, selectedOrg));
+        link.setAttribute('href', viewerLibraryHref(link.href, filter ? scope() : 'all'));
       }
     }
     scopeLinks();
+    document.addEventListener('workspace-layout-change', scopeLinks);
     function updateScope() {
       const org = scope();
       const totals = viewerScopeTotals(orgs, org);
@@ -93,7 +96,7 @@
             selectedOrg = 'all';
             scopeLinks();
           }
-          filter.value = selectedOrg;
+          filter.value = scope();
           filter.disabled = false;
         }
         create.hidden = !orgs.length;
@@ -103,10 +106,27 @@
         for (const count of links.querySelectorAll('[data-library-total]')) count.textContent = '';
       });
     }
-    filter?.addEventListener('change', () => {
+    let switchRequest = 0;
+    async function switchOrganization(event) {
+      const request = ++switchRequest;
+      const org = event.currentTarget.value;
       const all = links.querySelector('[data-filter-view="all"]');
-      location.assign(viewerLibraryHref(all.href, filter.value));
-    });
+      let destination = viewerLibraryHref(all.href, org);
+      if (inStudio() && org !== 'all') {
+        // Work can be published or hidden while Studio is open. The library
+        // returns visible artifacts newest first. If unavailable, use Browse.
+        const library = await reviewJson('/api/library').catch(() => null);
+        if (request !== switchRequest || !inStudio()) return;
+        const id = library?.orgs?.find(row => row.org === org)?.artifacts?.[0]?.id;
+        if (id) destination = '/' + encodeURIComponent(id);
+      }
+      // The back/forward cache must keep the original artifact's organization.
+      if (inStudio()) studio.value = filter.value = reviewOrg;
+      window.ArtifactWorkspace.rememberViewerTransition(destination);
+      location.assign(destination);
+    }
+    studio?.addEventListener('change', switchOrganization);
+    filter?.addEventListener('change', switchOrganization);
     new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
       if (visible) refresh();
@@ -114,13 +134,18 @@
 
     // Creating a folder from navigation must not file the open artifact.
     // Only a deliberately selected cover becomes a member.
-    let covers = [], draft = 0;
+    let covers = [], draft = 0, updatePreview;
     const folderOrg = () => fields.org ? fields.org.value : reviewOrg;
     function updateCovers() {
       const org = covers.find(row => row.org === folderOrg());
-      fields.cover.replaceChildren(new Option('First artifact', ''));
-      for (const item of org?.artifacts || []) fields.cover.add(new Option(item.title, item.id));
-      fields.cover.disabled = !org?.artifacts.length;
+      fields.coverArtifactId.replaceChildren(new Option('Automatic', ''));
+      for (const item of org?.artifacts || []) {
+        const option = new Option(item.title, item.id);
+        option.dataset.thumbnail = '/thumbnails/' + encodeURIComponent(item.id) + '?view=gallery720';
+        fields.coverArtifactId.add(option);
+      }
+      fields.coverArtifactId.disabled = !org?.artifacts.length;
+      updatePreview();
     }
     fields.org?.addEventListener('change', updateCovers);
     const error = dialog.querySelector('[role=alert]');
@@ -132,7 +157,10 @@
       if (fields.org) {
         fields.org.replaceChildren(new Option('Choose an organization…', ''), ...orgs.map(row => new Option(row.org, row.org)));
         fields.org.value = scope() === 'all' ? '' : scope();
+        fields.org.disabled = Boolean(fields.org.value);
+        fields.org.closest('label').hidden = fields.org.disabled;
       }
+      updatePreview = window.ArtifactWorkspace.setupFolderEditor(form, reviewOrg, '#c8d8cf', []);
       covers = [];
       updateCovers();
       dialog.showModal();
@@ -142,7 +170,7 @@
         updateCovers();
       }).catch(() => { if (request === draft) error.textContent = 'Cover choices unavailable. You can still create a folder.'; });
     });
-    for (const cancel of dialog.querySelectorAll('[data-cancel]')) cancel.onclick = () => dialog.close();
+    for (const cancel of dialog.querySelectorAll('[data-dialog-close]')) cancel.onclick = () => dialog.close();
     dialog.addEventListener('close', () => {
       draft++;
       if (!reviewVisible(create) && reviewVisible(viewerNavigationToggle)) viewerNavigationToggle.focus();
@@ -153,7 +181,7 @@
       const request = draft;
       const name = fields.name.value.trim();
       if (!name) { fields.name.focus(); return; }
-      const cover = fields.cover.value;
+      const cover = fields.coverArtifactId.value;
       const body = {org:folderOrg(), name, description:fields.description.value.trim(), color:fields.color.value,
         coverArtifactId:cover || undefined, artifactIds:cover ? [cover] : []};
       submit.disabled = true;

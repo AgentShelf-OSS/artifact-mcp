@@ -1,0 +1,10 @@
+{% extends "workspace-shell.html" %}
+{% block title %}Library unavailable · {{ workspace.app_name }}{% endblock %}
+{% block content %}
+  <section class="library-unavailable" aria-labelledby="failure-title">
+    <p>Library unavailable</p>
+    <h1 id="failure-title">We couldn’t load this workspace</h1>
+    <p>Check your connection and try again.</p>
+    <a href="">Try again</a>
+  </section>
+{% endblock %}

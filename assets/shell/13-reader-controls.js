@@ -234,7 +234,54 @@
     get('voice').onchange = () => { voice = get('voice').value; savePreferences(); stop('Voice changed'); updateStyle(); const save = get('voice-save'); if (save) { const saved = favoriteVoices().includes(voice); save.textContent = saved ? 'Saved voice' : 'Save this voice'; save.setAttribute('aria-pressed', String(saved)); } };
     get('style').onchange = styleChanged;
     get('custom').oninput = styleChanged;
+    // Voice samples have no queue entry. Their request, audio and lifetime are
+    // independent of the narration stream and its saved position.
+    const sampleButton = get('voice-preview'), sampleStatus = get('voice-preview-status');
+    let sampleRequest = null;
+    function cancelVoicePreview(message = '') {
+      sampleRequest?.abort();
+      sampleRequest = null;
+      sampleButton.setAttribute('aria-pressed', 'false');
+      sampleButton.textContent = 'Preview voice';
+      sampleStatus.textContent = message;
+    }
+    sampleButton.onclick = async () => {
+      if (sampleRequest) { cancelVoicePreview(); return; }
+      sampleRequest = new AbortController();
+      const { signal } = sampleRequest;
+      sampleButton.setAttribute('aria-pressed', 'true');
+      sampleButton.textContent = 'Stop preview';
+      sampleStatus.textContent = 'Preparing short sample…';
+      try {
+        const response = await fetch('/' + encodeURIComponent(artifactId) + '/speech', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: speechBody('The light changed as the first stars appeared above the quiet harbor.', voice),
+          signal
+        });
+        if (!response.ok || !response.headers.get('content-type')?.startsWith('audio/wav')) {
+          throw new Error('Invalid voice sample');
+        }
+        const blob = await response.blob();
+        if (signal.aborted) return;
+        const url = URL.createObjectURL(blob);
+        const sample = new Audio();
+        signal.addEventListener('abort', () => {
+          sample.pause();
+          sample.removeAttribute('src');
+          sample.load();
+          URL.revokeObjectURL(url);
+        }, { once: true });
+        sample.addEventListener('ended', () => cancelVoicePreview('Sample finished.'), { signal });
+        sample.addEventListener('error', () => cancelVoicePreview('Voice preview is unavailable.'), { signal });
+        sample.src = url;
+        await sample.play();
+        if (!signal.aborted) sampleStatus.textContent = 'Playing short sample…';
+      } catch (_) {
+        if (!signal.aborted) cancelVoicePreview('Voice preview is unavailable.');
+      }
+    };
     get('preview').onclick = () => {
+      if (wants) return;
       const context = streamingVoice() ? ensureAudioContext() : null; if (context && context.state === 'suspended') context.resume().catch(() => {});
       if (queue.length && position < queue.length) {
         stop('Preparing preview…', true); preparePreview(); wants = true; loadCurrent();

@@ -53,9 +53,9 @@
           <div class="vreader-preferences">
             <span class="vreader-kicker">Make it yours</span>
             <h3 id="vreader-preferences-title">Reading voice</h3>
-            <div class="vreader-settings"><label>Voice <select id="vreader-voice"></select></label></div>
+            <div class="vreader-settings"><label>Voice <select id="vreader-voice"></select></label><button type="button" id="vreader-voice-save" class="vreader-save" aria-pressed="false">Save this voice</button></div>
             <button type="button" id="vreader-browse-voices" class="vreader-control vreader-browse-voices" hidden>Browse voices</button>
-          <dialog id="vreader-voice-dialog" class="vreader-voice-dialog" aria-labelledby="vreader-voice-dialog-title">
+          <dialog id="vreader-voice-dialog" class="vreader-voice-dialog" aria-labelledby="vreader-voice-dialog-title" closedby="any">
             <div class="vreader-voice-dialog-head"><h3 id="vreader-voice-dialog-title">Find a reading voice</h3><button type="button" id="vreader-voice-dialog-close" class="vreader-control" aria-label="Close voice browser">×</button></div>
             <p>Choose a voice for this artifact.</p>
             <div id="vreader-finder" class="vreader-finder">
@@ -65,13 +65,13 @@
                 <label>Accent<select id="vreader-voice-accent"><option value="">All accents</option></select></label>
                 <label><input type="checkbox" id="vreader-voice-saved"> Saved voices only</label>
               </div>
-              <div class="vreader-voice-current"><span id="vreader-voice-name"></span><button type="button" id="vreader-voice-save" class="vreader-save" aria-pressed="false">Save this voice</button></div>
+              <div class="vreader-voice-current"><span id="vreader-voice-name"></span></div>
               <p id="vreader-voice-count" class="vreader-voice-count" aria-live="polite"></p>
             </div>
             <div id="vreader-voice-list" class="vreader-voice-list"></div>
           </dialog>
             <div id="vreader-style-panel" class="vreader-style-panel" hidden><div class="vreader-style-row"><label for="vreader-style">Reading style<select id="vreader-style"><option value="calm">Calm audiobook</option><option value="neutral">Neutral</option><option value="expressive">Expressive</option><option value="default">Model default</option><option value="custom">Custom instructions</option></select></label></div><label id="vreader-custom-label" class="vreader-custom" hidden>Delivery instructions<textarea id="vreader-custom" rows="3" maxlength="500" placeholder="Describe the pacing, tone, and emphasis you want."></textarea></label><p id="vreader-style-hint" class="vreader-style-hint">Steady pacing, restrained emotion, gentle emphasis.</p></div>
-            <div class="vreader-preview-row"><button id="vreader-preview" type="button" class="vreader-control">Preview block</button></div>
+            <div class="vreader-preview-row"><button id="vreader-voice-preview" aria-pressed="false" type="button" class="vreader-control">Preview voice</button><span>Short sample · no effect on playback</span><button id="vreader-preview" type="button" class="vreader-control">Preview block</button><span id="vreader-voice-preview-status" role="status" aria-live="polite"></span></div>
           </div>
           <button type="button" class="vreader-control vreader-permissions" aria-controls="viewer-devices"><span class="device-library">Privacy &amp; permissions</span><span class="device-studio">Listening permissions &amp; downloads</span> →</button>
         </div>
@@ -85,12 +85,15 @@
     const introActions = box.querySelector('.vreader-intro-actions');
     const chapterHeading = box.querySelector('.vreader-chapter-heading');
     const side = box.querySelector('.vreader-side');
+    const readingOptions = box.querySelector('.vreader-options');
+    const readingOptionsHome = readingOptions.parentElement;
     function placeLayoutActions() {
       if (document.documentElement.dataset.workspaceLayout === 'studio') {
         chapterHeading.append(resumeButton);
-        side.append(permissionsButton);
+        side.append(readingOptions, permissionsButton);
       } else {
         introActions.append(resumeButton, permissionsButton);
+        readingOptionsHome.append(readingOptions);
       }
     }
     placeLayoutActions();
@@ -129,10 +132,13 @@
     toggle.hidden = true;
     toggle.setAttribute('aria-controls', 'vreader-mini vreader-panel');
     toggle.setAttribute('aria-expanded', 'false');
-    toggle.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14v-2a9 9 0 0 1 18 0v2M3 14v3a2 2 0 0 0 2 2h2v-7H5a2 2 0 0 0-2 2ZM21 14v3a2 2 0 0 1-2 2h-2v-7h2a2 2 0 0 1 2 2Z"></path></svg>Listen`;
+    toggle.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14v-2a9 9 0 0 1 18 0v2M3 14v3a2 2 0 0 0 2 2h2v-7H5a2 2 0 0 0-2 2ZM21 14v3a2 2 0 0 1-2 2h-2v-7h2a2 2 0 0 1 2 2Z"></path></svg><span>Listen</span>`;
     triggerMount.append(toggle);
     const menuGroup = moreMenu.querySelector('.vaction-reader');
     mount.append(box);
+    box.addEventListener('click', event => {
+      if (event.target.closest('[aria-controls="viewer-devices"]')) cancelVoicePreview();
+    });
     const get = name => name === 'toggle' ? toggle : box.querySelector('#vreader-' + name), audio = get('audio');
     const pauseLabel = document.createElement('label'); pauseLabel.textContent = 'Pauses ';
     const pauseSelect = document.createElement('select'); pauseSelect.id = 'vreader-pauses'; pauseSelect.innerHTML = '<option value="natural">Natural</option><option value="short">Short</option><option value="off">Off</option>';
@@ -190,6 +196,7 @@
       action.style.left = x + 'px'; action.style.top = cy + 'px'; action.hidden = false;
     }
     function setPlayerView(view) {
+      if (view !== 'full') cancelVoicePreview();
       // Both sizes use the same frame and validated outline. Re-fetching on a
       // resize disables the chapter buttons until the next frame message.
       const needsOutline = !readerVisible() || get('outline').disabled && !outlineRequest;

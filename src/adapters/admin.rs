@@ -149,6 +149,18 @@ impl AdminService for ProductionAdmin {
         Box::pin(self.orgs.create_org_audited(request, audit, self.audit_key))
     }
 
+    fn update_org_label(
+        &self,
+        org: OrgId,
+        label: String,
+        audit: MutationAudit,
+    ) -> BoxFuture<'_, Result<Option<String>, AppError>> {
+        Box::pin(
+            self.orgs
+                .set_label_audited(org, label, audit, self.audit_key),
+        )
+    }
+
     fn delete_org<'a>(
         &'a self,
         org: &'a OrgId,
@@ -349,6 +361,22 @@ impl AdminService for ProductionAdmin {
             org.clone(),
             id.clone(),
             events.to_vec(),
+            audit,
+            self.audit_key,
+        ))
+    }
+
+    fn set_webhook_paused<'a>(
+        &'a self,
+        org: &'a OrgId,
+        id: &'a WebhookId,
+        paused: bool,
+        audit: MutationAudit,
+    ) -> BoxFuture<'a, Result<Option<WebhookSummary>, AppError>> {
+        Box::pin(self.webhooks.set_paused_audited(
+            org.clone(),
+            id.clone(),
+            paused,
             audit,
             self.audit_key,
         ))

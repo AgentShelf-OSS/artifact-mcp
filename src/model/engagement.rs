@@ -195,6 +195,8 @@ pub struct ViewerNotification {
     pub parent_id: Option<FeedbackId>,
     pub resolved: bool,
     pub has_anchor: bool,
+    pub artifact_revision: u64,
+    pub has_replies: bool,
     pub unread: bool,
 }
 

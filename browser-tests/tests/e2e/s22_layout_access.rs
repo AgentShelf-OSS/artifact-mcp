@@ -567,7 +567,7 @@ async fn connected_apps(t: Ctx) -> Result<(), Error> {
     // Only this member's grant is listed.
     let grants = page.locator(".access-grant");
     expect(&grants).to_have_count(1).await?;
-    expect(&grants.locator("h2"))
+    expect(&grants.locator(".access-grant-head > h2"))
         .to_have_text("Trail Reader")
         .await?;
     expect(&page.locator(".access-identity"))
@@ -611,14 +611,10 @@ async fn connected_apps(t: Ctx) -> Result<(), Error> {
         page.reload().await?;
         look(&page, layout, theme).await?;
         expect(&page.locator(".access-account .go"))
-            .to_have_attribute(
-                "href",
-                if layout == "studio" {
-                    "/?browse=1"
-                } else {
-                    "/"
-                },
-            )
+            .to_have_attribute("href", "/?browse=1")
+            .await?;
+        expect(&page.locator(".personal-tabs [aria-current=page]"))
+            .to_have_text("Connected apps")
             .await?;
         responsive(&page, &format!("connected-apps-{layout}-{theme}")).await?;
     }
@@ -628,15 +624,19 @@ async fn connected_apps(t: Ctx) -> Result<(), Error> {
     stale.goto(&access.url("/settings/oauth")).await?;
 
     // Keyboard revoke: open the confirmation, then Disconnect.
-    let summary = page.locator(".access-revoke summary");
+    let summary = page.locator("[data-open-revoke]");
     summary.focus().await?;
     page.keyboard().press("Enter").await?;
-    expect(&page.locator(".access-revoke"))
+    expect(&page.locator("dialog.artifact-confirm-dialog"))
         .to_have_attribute_present("open")
         .await?;
     capture(&page, "layout-access-connected-apps-confirm-1440.png").await?;
     page.keyboard().press("Tab").await?;
-    let disconnect = page.get_by_role(Role::new("button").exact_name("Revoke Trail Reader"));
+    expect(&page.get_by_role(Role::new("button").exact_name("Cancel")))
+        .to_be_focused()
+        .await?;
+    page.keyboard().press("Tab").await?;
+    let disconnect = page.get_by_role(Role::new("button").exact_name("Disconnect"));
     expect(&disconnect).to_be_focused().await?;
     page.keyboard().press("Enter").await?;
     let flash = page.locator(r#"[data-ui="oauth-revoked"]"#);
@@ -645,7 +645,8 @@ async fn connected_apps(t: Ctx) -> Result<(), Error> {
     expect(&page.locator(r#"[data-ui="oauth-empty"]"#))
         .to_be_visible()
         .await?;
-    assert!(page.url().ends_with("/settings/oauth?revoked=1"));
+    assert_eq!(query_value(&page.url(), "revoked"), "1");
+    assert_eq!(query_value(&page.url(), "return_to"), "/?browse=1");
     responsive(&page, "connected-apps-revoked-studio-dark").await?;
 
     // The revoked token stops working; the other subject's grant is untouched.
@@ -667,9 +668,9 @@ async fn connected_apps(t: Ctx) -> Result<(), Error> {
     assert_eq!(peer_html.matches("data-grant-id=").count(), 1);
 
     // A stale revoke answers with an accessible error page instead of a redirect.
-    stale.locator(".access-revoke summary").click().await?;
+    stale.locator("[data-open-revoke]").click().await?;
     stale
-        .get_by_role(Role::new("button").exact_name("Revoke Trail Reader"))
+        .get_by_role(Role::new("button").exact_name("Disconnect"))
         .click()
         .await?;
     expect(&stale.get_by_role(Role::new("heading").exact_name("The app was not revoked")))

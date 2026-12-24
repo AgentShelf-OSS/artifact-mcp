@@ -15,6 +15,8 @@
   const layoutChoices = personal.querySelectorAll('[name="workspace-layout"]');
   const themeChoices = personal.querySelectorAll('[name="workspace-color"]');
   const openWorkspace = personal.querySelector('[data-open-workspace]');
+  const connectedApps = personal.querySelector('[data-ui="connected-apps"]');
+  const accountConnectedApps = accountDialog?.querySelector('a[href^="/settings/oauth"]');
   const pending = [];
   let saved = {
     workspaceLayout: root.dataset.workspaceLayout,
@@ -30,6 +32,25 @@
   let legacy;
   try { legacy = localStorage.getItem('artifact-theme'); } catch (_error) {}
   if (legacy !== 'light' && legacy !== 'dark') legacy = null;
+
+  function updateConnectedAppsLinks() {
+    const current = new URL(location.href);
+    current.searchParams.delete('personal');
+    const here = current.pathname + current.search + current.hash;
+    current.searchParams.set('personal', '1');
+    const appearance = current.pathname + current.search + current.hash;
+    const query = new URLSearchParams({ return_to: here, appearance_to: appearance });
+    const href = '/settings/oauth?' + query.toString();
+    if (connectedApps) connectedApps.href = href;
+    if (accountConnectedApps) accountConnectedApps.href = href;
+  }
+
+  function clearPersonalMarker() {
+    const current = new URL(location.href);
+    if (!current.searchParams.has('personal')) return;
+    current.searchParams.delete('personal');
+    history.replaceState(history.state, '', current.pathname + current.search + current.hash);
+  }
 
   function themeField() {
     return visible.workspaceLayout === 'studio' ? 'studioTheme' : 'libraryTheme';
@@ -114,42 +135,48 @@
   }
 
   function openPersonal(trigger) {
-    if (!personal.hidden) return;
-    opener = trigger?.closest('.card-menu') ? document.activeElement : trigger || document.activeElement;
-    if (accountDialog?.open) {
-      const returnTarget = accountOpener;
-      accountDialog.close();
-      if (returnTarget) opener = returnTarget;
+    if (personal.hidden) {
+      opener = accountDialog?.open ? accountOpener
+        : trigger?.closest('.card-menu') ? document.activeElement : trigger || document.activeElement;
+      workspaceScrollY = window.scrollY;
     }
-    document.getElementById('workspace-drawer')?.open && document.getElementById('workspace-drawer').close();
+    // Reselecting Settings must still dismiss the account menu or navigation.
+    if (accountDialog?.open) accountDialog.close();
+    const drawer = document.getElementById('workspace-drawer');
+    if (drawer?.open) drawer.close();
     const navigationPopover = document.getElementById('workspace-rail');
     if (navigationPopover?.matches(':popover-open')) navigationPopover.hidePopover();
-    workspaceScrollY = window.scrollY;
+    updateConnectedAppsLinks();
+    clearPersonalMarker();
     if (workspaceContent) workspaceContent.hidden = true;
     personal.hidden = false;
+    personal.scrollTop = 0;
     personal.querySelector('[data-personal-back]')?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }
 
-  function closePersonal() {
+  function closePersonal({ preserveNavigation = false } = {}) {
+    if (personal.hidden) return;
     personal.hidden = true;
     if (workspaceContent) workspaceContent.hidden = false;
-    window.scrollTo(0, workspaceScrollY);
-    if (!focusIfVisible(opener) && !focusIfVisible(document.querySelector('.viewer-studio-appearance'))) {
+    if (!preserveNavigation) window.scrollTo(0, workspaceScrollY);
+    if (!preserveNavigation && !focusIfVisible(opener) && !focusIfVisible(document.querySelector('.viewer-studio-appearance'))) {
       Array.from(document.querySelectorAll('[data-open-personal], [data-open-account], #workspace-nav-toggle'))
         .some(focusIfVisible);
     }
-    personal.dispatchEvent(new Event('close'));
+    personal.dispatchEvent(new CustomEvent('close', { detail: { preserveNavigation } }));
   }
 
   function openAccount(trigger) {
     if (!accountDialog || accountDialog.open) return;
+    updateConnectedAppsLinks();
     accountOpener = trigger || document.activeElement;
     accountDialog.showModal();
   }
 
   window.ArtifactWorkspace = Object.assign(window.ArtifactWorkspace || {}, {
     openPersonal: () => openPersonal(),
+    closePersonal,
     openAccount: () => openAccount()
   });
 
@@ -167,13 +194,17 @@
       openAccount(accountButton);
     }
   });
-  openWorkspace?.addEventListener('click', () => location.assign('/'));
+  openWorkspace?.addEventListener('click', () => {
+    // The viewer has already applied the layout. Keep the current frame and drafts.
+    if (document.getElementById('vframe')) closePersonal();
+    else location.assign('/');
+  });
   personal.querySelector('[data-personal-back]')?.addEventListener('click', event => {
     event.preventDefault();
     closePersonal();
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !personal.hidden && !document.querySelector('dialog[open]')) {
+    if (event.key === 'Escape' && !personal.hidden && !document.querySelector('dialog[open], #workspace-rail:popover-open')) {
       // The page beneath Personal may still own an inspector, reader, or draft.
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -181,9 +212,10 @@
     }
   }, true);
   accountDialog?.addEventListener('close', () => {
-    if (!personal.hidden || focusIfVisible(accountOpener)) return;
-    focusIfVisible(document.querySelector('[data-open-account]'));
+    if (!personal.hidden || document.activeElement !== document.body) return;
+    if (!focusIfVisible(accountOpener)) focusIfVisible(document.querySelector('[data-open-account]'));
   });
+  if (new URLSearchParams(location.search).get('personal') === '1') openPersonal();
   layoutChoices.forEach(choice => {
     choice.addEventListener('change', () => save({ workspaceLayout: choice.value }));
   });
