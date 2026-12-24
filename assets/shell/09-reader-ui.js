@@ -1,4 +1,11 @@
-  function createNativeReader() {
+// The Listen player. `reader-parts.txt` lists the parts of this script, which the viewer loads
+// from the shared asset cache after the artifact is up. See `14-reader-start.js`.
+// The trusted shell owns audio; the sandbox supplies bounded text snapshots.
+window.createArtifactReader = function createNativeReader(shell) {
+    // `commentMode` and `currentPage` change while the viewer is open: read them from `shell`.
+    const {frame, moreMenu, moreToggle, commentToggle, closeMore, configLiteral, shellConfig, artifactId,
+      isBundle, historicalView, postToFrame, nativeBroker, viewerRetryDelay, paintViewerDevices,
+      reviewEnterWorkspace, VOICE_GAIN_DB} = shell;
     const mount = document.querySelector('[data-workspace-slot="player"]');
     const triggerMount = document.querySelector('[data-workspace-slot="review-listen"]');
     if (!frame || !mount || !triggerMount || !moreMenu) return;
@@ -18,9 +25,9 @@
           </div>
         </div>
         <div class="vreader-playback">
-          <div class="vreader-progress device-studio">Pick up where you left off <span id="vreader-progress"></span></div>
+          <div class="vreader-progress device-studio"><span id="vreader-lead">Start from the beginning</span> <span id="vreader-progress"></span></div>
           <div class="vreader-head">
-            <div><span class="vreader-kicker" id="vreader-source">Read aloud</span><h3 id="vreader-track"></h3><span id="vreader-part"></span></div>
+            <div><span class="vreader-kicker" id="vreader-source">Read aloud</span><h3 id="vreader-part" hidden></h3></div>
             <div class="vreader-place-actions"><span id="vreader-saved-at" class="vreader-saved-at" hidden></span><button id="vreader-save" type="button" class="vreader-control" disabled>Save place</button></div>
           </div>
           <div class="vreader-wave" aria-hidden="true"></div>
@@ -45,8 +52,7 @@
         </div>
         <div class="vreader-side">
           <section class="vreader-continue">
-            <span class="vreader-kicker">Your reading desk</span>
-            <h3>Continue listening</h3>
+            <h3 id="vreader-continue-title">Listen to this artifact</h3>
             <p>Follow along in the artifact. Choose a chapter or let it read the page.</p>
             <button type="button" id="vreader-continue" class="vreader-control" disabled>Start listening</button>
           </section>
@@ -124,7 +130,7 @@
       bar.style.height = (42 + 28 * Math.sin(i * 1.7)) + '%';
       wave.append(bar);
     }
-    box.querySelector('#vreader-track').textContent = box.querySelector('#vreader-artifact').textContent = configLiteral('title');
+    box.querySelector('#vreader-artifact').textContent = configLiteral('title');
     const toggle = document.createElement('button');
     toggle.id = 'vreader-toggle';
     toggle.type = 'button';
@@ -159,7 +165,7 @@
     let sleepDeadline = 0, sleepBoundary = null;
     let compact = false, settingsOpener = null, outlineRequest = '', outlineTimer, outlineFingerprint = '', detailTargets = [], clickedTarget = null, targetGeometry = null;
     function readerVisible() { return document.documentElement.dataset.viewerView !== 'present' && (!get('panel').hidden || compact); }
-    function pickMode() { send('reader:pick-mode', {enabled:enabled && ready && readerVisible() && !commentMode}); }
+    function pickMode() { send('reader:pick-mode', {enabled:enabled && ready && readerVisible() && !shell.commentMode}); }
     function refreshOutline() {
       if (!enabled || !ready || !(readerVisible() || nativeProgress)) return;
       clearTimeout(outlineTimer); outlineRequest = 'outline-' + (++serial);
@@ -177,7 +183,7 @@
     }
     function placeTargetAction() {
       const action = get('inline-read'); action.hidden = true;
-      if (!clickedTarget || !targetGeometry || !readerVisible() || commentMode) return;
+      if (!clickedTarget || !targetGeometry || !readerVisible() || shell.commentMode) return;
       const bounds = frame.getBoundingClientRect(), g = targetGeometry;
       const sx = bounds.width / g.viewport.width, sy = bounds.height / g.viewport.height;
       const left = bounds.left + g.rect.left * sx, right = bounds.left + g.rect.right * sx;
@@ -235,6 +241,6 @@
       extractionTimer = setTimeout(() => { if (extraction) stop('Could not open that position. Choose it again.', false, 'Could not open that position'); }, 5000); paint();
     }
 
-    function checkpointKey() { if (isBundle && !currentPage) return ''; return placeKey(isBundle ? currentPage : ''); }
+    function checkpointKey() { if (isBundle && !shell.currentPage) return ''; return placeKey(isBundle ? shell.currentPage : ''); }
     function placeKey(page) { return 'artifact-reader-place:' + JSON.stringify([artifactId, configLiteral('viewerId'), page]); }
     function pageOfKey(key) { try { const parts = JSON.parse(key.slice('artifact-reader-place:'.length)); return typeof parts[2] === 'string' ? parts[2] : null; } catch (_) { return null; } }

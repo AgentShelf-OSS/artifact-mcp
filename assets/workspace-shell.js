@@ -129,9 +129,14 @@
     }
     window.ArtifactWorkspace.syncViewerLocation = syncViewerLocation;
     const readerUrl = new MutationObserver(syncViewerLocation);
-    for (const surface of document.querySelectorAll('#vreader-mini, #vreader-panel, #viewer-devices')) {
-      readerUrl.observe(surface, {attributeFilter: ['hidden']});
-    }
+    const observeSurfaces = () => {
+      for (const surface of document.querySelectorAll('#vreader-mini, #vreader-panel, #viewer-devices')) {
+        readerUrl.observe(surface, {attributeFilter: ['hidden']});
+      }
+    };
+    observeSurfaces();
+    // The Listen player loads after the artifact.
+    document.addEventListener('artifact-reader-created', observeSurfaces);
   }
 
   // Keep the workspace destination when a viewer opens the feedback inbox. The

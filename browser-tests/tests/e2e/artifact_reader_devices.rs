@@ -246,6 +246,29 @@ async fn responsive(t: Ctx) -> Result<(), Error> {
                         && frame.top >= canvas.getBoundingClientRect().top + bottom;
                 })()"#).await?;
                 assert_eq!(label_clear, json!(true), "reading desk label at {width}px");
+                let player_first = page.evaluate(r#"(() => {
+                    const play = document.querySelector('#vreader-play').getBoundingClientRect();
+                    return play.top >= 0 && play.bottom <= innerHeight
+                        && play.bottom < document.querySelector('#vcanvas').getBoundingClientRect().top;
+                })()"#).await?;
+                assert_eq!(
+                    player_first,
+                    json!(true),
+                    "Play is in view above the preview at {width}px"
+                );
+                // The player can load after the artifact, so it cannot rely on the frame's load event.
+                expect(&page.locator("#vreader-status"))
+                    .to_have_text("Ready")
+                    .await?;
+                expect(&page.locator("#vreader-continue-title"))
+                    .to_have_text("Listen to this artifact")
+                    .await?;
+                expect(&page.locator("#vreader-continue"))
+                    .to_have_text("Start listening")
+                    .await?;
+                expect(&page.locator("#vreader-lead"))
+                    .to_have_text("Start from the beginning")
+                    .await?;
             }
             if page.locator("#vreader-browse-voices").is_visible().await? {
                 page.locator("#vreader-browse-voices").click().await?;

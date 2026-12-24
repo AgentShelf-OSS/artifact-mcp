@@ -15,9 +15,19 @@ The visual language is warm paper and brass: a warm off-white ground (warm near-
 
 The Rust server renders pages through Askama templates. A change to HTML structure, inline assets, escaping, or sandbox attributes can change the HTTP conformance goldens and browser journeys. Review those diffs as contract changes.
 
-Gallery and viewer chrome include their CSS and JavaScript in the page HTML. Keep viewer identity, permissions, feedback, and artifact configuration in the private page HTML. Keep theme startup before paint. Changes to an embedded Rust asset require a new binary build.
+Keep viewer identity, permissions, feedback, and artifact configuration in the private page HTML. Keep theme startup before paint. Changes to an embedded Rust asset require a new binary build.
 
-The performance experiment tested separate cached application files. Follow-up QA found that pending file requests would fail after a rollback to the current production binary. The four-improvement release keeps files inline. See [the follow-up QA](performance/web-interface-qa-20261005.md).
+`src/render/portal/assets.rs` serves shared styles and scripts from `/assets/<sha256>/<name>` with an immutable cache header. The viewer loads three groups of code:
+
+| Code | Delivery | Reason |
+|---|---|---|
+| Theme startup, `viewer-boot.js`, and the shell in `assets/shell/parts.txt` | Inline | A sandboxed page can call a frame broker as soon as it runs. A separate file could arrive after that call. |
+| `viewer.css`, `workspace.css`, `workspace.js` | Shared files in the page | They are the same for every artifact, so the browser downloads them once. |
+| `reader.js`, the Listen player in `assets/shell/reader-parts.txt` | Shared file, requested when the page is idle | An artifact does not need it to open. |
+
+A page from one version can ask for a file that another version does not have, for example during a rollback. The first performance release kept files inline for this reason; see [the follow-up QA](performance/web-interface-qa-20261005.md). The gallery and the viewer now accept that short window. `14-reader-start.js` retries `reader.js` once, and Listen then reports that it is unavailable. Reloading the page gets matching files.
+
+The player reads shell state only through the object that `14-reader-start.js` passes to `createArtifactReader`. Pass values that change, such as the current bundle page, as getters. Code that looks up player elements must also run on the `artifact-reader-created` event, because the player does not exist when the shell starts.
 
 The viewer sends `anchor:hello` after its message listener is ready and after iframe loads. The sandboxed anchor bridge replies with its page identity and current positions. Preserve the source checks on both sides so a late application script can recover readiness without accepting messages from other frames.
 
@@ -46,7 +56,7 @@ All request-derived values in templates must be escaped. Keep CSRF/mutation prot
 - Gallery markup: `templates/gallery.html`; composition and projections: `src/render/portal.rs` and `src/render/view_models.rs`.
 - Gallery behavior and layout: `assets/portal/`, `assets/portal.css`. The gallery script is one closure split into numbered parts. `assets/portal/parts.txt` lists their order; `src/render/portal.rs` joins them with `concat!`, and browser tests use `readParts("assets/portal")`. Add each new part to both lists in the same position. A unit test checks the lists and assembled script.
 - Full viewer shell and feedback inspector: `templates/artifact-shell.html`, `assets/shell/`, `assets/shell.css`, with shell projections in `src/render/portal.rs`.
-  The viewer shell is one closure split into numbered parts under `assets/shell/`. `assets/shell/parts.txt` lists the order; `src/render/portal/templates.rs` joins the parts with `concat!` in that order, and `readShell()` in `browser-tests/js/harness.js` does the same for the browser tests. A part alone is not valid JavaScript. To add a part, add the file, list it in `parts.txt`, and add its `include_str!` at the same position; a unit test fails when the two lists differ.
+  The viewer shell is one closure split into numbered parts under `assets/shell/`. `assets/shell/parts.txt` lists the order; `src/render/portal/templates.rs` joins the parts with `concat!` in that order, and `readShell()` in `browser-tests/js/harness.js` does the same for the browser tests. The Listen player is a second script: `reader-parts.txt` lists its parts, `READER_SCRIPT` joins them, and tests use `readReader()`. A part alone is not valid JavaScript. To add a part, add the file, list it in `parts.txt` or `reader-parts.txt`, and add its `include_str!` at the same position; a unit test fails when the lists differ.
 - Administration: `templates/settings.html`, `src/render/settings.rs`, `assets/settings.js`, `assets/settings.css`.
 - Access states: `templates/not-found.html`, `templates/not-signed-in.html`, `templates/access-retry.html` and their matching `assets/not-found.css`, `assets/not-signed-in.css`, `assets/access-retry.css`.
 - Trusted MCP review surface: `assets/mcp-review-app.html`.

@@ -90,14 +90,19 @@ export async function readText(path) {
 }
 
 /** Join numbered script parts in the order their parts.txt lists. */
-export async function readParts(dir) {
-  const names = (await readText(`${dir}/parts.txt`)).split("\n").filter((name) => name !== "");
+export async function readParts(dir, listing = "parts.txt") {
+  const names = (await readText(`${dir}/${listing}`)).split("\n").filter((name) => name !== "");
   return (await Promise.all(names.map((name) => readText(`${dir}/${name}`)))).join("");
 }
 
 /** The viewer shell script as the server ships it after dialogs.js. */
 export async function readShell() {
   return readParts("assets/shell");
+}
+
+/** The Listen player script, which the viewer loads separately. */
+export async function readReader() {
+  return readParts("assets/shell", "reader-parts.txt");
 }
 
 /** A repository file as bytes. */

@@ -135,7 +135,7 @@
       if (pendingCast) renderCast(pendingCast);
       renderVoiceOptions(savedVoice); setupFinder();
       if (Array.from(get('voice').options).some(option => option.value === savedVoice)) get('voice').value = savedVoice;
-      voice = get('voice').value; enabled = true; toggle.disabled = false; toggle.hidden = menuGroup.hidden = false; menuGroup.querySelectorAll('button').forEach(button => { button.hidden = false; }); placeSync.load(); updateStyle(); send('reader:hello'); paint();
+      voice = get('voice').value; enabled = true; toggle.disabled = false; toggle.hidden = menuGroup.hidden = false; menuGroup.querySelectorAll('button').forEach(button => { button.hidden = false; }); placeSync.load(); updateStyle(); send('reader:hello'); get('status').textContent = 'Ready'; paint();
     }).catch(() => { box.hidden = true; }); }
     get('toggle').disabled = true; box.hidden = false; get('status').textContent = 'Loading voices…';
     paint();
@@ -153,29 +153,4 @@
       }
     }
     return { setCaptureActive, loadVoices, canListen: () => enabled && !captureActive };
-  }
-  nativeReader=createNativeReader();
-  function scheduleOptionalViewerWork(callback){
-    if(typeof window.requestIdleCallback==='function'){window.requestIdleCallback(callback,{timeout:2000});return;}
-    setTimeout(callback,0);
-  }
-  const readerReady = new Promise(resolve => {
-    scheduleOptionalViewerWork(() => resolve(nativeReader?.loadVoices()));
-  });
-  // A manual navigation supersedes the URL even if the new panel has
-  // already been closed by the time the optional voice request finishes.
-  const initialPanel = new URLSearchParams(window.location.search).get('panel');
-  let pendingReader = initialPanel === 'listen' || initialPanel === 'reader';
-  function cancelReaderEntry(event) {
-    if (event.isTrusted && event.target.closest?.('a[href],button,select,input,[role="menuitem"]')) pendingReader = false;
-  }
-  if (pendingReader) document.addEventListener('click', cancelReaderEntry, true);
-  readerReady.then(function(){
-    document.removeEventListener('click', cancelReaderEntry, true);
-    if (!nativeReader) return;
-    paintViewerDevices();
-    if (!pendingReader || new URLSearchParams(window.location.search).get('panel') !== initialPanel) return;
-    if (activeInspector || document.querySelector('#viewer-devices:not([hidden]), [data-ui="personal-settings"]:not([hidden]), dialog[open]')) return;
-    if (!nativeReader.canListen()) { announce('Listening is unavailable for this artifact.', true); return; }
-    moreMenu.querySelector(initialPanel === 'listen' ? '[data-reader-menu="compact"]' : '[data-reader-menu="full"]').click();
-  });
+};

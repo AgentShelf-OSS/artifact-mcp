@@ -116,7 +116,11 @@
         }
       }
     }
-    document.querySelectorAll('[aria-controls="viewer-devices"]').forEach(trigger => trigger.addEventListener('click', openDevices));
+    // Adding the same listener twice has no effect, so this can run again for the player's buttons.
+    const wireDeviceTriggers = () => document.querySelectorAll('[aria-controls="viewer-devices"]')
+      .forEach(trigger => trigger.addEventListener('click', openDevices));
+    wireDeviceTriggers();
+    document.addEventListener('artifact-reader-created', wireDeviceTriggers);
     devicesPage.querySelector('#viewer-devices-listen').addEventListener('click', () => leaveDevices('listen'));
     back.addEventListener('click', () => leaveDevices('artifact'));
     devicesPage.querySelector('#device-reminders').addEventListener('click', reminderToggle);

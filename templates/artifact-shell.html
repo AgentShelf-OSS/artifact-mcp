@@ -4,10 +4,7 @@
 {% else %}<!doctype html><html lang="en" data-workspace-layout="{{ workspace.layout() }}" data-theme="{{ workspace.theme() }}" data-library-theme="{{ workspace.library_theme() }}" data-studio-theme="{{ workspace.studio_theme() }}" data-studio-discovery-dismissed="{{ workspace.discovery_dismissed() }}" data-viewer-view="review"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><link rel="icon" href="{{ favicon }}"><link rel="manifest" href="/{{ artifact_id }}/manifest.webmanifest" crossorigin="use-credentials"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="{{ install_name }}"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#f3f5f6"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#151c24"><title>{{ title }} &middot; {{ app_name }}</title>
 <link rel="expect" href="#shell-config" blocking="render">
-<script>{{ theme_boot }}</script><script>{{ viewer_boot }}</script><style>{{ css }}
-{{ share_panel_css }}
-{{ workspace_css }}
-{{ appearance_css }}</style></head>
+<script>{{ theme_boot }}</script><script>{{ viewer_boot }}</script><link rel="stylesheet" href="{{ crate::render::portal::assets::VIEWER_STYLE.path }}"><link rel="stylesheet" href="{{ crate::render::portal::assets::WORKSPACE_STYLE.path }}"></head>
 <body class="workspace-shell artifact-workspace">
   <div class="artifact-workspace-main">
   <header class="artifact-workspace-header" data-ui="app-frame">
@@ -144,7 +141,6 @@
   <script>{{ share_panel_script }}</script>
   <script>{{ script }}</script>
   <script>{{ action_script }}</script>
-  <script>{{ workspace_js }}</script>
-  <script>{{ appearance_js }}</script>
+  <script src="{{ crate::render::portal::assets::WORKSPACE_JS.path }}"></script>
 </body></html>
 {% endif %}

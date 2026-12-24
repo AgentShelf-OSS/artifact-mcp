@@ -129,8 +129,8 @@ mod portal_characterization_tests {
                 digest(admin_html.as_bytes())
             ],
             [
-                "53f17889068cecc98637e11f0b0a53de7371ca7e959844d573fe167fdcf1d542",
-                "45c75838a4bfc8a4513e56773a2c999ecaef79f10e9b4e722b92cfa8c63513cb",
+                "32771e23fed6162abe33068856b287fa256f8fb90d6e1ffc94fa2c4bb607c1c0",
+                "8d6426fbae917c701c4fcf829bf858b873f62a4585c5439e3d1b83014123d1e1",
             ]
         );
     }
@@ -214,21 +214,28 @@ mod portal_characterization_tests {
 mod shell_script_parts_tests {
     use std::{collections::BTreeSet, fs, path::Path};
 
-    use super::templates::SHELL_SCRIPT;
+    use super::templates::{READER_SCRIPT, SHELL_SCRIPT};
 
-    /// `SHELL_SCRIPT` must be `dialogs.js`, a newline, and every `assets/shell/` part in the order
-    /// `parts.txt` lists. The browser tests rebuild the script from `parts.txt`, so a part missing
-    /// from the `concat!` list, or listed in another order, would make them test another script.
+    /// `SHELL_SCRIPT` must be `dialogs.js`, a newline, and the `assets/shell/` parts in the order
+    /// `parts.txt` lists. `READER_SCRIPT` must be the parts in `reader-parts.txt`. The browser tests
+    /// rebuild both scripts from those lists, so a part missing from a `concat!` list, or listed in
+    /// another order, would make them test another script.
     #[test]
-    fn shell_script_is_dialogs_then_the_listed_parts_in_order() {
+    fn shell_and_reader_scripts_are_the_listed_parts_in_order() {
         let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
         let listing = fs::read_to_string(assets.join("shell/parts.txt")).unwrap();
-        let listed: Vec<&str> = listing.lines().collect();
+        let reader_listing = fs::read_to_string(assets.join("shell/reader-parts.txt")).unwrap();
+        let join = |names: &str| -> String {
+            names
+                .lines()
+                .map(|name| fs::read_to_string(assets.join("shell").join(name)).unwrap())
+                .collect()
+        };
+        assert_eq!(READER_SCRIPT.to_string(), join(&reader_listing));
+        let listed: Vec<&str> = listing.lines().chain(reader_listing.lines()).collect();
         let mut expected = fs::read_to_string(assets.join("dialogs.js")).unwrap();
         expected.push('\n');
-        for name in &listed {
-            expected.push_str(&fs::read_to_string(assets.join("shell").join(name)).unwrap());
-        }
+        expected.push_str(&join(&listing));
         assert_eq!(SHELL_SCRIPT.to_string(), expected);
 
         let on_disk: BTreeSet<String> = fs::read_dir(assets.join("shell"))
@@ -244,7 +251,7 @@ mod shell_script_parts_tests {
         assert_eq!(
             listed.len(),
             listed_set.len(),
-            "parts.txt lists no part twice"
+            "the two lists name no part twice"
         );
     }
 }

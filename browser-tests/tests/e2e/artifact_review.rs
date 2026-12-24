@@ -1710,7 +1710,7 @@ async fn reader_and_deck(t: Ctx) -> Result<(), Error> {
         const side = rect('.vreader-side');
         const preview = rect('.vdesk');
         return {playbackRight:playback.right, sideLeft:side.left, sideTop:side.top,
-            previewTop:preview.top,
+            playbackTop:playback.top, playbackBottom:playback.bottom, previewTop:preview.top,
             overflow:document.documentElement.scrollWidth-innerWidth};
     })()"#,
         )
@@ -1722,10 +1722,15 @@ async fn reader_and_deck(t: Ctx) -> Result<(), Error> {
     );
     assert!(
         (studio_widths["sideTop"].as_f64().unwrap()
-            - studio_widths["previewTop"].as_f64().unwrap())
+            - studio_widths["playbackTop"].as_f64().unwrap())
         .abs()
             < 12.0,
         "{studio_widths}"
+    );
+    assert!(
+        studio_widths["playbackBottom"].as_f64().unwrap()
+            <= studio_widths["previewTop"].as_f64().unwrap(),
+        "the player comes before the preview: {studio_widths}"
     );
     assert_eq!(studio_widths["overflow"], json!(0), "{studio_widths}");
     Ok(())

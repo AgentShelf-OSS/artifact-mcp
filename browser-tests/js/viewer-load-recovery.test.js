@@ -1,6 +1,7 @@
-import { assert, readShell, readText, runInNewContext, setImmediate, test } from "./harness.js";
+import { assert, readReader, readShell, readText, runInNewContext, setImmediate, test } from "./harness.js";
 
 const shell = await readShell();
+const reader = await readReader();
 const delays = shell.slice(shell.indexOf("  function viewerRetryDelay"), shell.indexOf("  var shellConfig="));
 const recent = shell.slice(shell.indexOf("  var recentError="), shell.indexOf("  document.addEventListener('workspace-layout-change',function(event){if(event.detail&&event.detail.layout==='studio')reviewLoadRecent"));
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -17,7 +18,7 @@ test("optional loads wait a bounded time after a rate limit", () => {
 });
 
 test("a requested reader waits through one retry and respects subsequent navigation", async () => {
-  const catalog = shell.slice(shell.indexOf("    async function voiceCatalog"), shell.indexOf("    function loadVoices"));
+  const catalog = reader.slice(reader.indexOf("    async function voiceCatalog"), reader.indexOf("    function loadVoices"));
   const entry = shell.slice(shell.indexOf("  const initialPanel ="), shell.indexOf("  });", shell.indexOf("  const initialPanel =")) + 5);
   for (const [panel, statuses, leave, expected] of [
     ["reader",[429,200],false,"full"], ["listen",[429,200],false,"compact"],
@@ -52,15 +53,15 @@ test("a requested reader waits through one retry and respects subsequent navigat
 });
 
 test("Studio groups reading options before permissions and Library restores them to chapters", async () => {
-  const start = shell.indexOf("    const resumeButton = box.querySelector");
-  const end = shell.indexOf("    placeLayoutActions();", start);
+  const start = reader.indexOf("    const resumeButton = box.querySelector");
+  const end = reader.indexOf("    placeLayoutActions();", start);
   assert.ok(start >= 0 && end > start);
   const box = document.createElement("div");
   box.innerHTML = '<div class="vreader-intro-actions"></div><div class="vreader-chapter-heading"><button id="vreader-resume"></button></div>' +
     '<div class="vreader-navigator"><div class="vreader-options"></div></div><div class="vreader-side"><button class="vreader-permissions"></button></div>';
   const options = box.querySelector(".vreader-options");
   const dataset = {workspaceLayout:"studio"};
-  const place = runInNewContext(shell.slice(start,end) + "\nplaceLayoutActions", {box,document:{documentElement:{dataset}}});
+  const place = runInNewContext(reader.slice(start,end) + "\nplaceLayoutActions", {box,document:{documentElement:{dataset}}});
   place();
   assert.equal(box.querySelector(".vreader-side .vreader-options + .vreader-permissions"),box.querySelector(".vreader-permissions"));
   dataset.workspaceLayout = "library";
@@ -122,4 +123,33 @@ test("manual retry cancels the pending timer and a failed automatic retry stays 
   await settle();
   assert.equal(v.requests.length, 4);
   assert.equal(v.picker.disabled, false);
+});
+
+test("the Listen player loads once, retries one failed request and then reports that it is unavailable", async () => {
+  const source = shell.slice(shell.indexOf("  function loadReaderScript()"), shell.indexOf("  function scheduleOptionalViewerWork"));
+  for (const [outcomes, expected] of [[["load"], 1], [["error", "load"], 1], [["error", "error"], 0]]) {
+    const added = [], events = [], capture = [], results = [...outcomes];
+    let created = 0, page = "a.html";
+    const window = { createArtifactReader(shell) {
+      created++;
+      assert.equal(shell.currentPage, "a.html");
+      page = "b.html";
+      assert.equal(shell.currentPage, "b.html", "the player sees the page the viewer shows now");
+      return { setCaptureActive: active => capture.push(active), loadVoices: () => "voices" };
+    } };
+    const document = {
+      createElement: () => ({ remove() {} }),
+      head: { append(script) { added.push(script.src); queueMicrotask(() => results.shift() === "load" ? script.onload() : script.onerror()); } },
+      dispatchEvent: event => events.push(event.type),
+    };
+    const context = { window, document, Event, Promise, Error, setTimeout: callback => callback(), shellConfig: { readerSrc: "/assets/x/reader.js" }, nativeReader: null, ttsCapturePaused: true };
+    for (const name of ["frame", "moreMenu", "moreToggle", "commentToggle", "closeMore", "configLiteral", "artifactId", "isBundle", "historicalView", "postToFrame", "nativeBroker", "viewerRetryDelay", "paintViewerDevices", "reviewEnterWorkspace", "VOICE_GAIN_DB", "commentMode"]) context[name] = null;
+    Object.defineProperty(context, "currentPage", { get: () => page, enumerable: true });
+    const result = await runInNewContext(source + "\nstartReader", context)();
+    assert.deepEqual(added, outcomes.map(() => "/assets/x/reader.js"));
+    assert.equal(created, expected);
+    assert.equal(result, expected ? "voices" : undefined);
+    assert.deepEqual(events, expected ? ["artifact-reader-created"] : []);
+    assert.deepEqual(capture, expected ? [true] : [], "a cast that started first still pauses the player");
+  }
 });

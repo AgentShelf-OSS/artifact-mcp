@@ -224,8 +224,8 @@ html[data-workspace-layout="studio"] .artifact-workspace-main:has(.vreader-panel
 .vreader-panel .vreader-playback { grid-area: 3 / 1; }
 .vreader-panel .vreader-head { justify-content: space-between; margin: 0; }
 .vreader-head > div { min-width: 0; flex: 1; }
-#vreader-track { margin: 4px 0; }
-#vreader-part { font-size: 12px; color: var(--dim); }
+#vreader-part { margin: 4px 0; }
+#vreader-part[hidden] { display: none; }
 .vreader-wave {
   height: 65px;
   display: flex;
@@ -296,8 +296,9 @@ html[data-workspace-layout="studio"] #vreader-progress { color: var(--dim); font
 .vreader-chapter-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
 .vreader-panel .vreader-permissions { margin-top: 16px; color: var(--brass); white-space: normal; height: auto; text-align: left; }
 .vreader-panel .vreader-intro-actions :is(#vreader-resume,.vreader-permissions) { margin: 0; border-radius: 30px; padding: 7px 13px; min-height: 44px; color: var(--txt); border: 1px solid var(--line); background: var(--panel); }
+/* Studio puts the player above the live preview, so the controls are in view without scrolling. */
 html[data-workspace-layout="studio"] .artifact-workspace-main:has(.vreader-panel:not([hidden])) .vdesk {
-  grid-area: 4 / 1;
+  grid-area: 5 / 1;
   width: calc((var(--listen-width) - 20px) / 1.42);
   height: clamp(260px, 39dvh, 440px);
   margin-inline: calc((100% - var(--listen-width)) / 2) 0;
@@ -309,7 +310,7 @@ html[data-workspace-layout="studio"] .vreader-panel .vreader-side { grid-area: 2
 html[data-workspace-layout="studio"] .vreader-panel .vreader-settings { grid-template-columns: minmax(0,1fr); }
 html[data-workspace-layout="studio"] .vreader-panel .vreader-options { grid-template-columns: minmax(0,1fr); }
 html[data-workspace-layout="studio"] .vreader-panel .vreader-navigator { grid-area: 4 / 1; margin-top: 17px; }
-html[data-workspace-layout="studio"] .vreader-panel .vreader-playback { border: 0; background: transparent; box-shadow: none; padding: 0; }
+html[data-workspace-layout="studio"] .vreader-panel .vreader-playback { grid-area: 2 / 1; border: 0; background: transparent; box-shadow: none; padding: 0; margin-bottom: 20px; }
 @container viewer (max-width: 930px) {
   html[data-workspace-layout="library"] .artifact-workspace .artifact-workspace-main .vreader .vreader-panel { grid-template-columns: minmax(0,1fr); grid-row-end: 8; }
   html[data-workspace-layout="library"] .artifact-workspace .artifact-workspace-main .vreader-panel .vreader-side { grid-area: 4 / 1; margin-top: 15px; }

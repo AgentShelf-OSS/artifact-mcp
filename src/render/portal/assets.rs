@@ -1,5 +1,6 @@
 //! Only checked-in workspace assets may enter the shared HTTP cache.
-//! Keep the theme bootstrap and the viewer's early frame brokers inline.
+//! Keep the theme bootstrap and the viewer's early frame brokers inline: a sandboxed page can call
+//! a broker as soon as it runs, before a separate file would arrive.
 use std::sync::LazyLock;
 
 use super::*;
@@ -83,12 +84,19 @@ pub(crate) static GALLERY_JS: LazyLock<Asset> = LazyLock::new(|| {
     )
 });
 
-pub(crate) fn all() -> [&'static Asset; 5] {
+pub(crate) static VIEWER_STYLE: LazyLock<Asset> =
+    LazyLock::new(|| Asset::bundle("viewer.css", &[SHELL_CSS, SHARE_PANEL_CSS]));
+pub(crate) static READER_JS: LazyLock<Asset> =
+    LazyLock::new(|| Asset::bundle("reader.js", &[READER_SCRIPT]));
+
+pub(crate) fn all() -> [&'static Asset; 7] {
     [
         &PORTAL_STYLE,
         &WORKSPACE_STYLE,
         &WORKSPACE_JS,
         &GALLERY_STYLE,
         &GALLERY_JS,
+        &VIEWER_STYLE,
+        &READER_JS,
     ]
 }

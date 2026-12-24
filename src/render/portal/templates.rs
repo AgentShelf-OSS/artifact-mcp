@@ -209,14 +209,7 @@ pub(super) const SHELL_SCRIPT: TrustedStatic = TrustedStatic::new(concat!(
     include_str!("../../../assets/shell/06-reactions-inspector.js"),
     include_str!("../../../assets/shell/07-comment-bridge-wiring.js"),
     include_str!("../../../assets/shell/08-speech-broker.js"),
-    include_str!("../../../assets/shell/09-reader-ui.js"),
-    include_str!("../../../assets/shell/10-reader-place.js"),
-    include_str!("../../../assets/shell/11-reader-host.js"),
-    include_str!("../../../assets/shell/11-reader-script.js"),
-    include_str!("../../../assets/shell/11-recording.js"),
-    include_str!("../../../assets/shell/12-reader-ahead.js"),
-    include_str!("../../../assets/shell/13-reader-controls.js"),
-    include_str!("../../../assets/shell/14-reader-voices.js"),
+    include_str!("../../../assets/shell/14-reader-start.js"),
     include_str!("../../../assets/shell/15-anchors-comments.js"),
     include_str!("../../../assets/shell/16-csv-download.js"),
     include_str!("../../../assets/shell/19-viewer-review.js"),
@@ -226,6 +219,18 @@ pub(super) const SHELL_SCRIPT: TrustedStatic = TrustedStatic::new(concat!(
     include_str!("../../../assets/shell/17-discussion-category.js"),
     include_str!("../../../assets/shell/18-history-audience.js"),
     include_str!("../../../assets/shell/20-end.js"),
+));
+/// The Listen player: the parts `assets/shell/reader-parts.txt` lists. The viewer loads it from
+/// the shared asset cache; see `14-reader-start.js`.
+pub(super) const READER_SCRIPT: TrustedStatic = TrustedStatic::new(concat!(
+    include_str!("../../../assets/shell/09-reader-ui.js"),
+    include_str!("../../../assets/shell/10-reader-place.js"),
+    include_str!("../../../assets/shell/11-reader-host.js"),
+    include_str!("../../../assets/shell/11-reader-script.js"),
+    include_str!("../../../assets/shell/11-recording.js"),
+    include_str!("../../../assets/shell/12-reader-ahead.js"),
+    include_str!("../../../assets/shell/13-reader-controls.js"),
+    include_str!("../../../assets/shell/14-reader-voices.js"),
 ));
 pub(super) const ACTION_SCRIPT: TrustedStatic =
     TrustedStatic::new(include_str!("../../../assets/actions.js"));
@@ -239,18 +244,12 @@ pub(super) struct ShellTemplate<'a> {
     pub(super) owner: Option<&'a str>,
     pub(super) workspace: WorkspaceShell<'a>,
     pub(super) show_discovery: bool,
-    pub(super) workspace_css: TrustedStatic,
-    pub(super) appearance_css: TrustedStatic,
-    pub(super) workspace_js: TrustedStatic,
-    pub(super) appearance_js: TrustedStatic,
     pub(super) viewer_boot: TrustedStatic,
     pub(super) favicon: TrustedStatic,
     pub(super) theme_boot: TrustedStatic,
-    pub(super) css: TrustedStatic,
     pub(super) script: TrustedStatic,
     pub(super) cast_script: TrustedStatic,
     pub(super) action_script: TrustedStatic,
-    pub(super) share_panel_css: TrustedStatic,
     pub(super) share_panel_script: TrustedStatic,
     pub(super) public_base_url: &'a str,
     pub(super) cast_enabled: bool,
