@@ -408,16 +408,11 @@ async fn only_people_who_manage_an_artifact_can_archive_it() {
     .expect("archive runtime");
 }
 
-/// Make every artifact but one look as if its content is 70 days old.
-fn age_content_except(database: &std::path::Path, id: &str) {
+fn change(database: &std::path::Path, sql: &str, value: &str) {
     rusqlite::Connection::open(database)
         .expect("open database")
-        .execute(
-            "UPDATE artifact_revisions SET created_at = datetime('now', '-70 days') \
-             WHERE artifact_id <> ?1",
-            [id],
-        )
-        .expect("age the content");
+        .execute(sql, [value])
+        .expect("change the database");
 }
 
 /// The card's suggestion reason, if the page suggests archiving it.
@@ -500,7 +495,12 @@ async fn tidy_up_suggests_unused_work_until_someone_opens_or_keeps_it() {
             )
             .await;
             // Everything but the first was made 70 days ago.
-            age_content_except(&database, fresh);
+            change(
+                &database,
+                "UPDATE artifact_revisions SET created_at = datetime('now', '-70 days') \
+                 WHERE artifact_id <> ?1",
+                fresh,
+            );
 
             let page = |email: &'static str| {
                 let router = router.clone();
@@ -512,9 +512,14 @@ async fn tidy_up_suggests_unused_work_until_someone_opens_or_keeps_it() {
                     .cloned()
                     .collect()
             };
-            // Only an administrator reads here so far, and their earlier visits are unknown.
+            // Visits are recorded only since today, so nobody can say yet that one was not opened.
             assert!(suggested(&page(ADMIN).await).is_empty());
-            web(&router, MEMBER, "GET", &format!("/{fresh}"), None).await;
+            change(
+                &database,
+                "UPDATE schema_migrations SET applied_at = datetime('now', '-70 days') \
+                 WHERE version <> ?1",
+                "0",
+            );
             let gallery = page(ADMIN).await;
             assert_eq!(
                 suggested(&gallery),
@@ -522,7 +527,7 @@ async fn tidy_up_suggests_unused_work_until_someone_opens_or_keeps_it() {
             );
             assert_eq!(
                 suggestion(&gallery, forgotten),
-                Some("No recorded visit. Last changed 70 days ago.")
+                Some("Nobody has opened it. Last changed 70 days ago.")
             );
             assert!(gallery.contains("data-library-total=\"tidy\">4<"));
             // A member cannot archive this publisher's work, so nothing is suggested to them.

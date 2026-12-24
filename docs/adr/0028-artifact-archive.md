@@ -47,23 +47,25 @@ archived automatically.
 | Rule | Limit |
 |---|---|
 | Its category is Archive or Archived | None |
-| No recorded visit | 60 days since its last content change |
+| Nobody has opened it | 60 days since its last content change |
 | Part of a batch: three or more names that share their first words, from one publisher | 14 days without use, for every member |
 | Opened before | 180 days without use |
 
 "Use" is a content change or a visit. Category and visibility edits do not count, because they
 also change `updated_at`. Administrator visits are recorded in `last_opened_at` at most once a day.
-They stay out of audience analytics. Older administrator visits are unknown, so in an organization
-with no teammate visit in the last 60 days the clock starts when migration 46 runs.
+They stay out of audience analytics. Older administrator visits are unknown, so the two rules about
+visits count only the days since migration 46 ran. They stay silent for the first 60 and 180 days.
 
 An artifact is never suggested when it is hidden, is a favorite, has a public link, feedback, live
 data, saved state or an armed reminder, or was kept in the last 180 days. A viewer sees only
 suggestions that they may archive. The library mentions five or more suggestions at most once a
 week in each browser.
 
-The limits come from a list of 326 artifacts in one organization that its administrator reviewed.
-The first three rules suggested 68, and 67 of them were on the approved list. "90 days without use"
-matched it for only 47 of 94, so the last limit is 180 days.
+The rules were compared with a hand-made list of 326 artifacts in one organization that its
+administrator accepted, with 112 selected for the archive. The category and batch rules suggested
+35, and 34 of them were selected. Without the limit on recorded days, "nobody has opened it"
+suggested 36, and only 14 were selected: the others were reference documents that administrators may
+have read.
 
 ## Alternatives
 
