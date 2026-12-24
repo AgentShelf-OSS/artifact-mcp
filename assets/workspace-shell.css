@@ -745,7 +745,7 @@ html[data-workspace-layout="studio"] .workspace-header { grid-template-columns: 
   .vaction-overview kbd { display: none; }
 }
 @media (max-width: 355px) {
-  .vaction-grid:not([hidden]), .voverview-group { grid-template-columns: minmax(0, 1fr); }
+  .vaction-grid:not([hidden]), .voverview-group { grid-template-columns: minmax(0, 1fr); gap: 3px; }
   .workspace-shell dialog.vaction-dialog { max-height: 92dvh; }
   .vaction-dialog .vaction-grid :is(a, button) { min-height: 37px; }
   .vaction-overview .vmenu-nav { display: grid; }

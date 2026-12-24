@@ -1437,17 +1437,19 @@ async fn inspector_route_state(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#vdelete-trigger"))
         .to_be_visible()
         .await?;
-    assert_eq!(
-        page.evaluate(
+    let menu = page
+        .evaluate(
             r#"(() => {
             const dialog = document.querySelector('#vmore-dialog');
-            return dialog.scrollHeight <= dialog.clientHeight &&
-                dialog.querySelectorAll('[role=menuitem]').length === 14;
-        })()"#
+            return [dialog.querySelectorAll('[role=menuitem]').length,
+                dialog.scrollHeight - dialog.clientHeight];
+        })()"#,
         )
-        .await?,
-        json!(true),
-        "all 14 actions should fit the narrow menu without scrolling"
+        .await?;
+    assert_eq!(
+        menu,
+        json!([15, 0]),
+        "all 15 actions should fit the narrow menu without scrolling"
     );
     page.keyboard().press("Escape").await?;
     page.set_viewport(1440, 900, 1.0).await?;
