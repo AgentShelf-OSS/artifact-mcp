@@ -7,11 +7,10 @@
       if(document.querySelector('#vreader-mini:not([hidden])')) return;
       e.preventDefault();
       try{sessionStorage.setItem('artifact-focus-search','1');}catch(_){}
-      var browseLink=document.querySelector('.workspace-browse');
-      location.assign(browseLink?.href||'/?browse=1');
+      location.assign('/');
       return;
     }
-    if(e.key==='Escape'&&reviewView==='review'&&document.documentElement.dataset.workspaceLayout==='library'){
+    if(e.key==='Escape'&&reviewView==='review'){
       if(document.querySelector('#vreader-mini:not([hidden])')) return;
       var libraryLink=document.querySelector('.vhome');
       if(libraryLink&&libraryLink.getClientRects().length){e.preventDefault();location.assign(libraryLink.href);return;}

@@ -89,7 +89,6 @@ pub(super) fn shell_template<'a>(
             view.org_accent.as_deref(),
             view.account,
         ),
-        show_discovery: !meta.hidden,
         viewer_boot: TrustedStatic::new(include_str!("../../../assets/viewer-boot.js")),
         favicon: FAVICON,
         theme_boot: WORKSPACE_THEME_BOOT,

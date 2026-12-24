@@ -808,7 +808,7 @@ async fn responsive_gallery_and_samples_in_both_layouts_and_themes() -> Result<(
     };
     let page = t.page().await?;
     let evidence = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ui-evidence");
-    for layout in ["library", "studio"] {
+    for layout in ["library"] {
         for theme in ["light", "dark"] {
             let saved = t
                 .request()

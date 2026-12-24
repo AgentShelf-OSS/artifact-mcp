@@ -159,12 +159,7 @@ async fn responsive(t: Ctx) -> Result<(), Error> {
             .await
     })
     .await?;
-    for (layout, theme) in [
-        ("library", "light"),
-        ("library", "dark"),
-        ("studio", "light"),
-        ("studio", "dark"),
-    ] {
+    for (layout, theme) in [("studio", "light"), ("studio", "dark")] {
         appearance(&t, &identity, layout, theme).await?;
         for width in [320, 390, 768, 1024, 1440] {
             page.set_viewport(width, 844, 1.0).await?;
@@ -324,19 +319,9 @@ async fn responsive(t: Ctx) -> Result<(), Error> {
                 .to_be_focused()
                 .await?;
             expect(&page.locator(".vbar")).to_be_hidden().await?;
-            let shortcut = if layout == "library" {
-                ".vreader-intro-actions"
-            } else {
-                ".vreader-side"
-            };
-            expect(&page.locator(&format!("{shortcut} .vreader-permissions")))
+            expect(&page.locator(".vreader-side .vreader-permissions"))
                 .to_be_visible()
                 .await?;
-            if layout == "library" {
-                expect(&page.locator(".vreader-intro-actions #vreader-resume"))
-                    .to_be_visible()
-                    .await?;
-            }
             // Keyboard activation alone misses a toolbar obscuring this hit target.
             page.locator("#vreader-minimize").click().await?;
             expect(&page.locator("#vreader-mini"))
@@ -507,14 +492,14 @@ async fn assert_local_arrows(page: &Page, selector: &str) -> Result<(), Error> {
 async fn viewer_navigation(t: Ctx) -> Result<(), Error> {
     let id = publish(&t).await?;
     for (identity, layout, width) in [
-        (Identity::Admin, "studio", 390),
+        (Identity::Admin, "admin", 390),
         (
             viewer(&t, "navigation-member@example.test").await?,
-            "library",
+            "studio",
             1440,
         ),
     ] {
-        appearance(&t, &identity, layout, "light").await?;
+        appearance(&t, &identity, "library", "light").await?;
         let page = t.page_as(identity).await?;
         page.set_viewport(width, 844, 1.0).await?;
         page.goto(&format!("/{id}?view=expanded&panel=devices"))
@@ -526,7 +511,7 @@ async fn viewer_navigation(t: Ctx) -> Result<(), Error> {
             .to_have_attribute("data-viewer-view", "review")
             .await?;
         let filter = page.locator("#org-filter");
-        if layout == "studio" {
+        if layout == "admin" {
             page.locator("#workspace-nav-toggle").click().await?;
             expect(&filter).to_be_enabled().await?;
             expect(&filter).to_have_value(&t.org).await?;
@@ -549,6 +534,7 @@ async fn viewer_navigation(t: Ctx) -> Result<(), Error> {
                 json!(t.org)
             );
         } else {
+            page.locator("#workspace-nav-toggle").click().await?;
             expect(&filter).to_have_count(0).await?;
             expect(&page.locator("[data-filter-view=hidden]"))
                 .to_have_count(0)
@@ -588,14 +574,12 @@ async fn viewer_navigation(t: Ctx) -> Result<(), Error> {
             page.evaluate(&format!("Array.from(document.querySelectorAll('[data-rail-folder]')).find(a => a.querySelector('span').textContent === '{name}').querySelector('small').textContent")).await?,
             json!("0")
         );
-        if layout == "studio" {
-            page.keyboard().press("Escape").await?;
-        }
+        page.keyboard().press("Escape").await?;
         expect(&page.locator("#viewer-devices-back"))
             .to_be_visible()
             .await?;
         assert!(page.url().contains(&id));
-        if layout == "studio" {
+        if layout == "admin" {
             // Explicit All artifacts resets the previous query but keeps the chosen org.
             page.locator("#workspace-nav-toggle").click().await?;
             page.locator(".viewer-library [data-filter-view=all]")

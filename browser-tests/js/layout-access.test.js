@@ -84,14 +84,13 @@ test("layout-access pages resolve the account theme, then the saved or system th
     });
     return root.dataset.theme;
   };
-  const account = (layout, library = "", studio = "") => ({
-    workspaceLayout: layout, theme: "", libraryTheme: library, studioTheme: studio
-  });
-  assert.equal(boot(account("studio"), "light", false), "dark");
-  assert.equal(boot(account("studio", "dark", "light"), null, true), "light");
-  assert.equal(boot(account("library"), "dark", false), "dark");
-  assert.equal(boot(account("library"), null, true), "dark");
-  assert.equal(boot(account("library", "light"), "dark", true), "light");
+  const account = (layout, theme = "") => ({ workspaceLayout: layout, theme });
+  for (const layout of ["library", "studio"]) {
+    assert.equal(boot(account(layout, "light"), "dark", true), "light");
+    assert.equal(boot(account(layout), "dark", false), "dark");
+    assert.equal(boot(account(layout), null, true), "dark");
+    assert.equal(boot(account(layout), null, false), "light");
+  }
   assert.equal(boot({}, "dark", false), "dark");
   assert.equal(boot({}, null, true), undefined);
 });

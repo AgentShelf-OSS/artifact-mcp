@@ -9,33 +9,29 @@ const [appearanceScript, themeBoot, navigationScript, settingsScript] = await Pr
 
 function appearanceHarness(initial = {}, legacy = null) {
   const root = { dataset: {
-    workspaceLayout: "library", libraryTheme: "", studioTheme: "",
-    studioDiscoveryDismissed: "false", ...initial
+    workspaceLayout: "library", themeChosen: "", ...initial
   } };
   const requests = [];
   const events = [];
   const localStorage = { getItem: () => legacy };
   const eventTarget = () => new EventTarget();
   const node = (value) => Object.assign(eventTarget(), { value, hidden: false });
-  const layout = [node("library"), node("studio")];
   const colors = [node("light"), node("dark")];
   const status = [node()];
   const retry = [node()];
-  const dismissal = node();
-  const discovery = { hidden: false, querySelector: () => dismissal };
   const personal = Object.assign(eventTarget(), {
     hidden: true,
     querySelector: () => Object.assign(node(), { focus() {} }),
-    querySelectorAll: (selector) => selector.includes("workspace-layout") ? layout : colors
+    querySelectorAll: () => colors
   });
   const dialog = Object.assign(eventTarget(), {
-    querySelectorAll: (selector) => selector.includes("workspace-layout") ? layout : colors
+    querySelectorAll: () => colors
   });
   const document = Object.assign(eventTarget(), {
     documentElement: root,
     querySelector: (selector) => selector.includes("personal-settings") ? personal :
       selector.includes("account-appearance") ? dialog :
-      selector.includes("workspace-content") ? null : discovery,
+      null,
     getElementById: () => null,
     querySelectorAll(selector) {
       if (selector.includes("status")) return status;
@@ -64,24 +60,24 @@ function appearanceHarness(initial = {}, legacy = null) {
       : { ok: false });
     await settle();
   }
-  return { colors, root, layout, requests, status, retry, choose, reply, events };
+  return { colors, root, requests, status, retry, choose, reply, events };
 }
 
-test("workspace-appearance boots each layout with its own saved or default theme", () => {
-  for (const [layout, saved, legacy, systemDark, expected] of [
-    ["library", {}, "bogus", true, "dark"],
-    ["library", {}, "light", true, "light"],
-    ["library", { libraryTheme: "dark" }, "light", false, "dark"],
-    ["studio", { libraryTheme: "light" }, "light", false, "dark"],
-    ["studio", { studioTheme: "light" }, "dark", true, "light"]
-  ]) {
-    const dataset = { workspaceLayout: layout, ...saved };
+test("workspace-appearance boots every page with the saved or default theme", () => {
+  for (const [saved, legacy, systemDark, expected] of [
+    ["", "bogus", true, "dark"],
+    ["", "light", true, "light"],
+    ["dark", "light", false, "dark"],
+    ["light", "dark", true, "light"]
+  ]) for (const layout of ["library", "studio"]) {
+    const dataset = { workspaceLayout: layout, theme: saved };
     runInNewContext(themeBoot, {
       document: { documentElement: { dataset } },
       localStorage: { getItem: () => legacy },
       matchMedia: () => ({ matches: systemDark })
     });
     assert.equal(dataset.theme, expected);
+    assert.equal(dataset.themeChosen, saved, "an automatic theme is not mistaken for a choice");
   }
 });
 
@@ -91,7 +87,7 @@ test("Personal settings preserves the viewer, dismisses a reopened account and y
   doc.body.innerHTML = `
     <div class="workspace-content"><iframe id="vframe"></iframe></div>
     <section data-ui="personal-settings" hidden>
-      <button data-personal-back></button><button data-open-workspace></button>
+      <button data-personal-back></button>
       <a data-ui="connected-apps"></a>
     </section>
     <dialog id="workspace-account-dialog"><button data-open-personal></button></dialog>`;
@@ -104,7 +100,7 @@ test("Personal settings preserves the viewer, dismisses a reopened account and y
   const personal = doc.querySelector("section");
   const account = doc.querySelector("dialog");
   const main = doc.querySelector(".workspace-content");
-  const launch = doc.querySelector("[data-open-workspace]");
+  const back = doc.querySelector("[data-personal-back]");
   const closed = [];
   personal.addEventListener("close", event => closed.push(event.detail.preserveNavigation));
   workspace.ArtifactWorkspace.openPersonal();
@@ -115,7 +111,7 @@ test("Personal settings preserves the viewer, dismisses a reopened account and y
   account.open = true;
   account.querySelector("button").click();
   assert.ok(!account.open && !personal.hidden);
-  launch.click();
+  back.click();
   assert.ok(personal.hidden && !main.hidden);
   assert.deepEqual(visits, []);
   doc.getElementById("vframe").remove();
@@ -124,9 +120,6 @@ test("Personal settings preserves the viewer, dismisses a reopened account and y
   workspace.ArtifactWorkspace.closePersonal();
   assert.ok(personal.hidden && !main.hidden);
   assert.deepEqual(closed, [false, true]);
-  workspace.ArtifactWorkspace.openPersonal();
-  launch.click();
-  assert.deepEqual(visits, ["/"]);
 });
 
 test("wide Library settings shares the viewer rail and releases it on layout change or close", async () => {
@@ -160,69 +153,58 @@ test("wide Library settings shares the viewer rail and releases it on layout cha
   }
 });
 
-test("workspace-appearance serializes rapid changes and keeps the theme bound to its layout", async () => {
-  const h = appearanceHarness({ libraryTheme: "light" });
-  h.choose(h.layout[1]);
-  assert.equal(h.root.dataset.workspaceLayout, "studio");
-  assert.equal(h.root.dataset.theme, "dark");
+test("workspace-appearance serializes rapid theme changes and keeps both stored themes the same", async () => {
+  const h = appearanceHarness({ themeChosen: "light" });
+  assert.equal(h.root.dataset.theme, "light");
+  h.choose(h.colors[1]);
   h.choose(h.colors[0]);
-  h.choose(h.layout[0]);
   assert.equal(h.requests.length, 1);
   assert.equal(h.root.dataset.theme, "light");
-  assert.deepEqual(h.requests[0].patch, { workspaceLayout: "studio" });
+  assert.deepEqual(h.requests[0].patch, { libraryTheme: "dark", studioTheme: "dark" });
   assert.equal(h.requests[0].url, "/api/me/appearance");
   assert.equal(h.requests[0].options.headers["x-artifact-mutation"], "1");
-  await h.reply(0, { workspaceLayout: "studio", libraryTheme: "light", studioTheme: null });
-  assert.deepEqual(h.requests[1].patch, { studioTheme: "light" });
+  await h.reply(0, { workspaceLayout: "studio", libraryTheme: "dark", studioTheme: "dark" });
+  assert.equal(h.root.dataset.workspaceLayout, "library", "a saved layout from an older version does not change the page");
+  assert.deepEqual(h.requests[1].patch, { libraryTheme: "light", studioTheme: "light" });
   await h.reply(1, { workspaceLayout: "studio", libraryTheme: "light", studioTheme: "light" });
-  assert.deepEqual(h.requests[2].patch, { workspaceLayout: "library" });
-  await h.reply(2, { workspaceLayout: "library", libraryTheme: "light", studioTheme: "light" });
   assert.equal(h.status[0].textContent, "Appearance saved.");
-  assert.deepEqual(h.events, [
-    { layout: "studio", previousLayout: "library" }, { layout: "library", previousLayout: "studio" }
-  ]);
 });
 
-test("workspace-appearance reports a save failure, restores the saved value and retries just that field", async () => {
-  const h = appearanceHarness();
-  h.choose(h.layout[1]);
+test("workspace-appearance reports a save failure, restores the saved theme and retries it", async () => {
+  const h = appearanceHarness({ themeChosen: "light" });
+  h.choose(h.colors[1]);
   await h.reply(0, null);
-  assert.equal(h.root.dataset.workspaceLayout, "library");
-  assert.equal(h.layout[0].checked, true);
+  assert.equal(h.root.dataset.theme, "light");
+  assert.equal(h.colors[0].checked, true);
   assert.equal(h.status[0].textContent, "Appearance could not be saved.");
   assert.equal(h.retry[0].hidden, false);
   h.retry[0].dispatchEvent(new Event("click"));
-  assert.deepEqual(h.requests[1].patch, { workspaceLayout: "studio" });
-  await h.reply(1, { workspaceLayout: "studio", libraryTheme: "light", studioTheme: "dark" });
-  assert.equal(h.root.dataset.workspaceLayout, "studio");
+  assert.deepEqual(h.requests[1].patch, { libraryTheme: "dark", studioTheme: "dark" });
+  await h.reply(1, { workspaceLayout: "library", libraryTheme: "dark", studioTheme: "dark" });
+  assert.equal(h.root.dataset.theme, "dark");
   assert.equal(h.retry[0].hidden, true);
 });
 
-test("workspace-appearance at desktop moves the same navigation between rail and Studio drawer", () => {
-  const root = { dataset: { workspaceLayout: "library" } };
-  const rail = { append(nav) { nav.parentNode = this; } };
-  const drawer = { ...rail, addEventListener() {} };
-  const nav = { parentNode: rail, querySelector: () => null, contains: () => false };
-  const trigger = { hidden: true, setAttribute() {}, addEventListener() {} };
-  const elements = {
-    "workspace-nav-toggle": trigger, "workspace-drawer": drawer, "workspace-nav": nav, "workspace-rail": rail
-  };
-  const document = Object.assign(new EventTarget(), {
-    documentElement: root, getElementById: (id) => elements[id], querySelector: () => null
-  });
-  runInNewContext(navigationScript, {
-    document, window: {},
-    matchMedia: () => Object.assign(new EventTarget(), { matches: false })
-  });
-  assert.equal(nav.parentNode, rail);
-  root.dataset.workspaceLayout = "studio";
-  document.dispatchEvent(new CustomEvent("workspace-layout-change", { detail: { layout: "studio" } }));
-  assert.equal(nav.parentNode, drawer);
-  assert.equal(trigger.hidden, false);
-  root.dataset.workspaceLayout = "library";
-  document.dispatchEvent(new CustomEvent("workspace-layout-change", { detail: { layout: "library" } }));
-  assert.equal(nav.parentNode, rail);
-  assert.equal(trigger.hidden, true);
+test("an artifact page keeps the navigation in its drawer and a list keeps it in the rail", () => {
+  for (const layout of ["library", "studio"]) {
+    const root = { dataset: { workspaceLayout: layout } };
+    const rail = { append(nav) { nav.parentNode = this; } };
+    const drawer = { ...rail, addEventListener() {} };
+    const nav = { parentNode: rail, querySelector: () => null, contains: () => false };
+    const trigger = { hidden: true, setAttribute() {}, addEventListener() {} };
+    const elements = {
+      "workspace-nav-toggle": trigger, "workspace-drawer": drawer, "workspace-nav": nav, "workspace-rail": rail
+    };
+    const document = Object.assign(new EventTarget(), {
+      documentElement: root, getElementById: (id) => elements[id], querySelector: () => null
+    });
+    runInNewContext(navigationScript, {
+      document, window: {},
+      matchMedia: () => Object.assign(new EventTarget(), { matches: false })
+    });
+    assert.equal(nav.parentNode, layout === "studio" ? drawer : rail);
+    assert.equal(trigger.hidden, layout !== "studio");
+  }
 });
 
 test("Administration return URL follows the active viewer surface and clears stale panels", () => {

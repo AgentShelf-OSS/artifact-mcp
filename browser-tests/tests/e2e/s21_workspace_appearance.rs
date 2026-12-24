@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use browser_tests::{
-    Error, Page, Role,
+    Error, Page,
     e2e::{Case, Ctx, Identity, encode_component},
     e2e_case, expect,
     http::{Body, HttpResponse},
@@ -12,7 +12,6 @@ const SPEC: &str = "workspace-appearance";
 const APPEARANCE: &str = "/api/me/appearance";
 const PRIVATE_RESPONSE: &str = "private, no-store, no-transform";
 const DIALOG: &str = "#account-appearance";
-const DISCOVERY: &str = r#"[data-ui="studio-discovery"]"#;
 const SAVED: &str = ".appearance-sync [role=status]";
 const LONG_DOCUMENT: &str = include_str!("../fixtures/workspace/long-document.html");
 
@@ -65,17 +64,6 @@ async fn theme_and_layout(page: &Page, layout: &str, theme: &str) -> Result<(), 
     expect(&root).to_have_attribute("data-theme", theme).await
 }
 
-async fn set_layout(page: &Page, layout: &str) -> Result<(), Error> {
-    page.locator(&format!(
-        r#"{DIALOG} [name="workspace-layout"][value="{layout}"]"#
-    ))
-    .check()
-    .await?;
-    expect(&page.locator(SAVED))
-        .to_have_text("Appearance saved.")
-        .await
-}
-
 async fn set_theme(page: &Page, theme: &str) -> Result<(), Error> {
     page.locator(&format!(
         r#"{DIALOG} [name="workspace-color"][value="{theme}"]"#
@@ -121,15 +109,10 @@ async fn check_overflow(page: &Page, label: &str) -> Result<(), Error> {
 }
 
 async fn open_personal(page: &Page) -> Result<(), Error> {
-    let settings = page.locator(".artifact-workspace-header .vsettings");
-    if settings.is_visible().await? {
-        settings.click().await?;
-    } else {
-        page.locator(".workspace-header [data-open-account], .artifact-workspace-header .viewer-studio-appearance").click().await?;
-        page.locator("#workspace-account-dialog [data-open-personal]")
-            .click()
-            .await?;
-    }
+    page.locator(".workspace-header [data-open-account], .artifact-workspace-header .viewer-studio-appearance").click().await?;
+    page.locator("#workspace-account-dialog [data-open-personal]")
+        .click()
+        .await?;
     expect(&page.locator(DIALOG)).to_be_visible().await?;
     Ok(())
 }
@@ -152,7 +135,7 @@ async fn mounted_review(t: Ctx) -> Result<(), Error> {
     page.goto(&format!("{route}?panel=feedback")).await?;
     let root = page.locator("html");
     expect(&root)
-        .to_have_attribute("data-workspace-layout", "library")
+        .to_have_attribute("data-workspace-layout", "studio")
         .await?;
     expect(&page.locator(".artifact-workspace-header .vhome"))
         .to_be_visible()
@@ -174,33 +157,23 @@ async fn mounted_review(t: Ctx) -> Result<(), Error> {
     page.evaluate("window.appearanceTestFrame = document.querySelector('#vframe')")
         .await?;
 
-    let discover = page.get_by_role(Role::new("button").exact_name("Try Studio"));
-    discover.press("Enter").await?;
-    expect(&page.locator("#account-appearance [data-personal-back]"))
-        .to_be_focused()
+    // Settings opens over the artifact. Its theme applies at once and keeps this frame and draft.
+    let account = page.locator(".artifact-workspace-header .viewer-studio-appearance");
+    account.press("Enter").await?;
+    page.locator("#workspace-account-dialog [data-open-personal]")
+        .press("Enter")
         .await?;
+    let back = page.locator("#account-appearance [data-personal-back]");
+    expect(&back).to_be_focused().await?;
     page.keyboard().press("Escape").await?;
-    expect(&discover).to_be_focused().await?;
-    discover.press("Enter").await?;
-    set_theme(&page, "light").await?;
-    let library = page.locator(r#"[name="workspace-layout"][value="library"]"#);
-    let studio = page.locator(r#"[name="workspace-layout"][value="studio"]"#);
-    library.press("ArrowRight").await?;
-    expect(&studio).to_be_focused().await?;
-    expect(&studio).to_be_checked().await?;
-    expect(&page.locator(SAVED))
-        .to_have_text("Appearance saved.")
-        .await?;
+    expect(&account).to_be_focused().await?;
+    open_personal(&page).await?;
+    set_theme(&page, "dark").await?;
     theme_and_layout(&page, "studio", "dark").await?;
-    expect(&page.locator(".artifact-workspace-header .vhome"))
-        .to_be_hidden()
-        .await?;
     set_theme(&page, "light").await?;
-    // Launch the chosen layout from the current artifact, preserving this frame and draft.
-    page.locator("[data-open-workspace]").press("Enter").await?;
-    expect(&page.locator(".artifact-workspace-header .viewer-studio-appearance"))
-        .to_be_focused()
-        .await?;
+    theme_and_layout(&page, "studio", "light").await?;
+    back.press("Enter").await?;
+    expect(&account).to_be_focused().await?;
     expect(&page.locator("#vinspector"))
         .to_have_attribute("aria-hidden", "false")
         .await?;
@@ -226,89 +199,50 @@ async fn mounted_review(t: Ctx) -> Result<(), Error> {
         json!(true)
     );
 
-    // Close the inspector only after checking that the switch kept the open pane and its draft.
     page.locator("#vinspector-close").click().await?;
-    for layout in ["studio", "library"] {
+    for theme in ["light", "dark"] {
         page.set_viewport(1440, 920, 1.0).await?;
         open_personal(&page).await?;
-        set_layout(&page, layout).await?;
-        for theme in ["light", "dark"] {
-            set_theme(&page, theme).await?;
-            page.locator("[data-personal-back]").click().await?;
-            for width in [320, 390, 768, 1024, 1440] {
-                page.set_viewport(width, 900, 1.0).await?;
-                check_overflow(&page, &format!("{layout} {theme} {width}")).await?;
-                if [390, 1440].contains(&width) {
-                    capture(
-                        &page,
-                        &format!("foundation-review-{layout}-{theme}-{width}.png"),
-                    )
-                    .await?;
-                }
+        set_theme(&page, theme).await?;
+        for width in [320, 390, 768, 1024, 1440] {
+            page.set_viewport(width, 900, 1.0).await?;
+            check_overflow(&page, &format!("{theme} {width}")).await?;
+            if [390, 1440].contains(&width) {
+                capture(&page, &format!("foundation-review-{theme}-{width}.png")).await?;
             }
-            open_personal(&page).await?;
-            theme_and_layout(&page, layout, theme).await?;
         }
         page.locator("[data-personal-back]").click().await?;
     }
 
-    // Keep opposite themes so a fresh context proves the two values are independent.
-    open_personal(&page).await?;
-    set_theme(&page, "light").await?;
-    set_layout(&page, "studio").await?;
-    theme_and_layout(&page, "studio", "dark").await?;
-    page.keyboard().press("Escape").await?;
-
+    // One theme covers the artifact and the library, in every browser and only for this account.
     let fresh = t.page_as(identity.clone()).await?;
     fresh.goto(&route).await?;
     theme_and_layout(&fresh, "studio", "dark").await?;
-    fresh.set_viewport(320, 844, 1.0).await?;
-    open_personal(&fresh).await?;
-    check_overflow(&fresh, "Studio Appearance at 320").await?;
-    assert_eq!(
-        fresh.evaluate(r#"(() => {
-            const preview = document.querySelector('.appearance-preview-studio').getBoundingClientRect();
-            const title = document.querySelector('.appearance-choice:has([value="studio"]) strong').getBoundingClientRect();
-            const action = document.querySelector('[data-open-workspace]').getBoundingClientRect();
-            const theme = document.querySelector('[data-appearance-theme]').getBoundingClientRect();
-            return preview.left < title.left && action.bottom <= theme.top;
-        })()"#).await?,
-        json!(true),
-        "Mobile settings should pair each preview with its choice and put Open Studio before Color theme"
-    );
-    fresh.keyboard().press("Escape").await?;
-
+    fresh.goto("/").await?;
+    theme_and_layout(&fresh, "library", "dark").await?;
     let saved = t.request_as(&identity).get(APPEARANCE).await?.json();
     assert_eq!(
-        saved,
-        json!({
-            "workspaceLayout": "studio", "libraryTheme": "light", "studioTheme": "dark", "studioDiscoveryDismissed": false
-        })
+        (&saved["libraryTheme"], &saved["studioTheme"]),
+        (&json!("dark"), &json!("dark"))
     );
+
+    // An account that used Studio with its own theme keeps that theme on every page.
     assert_eq!(
-        patch(&t, &identity, json!({"workspaceLayout": "library"}))
-            .await?
-            .status,
+        patch(
+            &t,
+            &identity,
+            json!({"workspaceLayout": "studio", "libraryTheme": "dark", "studioTheme": "light"})
+        )
+        .await?
+        .status,
         200
     );
     fresh.reload().await?;
     theme_and_layout(&fresh, "library", "light").await?;
-    fresh
-        .locator(DISCOVERY)
-        .locator("[data-dismiss-studio]")
-        .click()
-        .await?;
-    expect(&fresh.locator(".appearance-save-notice [role=status]"))
-        .to_have_text("Appearance saved.")
-        .await?;
-    fresh.reload().await?;
-    expect(&fresh.locator(DISCOVERY)).to_have_count(0).await?;
-    let peer = t.page_as(other).await?;
-    peer.goto(&route).await?;
-    expect(&peer.locator("html"))
-        .to_have_attribute("data-workspace-layout", "library")
-        .await?;
-    expect(&peer.locator(DISCOVERY)).to_be_visible().await?;
+    fresh.goto(&route).await?;
+    theme_and_layout(&fresh, "studio", "light").await?;
+    let peer = t.request_as(&other).get(APPEARANCE).await?.json();
+    assert_eq!(peer["libraryTheme"], Value::Null);
     Ok(())
 }
 
@@ -326,7 +260,7 @@ async fn entry_and_admission(t: Ctx) -> Result<(), Error> {
     assert_eq!(head.header("cache-control"), Some(PRIVATE_RESPONSE));
     let empty = member.get("/").await?;
     assert_eq!(empty.status, 200);
-    assert!(empty.text().contains("data-workspace-layout=\"studio\""));
+    assert!(empty.text().contains("data-workspace-layout=\"library\""));
     let key = t.publisher_key_for_org(&entry_org).await?;
     let visible = t
         .publish(&key, "Visible field recording", LONG_DOCUMENT, None)
@@ -349,9 +283,11 @@ async fn entry_and_admission(t: Ctx) -> Result<(), Error> {
         t.request_as(&outside).get(&visible_route).await?.status,
         404
     );
-    let redirect = member.get("/").await?;
-    assert_eq!(redirect.status, 302);
-    assert_eq!(redirect.header("location"), Some(visible_route.as_str()));
+    // The start page is always the list, also for an account that used to start in Studio.
+    let start = member.get("/").await?;
+    assert_eq!(start.status, 200);
+    assert!(start.text().contains("Visible field recording"));
+    assert!(!start.text().contains("Hidden field recording"));
     assert_eq!(member.get(&visible_route).await?.status, 200);
     assert_eq!(member.get("/settings").await?.status, 403);
     assert_eq!(
@@ -383,27 +319,21 @@ async fn entry_and_admission(t: Ctx) -> Result<(), Error> {
 
     let page = t.page_as(identity).await?;
     page.set_viewport(1440, 920, 1.0).await?;
-    page.goto("/").await?;
+    page.goto(&visible_route).await?;
     expect(&page.locator("#vframe")).to_be_visible().await?;
-    page.locator(".artifact-workspace-header .workspace-browse")
-        .click()
-        .await?;
-    expect(&page.locator("#stage")).to_be_visible().await?;
     expect(&page.locator("#workspace-nav-toggle"))
         .to_be_visible()
         .await?;
     page.locator("#workspace-nav-toggle").click().await?;
-    expect(&page.locator("#workspace-drawer [data-ui=nav-artifacts]"))
-        .to_have_attribute("href", "/?browse=1")
-        .await?;
     expect(&page.locator("#workspace-drawer [data-ui=nav-administration]"))
         .to_have_count(0)
         .await?;
     page.keyboard().press("Escape").await?;
+    page.locator(".vhome").click().await?;
+    expect(&page.locator("#stage")).to_be_visible().await?;
     page.locator("#q").fill("Visible field").await?;
-    page.locator("#workspace-nav-toggle").click().await?;
-    let all = page.locator("#workspace-drawer [data-ui=nav-artifacts]");
-    expect(&all).to_have_attribute("href", "/?browse=1").await?;
+    let all = page.locator("#workspace-rail [data-ui=nav-artifacts]");
+    expect(&all).to_have_attribute("href", "/").await?;
     all.click().await?;
     expect(&page.locator("#q")).to_have_value("").await?;
     page.goto("/?view=favorites").await?;
@@ -441,7 +371,7 @@ async fn entry_and_admission(t: Ctx) -> Result<(), Error> {
         );
         admin.goto("/settings").await?;
         expect(&admin.locator("html"))
-            .to_have_attribute("data-workspace-layout", "studio")
+            .to_have_attribute("data-workspace-layout", "library")
             .await?;
         let settings = admin.locator("#settings-content");
         expect(&settings).to_be_visible().await?;
@@ -464,7 +394,6 @@ async fn entry_and_admission(t: Ctx) -> Result<(), Error> {
             .to_be_visible()
             .await?;
         open_personal(&admin).await?;
-        set_layout(&admin, "library").await?;
         admin.locator("[data-personal-back]").click().await?;
         expect(&admin.locator("[data-workspace=keys]"))
             .to_be_visible()

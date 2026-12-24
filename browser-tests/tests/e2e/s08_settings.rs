@@ -677,6 +677,7 @@ async fn non_admin_settings(t: Ctx) -> Result<(), Error> {
     let identity = Identity::email(email);
     let client = t.request_as(&identity);
     let viewer = t.page_as(identity).await?;
+    // A layout saved by an older version no longer changes the page.
     for layout in ["library", "studio"] {
         let patched = client
             .send(
@@ -694,7 +695,7 @@ async fn non_admin_settings(t: Ctx) -> Result<(), Error> {
         assert_eq!(patched.status, 200);
         viewer.goto("/?browse=1").await?;
         expect(&viewer.locator("html"))
-            .to_have_attribute("data-workspace-layout", layout)
+            .to_have_attribute("data-workspace-layout", "library")
             .await?;
         expect(&viewer.locator("[data-ui=nav-administration]"))
             .to_have_count(0)
@@ -1182,34 +1183,8 @@ async fn check_views_and_capture(t: &Fixture, page: &Page, org: &str) -> Result<
     set_settings_appearance(t, "library", "light").await?;
     page.goto(&format!("/settings#tab=organizations&org={org}"))
         .await?;
-    for layout in ["library", "studio"] {
+    for layout in ["library"] {
         for theme in ["light", "dark"] {
-            if layout == "studio" && theme == "light" {
-                page.locator("#workspace-rail [data-open-personal]")
-                    .press("Enter")
-                    .await?;
-                page.locator("#account-appearance input[value=library]")
-                    .press("ArrowRight")
-                    .await?;
-                expect(&page.locator("#account-appearance input[value=studio]"))
-                    .to_be_focused()
-                    .await?;
-                expect(&page.locator(".appearance-sync [role=status]"))
-                    .to_have_text("Appearance saved.")
-                    .await?;
-                expect(&page.locator("html"))
-                    .to_have_attribute("data-workspace-layout", "studio")
-                    .await?;
-                page.locator("#account-appearance [data-personal-back]")
-                    .press("Enter")
-                    .await?;
-                expect(&page.locator("#settings-content"))
-                    .to_have_attribute("data-settings-tab", "connections")
-                    .await?;
-                expect(&page.locator("#settings-content"))
-                    .to_have_attribute("data-settings-org", org)
-                    .await?;
-            }
             set_settings_appearance(t, layout, theme).await?;
             page.reload().await?;
             expect(&page.locator("html"))

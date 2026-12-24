@@ -3,7 +3,8 @@ import { assert, readReader, readShell, readText, runInNewContext, setImmediate,
 const shell = await readShell();
 const reader = await readReader();
 const delays = shell.slice(shell.indexOf("  function viewerRetryDelay"), shell.indexOf("  var shellConfig="));
-const recent = shell.slice(shell.indexOf("  var recentError="), shell.indexOf("  document.addEventListener('workspace-layout-change',function(event){if(event.detail&&event.detail.layout==='studio')reviewLoadRecent"));
+const recentStart = Math.min(shell.indexOf("  // Six artifacts at a time."), shell.indexOf("  var recentError="));
+const recent = shell.slice(recentStart, shell.indexOf("  reviewLoadRecent();\n\n", recentStart));
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 test("optional loads wait a bounded time after a rate limit", () => {
@@ -54,32 +55,25 @@ test("a requested reader waits through one retry and respects subsequent navigat
   }
 });
 
-test("Studio groups reading options before permissions and Library restores them to chapters", async () => {
-  const start = reader.indexOf("    const resumeButton = box.querySelector");
-  const end = reader.indexOf("    placeLayoutActions();", start);
+test("the player groups reading options before permissions", async () => {
+  const start = reader.indexOf("    const resumeButton = box.querySelector"), end = reader.indexOf("    side.append(readingOptions, permissionsButton);\n", start);
   assert.ok(start >= 0 && end > start);
   const box = document.createElement("div");
   box.innerHTML = '<div class="vreader-intro-actions"></div><div class="vreader-chapter-heading"><button id="vreader-resume"></button></div>' +
     '<div class="vreader-navigator"><div class="vreader-options"></div></div><div class="vreader-side"><button class="vreader-permissions"></button></div>';
-  const options = box.querySelector(".vreader-options");
-  const dataset = {workspaceLayout:"studio"};
-  const place = runInNewContext(reader.slice(start,end) + "\nplaceLayoutActions", {box,document:{documentElement:{dataset}}});
-  place();
-  assert.equal(box.querySelector(".vreader-side .vreader-options + .vreader-permissions"),box.querySelector(".vreader-permissions"));
-  dataset.workspaceLayout = "library";
-  place();
-  assert.equal(box.querySelector(".vreader-navigator .vreader-options"),options);
+  runInNewContext(reader.slice(start, end) + "    side.append(readingOptions, permissionsButton);", { box, document });
+  assert.ok(box.querySelector(".vreader-side .vreader-options + .vreader-permissions"));
   assert.match(await readText("assets/viewer-reader.css"), /html\[data-workspace-layout="studio"\] \.vreader-panel \.vreader-options \{ grid-template-columns: minmax\(0,1fr\); \}/);
 });
 
-function viewer(statuses) {
+function viewer(statuses, viewerSet = null) {
   const root = document.createElement("div");
-  root.innerHTML = '<select id="studio-organization" disabled></select><section id="vrecent"><div id="vrecent-error" hidden><span role="status"></span><button>Try again</button></div><ul></ul></section>';
+  root.innerHTML = '<section id="vrecent"><h2 id="vrecent-title">Recently updated</h2><div id="vrecent-error" hidden><span role="status"></span><button>Try again</button></div><ul></ul></section>';
   const timers = new Map();
   const requests = [];
   const load = runInNewContext(delays + recent + "\nreviewLoadRecent", {
     document: { getElementById: id => root.querySelector("#" + id), createElement: tag => document.createElement(tag) },
-    Option, reviewOrg: "one", reviewRoot: {dataset:{workspaceLayout:"studio"}},
+    Option, reviewOrg: "one", viewerSet, sessionStorage: { getItem: () => null, setItem() {} },
     reviewRecentLoaded: false, reviewRecent: root.querySelector("section"), reviewRecentList: root.querySelector("ul"),
     artifactId: "current", historicalView: false,
     setTimeout(fn, delay) { timers.set(fn, delay); return fn; },
@@ -91,21 +85,18 @@ function viewer(statuses) {
         json: async () => ({orgs:[{org:"one", artifacts:[{id:"current"}]}, {org:"two"}]}) };
     }
   });
-  return { load, timers, requests, picker: root.querySelector("select"), error: root.querySelector("#vrecent-error"), root };
+  return { load, timers, requests, error: root.querySelector("#vrecent-error"), root };
 }
 
-test("a throttled Studio load retries once and restores recent links and organization switching", async () => {
+test("a throttled Studio load retries once and restores recent links", async () => {
   const v = viewer([429, 200]);
   v.load();
   await settle();
   assert.equal(v.error.hidden, false);
-  assert.equal(v.picker.disabled, true);
   assert.deepEqual([...v.timers.values()], [2000]);
   [...v.timers.keys()][0]();
   await settle();
   assert.equal(v.error.hidden, true);
-  assert.equal(v.picker.disabled, false);
-  assert.equal(v.picker.options.length, 3);
   assert.equal(v.root.querySelector("a").getAttribute("href"), "/current");
   assert.equal(v.timers.size, 0);
 });
@@ -124,7 +115,31 @@ test("manual retry cancels the pending timer and a failed automatic retry stays 
   v.error.querySelector("button").click();
   await settle();
   assert.equal(v.requests.length, 4);
-  assert.equal(v.picker.disabled, false);
+});
+
+test("the strip shows the list an artifact was opened from without asking the server", async () => {
+  const items = Array.from({ length: 14 }, (_, index) => ({ id: index === 8 ? "current" : "a" + index, title: "Item " + index, category: "", thumbnail: index ? "https://elsewhere.test/x" : "" }));
+  const v = viewer([], { label: "Launch", folder: "Launch", items, index: 8 });
+  v.load();
+  await settle();
+  assert.deepEqual(v.requests, []);
+  assert.equal(v.root.querySelector("#vrecent-title").textContent, "Launch");
+  const links = [...v.root.querySelectorAll("a")];
+  assert.deepEqual(links.map(link => link.getAttribute("href")), ["/a6", "/a7", "/current", "/a9", "/a10", "/a11"], "it opens on the page with this artifact");
+  assert.equal(links[2].getAttribute("aria-current"), "page");
+  assert.ok(links.every(link => link.querySelector("img").getAttribute("src").startsWith("/thumbnails/")), "only this server's covers are used");
+});
+
+test("a saved list is used only when it holds the open artifact", () => {
+  const source = shell.slice(shell.indexOf("  function parseViewerSet"), shell.indexOf("  var viewerSet=null;"));
+  const parse = runInNewContext(source + "\nparseViewerSet", {});
+  const text = value => JSON.stringify(value);
+  const set = parse(text({ label: "Launch", folder: "Launch", items: [{ id: "one" }, { id: "../bad" }, null, { id: "two" }] }), "two");
+  assert.deepEqual([set.label, set.folder, set.index, set.items.length], ["Launch", "Launch", 1, 2]);
+  assert.equal(parse(text({ label: "x".repeat(200), items: [{ id: "one" }] }), "one").label.length, 80);
+  for (const value of [null, "", "{", text([]), text({ label: "", items: [{ id: "one" }] }), text({ label: "A", items: "one" }), text({ label: "A", items: [{ id: "two" }] })]) {
+    assert.equal(parse(value, "one"), null);
+  }
 });
 
 test("the Listen player loads once, retries one failed request and then reports that it is unavailable", async () => {

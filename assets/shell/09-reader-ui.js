@@ -92,18 +92,8 @@ window.createArtifactReader = function createNativeReader(shell) {
     const chapterHeading = box.querySelector('.vreader-chapter-heading');
     const side = box.querySelector('.vreader-side');
     const readingOptions = box.querySelector('.vreader-options');
-    const readingOptionsHome = readingOptions.parentElement;
-    function placeLayoutActions() {
-      if (document.documentElement.dataset.workspaceLayout === 'studio') {
-        chapterHeading.append(resumeButton);
-        side.append(readingOptions, permissionsButton);
-      } else {
-        introActions.append(resumeButton, permissionsButton);
-        readingOptionsHome.append(readingOptions);
-      }
-    }
-    placeLayoutActions();
-    document.addEventListener('workspace-layout-change', placeLayoutActions);
+    chapterHeading.append(resumeButton);
+    side.append(readingOptions, permissionsButton);
     const mini = box.querySelector('#vreader-mini');
     box.querySelector('#vreader-mini-status').insertAdjacentHTML('beforebegin', '<strong id="vreader-mini-chapter" hidden></strong>');
     box.insertAdjacentHTML('beforeend', '<span id="vreader-narration-status" class="sr-only" role="status"></span>');

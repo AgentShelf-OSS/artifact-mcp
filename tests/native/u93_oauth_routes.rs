@@ -1178,24 +1178,36 @@ async fn access_pages_follow_the_account_appearance_and_list_only_the_viewers_gr
             assert_self_contained(&alice);
             assert!(csp(&alice).contains("form-action 'self' http://127.0.0.1:47123"));
             let html = alice.text();
-            assert!(html.contains(r#"<html lang="en" data-workspace-layout="studio" data-theme="light""#));
+            assert!(
+                html.contains(
+                    r#"<html lang="en" data-workspace-layout="library" data-theme="light""#
+                )
+            );
             assert!(html.contains(r#"value="deny" formnovalidate"#));
             assert!(html.contains("Signed in as <strong>alice@acme.test</strong>"));
             assert!(html.contains("<code class=\"oauth-origin\">http://127.0.0.1:47123</code>"));
             let bob = consent(&router, client_id, "bob@acme.test", "artifacts:read").await;
-            assert!(bob.text().contains(
-                r#"<html lang="en" data-workspace-layout="library" data-theme="" data-library-theme="" data-studio-theme="""#
-            ));
+            assert!(
+                bob.text()
+                    .contains(r#"<html lang="en" data-workspace-layout="library" data-theme="""#)
+            );
 
             // Alice's grant appears only on Alice's Connected apps page.
-            let code = authorize(&router, client_id, "alice@acme.test", "artifacts:read", None).await;
+            let code = authorize(
+                &router,
+                client_id,
+                "alice@acme.test",
+                "artifacts:read",
+                None,
+            )
+            .await;
             exchange_post(&router, &client, &code).await;
             let alice_grants = grants_page(&router, Some("alice@acme.test")).await;
             assert_eq!(alice_grants.status, StatusCode::OK);
             assert_self_contained(&alice_grants);
             assert!(csp(&alice_grants).contains("form-action 'self';"));
             let html = alice_grants.text();
-            assert!(html.contains(r#"data-workspace-layout="studio" data-theme="light""#));
+            assert!(html.contains(r#"data-workspace-layout="library" data-theme="light""#));
             assert!(html.contains("data-grant-id="));
             assert!(html.contains("Read artifacts, collections, revisions and data bindings"));
             assert!(html.contains("<small>Member</small>"));
@@ -1225,7 +1237,7 @@ async fn access_pages_follow_the_account_appearance_and_list_only_the_viewers_gr
             assert!(malformed.headers.get(header::LOCATION).is_none());
             assert_self_contained(&malformed);
             let html = malformed.text();
-            assert!(html.contains(r#"data-workspace-layout="studio" data-theme="light""#));
+            assert!(html.contains(r#"data-workspace-layout="library" data-theme="light""#));
             assert!(html.contains("This request cannot continue"));
             assert!(html.contains("href=\"/settings/oauth\""));
             Ok(())

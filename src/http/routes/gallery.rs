@@ -22,10 +22,7 @@ use crate::{
     security::access::{AccessPolicy, AuthorizedArtifact, resolve_for_viewer},
 };
 
-mod workspace_entry;
-
 use super::appearance::workspace_account;
-use crate::ports::collections::WorkspaceLayout;
 
 const HTML_CONTENT_TYPE: &str = "text/html; charset=utf-8";
 const NOTIFICATION_LIMIT: usize = 30;
@@ -168,17 +165,6 @@ async fn gallery_result(
 
     let sections = gallery_sections(deps, &viewer).await?;
     let account = workspace_account(deps, &viewer).await;
-    if account.appearance.workspace_layout == WorkspaceLayout::Studio
-        && query.is_none_or(str::is_empty)
-        && let Some(id) = workspace_entry::studio_entry(&sections)
-    {
-        let mut response = found_redirect(&format!("/{id}"), false)?;
-        response.headers_mut().insert(
-            header::CACHE_CONTROL,
-            HeaderValue::from_static("private, no-store"),
-        );
-        return Ok(response);
-    }
     let orgs = sections
         .iter()
         .map(|section| section.org.clone())

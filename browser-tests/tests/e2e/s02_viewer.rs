@@ -656,7 +656,7 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
         let more = page.get_by_role(Role::new("button").name("More artifact actions"));
         let more_menu = page.get_by_role(Role::new("menu").name("More artifact actions"));
         let comment = page.locator("#vcomment-toggle");
-        let revision = page.get_by_role(Role::new("button").exact_name("Version v1 history"));
+        let revision = page.locator(".vstory-actions [data-inspector-open=history]");
         let inspector = page.locator("#vinspector");
         let focus = "(button) => button.focus()";
         let contains_focus = "(panel) => panel.contains(document.activeElement)";
@@ -763,22 +763,12 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
             scroll_width.as_f64().unwrap_or(f64::MAX) <= f64::from(width),
             "{scroll_width}"
         );
-        // Library returns through its Back link and Studio through the app bar's Browse link.
-        let back = match page
-            .locator("html")
-            .get_attribute("data-workspace-layout")
-            .await?
-            .as_deref()
-        {
-            Some("studio") => page.locator(".artifact-workspace-header .workspace-browse"),
-            _ => page.get_by_role(Role::new("link").exact_name("Library")),
-        };
+        let back = page.get_by_role(Role::new("link").exact_name("Library"));
         expect(&back).to_be_visible().await?;
         if width <= 760 {
             for target in [
-                title.clone(),
                 back.clone(),
-                page.get_by_role(Role::new("button").name("Save to favorites")),
+                page.locator(".vstory-actions .vreact.fav"),
                 comment.clone(),
                 revision.clone(),
                 page.get_by_role(Role::new("button").name("Share")),

@@ -47,7 +47,7 @@ pub fn cases() -> Vec<Case> {
         ),
         e2e_case!(
             SPEC,
-            "keeps every review action reachable from 320 to 1440 in both layouts and themes",
+            "keeps every review action reachable from 320 to 1440 in both themes",
             responsive_layouts
         ),
         e2e_case!(
@@ -57,7 +57,7 @@ pub fn cases() -> Vec<Case> {
         ),
         e2e_case!(
             SPEC,
-            "keeps one direct Library or Browse return at every width",
+            "keeps one direct return to the library at every width",
             back_returns
         ),
         e2e_case!(
@@ -184,7 +184,7 @@ async fn long_document(t: Ctx) -> Result<(), Error> {
     appearance(
         &t,
         &identity,
-        json!({"workspaceLayout": "library", "libraryTheme": "light", "studioTheme": "dark"}),
+        json!({"libraryTheme": "light", "studioTheme": "light"}),
     )
     .await?;
     let key = t.publisher_key().await?;
@@ -389,7 +389,7 @@ async fn deck_and_compare(t: Ctx) -> Result<(), Error> {
     appearance(
         &t,
         &identity,
-        json!({"workspaceLayout": "studio", "libraryTheme": "light", "studioTheme": "dark"}),
+        json!({"libraryTheme": "light", "studioTheme": "light"}),
     )
     .await?;
     let key = t.publisher_key().await?;
@@ -659,7 +659,7 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
         .await?;
     let id = row["id"].as_str().expect("published id").to_owned();
     let page = t.page_as(identity.clone()).await?;
-    for layout in ["library", "studio"] {
+    for layout in ["studio"] {
         for theme in ["light", "dark"] {
             appearance(
                 &t,
@@ -676,26 +676,7 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
                 expect(&page.frame_locator("#vframe").locator("#field-note"))
                     .to_be_visible()
                     .await?;
-                if layout == "library" {
-                    let nav = if width <= 910 {
-                        "#workspace-nav-toggle"
-                    } else {
-                        "#viewer-nav-toggle"
-                    };
-                    check_layout(&page, &format!("{ACTIONS},.vhome,.vsettings,{nav},.studio-discovery button:first-child,[data-dismiss-studio]"), &format!("{layout} {theme} {width}")).await?;
-                    if width <= 1000 {
-                        expect(&page.locator("#vstory")).to_be_visible().await?;
-                        assert_eq!(
-                            page.evaluate(r#"(() => {
-                                const frame = document.querySelector('#vframe').getBoundingClientRect();
-                                const story = document.querySelector('#vstory').getBoundingClientRect();
-                                return story.height > 0 && story.top >= frame.bottom - 1;
-                            })()"#).await?,
-                            json!(true),
-                            "Library guidance should follow the artifact at {width}px"
-                        );
-                    }
-                } else if width <= 600 {
+                if width <= 600 {
                     check_layout(&page, STUDIO_PHONE, &format!("{layout} {theme} {width}")).await?;
                     expect(&page.locator(".vstory-actions .vreact.fav"))
                         .to_be_visible()
@@ -778,9 +759,11 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
                     let header = page.evaluate(r#"(() => {
                         const box = selector => document.querySelector(selector).getBoundingClientRect();
                         const brand = box('.artifact-workspace-header .workspace-brand strong');
-                        const browse = box('.artifact-workspace-header .workspace-browse');
-                        return brand.height <= 32 && brand.right <= browse.left
-                            && box('.artifact-workspace-header .brand-mark').width > 0
+                        const back = box('.artifact-workspace-header .vhome');
+                        const brandMark = box('.artifact-workspace-header .brand-mark');
+                        // The way back comes first; a phone leaves the brand to the list.
+                        return back.width >= 44 && back.left < 40
+                            && (innerWidth <= 760 ? brandMark.width === 0 : brand.height <= 32 && brandMark.left >= back.right)
                             && (innerWidth < 390 || box('#vpresent span').width > 1)
                             && box('.vbar').height <= (innerWidth <= 364 ? 100 : 60);
                     })()"#).await?;
@@ -830,12 +813,11 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
             }
         }
     }
-    appearance(&t, &identity, json!({"workspaceLayout": "library"})).await?;
     page.set_viewport(1440, 900, 1.0).await?;
     page.goto(&format!("/{id}")).await?;
     let stage = page
         .evaluate(
-            "(() => { const f = document.querySelector('#vframe').getBoundingClientRect(); const context = document.querySelector('#vstory').getBoundingClientRect(); return { left: f.left, width: f.width, right: f.right, bottom: f.bottom, viewport: innerHeight, context: context.left, contextWidth: context.width, rails: document.querySelectorAll('.workspace-rail').length }; })()",
+            "(() => { const f = document.querySelector('#vframe').getBoundingClientRect(); const context = document.querySelector('#vstory').getBoundingClientRect(); return { left: f.left, width: f.width, right: f.right, bottom: f.bottom, strip: document.querySelector('#vrecent').getBoundingClientRect().top, context: context.left, contextWidth: context.width, rails: document.querySelectorAll('.workspace-rail').length }; })()",
         )
         .await?;
     let measure = |key: &str| stage[key].as_f64().expect("layout dimension");
@@ -845,23 +827,27 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
         "{stage}"
     );
     assert!(
-        measure("context") > measure("right") && measure("contextWidth") >= 360.0,
+        measure("context") > measure("right") && measure("contextWidth") >= 320.0,
         "{stage}"
     );
-    assert!(measure("viewport") - measure("bottom") <= 24.0, "{stage}");
+    assert!(measure("strip") >= measure("bottom"), "{stage}");
 
-    let navigation = page.get_by_role(Role::new("button").exact_name("Open navigation"));
-    let popover = page.locator(".viewer-nav-popover");
-    let primary = popover.get_by_role(Role::new("navigation").exact_name("Primary"));
+    // Navigation stays in one drawer at every width.
+    let navigation = page.locator("#workspace-nav-toggle");
+    let drawer = page.locator("#workspace-drawer");
+    let primary = drawer.get_by_role(Role::new("navigation").exact_name("Primary"));
     let browse = primary.get_by_role(Role::new("link").exact_name("All artifacts"));
     let starters = primary.get_by_role(Role::new("link").exact_name("Starters"));
-    expect(&popover).to_be_hidden().await?;
+    expect(&drawer).to_be_hidden().await?;
     navigation.press("Enter").await?;
-    expect(&popover).to_be_visible().await?;
-    expect(&popover.get_by_role(Role::new("link").exact_name("Artifact Index home")))
+    expect(&drawer).to_be_visible().await?;
+    expect(&page.locator("#workspace-nav-close"))
+        .to_be_focused()
+        .await?;
+    expect(&drawer.get_by_role(Role::new("link").exact_name("Artifact Index home")))
         .to_be_visible()
         .await?;
-    let account = popover.locator(".workspace-identity strong");
+    let account = drawer.locator(".workspace-identity strong");
     let email = "review-layouts-with-a-long-identity@example.test";
     expect(&account).to_have_text(email).await?;
     expect(&account).to_have_attribute("title", email).await?;
@@ -871,12 +857,9 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
             Value::Null,
         )
         .await?;
-    assert_eq!(readable, json!(true), "desktop identity must fit");
-    expect(&popover.locator(".workspace-identity small"))
+    assert_eq!(readable, json!(true), "the drawer identity must fit");
+    expect(&drawer.locator(".workspace-identity small"))
         .to_have_text("Member")
-        .await?;
-    expect(&popover.locator("[data-open-account]"))
-        .to_be_visible()
         .await?;
     expect(&page.locator("#workspace-account-dialog .workspace-account-signout"))
         .to_have_attribute("href", "/cdn-cgi/access/logout")
@@ -890,48 +873,20 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
     expect(&starters)
         .to_have_attribute("href", "/starters?catalog=1")
         .await?;
-    page.keyboard().press("Tab").await?; // Configured application brand.
-    page.keyboard().press("Tab").await?;
-    expect(&browse).to_be_focused().await?;
-    capture(&page, "artifact-review-library-1440-navigation.png").await?;
+    capture(&page, "artifact-review-1440-navigation.png").await?;
     page.keyboard().press("Escape").await?;
-    expect(&popover).to_be_hidden().await?;
+    expect(&drawer).to_be_hidden().await?;
     expect(&navigation).to_be_focused().await?;
-
-    navigation.press("Enter").await?;
     page.locator("#vexpand").press("Enter").await?;
     view(&page, "expanded").await?;
     page.locator("#vcollapse").press("Enter").await?;
     view(&page, "review").await?;
-    expect(&popover).to_be_hidden().await?;
 
-    // A resize moves the same navigation into the drawer and keeps focus reachable.
-    navigation.press("Enter").await?;
-    browse.focus().await?;
-    page.set_viewport(390, 844, 1.0).await?;
-    let mobile = page.locator("#workspace-nav-toggle");
-    expect(&mobile).to_be_focused().await?;
-    mobile.press("Enter").await?;
-    expect(&page.locator("#workspace-nav-close"))
-        .to_be_focused()
-        .await?;
-    expect(
-        &page
-            .locator("#workspace-drawer")
-            .get_by_role(Role::new("link").exact_name("Artifact Index home")),
-    )
-    .to_be_visible()
-    .await?;
-    expect(&page.locator("#workspace-drawer [data-ui=nav-starters]"))
-        .to_be_visible()
-        .await?;
-    page.keyboard().press("Escape").await?;
-    expect(&mobile).to_be_focused().await?;
-    page.set_viewport(1440, 900, 1.0).await?;
-    expect(&popover).to_be_hidden().await?;
-
-    let settings = page.get_by_role(Role::new("button").exact_name("Your settings"));
+    let settings = page.locator(".artifact-workspace-header .viewer-studio-appearance");
     settings.press("Enter").await?;
+    page.locator("#workspace-account-dialog [data-open-personal]")
+        .press("Enter")
+        .await?;
     let personal = page.locator("[data-ui=personal-settings]");
     expect(&personal).to_be_visible().await?;
     let back_to_work = page.locator("[data-personal-back]");
@@ -953,19 +908,16 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
         .to_contain_text("Starters")
         .await?;
     assert!(page.url().contains("/starters?catalog=1"), "{}", page.url());
-
     expect(&page.locator(".starter-back"))
         .to_have_attribute("aria-label", "Back to Library")
         .await?;
     expect(&page.locator(".starter-back"))
         .to_have_attribute("href", "/")
         .await?;
-
     page.locator(".starter-back").click().await?;
     expect(&page.locator("#q")).to_be_visible().await?;
 
-    // Studio lists recent artifacts from the authorized library API.
-    appearance(&t, &identity, json!({"workspaceLayout": "studio"})).await?;
+    // The strip lists recent artifacts from the authorized library API.
     let sibling = t
         .publish(
             &key,
@@ -998,11 +950,10 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
     page.locator(".viewer-shortcut[aria-label=Starters]")
         .click()
         .await?;
-    let studio_return = page.get_by_role(Role::new("link").exact_name("Back to Studio"));
-    expect(&studio_return)
-        .to_have_attribute("href", &format!("/{id}"))
+    expect(&page.locator("#starters-content"))
+        .to_be_visible()
         .await?;
-    studio_return.click().await?;
+    page.go_back().await?;
     expect(&page.locator(&format!("#vrecent-list a[href=\"/{id}\"]")))
         .to_have_attribute("aria-current", "page")
         .await?;
@@ -1177,24 +1128,12 @@ async fn back_returns(t: Ctx) -> Result<(), Error> {
     let id = row["id"].as_str().expect("published id").to_owned();
     let page = t.page_as(identity.clone()).await?;
     enable_reader(&page, &id).await?;
-    // Library returns through its Back link; Studio through the app bar's Browse link. Each
-    // layout shows exactly one of them, so the return is never duplicated.
-    for (layout, back, other) in [
-        (
-            "library",
-            ".vhome",
-            ".artifact-workspace-header .workspace-browse",
-        ),
-        (
-            "studio",
-            ".artifact-workspace-header .workspace-browse",
-            ".vhome",
-        ),
-    ] {
+    // One link leads back to the list at every width.
+    for (layout, back) in [("studio", ".vhome")] {
         appearance(
             &t,
             &identity,
-            json!({"workspaceLayout": layout, "libraryTheme": "light", "studioTheme": "dark"}),
+            json!({"libraryTheme": "light", "studioTheme": "light"}),
         )
         .await?;
         for (width, height) in [
@@ -1213,7 +1152,6 @@ async fn back_returns(t: Ctx) -> Result<(), Error> {
                 .to_have_attribute("data-workspace-layout", layout)
                 .await?;
             expect(&page.locator(back)).to_be_visible().await?;
-            expect(&page.locator(other)).to_be_hidden().await?;
             let min = if width <= 760 { 44.0 } else { 34.0 };
             back_target(&page, back, min, &format!("{layout} {width}x{height}")).await?;
             if height <= 350 {
@@ -1583,11 +1521,11 @@ async fn reader_and_deck(t: Ctx) -> Result<(), Error> {
     })
     .await?;
 
-    for layout in ["library", "studio"] {
+    for layout in ["studio"] {
         appearance(
             &t,
             &identity,
-            json!({"workspaceLayout":layout,"libraryTheme":"light","studioTheme":"dark","studioDiscoveryDismissed":true}),
+            json!({"libraryTheme":"light","studioTheme":"light","studioDiscoveryDismissed":true}),
         )
         .await?;
         page.set_viewport(320, 844, 1.0).await?;
@@ -1623,7 +1561,6 @@ async fn reader_and_deck(t: Ctx) -> Result<(), Error> {
         same_frame(&page).await?;
     }
 
-    appearance(&t, &identity, json!({"workspaceLayout": "library"})).await?;
     page.set_viewport(1440, 900, 1.0).await?;
     page.goto(&format!("/{id}")).await?;
     expect(&page.locator("#vreader-toggle"))
@@ -1636,27 +1573,25 @@ async fn reader_and_deck(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#vreader-minimize"))
         .to_be_focused()
         .await?;
-    // Listen now fills the workspace. The mounted document follows the controls
-    // in Library instead of competing for width with a floating inspector.
+    // Listen fills the workspace, with its settings beside the player and the document below it.
     let widths = page
         .evaluate(
             r#"Object.fromEntries(['#vframe', '#vreader-panel',
-        '.vreader-playback', '.vreader-navigator'].map(selector => [selector,
+        '.vreader-playback', '.vreader-side'].map(selector => [selector,
         document.querySelector(selector).getBoundingClientRect().toJSON()]))"#,
         )
         .await?;
     let edge = |part: &str, key: &str| widths[part][key].as_f64().expect("layout dimension");
     assert!(
-        edge("#vframe", "width") >= 840.0
-            && edge("#vframe", "top") >= edge("#vreader-panel", "bottom")
+        edge("#vframe", "width") >= 760.0
+            && edge("#vframe", "top") >= edge(".vreader-playback", "bottom")
             && edge("#vreader-panel", "width") >= 1000.0
             && edge("#vreader-panel", "right") <= 1440.0,
         "{widths}"
     );
     assert!(
-        edge(".vreader-playback", "right") < edge(".vreader-navigator", "left")
-            && edge(".vreader-playback", "bottom") <= 900.0
-            && edge(".vreader-navigator", "bottom") <= 900.0,
+        edge(".vreader-playback", "right") < edge(".vreader-side", "left")
+            && edge(".vreader-playback", "bottom") <= 900.0,
         "{widths}"
     );
     capture(
@@ -1702,7 +1637,7 @@ async fn reader_and_deck(t: Ctx) -> Result<(), Error> {
     appearance(
         &t,
         &identity,
-        json!({"workspaceLayout":"studio","libraryTheme":"light","studioTheme":"dark"}),
+        json!({"libraryTheme":"light","studioTheme":"light"}),
     )
     .await?;
     page.set_viewport(912, 900, 1.0).await?;
@@ -1751,7 +1686,7 @@ async fn roles_and_delivery(t: Ctx) -> Result<(), Error> {
     appearance(
         &t,
         &member,
-        json!({"workspaceLayout": "library", "libraryTheme": "light"}),
+        json!({"libraryTheme": "light", "studioTheme": "light"}),
     )
     .await?;
     let key = t.publisher_key().await?;
@@ -1956,7 +1891,7 @@ async fn recent_pages(t: Ctx) -> Result<(), Error> {
         .api(
             "PATCH",
             "/api/me/appearance",
-            Some(json!({"workspaceLayout":"studio","studioDiscoveryDismissed":true})),
+            Some(json!({"studioDiscoveryDismissed":true})),
         )
         .await?;
     assert_eq!(studio.status, 200);
@@ -1998,12 +1933,6 @@ async fn recent_pages(t: Ctx) -> Result<(), Error> {
     // Any other artifact starts from the newest.
     page.goto(&newest).await?;
     expect(&range).to_have_text("1–6 of 14").await?;
-    t.api(
-        "PATCH",
-        "/api/me/appearance",
-        Some(json!({"workspaceLayout":"library"})),
-    )
-    .await?;
     Ok(())
 }
 

@@ -392,6 +392,7 @@
   // of its artifacts returns to the same place; any other artifact starts from the newest.
   var RECENT_SIZE=6,RECENT_LIMIT=200,recentRows=[],recentPage=0,recentPager=document.getElementById('vrecent-pager'),recentPageKey='artifact-recent-page:'+reviewOrg;
   function recentStartPage(){
+    if(viewerSet)return Math.floor(viewerSet.index/RECENT_SIZE);
     var page=0;
     try{page=Number(sessionStorage.getItem(recentPageKey))||0;}catch(_){}
     var index=recentRows.findIndex(function(row){return row.id===artifactId;});
@@ -409,13 +410,13 @@
           if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey&&event.button===0)event.preventDefault();
         });
       }
-      image.src='/thumbnails/'+encodeURIComponent(row.id)+'?v='+encodeURIComponent(row.content_digest||'')+'&view=gallery720';image.alt='';image.loading='lazy';image.decoding='async';image.addEventListener('error',function(){image.hidden=true;});
+      image.src=/^\/thumbnails\//.test(row.thumbnail||'')?row.thumbnail:'/thumbnails/'+encodeURIComponent(row.id)+'?v='+encodeURIComponent(row.content_digest||'')+'&view=gallery720';image.alt='';image.loading='lazy';image.decoding='async';image.addEventListener('error',function(){image.hidden=true;});
       label.textContent=String(row.title||'Untitled artifact');kind.textContent=String(row.category||'');
       link.appendChild(image);link.appendChild(label);if(row.category)label.appendChild(kind);item.appendChild(link);reviewRecentList.appendChild(item);
     });
     if(!recentPager)return;
     recentPager.hidden=recentRows.length<=RECENT_SIZE;
-    recentPager.querySelector('[role=status]').textContent=(start+1)+'–'+(start+rows.length)+' of '+recentRows.length+(recentRows.length===RECENT_LIMIT?'+':'');
+    recentPager.querySelector('[role=status]').textContent=(start+1)+'–'+(start+rows.length)+' of '+recentRows.length+(!viewerSet&&recentRows.length===RECENT_LIMIT?'+':'');
     recentPager.querySelector('[data-recent-step="-1"]').disabled=recentPage===0;
     recentPager.querySelector('[data-recent-step="1"]').disabled=start+RECENT_SIZE>=recentRows.length;
   }
@@ -429,7 +430,13 @@
     if(button.disabled)recentPager.querySelector('button:enabled').focus();
   });
   function reviewLoadRecent(retry=true){
-    if(reviewRecentLoaded||!reviewRecent||reviewRoot.dataset.workspaceLayout!=='studio')return;
+    if(reviewRecentLoaded||!reviewRecent)return;
+    if(viewerSet){
+      reviewRecentLoaded=true;recentRows=viewerSet.items;recentPage=recentStartPage();
+      document.getElementById('vrecent-title').textContent=viewerSet.label;
+      reviewPaintRecent();reviewRecent.removeAttribute('data-loading');reviewRecent.hidden=false;
+      return;
+    }
     clearTimeout(recentRetryTimer);
     reviewRecentLoaded=true;
     var delay=0;
@@ -449,12 +456,6 @@
       recentPage=recentStartPage();
       reviewPaintRecent();
       reviewRecent.hidden=!recentRows.length;
-      var picker=document.getElementById('studio-organization');
-      if(picker){
-        picker.replaceChildren(new Option('All organizations','all'),...orgs.map(row=>new Option(row.org,row.org)));
-        picker.value=reviewOrg;
-        picker.disabled=false;
-      }
     }).catch(function(){
       reviewRecentLoaded=false;
       recentError.querySelector('[role=status]').textContent=delay
@@ -466,7 +467,6 @@
       reviewRecent.removeAttribute('data-loading');
     });
   }
-  document.addEventListener('workspace-layout-change',function(event){if(event.detail&&event.detail.layout==='studio')reviewLoadRecent();scheduleViewportUpdate();});
   reviewLoadRecent();
 
   // Filing, visibility and organization moves use the same routes as the library.

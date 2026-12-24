@@ -7,23 +7,16 @@
   const root = document.documentElement;
   const systemTheme = matchMedia('(prefers-color-scheme: dark)');
   const themeButtons = document.querySelectorAll('#theme, #vtheme');
-  const discovery = document.querySelector('[data-ui="studio-discovery"]');
   const accountDialog = document.getElementById('workspace-account-dialog');
   const workspaceContent = document.querySelector('.workspace-content');
   const status = document.querySelectorAll('[data-appearance-status]');
   const retryButtons = document.querySelectorAll('[data-retry-appearance]');
-  const layoutChoices = personal.querySelectorAll('[name="workspace-layout"]');
   const themeChoices = personal.querySelectorAll('[name="workspace-color"]');
-  const openWorkspace = personal.querySelector('[data-open-workspace]');
   const connectedApps = personal.querySelector('[data-ui="connected-apps"]');
   const accountConnectedApps = accountDialog?.querySelector('a[href^="/settings/oauth"]');
   const pending = [];
-  let saved = {
-    workspaceLayout: root.dataset.workspaceLayout,
-    libraryTheme: root.dataset.libraryTheme || null,
-    studioTheme: root.dataset.studioTheme || null,
-    studioDiscoveryDismissed: root.dataset.studioDiscoveryDismissed === "true"
-  };
+  // The theme script has already resolved an unset theme, so keep whether one was chosen.
+  let saved = { libraryTheme: root.dataset.themeChosen || null };
   let visible = saved;
   let opener;
   let accountOpener;
@@ -52,25 +45,10 @@
     history.replaceState(history.state, '', current.pathname + current.search + current.hash);
   }
 
-  function themeField() {
-    return visible.workspaceLayout === 'studio' ? 'studioTheme' : 'libraryTheme';
-  }
-
   function paint() {
     visible = Object.assign({}, saved, ...pending);
-    const layout = visible.workspaceLayout;
-    if (openWorkspace) {
-      openWorkspace.textContent = layout === 'studio' ? 'Open Studio' : 'Open Library';
-      openWorkspace.disabled = pending.length > 0;
-    }
-    const previousLayout = root.dataset.workspaceLayout;
-    const theme = visible[themeField()] || (layout === 'studio' ? 'dark' :
-      legacy || (systemTheme.matches ? 'dark' : 'light'));
-    root.dataset.workspaceLayout = layout;
-    root.dataset.libraryTheme = visible.libraryTheme || '';
-    root.dataset.studioTheme = visible.studioTheme || '';
+    const theme = visible.libraryTheme || legacy || (systemTheme.matches ? 'dark' : 'light');
     root.dataset.theme = theme;
-    layoutChoices.forEach(choice => { choice.checked = choice.value === layout; });
     themeChoices.forEach(choice => { choice.checked = choice.value === theme; });
     themeButtons.forEach(button => {
       button.title = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
@@ -78,13 +56,10 @@
       button.querySelector('[data-theme-icon="light"]')?.toggleAttribute('hidden', theme === 'dark');
       button.querySelector('[data-theme-icon="dark"]')?.toggleAttribute('hidden', theme === 'light');
     });
-    if (discovery) discovery.hidden = visible.studioDiscoveryDismissed || layout !== 'library';
-    if (layout !== previousLayout) {
-      document.dispatchEvent(new CustomEvent('workspace-layout-change', {
-        detail: { layout, previousLayout }
-      }));
-    }
   }
+
+  // Accounts still store one theme per former layout. Keep both the same.
+  function saveTheme(theme) { save({ libraryTheme: theme, studioTheme: theme }); }
 
   function report(message) {
     status.forEach(node => { node.textContent = message; });
@@ -182,7 +157,7 @@
 
   // Gallery actions are populated lazily when a card menu opens.
   document.addEventListener('click', event => {
-    const personalButton = event.target.closest('[data-open-personal], [data-open-appearance]');
+    const personalButton = event.target.closest('[data-open-personal]');
     if (personalButton) {
       event.preventDefault();
       openPersonal(personalButton);
@@ -193,11 +168,6 @@
       event.preventDefault();
       openAccount(accountButton);
     }
-  });
-  openWorkspace?.addEventListener('click', () => {
-    // The viewer has already applied the layout. Keep the current frame and drafts.
-    if (document.getElementById('vframe')) closePersonal();
-    else location.assign('/');
   });
   personal.querySelector('[data-personal-back]')?.addEventListener('click', event => {
     event.preventDefault();
@@ -216,23 +186,15 @@
     if (!focusIfVisible(accountOpener)) focusIfVisible(document.querySelector('[data-open-account]'));
   });
   if (new URLSearchParams(location.search).get('personal') === '1') openPersonal();
-  layoutChoices.forEach(choice => {
-    choice.addEventListener('change', () => save({ workspaceLayout: choice.value }));
-  });
   themeChoices.forEach(choice => {
     const select = () => {
-      const field = themeField();
-      if (visible[field] !== choice.value) save({ [field]: choice.value });
+      if (visible.libraryTheme !== choice.value) saveTheme(choice.value);
     };
     choice.addEventListener('change', select);
     choice.addEventListener('click', select);
   });
   themeButtons.forEach(button => {
-    button.addEventListener('click', () => save({ [themeField()]: root.dataset.theme === 'dark' ? 'light' : 'dark' }));
-  });
-  discovery?.querySelector('[data-dismiss-studio]').addEventListener('click', () => {
-    save({ studioDiscoveryDismissed: true });
-    Array.from(document.querySelectorAll('.vsettings, [data-open-appearance], [data-open-account]')).some(focusIfVisible);
+    button.addEventListener('click', () => saveTheme(root.dataset.theme === 'dark' ? 'light' : 'dark'));
   });
   retryButtons.forEach(button => {
     button.addEventListener('click', () => {

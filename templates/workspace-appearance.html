@@ -1,7 +1,7 @@
 <section class="workspace-appearance" id="account-appearance" data-ui="personal-settings" aria-labelledby="appearance-heading" hidden>
   <header class="appearance-header">
     <div>
-      <a href="{% if workspace.layout() == "studio" %}/?browse=1{% else %}/{% endif %}" data-personal-back class="appearance-back">← Back to work</a>
+      <a href="/" data-personal-back class="appearance-back">← Back to work</a>
       <p class="appearance-account">Personal</p>
       <h1 id="appearance-heading">Your settings</h1>
     </div>
@@ -11,36 +11,9 @@
     {% if workspace.connected_apps() %}<a href="/settings/oauth" data-ui="connected-apps">Connected apps</a>{% endif %}
   </nav>
   <div class="personal-settings-body" id="personal-appearance">
-  <section class="appearance-layouts" aria-labelledby="appearance-layout-heading" data-ui="workspace-layout">
-    <h3 id="appearance-layout-heading">Workspace layout</h3>
-    <p class="appearance-section-copy">Choose how to start. You can switch layouts at any time.</p>
-    <fieldset class="appearance-choices">
-      <legend class="appearance-sr-only">Workspace layout</legend>
-      <label class="appearance-choice">
-        <input type="radio" name="workspace-layout" value="library"{% if workspace.layout() == "library" %} checked{% endif %}>
-        <span class="appearance-preview appearance-preview-library" aria-hidden="true">
-          <span class="appearance-preview-rail"><i></i><i></i><i></i><i></i><i></i></span>
-          <span class="appearance-preview-main"><i class="appearance-preview-toolbar"></i><i class="appearance-preview-card"></i><i class="appearance-preview-card"></i><i class="appearance-preview-card"></i><i class="appearance-preview-card"></i><i class="appearance-preview-card"></i><i class="appearance-preview-card"></i></span>
-        </span>
-        <strong>Library</strong>
-        <span>Scan previews, filter the collection and keep your folders close at hand.</span>
-      </label>
-      <label class="appearance-choice">
-        <input type="radio" name="workspace-layout" value="studio"{% if workspace.layout() == "studio" %} checked{% endif %}>
-        <span class="appearance-preview appearance-preview-studio" aria-hidden="true">
-          <span class="appearance-preview-toolbar"><i></i><i></i><i></i></span>
-          <span class="appearance-preview-stage"><i></i><span><i></i><i></i><i></i></span></span>
-          <span class="appearance-preview-filmstrip"><i></i><i></i><i></i><i></i><i></i></span>
-        </span>
-        <strong>Studio</strong>
-        <span>Open one artifact and follow the next step as you review, listen or share.</span>
-      </label>
-    </fieldset>
-  </section>
-  <button type="button" class="appearance-primary" data-open-workspace>Open workspace</button>
   <section class="appearance-theme" data-appearance-theme aria-labelledby="appearance-theme-heading">
     <h3 id="appearance-theme-heading">Color theme</h3>
-    <p class="appearance-theme-copy">This layout can use either theme.</p>
+    <p class="appearance-theme-copy">Applies to every page. Until you choose, pages follow your device.</p>
     <span class="appearance-theme-choices">
       <label><input type="radio" name="workspace-color" value="light"> Light</label>
       <label><input type="radio" name="workspace-color" value="dark"> Dark</label>

@@ -30,7 +30,9 @@ The application is a dependency-light modular monolith: one server process, one 
 - **Collection membership** — a reference between a collection and an artifact. It does not copy the artifact or change its access, category, or content revision.
 - **Library presentation** — the viewer's chosen display of collections: Reel Shelf, Contact Sheets, or Gallery Ribbons. All artifacts remains an ungrouped gallery presentation.
 - **Gallery preference** — display choices belonging to the verified viewer, including presentation, preview size, artifact layout, collection order, and collapsed ribbons.
-- **Workspace appearance** — the verified account’s Library or Studio layout, an optional color theme for each layout, and its Studio suggestion dismissal. It applies across organizations and leaves gallery presentation preferences independent.
+- **Workspace appearance** — the verified account's color theme for every page. It applies across organizations and leaves gallery presentation preferences independent. The API still accepts the former layout and per-layout themes, but the layout no longer changes a page.
+- **Library and Studio** — the two page layouts. A page that lists artifacts uses Library; an open artifact uses Studio. Neither is a setting.
+- **Viewer set** — the list an artifact was opened from: a folder, a search or a filtered library, in the order shown. It stays in that browser tab. The viewer's Back link, arrows, position and bottom strip follow it; without one they follow the artifact's organization.
 - **Viewer shell** — trusted application chrome around a sandboxed raw artifact.
 - **Data source**: An API or producer channel belonging to one organization. It exposes named operations and subscriptions while keeping connection settings and credentials on the server.
 - **Managed connection**: A data source whose configuration an administrator maintains in the Connections workspace.

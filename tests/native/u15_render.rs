@@ -393,7 +393,7 @@ fn viewer_shell_uses_the_single_js_encoder_and_exact_opaque_origin_sandbox() {
     assert!(!compare[..compare.find("</iframe>").expect("compare frame end")].contains(" src="));
     assert!(html.contains("id=\"vshare-toggle\""));
     assert!(html.contains("id=\"vmore-menu\" role=\"menu\""));
-    assert!(html.contains("title=\"Back to artifact library\""));
+    assert!(html.contains("title=\"Back to Library\""));
     assert!(html.contains(r#"data-act="down" type="button" aria-pressed="true""#));
 }
 

@@ -1,19 +1,14 @@
 {% if inspector_only %}
   {% include "artifact-shell-config.html" %}
   {% include "artifact-inspector.html" %}
-{% else %}<!doctype html><html lang="en" data-workspace-layout="{{ workspace.layout() }}" data-theme="{{ workspace.theme() }}" data-library-theme="{{ workspace.library_theme() }}" data-studio-theme="{{ workspace.studio_theme() }}" data-studio-discovery-dismissed="{{ workspace.discovery_dismissed() }}" data-viewer-view="review"><head><meta charset="utf-8">
+{% else %}<!doctype html><html lang="en" data-workspace-layout="{{ workspace.layout() }}" data-theme="{{ workspace.theme() }}" data-viewer-view="review"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><link rel="icon" href="{{ favicon }}"><link rel="manifest" href="/{{ artifact_id }}/manifest.webmanifest" crossorigin="use-credentials"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="{{ install_name }}"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#f3f5f6"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#151c24"><title>{{ title }} &middot; {{ app_name }}</title>
 <link rel="expect" href="#shell-config" blocking="render">
 <script>{{ theme_boot }}</script><script>{{ viewer_boot }}</script><link rel="stylesheet" href="{{ crate::render::portal::assets::VIEWER_STYLE.path }}"><link rel="stylesheet" href="{{ crate::render::portal::assets::WORKSPACE_STYLE.path }}"></head>
 <body class="workspace-shell artifact-workspace">
   <div class="artifact-workspace-main">
   <header class="artifact-workspace-header" data-ui="app-frame">
-    <a class="vhome" href="/?browse=1" title="Back to artifact library">{{ icons.back }}<span>Library</span></a>
-    {% if show_discovery && workspace.discovery_eligible() %}<div class="studio-discovery" data-ui="studio-discovery">
-      <button type="button" data-open-personal aria-controls="account-appearance">Try Studio</button>
-      <span>More room to review this artifact.</span>
-      <button type="button" data-dismiss-studio aria-label="Dismiss Studio suggestion">×</button>
-    </div>{% endif %}
+    <a class="vhome" href="/" title="Back to Library">{{ icons.back }}<span>Library</span></a>
     <button id="workspace-nav-toggle" class="workspace-icon" type="button" aria-label="Open navigation" aria-controls="workspace-drawer" aria-expanded="false" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
     </button>
@@ -50,12 +45,6 @@
       </div>
     </div>
     {% include "workspace-brand.html" %}
-    {% if viewer_is_admin %}
-    <select id="studio-organization" aria-label="Switch Studio organization" disabled>
-      <option value="{{ org }}">{{ org }}</option>
-    </select>
-    {% endif %}
-    <a class="workspace-browse" href="/?browse=1&amp;view=all" aria-label="Browse artifacts"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>Browse</span></a>
     <a class="workspace-icon viewer-shortcut" href="/starters?catalog=1" aria-label="Starters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3 2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5Zm9 11 1 3 3 1-3 1-1 3-1-3-3-1 3-1Z"/></svg></a>
     <a class="workspace-icon viewer-inbox" href="/?browse=1&amp;inbox=1" aria-label="Feedback inbox"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a6 6 0 1 1 12 0v4l2 3H4l2-3Zm4 10q2 2 4 0"/></svg>{% include "workspace-unread.html" %}</a>
     <button id="vtheme" type="button" class="workspace-icon viewer-shortcut" aria-label="Change theme"><svg data-theme-icon="light" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg><svg data-theme-icon="dark" viewBox="0 0 24 24" aria-hidden="true" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></svg></button>

@@ -40,7 +40,7 @@
   const initialPanel = new URLSearchParams(window.location.search).get('panel');
   let pendingReader = initialPanel === 'listen' || initialPanel === 'reader';
   // Reacting, changing the theme or dismissing a tip leaves the reader on its way.
-  const keepsReaderEntry = '.vreact,#vtheme,#vguide-dismiss,#vpush-dismiss,[data-dismiss-studio]';
+  const keepsReaderEntry = '.vreact,#vtheme,#vguide-dismiss,#vpush-dismiss';
   function cancelReaderEntry(event) {
     if (!event.isTrusted) return;
     const control = event.target.closest?.('a[href],button,select,input,[role="menuitem"]');

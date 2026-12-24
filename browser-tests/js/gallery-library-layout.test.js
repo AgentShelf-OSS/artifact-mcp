@@ -65,7 +65,7 @@ test("gallery foundation keeps three, two, then one responsive columns and state
   assert.match(script, /window\.addEventListener\("pageshow", function \(event\) \{/);
   assert.match(script, /if \(!event\.persisted\) return;/);
   assert.match(script, /restoreScrollPosition\(position\)/);
-  assert.match(script, /restoreScrollPosition\(returnScrollY\);\s+reachedScrollY = window\.scrollY;/);
+  assert.match(script, /requestAnimationFrame\(function \(\) \{ returnToScroll\(returnScrollY\); \}\)/);
   assert.match(script, /localStorage\.setItem\("artifact-layout"/);
   assert.match(script, /orgFilter\.addEventListener\("change"/);
   assert.match(script, /categoryFilter\.addEventListener\("change"/);
@@ -142,33 +142,30 @@ test("visible previews resize at display density and release the extra bitmap of
   }
 });
 
-test("gallery adds the Studio invitation, Browse scope links and search slot without duplicating navigation", async () => {
-  const [template, css] = await Promise.all([
+test("the gallery offers one layout and shows its destinations as links on phones", async () => {
+  const [template, shell, settings, css] = await Promise.all([
     readGallery(),
+    readText("templates/workspace-shell.html"),
+    readText("templates/workspace-appearance.html"),
     readText("assets/gallery-workspace.css"),
   ]);
-  // The invitation sits in the title row so it never shifts the library or its popovers.
-  assert.match(template, /<h1 id="page-title"[^>]*>All artifacts<\/h1>\s*{% if !workspace\.discovery_dismissed\(\) %}<div class="studio-discovery library-discovery" data-ui="studio-discovery" role="group" aria-label="Studio layout">/);
-  assert.match(template, /data-ui="studio-discovery"[^>]*>\s*<button type="button" data-open-appearance[^>]*aria-describedby="studio-discovery-copy">[\s\S]*?Try Studio<\/button>/);
-  assert.match(template, /<button type="button" data-dismiss-studio aria-label="Dismiss Studio suggestion">/);
-  assert.match(template, /<a class="studio-return" href="\/" data-ui="studio-return">/);
+  for (const text of [template, shell, settings]) assert.doesNotMatch(text, /Try Studio|studio-discovery|name="workspace-layout"/);
+  assert.match(template, /<h1 id="page-title"[^>]*>All artifacts<\/h1>/);
   assert.match(template, /role="group" aria-label="Browse scope" data-ui="studio-scopes"/);
   for (const view of ["all", "favorites", "review", "uncollected"]) {
     assert.match(template, new RegExp(`data-scope-view="${view}"`));
   }
   assert.match(template, /{% if viewer_is_admin %}<a class="studio-scope"[^>]*data-scope-view="hidden"/);
   assert.match(template, /{% if viewer_is_admin %}<select class="studio-scope studio-scope-org" data-studio-org/);
-  // Studio links must not reuse the navigation's selectors, which tests and handlers expect once.
+  // These links must not reuse the navigation's selectors, which tests and handlers expect once.
   const scopes = template.slice(template.indexOf('data-ui="studio-scopes"'), template.indexOf('<section class="collection-tools"'));
   assert.doesNotMatch(scopes, /data-filter-view|id="org-filter"/);
-  assert.match(template, /<div class="studio-search-slot" id="studio-search-slot"><\/div>/);
   assert.match(template, /data-empty-action="reset" hidden>Clear filters/);
   assert.match(template, /{% if total == 0 %}<a class="empty-action" href="\/starters\?catalog=1" data-empty-action="starters">/);
-  assert.match(css, /\.library-main :is\(\.studio-browse-head, \.studio-scopes, \.studio-search-slot\) \{ display: none; \}/);
-  assert.match(css, /html\[data-workspace-layout="studio"\] \.library-main \.studio-scopes \{ display: flex; \}/);
+  assert.match(css, /\.library-main \.studio-scopes \{ display: none; \}\n@media \(max-width: 910px\) \{ \.library-main \.studio-scopes \{ display: flex; \} \}/);
 });
 
-async function withGallery(run, { layout = "library", path = "/", cards = [], appearance = "studio", studioReturn = null, noReferrer = false } = {}) {
+async function withGallery(run, { layout = "library", path = "/", cards = [], appearance = "studio"} = {}) {
   const frame = document.createElement("iframe");
   frame.src = "/__harness__/blank.html";
   const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
@@ -180,8 +177,6 @@ async function withGallery(run, { layout = "library", path = "/", cards = [], ap
     const win = frame.contentWindow;
     const doc = win.document;
     doc.documentElement.dataset.workspaceLayout = layout;
-    if (noReferrer) Object.defineProperty(doc, "referrer", { configurable: true, value: "" });
-    if (studioReturn) win.sessionStorage.setItem("artifact-studio-return", studioReturn);
     doc.body.innerHTML = `<header><div class="workspace-header-content"><label class="search library-search"><input id="q" type="search"></label></div>
       <button id="workspace-nav-toggle" hidden>Menu</button></header>
       <dialog id="workspace-drawer"></dialog>
@@ -189,12 +184,10 @@ async function withGallery(run, { layout = "library", path = "/", cards = [], ap
         <a data-filter-view="favorites" href="/?view=favorites"><span>Favorites</span><small></small></a>
         <a data-filter-view="review" href="/?view=review"><span>Needs review</span><small></small></a>
         <a data-filter-view="uncollected" href="/?collectionStatus=uncollected"><span>Unfiled</span><small></small></a></nav></div>
-      <main><a class="studio-return" href="/" data-ui="studio-return">Studio</a><p id="studio-kicker">alpha</p>
-        <h1 id="page-title" tabindex="-1">All artifacts</h1><span id="count"><span></span><span></span></span>
+      <main><h1 id="page-title" tabindex="-1">All artifacts</h1><span id="count"><span></span><span></span></span>
         <a data-scope-view="all" href="/?browse=1">All artifacts</a><a data-scope-view="favorites" href="/?browse=1&view=favorites">Favorites</a>
         <select id="sort"><option value="recent">Last updated</option><option value="views">Most viewed</option><option value="title">Title</option></select>
-        <div id="studio-search-slot"></div><p id="studio-start-note" role="status"></p>
-        <div id="artifact-grid" data-layout="grid">${cards.map(card => `<article class="card" data-id="${card.id}" data-org="alpha" data-category="" data-hidden="${card.hidden ? 1 : 0}" data-fav="${card.fav ? 1 : 0}" data-vote="0" data-needs-review="0" data-q="${card.id}" data-updated="${card.updated}" data-views="0"><h3 class="card-title">${card.id}</h3></article>`).join("")}</div>
+        <div id="artifact-grid" data-layout="grid">${cards.map(card => `<article class="card" data-id="${card.id}" data-org="alpha" data-category="" data-hidden="${card.hidden ? 1 : 0}" data-fav="${card.fav ? 1 : 0}" data-vote="0" data-needs-review="0" data-q="${card.id}" data-updated="${card.updated}" data-views="0"><h3 class="card-title"><a href="/${card.id}">${card.id}</a></h3></article>`).join("")}</div>
         <div id="empty" hidden><h2 id="empty-title"></h2><p id="empty-copy"></p><button data-empty-action="reset" hidden>Clear filters</button><a data-empty-action="starters" hidden>Use a starter</a></div>
         <div class="toast" id="toast"></div></main>
       <dialog id="vinspector"><h2 id="inspector-title"></h2><div class="inspector-body"></div></dialog>
@@ -216,15 +209,6 @@ async function withGallery(run, { layout = "library", path = "/", cards = [], ap
   }
 }
 
-async function switchLayout(win, doc, layout, previousLayout) {
-  doc.documentElement.dataset.workspaceLayout = layout;
-  doc.dispatchEvent(new win.CustomEvent("workspace-layout-change", { detail: { layout, previousLayout } }));
-  const dialog = doc.getElementById("account-appearance");
-  dialog.showModal();
-  dialog.close();
-  for (let i = 0; i < 20; ++i) await new Promise(resolve => setTimeout(resolve, 5));
-}
-
 const startCards = [
   { id: "older", updated: "2026-12-01T10:00:00Z" },
   { id: "newestHidden", updated: "2026-12-03T10:00:00Z", hidden: true },
@@ -232,54 +216,49 @@ const startCards = [
   { id: "tiea", updated: "2026-12-02T10:00:00Z" },
 ];
 
-test("a new Studio start opens the newest visible artifact after the account confirms Studio", async () => {
-  await withGallery(async ({ win, doc, requests, navigated }) => {
-    await switchLayout(win, doc, "studio", "library");
-    assert.deepEqual(navigated, ["/tiea"]);
-    assert.ok(requests.includes("/api/me/appearance"));
-    assert.equal(doc.getElementById("page-title").textContent, "Browse artifacts");
-    assert.equal(doc.querySelector("#studio-search-slot #q") !== null, true);
-    assert.equal(doc.querySelector('[data-scope-view="all"]').getAttribute("aria-current"), "page");
-    await switchLayout(win, doc, "library", "studio");
-    assert.equal(doc.querySelector(".workspace-header-content #q") !== null, true);
-    // Changing layout preserves the explicit Browse destination.
-    assert.equal(new URL(win.location.href).searchParams.get("browse"), "1");
-    assert.equal(doc.getElementById("page-title").textContent, "Browse artifacts");
+test("opening a card records the list it was opened from, in the order shown", async () => {
+  await withGallery(async ({ win, doc }) => {
+    const open = id => {
+      const link = doc.querySelector(`#artifact-grid [data-id="${id}"] a`);
+      link.addEventListener("click", event => event.preventDefault(), { once: true });
+      link.click();
+      return JSON.parse(win.sessionStorage.getItem("artifact-viewer-set"));
+    };
+    let set = open("tiea");
+    assert.equal(set.label, "Recently updated");
+    assert.equal(set.folder, "");
+    assert.deepEqual(set.items.map(item => item.id), ["newestHidden", "tieb", "tiea", "older"]);
+    const search = doc.getElementById("q");
+    search.value = " tie ";
+    search.dispatchEvent(new win.Event("input"));
+    set = open("tiea");
+    assert.equal(set.label, "Search: “tie”");
+    assert.deepEqual(set.items.map(item => item.id), ["tieb", "tiea"]);
+    search.value = "";
+    search.dispatchEvent(new win.Event("input"));
+    // Folder membership comes from the folder script.
+    win.ArtifactCollections = { getState: () => ({ selected: "f1", collections: [{ id: "f1", name: "Launch", artifactIds: ["older"] }] }) };
+    set = open("older");
+    assert.deepEqual([set.label, set.folder], ["Launch", "Launch"]);
+    assert.equal(win.sessionStorage.getItem("artifact-library-return"), "1");
   }, { cards: startCards });
 });
 
-test("explicit destinations, unsaved choices and empty scopes stay on Studio Browse", async () => {
-  await withGallery(async ({ win, doc, navigated }) => {
-    await switchLayout(win, doc, "studio", "library");
-    assert.deepEqual(navigated, []);
-    assert.match(win.location.search, /browse=1/);
-    assert.match(win.location.search, /view=favorites/);
+test("an empty library explains how to start and saved addresses keep their destination", async () => {
+  await withGallery(async ({ doc }) => {
     assert.equal(doc.getElementById("page-title").textContent, "Favorites");
     assert.equal(doc.querySelector('[data-scope-view="favorites"]').getAttribute("aria-current"), "page");
-  }, { path: "/?view=favorites", cards: startCards });
-
-  await withGallery(async ({ win, doc, navigated }) => {
-    await switchLayout(win, doc, "studio", "library");
-    await new Promise(resolve => setTimeout(resolve, 400));
-    assert.deepEqual(navigated, []);
-  }, { cards: startCards, appearance: "library" });
-
-  await withGallery(async ({ win, doc, navigated }) => {
-    await switchLayout(win, doc, "studio", "library");
-    assert.deepEqual(navigated, []);
-    assert.equal(doc.activeElement, doc.getElementById("page-title"));
-    assert.match(doc.getElementById("studio-start-note").textContent, /Every artifact here is hidden/);
-  }, { cards: [{ id: "onlyHidden", updated: "2026-12-01T10:00:00Z", hidden: true }] });
-
+  }, { path: "/?browse=1&view=favorites", cards: startCards });
   await withGallery(async ({ doc }) => {
+    assert.equal(doc.getElementById("page-title").textContent, "All artifacts");
     assert.equal(doc.getElementById("empty").hidden, false);
     assert.equal(doc.getElementById("empty-title").textContent, "No artifacts here yet");
     assert.equal(doc.querySelector('[data-empty-action="starters"]').hidden, false);
     assert.equal(doc.querySelector('[data-empty-action="reset"]').hidden, true);
-  }, { layout: "studio", path: "/?browse=1" });
+  }, { path: "/?browse=1" });
 });
 
-test("a filtered empty result offers Clear filters and the Studio return has an accessible name", async () => {
+test("a filtered empty result offers Clear filters", async () => {
   await withGallery(async ({ win, doc }) => {
     const search = doc.getElementById("q");
     search.value = "nothing matches";
@@ -291,16 +270,7 @@ test("a filtered empty result offers Clear filters and the Studio return has an 
     assert.equal(search.value, "");
     assert.equal(doc.activeElement, search);
     assert.equal(doc.getElementById("empty").hidden, true);
-    assert.equal(doc.querySelector('[data-ui="studio-return"]').getAttribute("aria-label"), "Back to Studio");
-  }, { layout: "studio", path: "/?browse=1", cards: startCards });
-});
-
-test("Studio Browse returns to its saved artifact when the document has no referrer", async () => {
-  await withGallery(async ({ win, doc }) => {
-    assert.equal(doc.referrer, "");
-    const back = doc.querySelector('[data-ui="studio-return"]');
-    assert.equal(back.getAttribute("href"), "/older-artifact");
-  }, { layout: "studio", path: "/?browse=1", studioReturn: "/older-artifact", noReferrer: true });
+  }, { path: "/?browse=1", cards: startCards });
 });
 
 test("gallery-card navigation records an explicit viewer return when referrers are disabled", async () => {

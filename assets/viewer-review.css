@@ -31,7 +31,7 @@ html[data-workspace-layout="library"] .artifact-workspace-header {
   padding-inline: 0;
 }
 html[data-workspace-layout="library"] .artifact-workspace-header > :is(.workspace-brand, .workspace-browse, .viewer-studio-appearance),
-html[data-workspace-layout="studio"] .artifact-workspace-header > :is(.vhome, .vsettings) { display: none; }
+html[data-workspace-layout="studio"] .artifact-workspace-header > .vsettings { display: none; }
 #studio-organization { display: none; }
 html[data-workspace-layout="studio"] #studio-organization {
   display: block;
@@ -52,7 +52,12 @@ html[data-workspace-layout="studio"] #studio-organization {
   html[data-workspace-layout="studio"] .artifact-workspace-header:has(#studio-organization) .workspace-brand strong { display: none; }
   html[data-workspace-layout="studio"] #studio-organization { flex: 1; max-width: none; min-height: 44px; padding-inline: 4px; }
 }
-.artifact-workspace-header .vhome { margin-inline-end: auto; }
+.artifact-workspace-header .vhome { min-width: 0; margin-inline-end: 10px; }
+.artifact-workspace-header .vhome span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 14rem; }
+@media (max-width: 760px) {
+  .artifact-workspace-header .vhome { margin-inline-end: auto; }
+  html .artifact-workspace .artifact-workspace-header > .workspace-brand { display: none; }
+}
 .artifact-workspace-header .studio-discovery { padding: 0 4px; border-radius: 9px; }
 .artifact-workspace-header .studio-discovery [data-dismiss-studio] { margin-inline-start: 0; }
 

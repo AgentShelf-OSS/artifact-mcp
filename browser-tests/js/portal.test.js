@@ -368,11 +368,9 @@ test("viewer arrival accepts explicit same-origin navigation without a referrer"
     matchMedia: () => ({ matches: false }),
     setTimeout: fn => { timer = fn; return 1; }, clearTimeout() { timer = null; }
   });
-  assert.equal(values.get("artifact-studio-return"), "/current", "the return path is saved before the frame load");
   for (const listener of [...loadListeners]) listener({ target: frame });
   assert.deepEqual(moves, [320, 280]);
   assert.equal(values.has("artifact-viewer-transition"), false);
-  assert.equal(values.get("artifact-studio-return"), "/current");
   assert.equal(timer, null);
 
   values.set("artifact-viewer-transition", JSON.stringify({ from: "/previous", to: "/other", at: Date.now() }));
@@ -385,32 +383,6 @@ test("viewer arrival accepts explicit same-origin navigation without a referrer"
   for (const listener of [...loadListeners]) listener({ target: frame });
   assert.deepEqual(moves, [320, 280], "a switch marker animates only its selected destination");
   assert.equal(dataset.viewerArrival, undefined, "a mismatched destination is revealed without animation");
-});
-
-test("viewers opened in Library still update the Studio return destination", async () => {
-  // Open A in Studio, then B and C in Library: switching to Studio and going Back must reach C.
-  const boot = await readText("assets/viewer-boot.js");
-  const values = new Map();
-  for (const [path, layout] of [["/a", "studio"], ["/b", "library"], ["/c", "library"]]) {
-    const document = {
-      referrer: "",
-      documentElement: { dataset: { workspaceLayout: layout } },
-      addEventListener() {}, removeEventListener() {},
-      getElementById(id) { return id === "vframe" ? {} : null; }
-    };
-    const window = { addEventListener() {} };
-    window.top = window;
-    runInNewContext(boot, {
-      window, document, location: new URL(path, "https://example.test"), URL, URLSearchParams,
-      sessionStorage: {
-        getItem: key => values.get(key) ?? null,
-        removeItem: key => values.delete(key),
-        setItem: (key, value) => values.set(key, value)
-      },
-      Date, matchMedia: () => ({ matches: false })
-    });
-    assert.equal(values.get("artifact-studio-return"), path);
-  }
 });
 
 test("viewer arrival waits for its own frame, respects reduced motion and releases stalled loads", async () => {
@@ -588,30 +560,29 @@ test("gallery destinations keep feedback read state explicit and expose Browse a
   assert.match(filters, /url\.searchParams\.get\("folders"\) === "1"/);
 });
 
-test("viewer keyboard shortcuts preserve open surfaces and route Browse and Escape", () => {
+test("viewer keyboard shortcuts preserve open surfaces and return to the library", () => {
   const calls = [], values = new Map();
   const location = { search: "", assign: href => calls.push(href) };
   Object.defineProperty(location, "href", { set: href => calls.push(href) });
   const { document } = shellBrokerHarness(null, { windowExtras: {
     location, sessionStorage: { setItem: (key, value) => values.set(key, value) }
   } });
-  document.documentElement.dataset.workspaceLayout = "library";
+  document.documentElement.dataset.workspaceLayout = "studio";
   let popover = false, composer = false, compact = false;
   document.querySelector = selector => {
     if (selector === "#workspace-rail:popover-open") return popover ? {} : null;
     if (selector.includes("#vanchor-composer")) return composer ? {} : null;
     if (selector.includes("#vreader-mini")) return compact ? {} : null;
-    if (selector === ".workspace-browse") return { href: "/?browse=1&view=all&org=homelab" };
-    if (selector === ".vhome") return { href: "/?browse=1", getClientRects: () => [{}] };
+    if (selector === ".vhome") return { href: "/", getClientRects: () => [{}] };
     if (selector === '.vwork-nav a[rel="next"]') return { click: () => calls.push("/next") };
     return null;
   };
   const press = key => document.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
   press("/");
-  assert.equal(calls.pop(), "/?browse=1&view=all&org=homelab");
+  assert.equal(calls.pop(), "/");
   assert.equal(values.get("artifact-focus-search"), "1");
   press("Escape");
-  assert.equal(calls.pop(), "/?browse=1");
+  assert.equal(calls.pop(), "/");
   popover = true;
   press("ArrowRight");
   assert.deepEqual(calls, []);

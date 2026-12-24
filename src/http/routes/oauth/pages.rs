@@ -334,14 +334,9 @@ pub(super) async fn grants(
         .as_ref()
         .is_some_and(|query| query.revoked.as_deref() == Some("1"));
     let appearance = viewer_appearance(&deps, &viewer).await;
-    let default_return = if appearance.workspace_layout.as_str() == "studio" {
-        "/?browse=1"
-    } else {
-        "/"
-    };
     let return_to = safe_workspace_return(
         query.as_ref().and_then(|query| query.return_to.as_deref()),
-        default_return,
+        "/",
     );
     let appearance_to = safe_workspace_return(
         query

@@ -34,7 +34,6 @@
 {% endblock %}
 {% block nav_all_count %}<small data-library-total="all">{{ total }}</small>{% endblock %}
 {% block nav_status %}
-  <a class="workspace-nav-item" href="/?browse=1" data-gallery-browse>{{ icons.search }}<span>Browse artifacts</span></a>
   <a class="workspace-nav-item" href="/?view=favorites" data-filter-view="favorites">{{ icons.heart }}<span>Favorites</span><small data-library-total="favorites">{{ favorite_total }}</small></a>
   <a class="workspace-nav-item" href="/?view=review" data-filter-view="review">{{ icons.comment }}<span>{% if viewer_is_admin %}Needs review{% else %}My needs-work votes{% endif %}</span><small data-library-total="review">{{ needs_review_total }}</small></a>
   {% if viewer_is_admin %}<a class="workspace-nav-item" href="/?view=hidden" data-filter-view="hidden">{{ icons.eye_off }}<span>Hidden</span><small data-library-total="hidden">{{ hidden_total }}</small></a>{% endif %}
@@ -53,7 +52,7 @@
 <template id="folder-editor-template">{% include "workspace-folder-editor.html" %}</template>
 <div id="collection-config" hidden data-viewer-email="{{ workspace.viewer_email }}" data-viewer-org="{{ viewer_org }}" data-viewer-admin="{% if viewer_is_admin %}1{% else %}0{% endif %}"></div>
     <section class="feedback-inbox" id="feedback-inbox" aria-labelledby="inbox-title" hidden>
-      <a class="inbox-back" href="/?browse=1">← Back to Browse</a>
+      <a class="inbox-back" href="/">← Back to Library</a>
       <header class="inbox-heading"><div><p class="studio-kicker">Workspace</p><h1 id="inbox-title">Feedback inbox</h1><p>Notes and replies on artifacts you follow.</p></div><button id="notif-seen" class="inbox-mark-read" type="button"{% if unread_notifications == 0 %} disabled{% endif %}>Mark all read</button></header>
       <div class="inbox-list">{% if notifications.is_empty() %}<div class="notif-empty">No feedback yet.</div>{% else %}{% for notification in notifications %}<a class="notif-row{% if notification.unread %} unread{% endif %}" href="{{ notification.href }}">
         <span class="notif-preview" aria-hidden="true">{% if let Some(src) = notification.thumbnail %}<img src="{{ src }}" loading="lazy" alt="">{% else %}{{ icons.comment }}{% endif %}</span>
@@ -65,17 +64,8 @@
     </section>
     <div class="library-heading">
       <section class="collection-head" aria-labelledby="page-title">
-        <div class="studio-browse-head" data-ui="studio-browse">
-          <a class="studio-return" href="/" data-ui="studio-return"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"></path></svg><span>Studio</span></a>
-          <p class="studio-kicker" id="studio-kicker">{% if viewer_is_admin %}All organizations{% else %}{{ viewer_org }}{% endif %}</p>
-        </div>
         <div class="library-title">
           <h1 id="page-title" tabindex="-1">All artifacts</h1>
-          {% if !workspace.discovery_dismissed() %}<div class="studio-discovery library-discovery" data-ui="studio-discovery" role="group" aria-label="Studio layout">
-            <button type="button" data-open-appearance aria-controls="account-appearance" aria-describedby="studio-discovery-copy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3a6 6 0 0 0 6 6 6 6 0 0 0-6 6 6 6 0 0 0-6-6 6 6 0 0 0 6-6Zm9 9a4 4 0 0 0 4 4 4 4 0 0 0-4 4 4 4 0 0 0-4-4 4 4 0 0 0 4-4Z"></path></svg>Try Studio</button>
-            <span id="studio-discovery-copy">Open one artifact at a time, with more room to review.</span>
-            <button type="button" data-dismiss-studio aria-label="Dismiss Studio suggestion">×</button>
-          </div>{% endif %}
           <button id="collection-title-edit" class="header-link collection-title-edit" type="button" aria-label="Edit folder" title="Edit folder" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5M4 20l5-1 11-11a2 2 0 0 0-4-4L5 15l-1 5Z"></path></svg>
           </button>
@@ -109,15 +99,13 @@
       </section>
     </div>
 
-    <div class="studio-search-slot" id="studio-search-slot"></div>
     <section class="folders-page" id="folders-page" aria-labelledby="folders-title" hidden>
-      <a class="inbox-back" href="/?browse=1">← Back to Browse</a>
+      <a class="inbox-back" href="/">← Back to Library</a>
       <header class="folders-page-heading"><div><p class="studio-kicker">Organization folders</p><h2 id="folders-title">Folders</h2></div><button type="button" class="empty-action" id="folders-new" disabled>New folder</button></header>
       <nav class="folders-view-tabs" aria-label="Folder view">
         <button type="button" data-folder-view="reel">Shelf</button><button type="button" data-folder-view="sheets">Contact sheets</button><button type="button" data-folder-view="ribbons">Ribbons</button>
       </nav>
     </section>
-    <p class="studio-start-note" id="studio-start-note" role="status"></p>
     <section id="collection-surface" class="collection-surface" aria-label="Collections" hidden><p class="collection-status" role="status"></p></section>
     <section class="collection-results" aria-label="Artifact results">
       <div class="results-heading">

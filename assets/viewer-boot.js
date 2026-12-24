@@ -25,14 +25,6 @@
 
   const root = document.documentElement;
   const currentPath = location.pathname;
-  // Save before frame loading so a stalled or slow artifact still has a valid
-  // return path when the viewer navigates to Browse, Starters or Administration.
-  // Save in every layout: a viewer can switch to Studio after browsing in Library,
-  // and the link must lead to the last artifact opened, not the last one opened in Studio.
-  if (/^\/[A-Za-z0-9_-]+$/.test(currentPath)) {
-    try { sessionStorage.setItem('artifact-studio-return', currentPath); } catch (_) {}
-  }
-
   let previousPath = null;
   try {
     const from = window.navigation?.activation?.from?.url || document.referrer;

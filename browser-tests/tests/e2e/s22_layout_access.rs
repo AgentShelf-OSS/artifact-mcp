@@ -342,7 +342,7 @@ async fn member_consent(t: Ctx) -> Result<(), Error> {
     access
         .appearance(
             &member,
-            json!({"workspaceLayout": "studio", "studioTheme": "dark"}),
+            json!({"libraryTheme": "dark", "studioTheme": "dark"}),
         )
         .await?;
     let redirect = format!("{}/layout-access-callback", t.base_url());
@@ -363,7 +363,7 @@ async fn member_consent(t: Ctx) -> Result<(), Error> {
         policy.contains(&format!("form-action 'self' {}", t.base_url())),
         "{policy}"
     );
-    look(&page, "studio", "dark").await?;
+    look(&page, "library", "dark").await?;
     expect(
         &page.get_by_role(
             Role::new("heading").exact_name("Allow Field Desk to use your artifacts?"),
@@ -409,11 +409,11 @@ async fn member_consent(t: Ctx) -> Result<(), Error> {
     assert_eq!(query_value(&denied, "error"), "access_denied");
     assert_eq!(query_value(&denied, "state"), "s2");
 
-    // The same member in Library light sees the gateway card.
+    // The same member with the light theme sees the same page.
     access
         .appearance(
             &member,
-            json!({"workspaceLayout": "library", "libraryTheme": "light"}),
+            json!({"libraryTheme": "light", "studioTheme": "light"}),
         )
         .await?;
     page.goto(&access.url(&access.authorize_path(&client, &redirect, "artifacts:read", "s3")))
@@ -453,7 +453,7 @@ async fn administrator_consent(t: Ctx) -> Result<(), Error> {
     access
         .appearance(
             &admin,
-            json!({"workspaceLayout": "library", "libraryTheme": "dark"}),
+            json!({"libraryTheme": "dark", "studioTheme": "dark"}),
         )
         .await?;
     let redirect = format!("{}/layout-access-admin", t.base_url());
@@ -591,21 +591,11 @@ async fn connected_apps(t: Ctx) -> Result<(), Error> {
         "another subject's page must not list this grant"
     );
 
-    for (layout, theme) in [
-        ("library", "light"),
-        ("library", "dark"),
-        ("studio", "light"),
-        ("studio", "dark"),
-    ] {
-        let theme_key = if layout == "library" {
-            "libraryTheme"
-        } else {
-            "studioTheme"
-        };
+    for (layout, theme) in [("library", "light"), ("library", "dark")] {
         access
             .appearance(
                 &member,
-                json!({"workspaceLayout": layout, theme_key: theme}),
+                json!({"libraryTheme": theme, "studioTheme": theme}),
             )
             .await?;
         page.reload().await?;
@@ -679,7 +669,7 @@ async fn connected_apps(t: Ctx) -> Result<(), Error> {
     expect(&stale.locator(".kicker"))
         .to_have_text("Connected apps")
         .await?;
-    look(&stale, "studio", "dark").await?;
+    look(&stale, "library", "dark").await?;
     responsive(&stale, "connected-apps-revoke-error-studio-dark").await?;
     access.server.stop().await;
     Ok(())

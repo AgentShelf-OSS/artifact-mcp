@@ -131,11 +131,6 @@ async fn mounted_preview(t: Ctx) -> Result<(), Error> {
     page.locator("#workspace-account-dialog [data-open-personal]")
         .click()
         .await?;
-    let layout = page.locator("#account-appearance [name=workspace-layout][value=studio]");
-    layout.check().await?;
-    expect(&root)
-        .to_have_attribute("data-workspace-layout", "studio")
-        .await?;
     page.locator("#account-appearance [name=workspace-color][value=light]")
         .click()
         .await?;
