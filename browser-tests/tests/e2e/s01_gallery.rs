@@ -432,15 +432,18 @@ async fn phone_dark_gallery(t: Ctx) -> Result<(), Error> {
         .to_have_text("Favorites")
         .await?;
     page.locator("#notif-toggle").click().await?;
-    assert_eq!(
-        page.locator(".feedback-inbox .inbox-back")
-            .evaluate(
-                r#"link => { const target = new URL(link.href); return target.pathname + target.search; }"#,
-                Value::Null,
+    // The link is a plain Library link until the new page's script has run.
+    browser_tests::poll(
+        "the inbox return link",
+        || {
+            page.evaluate(
+                r#"(() => { const target = new URL(document.querySelector(".feedback-inbox .inbox-back").href);
+                    return target.pathname + target.search; })()"#,
             )
-            .await?,
-        json!("/?browse=1&view=favorites")
-    );
+        },
+        |href: &Value| *href == json!("/?browse=1&view=favorites"),
+    )
+    .await?;
     page.locator(".feedback-inbox .inbox-back").click().await?;
     expect(&page.locator("#page-title"))
         .to_have_text("Favorites")
