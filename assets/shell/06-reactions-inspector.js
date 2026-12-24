@@ -47,6 +47,13 @@
     if(show){
       inspector.setAttribute('role','dialog');
       inspector.setAttribute('aria-modal','true');
+      // Open from the dialog's own start position. The closed panel waits off screen, and
+      // a click that lands while the dialog crosses the page is lost.
+      if(!inspector.classList.contains('open')){
+        inspector.style.transition='none';
+        void inspector.offsetWidth;
+        inspector.style.transition='';
+      }
     }else{
       inspector.removeAttribute('role');
       inspector.removeAttribute('aria-modal');

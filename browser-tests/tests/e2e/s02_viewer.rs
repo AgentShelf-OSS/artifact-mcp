@@ -39,6 +39,11 @@ pub fn cases() -> Vec<Case> {
         ),
         e2e_case!(
             SPEC,
+            "viewer dialogs open in place, so an early click is not lost",
+            dialogs_open_in_place
+        ),
+        e2e_case!(
+            SPEC,
             "anchored comment composer keeps a v2 draft separate from prompt copy",
             anchored_composer_draft
         ),
@@ -783,6 +788,50 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
     }
 
     assert_eq!(console_errors(&page, true), Vec::<String>::new());
+    Ok(())
+}
+
+/// A dialog fades in where it stays. If it starts elsewhere, a click during the opening
+/// transition is pressed on one spot and released after the button has moved.
+async fn dialogs_open_in_place(t: Ctx) -> Result<(), Error> {
+    let key = t.publisher_key().await?;
+    let page = t.page().await?;
+    let artifact = t
+        .publish(
+            &key,
+            &format!("PW Dialog Motion {}", t.org),
+            "<!doctype html><h1>motion</h1>",
+            None,
+        )
+        .await?;
+    page.goto(&format!("/{}", id_of(&artifact))).await?;
+    for mode in ["details", "history", "share"] {
+        // One task: measure before the browser can advance the transition.
+        let travel = page
+            .evaluate(&format!(
+                r#"(() => {{
+                    const panel = document.getElementById('vinspector');
+                    document.querySelector("[data-inspector-open={mode}]").click();
+                    const place = () => panel.getBoundingClientRect();
+                    const start = place();
+                    const motion = panel.getAnimations();
+                    motion.forEach((animation) => animation.finish());
+                    const end = place();
+                    const moved = Math.hypot(start.left - end.left, start.top - end.top);
+                    document.getElementById('vinspector-close').click();
+                    return {{ transitions: motion.length, moved }};
+                }})()"#
+            ))
+            .await?;
+        assert!(
+            travel["transitions"].as_u64().unwrap_or(0) > 0,
+            "{mode} opens with a transition: {travel}"
+        );
+        assert!(
+            travel["moved"].as_f64().unwrap_or(f64::MAX) <= 12.0,
+            "{mode} opens in place: {travel}"
+        );
+    }
     Ok(())
 }
 
