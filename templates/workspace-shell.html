@@ -1,6 +1,5 @@
 <!doctype html>
-<html lang="en" data-workspace-layout="{{ workspace.layout() }}" data-theme="{{ workspace.theme() }}"
-      data-library-theme="{{ workspace.library_theme() }}" data-studio-theme="{{ workspace.studio_theme() }}" data-studio-discovery-dismissed="{{ workspace.discovery_dismissed() }}">
+<html lang="en" data-workspace-layout="{{ workspace.layout() }}" data-theme="{{ workspace.theme() }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -24,7 +23,7 @@
             <p class="workspace-org-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3Z M9 20v-7h6v7"></path></svg>{{ workspace.organization_label() }}</p>
           {% endblock %}</div>
           <p class="workspace-nav-heading">Library</p>
-          <a class="workspace-nav-item" href="{% if workspace.layout() == "studio" %}/?browse=1{% else %}/{% endif %}" data-ui="nav-artifacts"{% if workspace.artifacts_current() %} aria-current="page"{% endif %}>
+          <a class="workspace-nav-item" href="/" data-ui="nav-artifacts"{% if workspace.artifacts_current() %} aria-current="page"{% endif %}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 4 9 5 9-5M3 16l9 5 9-5"></path></svg>
             <span>All artifacts</span>{% block nav_all_count %}{% endblock %}
           </a>

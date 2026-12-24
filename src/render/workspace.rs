@@ -4,9 +4,7 @@
 //! field. Override the layout's blocks with page-owned content and authorized navigation rows.
 
 use crate::{
-    model::Viewer,
-    ports::collections::{WorkspaceLayout, WorkspaceTheme},
-    render::view_models::WorkspaceAccountView,
+    model::Viewer, ports::collections::WorkspaceTheme, render::view_models::WorkspaceAccountView,
 };
 
 use super::portal::{FAVICON, TrustedStatic, org_color};
@@ -61,33 +59,21 @@ impl<'a> WorkspaceShell<'a> {
         }
     }
 
+    /// Lists use the Library layout. An open artifact uses the Studio layout.
     pub(super) fn layout(&self) -> &'static str {
-        self.account.appearance.workspace_layout.as_str()
-    }
-
-    pub(super) fn library_theme(&self) -> &'static str {
-        self.account
-            .appearance
-            .library_theme
-            .map_or("", WorkspaceTheme::as_str)
-    }
-
-    pub(super) fn studio_theme(&self) -> &'static str {
-        self.account
-            .appearance
-            .studio_theme
-            .map_or("", WorkspaceTheme::as_str)
-    }
-
-    pub(super) fn theme(&self) -> &'static str {
-        match self.account.appearance.workspace_layout {
-            WorkspaceLayout::Library => self.library_theme(),
-            WorkspaceLayout::Studio => self
-                .account
-                .appearance
-                .studio_theme
-                .map_or("dark", WorkspaceTheme::as_str),
+        if self.section == WorkspaceSection::Review {
+            "studio"
+        } else {
+            "library"
         }
+    }
+
+    /// The account's theme, or empty to follow the browser.
+    pub(super) fn theme(&self) -> &'static str {
+        self.account
+            .appearance
+            .theme()
+            .map_or("", WorkspaceTheme::as_str)
     }
 
     pub(super) fn unread_notifications(&self) -> u64 {
@@ -96,15 +82,6 @@ impl<'a> WorkspaceShell<'a> {
 
     pub(super) fn connected_apps(&self) -> bool {
         self.account.connected_apps
-    }
-
-    pub(super) fn discovery_dismissed(&self) -> bool {
-        self.account.appearance.studio_discovery_dismissed
-    }
-
-    pub(super) fn discovery_eligible(&self) -> bool {
-        self.section == WorkspaceSection::Review
-            && !self.account.appearance.studio_discovery_dismissed
     }
 
     pub(super) fn organization_label(&self) -> &str {

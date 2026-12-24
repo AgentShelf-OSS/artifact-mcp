@@ -190,31 +190,6 @@
     } catch (_) {}
   });
 
-  // Browse and Starters use the explicit return saved by the viewer. Use the
-  // referrer only as a compatibility fallback for older tabs.
-  const studioReturn = document.querySelector('[data-ui="studio-return"]');
-  if (studioReturn) {
-    let returnPath;
-    try {
-      returnPath = sessionStorage.getItem('artifact-studio-return');
-      if (!returnPath && document.referrer) {
-        const from = new URL(document.referrer);
-        if (from.origin === location.origin && /^\/[A-Za-z0-9_-]+$/.test(from.pathname) &&
-            !/^\/(starters|settings)$/.test(from.pathname)) returnPath = from.pathname;
-      }
-    } catch (_) {}
-    function updateReturnLink() {
-      const studio = document.documentElement.dataset.workspaceLayout === 'studio';
-      const label = studio ? 'Studio' : 'Library';
-      const returnLabel = studioReturn.querySelector('span:not([aria-hidden])');
-      if (returnLabel) returnLabel.textContent = label;
-      studioReturn.setAttribute('href', studio && returnPath && /^\/[A-Za-z0-9_-]+$/.test(returnPath) ? returnPath : '/');
-      studioReturn.setAttribute('aria-label', 'Back to ' + label);
-    }
-    updateReturnLink();
-    document.addEventListener('workspace-layout-change', updateReturnLink);
-  }
-
   function useDrawer() {
     return phone.matches || document.documentElement.dataset.workspaceLayout === 'studio';
   }
@@ -265,12 +240,5 @@
     }
   });
   phone.addEventListener('change', placeNavigation);
-  document.addEventListener('workspace-layout-change', function (event) {
-    placeNavigation();
-    const browse = nav.querySelector('[data-ui="nav-artifacts"]');
-    if (browse && !browse.hasAttribute('data-filter-view')) {
-      browse.href = event.detail.layout === 'studio' || document.body.classList.contains('artifact-workspace') ? '/?browse=1' : '/';
-    }
-  });
   placeNavigation();
 })();

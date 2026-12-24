@@ -138,6 +138,18 @@ pub struct ViewerAppearance {
     pub studio_discovery_dismissed: bool,
 }
 
+impl ViewerAppearance {
+    /// One color theme covers every page. Accounts that chose themes per layout keep the one for
+    /// the layout they used.
+    #[must_use]
+    pub fn theme(&self) -> Option<WorkspaceTheme> {
+        match self.workspace_layout {
+            WorkspaceLayout::Library => self.library_theme.or(self.studio_theme),
+            WorkspaceLayout::Studio => self.studio_theme.or(self.library_theme),
+        }
+    }
+}
+
 /// Absent fields keep their stored values. An explicit null is invalid.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]

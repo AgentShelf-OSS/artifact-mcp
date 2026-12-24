@@ -91,12 +91,9 @@ async fn check_playback_across_views(page: &Page) -> Result<(), Error> {
         "window.readerNodes = ['.vreader', '#vreader-audio', '#vframe'].map(selector => document.querySelector(selector)); window.readerFrameLoads = 0; readerNodes[2].addEventListener('load', () => readerFrameLoads++);",
     ).await?;
     page.locator("#vreader-minimize").click().await?;
-    page.locator(".vsettings").click().await?;
-    page.locator("#account-appearance input[value=studio]")
-        .press("Space")
-        .await?;
-    expect(&page.locator("html"))
-        .to_have_attribute("data-workspace-layout", "studio")
+    page.locator(".viewer-studio-appearance").click().await?;
+    page.locator("#workspace-account-dialog [data-open-personal]")
+        .click()
         .await?;
     page.locator("#account-appearance [data-personal-back]")
         .click()

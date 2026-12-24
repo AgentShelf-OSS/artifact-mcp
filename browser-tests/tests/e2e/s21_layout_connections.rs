@@ -20,7 +20,7 @@ const MUTATION: &[(&str, &str)] = &[
 pub fn cases() -> Vec<Case> {
     vec![e2e_case!(
         SPEC,
-        "registers, inspects and binds an existing artifact in both layouts",
+        "registers, inspects and binds an existing artifact ",
         first_binding
     )]
 }
@@ -75,7 +75,7 @@ async fn layouts(t: &Ctx, page: &Page, id: &str, peer: &str) -> Result<(), Error
     let row = page.locator(&format!(r#"[data-connection-id="{id}"]"#));
     let peer_row = page.locator(&format!(r#"[data-connection-id="{peer}"]"#));
     let admin = t.request_as(&Identity::Admin);
-    for layout in ["library", "studio"] {
+    for layout in ["library"] {
         for theme in ["light", "dark"] {
             let appearance = admin
                 .send(

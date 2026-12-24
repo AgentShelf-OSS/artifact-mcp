@@ -1,10 +1,55 @@
-  function rememberLibraryReturn() {
+  // The viewer steps through the list an artifact was opened from: a folder, a search or the
+  // whole library, in the order shown. It stays in this tab, like the rest of the return state.
+  function rememberViewerSet(card) {
+    var state = window.ArtifactCollections?.getState();
+    var surface = card.closest("[data-set-folder]");
+    var folderId = surface ? surface.dataset.setFolder : state?.selected;
+    var folder = folderId && state?.collections.find(function (row) { return row.id === folderId; });
+    // The grid holds the cards in the chosen order.
+    var shown = Array.from(grid.children).filter(function (row) {
+      return surface ? folder?.artifactIds.includes(row.dataset.id) : !row.hidden;
+    });
+    var term = !surface && searchTerm();
+    var label = term ? "Search: “" + search.value.trim() + "”"
+      : folder ? folder.name
+      : activeCategory !== "all" ? activeCategory || "Uncategorized"
+      : pageTitle && pageTitle.textContent !== "All artifacts" ? pageTitle.textContent
+      : activeOrg !== "all" ? activeOrg
+      : sort && sort.value !== "recent" ? "All artifacts" : "Recently updated";
+    try {
+      sessionStorage.setItem("artifact-viewer-set", JSON.stringify({
+        label: label, folder: folder ? folder.name : "",
+        items: shown.slice(0, 1000).map(function (row) {
+          return { id: row.dataset.id, title: sortMeta(row).title, category: row.dataset.category,
+            thumbnail: row.querySelector(".pv")?.getAttribute("src") || "" };
+        })
+      }));
+    } catch (_error) {
+      try { sessionStorage.removeItem("artifact-viewer-set"); } catch (_ignored) {}
+    }
+  }
+
+  function rememberLibraryReturn(card) {
+    if (card) rememberViewerSet(card);
     saveLibraryState();
     try { sessionStorage.setItem("artifact-library-return", "1"); } catch (_error) {}
   }
 
   function restoreScrollPosition(position) {
     window.scrollTo({ top: position, left: 0, behavior: "instant" });
+  }
+
+  // The page can still be too short for the position to return to, because more cards are on
+  // their way. Try again when they arrive, unless the viewer has scrolled meanwhile.
+  var scrollReturn = null;
+  function returnToScroll(position) {
+    restoreScrollPosition(position);
+    scrollReturn = { wanted: position, reached: window.scrollY };
+  }
+  function retryScrollReturn() {
+    if (scrollReturn && scrollReturn.reached < scrollReturn.wanted && window.scrollY === scrollReturn.reached) {
+      restoreScrollPosition(scrollReturn.wanted);
+    }
   }
 
   // Dialogs keep the current search, folder, scroll position and actual card instance.
@@ -45,7 +90,7 @@
     body.textContent = "Loading…";
     cardInspector.showModal();
     function openViewer(query) {
-      rememberLibraryReturn();
+      rememberLibraryReturn(card);
       cardInspector.close();
       location.assign(link.pathname + "?" + query);
     }
@@ -108,7 +153,12 @@
       inspectCard(link, mode);
       return;
     }
-    rememberLibraryReturn();
+    rememberLibraryReturn(link.closest(".card"));
+  }, true);
+  document.addEventListener("click", function (event) {
+    // Feedback opens one artifact, not a list.
+    if (!event.target.closest(".notif-row")) return;
+    try { sessionStorage.removeItem("artifact-viewer-set"); } catch (_error) {}
   }, true);
   window.addEventListener("pagehide", function () { saveLibraryState(); });
   // A browser Back can revive this document from bfcache without rerunning restoreLibraryState.
@@ -182,7 +232,7 @@
     document.addEventListener("collections:rendered", function () {
       var scope = window.ArtifactCollections?.getState();
       if (scope?.selected === state.collection || (state.collectionStatus === "uncollected" && scope?.status === "uncollected")) {
-        requestAnimationFrame(function () { restoreScrollPosition(scrollY); });
+        requestAnimationFrame(function () { returnToScroll(scrollY); });
       }
     }, { once: true });
     return null;

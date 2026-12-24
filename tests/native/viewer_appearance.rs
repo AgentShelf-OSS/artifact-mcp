@@ -293,3 +293,28 @@ fn viewer_appearance_schema_43_preserves_legacy_bytes_and_checks_each_field() {
         );
     }
 }
+
+#[test]
+fn one_theme_covers_every_page_and_keeps_an_earlier_choice() {
+    use WorkspaceTheme::{Dark, Light};
+    for (layout, library, studio, expected) in [
+        (WorkspaceLayout::Library, None, None, None),
+        (
+            WorkspaceLayout::Library,
+            Some(Light),
+            Some(Dark),
+            Some(Light),
+        ),
+        (WorkspaceLayout::Studio, Some(Light), Some(Dark), Some(Dark)),
+        (WorkspaceLayout::Library, None, Some(Dark), Some(Dark)),
+        (WorkspaceLayout::Studio, Some(Light), None, Some(Light)),
+    ] {
+        let appearance = ViewerAppearance {
+            workspace_layout: layout,
+            library_theme: library,
+            studio_theme: studio,
+            ..ViewerAppearance::default()
+        };
+        assert_eq!(appearance.theme(), expected, "{layout:?}");
+    }
+}

@@ -84,7 +84,7 @@
       devicesPage.hidden = false;
       main.scrollTop = 0;
       back.focus({preventScroll:true});
-      if (!historicalView && !art.hasAttribute('src') && document.documentElement.dataset.workspaceLayout === 'studio') {
+      if (!historicalView && !art.hasAttribute('src')) {
         art.onload = () => { art.hidden = false; };
         art.src = art.dataset.src;
       }

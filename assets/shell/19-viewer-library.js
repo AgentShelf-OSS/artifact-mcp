@@ -27,7 +27,8 @@
     let orgs = [], generation = 0, visible = false;
     // Only carry the organization from the gallery. The Library back link owns
     // the full return snapshot, while Browse and All artifacts start a fresh view.
-    let selectedOrg = 'all';
+    // A link from elsewhere starts in the artifact's organization.
+    let selectedOrg = reviewOrg;
     if (filter) {
       try {
         if (sessionStorage.getItem('artifact-library-return') === '1') {
@@ -36,16 +37,13 @@
         }
       } catch (_) {}
     }
-    const studio = document.getElementById('studio-organization');
-    const inStudio = () => studio && reviewRoot.dataset.workspaceLayout === 'studio';
-    const scope = () => filter && !inStudio() ? selectedOrg : reviewOrg;
+    const scope = () => filter ? selectedOrg : reviewOrg;
     function scopeLinks() {
       for (const link of document.querySelectorAll('.viewer-library a, .artifact-workspace-header .workspace-browse, .vrecent-head a')) {
         link.setAttribute('href', viewerLibraryHref(link.href, filter ? scope() : 'all'));
       }
     }
     scopeLinks();
-    document.addEventListener('workspace-layout-change', scopeLinks);
     function updateScope() {
       const org = scope();
       const totals = viewerScopeTotals(orgs, org);
@@ -106,26 +104,12 @@
         for (const count of links.querySelectorAll('[data-library-total]')) count.textContent = '';
       });
     }
-    let switchRequest = 0;
-    async function switchOrganization(event) {
-      const request = ++switchRequest;
-      const org = event.currentTarget.value;
-      const all = links.querySelector('[data-filter-view="all"]');
-      let destination = viewerLibraryHref(all.href, org);
-      if (inStudio() && org !== 'all') {
-        // Work can be published or hidden while Studio is open. The library
-        // returns visible artifacts newest first. If unavailable, use Browse.
-        const library = await reviewJson('/api/library').catch(() => null);
-        if (request !== switchRequest || !inStudio()) return;
-        const id = library?.orgs?.find(row => row.org === org)?.artifacts?.[0]?.id;
-        if (id) destination = '/' + encodeURIComponent(id);
-      }
-      // The back/forward cache must keep the original artifact's organization.
-      if (inStudio()) studio.value = filter.value = reviewOrg;
-      window.ArtifactWorkspace.rememberViewerTransition(destination);
+    function switchOrganization() {
+      const destination = viewerLibraryHref(links.querySelector('[data-filter-view="all"]').href, filter.value);
+      // The back/forward cache must keep the original selection.
+      filter.value = selectedOrg;
       location.assign(destination);
     }
-    studio?.addEventListener('change', switchOrganization);
     filter?.addEventListener('change', switchOrganization);
     new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;

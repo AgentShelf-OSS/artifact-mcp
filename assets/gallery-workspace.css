@@ -6,14 +6,9 @@
   --line: var(--workspace-line);
 }
 
-.library-main :is(.studio-browse-head, .studio-scopes, .studio-search-slot) { display: none; }
-.gallery-browse-route .library-main .studio-browse-head,
-.gallery-browse-route .library-main .studio-scopes { display: flex; }
-.gallery-browse-route .library-main .studio-browse-head { flex-direction: column; align-items: flex-start; gap: 12px; margin-block-end: 12px; }
-.gallery-browse-route[data-workspace-layout="studio"] .library-main .studio-search-slot { display: block; }
-.gallery-browse-route[data-workspace-layout="studio"] .library-main .studio-browse-head { display: grid; }
-.gallery-browse-route .library-main .studio-browse-head .studio-kicker { display: none; }
-.library-main .studio-start-note:empty { display: none; }
+/* The rail holds these destinations on wide screens. */
+.library-main .studio-scopes { display: none; }
+@media (max-width: 910px) { .library-main .studio-scopes { display: flex; } }
 
 /* Studio invitation beside the Library title. It adds no row, so the page keeps its layout.
    Appearance hides it after dismissal and in Studio. */
@@ -95,7 +90,7 @@
   color: var(--workspace-inverse);
 }
 .library-main .empty-action[hidden] { display: none; }
-.library-main :is(.empty-action, .studio-scope, .studio-return):focus-visible {
+.library-main :is(.empty-action, .studio-scope):focus-visible {
   outline: 2px solid var(--workspace-focus);
   outline-offset: 2px;
 }
@@ -111,19 +106,6 @@ html[data-workspace-layout="studio"] .library-main .studio-browse-head { display
 html[data-workspace-layout="studio"] .library-main .studio-scopes { display: flex; }
 html[data-workspace-layout="studio"] .library-main .studio-search-slot { display: block; }
 
-.library-main .studio-return {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  margin-inline-start: -6px;
-  padding: 4px 6px;
-  border-radius: 8px;
-  color: var(--workspace-ink);
-  font: 700 14px/1.2 var(--font-ui, system-ui, sans-serif);
-  text-decoration: none;
-}
-.library-main .studio-return:hover { background: var(--workspace-hover); }
 .library-main .studio-kicker {
   margin: 0;
   color: var(--workspace-accent);
@@ -132,7 +114,7 @@ html[data-workspace-layout="studio"] .library-main .studio-search-slot { display
   text-transform: uppercase;
   overflow-wrap: anywhere;
 }
-.library-main :is(.studio-return, .studio-scope) svg {
+.library-main .studio-scope svg {
   width: 18px;
   height: 18px;
   flex: none;
@@ -236,11 +218,11 @@ html[data-workspace-layout="studio"] .library-main .studio-search-slot .library-
 @media (max-width: 760px) {
   .library-main .library-discovery button { min-height: 44px; }
   .library-main .library-discovery [data-dismiss-studio] { min-width: 44px; }
-  /* One scrolling row, so the first artifacts stay in view. The padding keeps focus rings whole. */
-  .library-main .studio-scopes { flex-wrap: nowrap; overflow-x: auto; padding: 4px; margin: -4px; scrollbar-width: none; }
+  /* One scrolling row, so the first artifacts stay in view. */
+  .library-main .studio-scopes { flex-wrap: nowrap; overflow-x: auto; padding-block: 4px; margin-block: -4px; scrollbar-width: none; }
+  .library-main .studio-scope:focus-visible { outline-offset: -2px; }
   .library-main .studio-scope { flex: none; min-height: 44px; }
   .library-main .studio-scope-org { max-width: 10rem; }
-  .library-main .studio-return { min-height: 44px; }
   .library-main .empty-action { min-height: 44px; }
   html[data-workspace-layout="studio"] .library-main .library-heading { padding-block-start: 18px; }
   html[data-workspace-layout="studio"] .library-main .studio-browse-head { gap: 10px; }

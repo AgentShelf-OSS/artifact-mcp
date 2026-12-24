@@ -11,7 +11,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use crate::{
     config::AppConfig,
     error::AppError,
-    ports::collections::{ViewerAppearance, WorkspaceLayout, WorkspaceTheme},
+    ports::collections::{ViewerAppearance, WorkspaceTheme},
     security::{
         auth::ADMIN_ORG,
         oauth_server::{
@@ -37,8 +37,6 @@ struct PageLook {
     account: bool,
     layout: &'static str,
     theme: &'static str,
-    library_theme: &'static str,
-    studio_theme: &'static str,
 }
 
 impl PageLook {
@@ -48,25 +46,13 @@ impl PageLook {
                 account: false,
                 layout: "",
                 theme: "",
-                library_theme: "",
-                studio_theme: "",
             };
         };
-        let library_theme = appearance.library_theme.map_or("", WorkspaceTheme::as_str);
-        let studio_theme = appearance.studio_theme.map_or("", WorkspaceTheme::as_str);
         Self {
             account: true,
-            layout: appearance.workspace_layout.as_str(),
-            // Matches the workspace shell: Studio defaults to dark, and an unset Library theme
-            // follows the saved or system preference in the theme script.
-            theme: match appearance.workspace_layout {
-                WorkspaceLayout::Library => library_theme,
-                WorkspaceLayout::Studio => appearance
-                    .studio_theme
-                    .map_or("dark", WorkspaceTheme::as_str),
-            },
-            library_theme,
-            studio_theme,
+            layout: "library",
+            // Matches the workspace shell. An unset theme follows the browser in the theme script.
+            theme: appearance.theme().map_or("", WorkspaceTheme::as_str),
         }
     }
 }
@@ -374,21 +360,17 @@ mod tests {
     #[test]
     fn signed_in_pages_carry_the_account_appearance_and_anonymous_pages_do_not() {
         let config = AppConfig::default();
-        let studio = ViewerAppearance {
-            workspace_layout: WorkspaceLayout::Studio,
+        let appearance = ViewerAppearance {
             library_theme: Some(WorkspaceTheme::Light),
-            studio_theme: None,
-            studio_discovery_dismissed: false,
+            ..ViewerAppearance::default()
         };
         let message = PageMessage {
             kicker: "Connection request",
             title: "This request cannot continue",
             text: "<b>bad</b>",
         };
-        let signed_in = message_page(&config, Some(&studio), &message).expect("page");
-        assert!(signed_in.contains(
-            r#"data-workspace-layout="studio" data-theme="dark" data-library-theme="light" data-studio-theme="""#
-        ));
+        let signed_in = message_page(&config, Some(&appearance), &message).expect("page");
+        assert!(signed_in.contains(r#"data-workspace-layout="library" data-theme="light""#));
         assert!(signed_in.contains("href=\"/settings/oauth\""));
         assert!(!signed_in.contains("<b>bad</b>"));
         let anonymous = message_page(&config, None, &message).expect("page");

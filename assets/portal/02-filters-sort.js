@@ -11,12 +11,9 @@
   var allArtifacts = document.querySelector('[data-ui="nav-artifacts"]');
   if (allArtifacts) allArtifacts.dataset.filterView = "all";
   var statusLinks = Array.from(document.querySelectorAll("[data-filter-view]"));
-  // Studio shows the same destinations as page links because its navigation stays in the menu.
+  // Phones show the same destinations as page links because their navigation stays in the menu.
   var scopeLinks = Array.from(document.querySelectorAll("[data-scope-view]"));
-  var studioKicker = document.getElementById("studio-kicker");
-  var memberScope = studioKicker ? studioKicker.textContent.trim() : "";
   var studioOrg = document.querySelector("[data-studio-org]");
-  var studioNote = document.getElementById("studio-start-note");
   var emptyReset = document.querySelector('[data-empty-action="reset"]');
   var emptyStarters = document.querySelector('[data-empty-action="starters"]');
   var emptyAll = document.querySelector('[data-empty-action="all-artifacts"]');
@@ -128,7 +125,6 @@
   var collectionParams = ["collection", "collectionStatus", "libraryView", "folders"];
 
   function writeFilters(url, state) {
-    if (document.documentElement.dataset.workspaceLayout === "studio") url.searchParams.set("browse", "1");
     Object.keys(filterDefaults).forEach(function (key) {
       if (state[key] !== filterDefaults[key]) url.searchParams.set(key, state[key]);
       else url.searchParams.delete(key);
@@ -165,11 +161,6 @@
     try { sessionStorage.setItem("artifact-library-state", JSON.stringify(state)); } catch (_error) {}
   }
 
-  document.addEventListener("workspace-layout-change", function () {
-    saveLibraryState();
-    applyFilters();
-  });
-
   function pressOnly(selector, active) {
     document.querySelectorAll(selector).forEach(function (button) {
       button.setAttribute("aria-pressed", button === active ? "true" : "false");
@@ -194,11 +185,7 @@
     return target.pathname + target.search;
   }
 
-  function foldersReturnHref(studio) {
-    // The Studio header remembers which artifact opened Browse.
-    if (studio && studioReturn?.pathname !== "/" && studioReturn?.origin === location.origin) {
-      return studioReturn.href;
-    }
+  function foldersReturnHref() {
     var target = new URL(location.href);
     var previous = history.state?.foldersReturn || target.searchParams.get("foldersReturn");
     if (typeof previous === "string") {
@@ -208,7 +195,6 @@
       } catch (_error) {}
     }
     for (var key of ["folders", "libraryView", "inbox", "return", "foldersReturn"]) target.searchParams.delete(key);
-    if (studio) target.searchParams.set("browse", "1");
     return target.pathname + target.search;
   }
 
@@ -271,7 +257,6 @@
     var totals = { all: 0, favorites: 0, review: 0, hidden: 0 };
     var shown = 0;
     var inScope = 0;
-    var startable = 0;
     applySort();
     visibleCards().forEach(function (card) {
       var favorite = card.dataset.fav === "1";
@@ -280,7 +265,6 @@
       var orgMatch = activeOrg === "all" || card.dataset.org === activeOrg;
       if (orgMatch) {
         totals.all += 1;
-        if (!hidden) startable += 1;
         if (favorite) totals.favorites += 1;
         if (review) totals.review += 1;
         if (hidden) totals.hidden += 1;
@@ -312,10 +296,8 @@
       foldersPage.hidden = inboxRoute || !foldersRoute;
       if (!foldersPage.hidden) {
         var back = foldersPage.querySelector(".inbox-back");
-        var inStudio = document.documentElement.dataset.workspaceLayout === "studio";
-        back.href = foldersReturnHref(inStudio);
-        var returnLabel = inStudio ? "Studio" : "Library";
-        back.textContent = "← " + returnLabel;
+        back.href = foldersReturnHref();
+        back.textContent = "← Library";
       }
     }
     document.documentElement.classList.toggle("gallery-browse-route", browse && !inboxRoute);
@@ -350,13 +332,9 @@
       else link.removeAttribute("aria-current");
       link.setAttribute("href", destinationHref(value));
     });
-    var studio = document.documentElement.dataset.workspaceLayout === "studio";
     var currentLink = statusLinks.find(function (link) { return link.dataset.filterView === destination; });
     var title = currentLink?.querySelector("span")?.textContent || "All artifacts";
-    if ((studio || browse) && destination === "all") title = "Browse artifacts";
     setText(pageTitle, folderRow?.name || title);
-    var scopeName = !orgFilter ? memberScope : activeOrg === "all" ? "All organizations" : activeOrg;
-    setText(studioKicker, folderRow ? scopeName + " · Folder" : scopeName);
     if (studioOrg) studioOrg.value = activeOrg;
     if (grid) grid.toggleAttribute("data-org-scoped", !orgFilter || activeOrg !== "all");
     if (!cardsPending) {
@@ -382,19 +360,8 @@
     if (emptyReset) emptyReset.hidden = !(filtered && !emptyFolder);
     if (emptyAll) emptyAll.hidden = !(shown === 0 && !filtered && destination !== "all");
     if (emptyStarters) emptyStarters.hidden = !firstUse;
-    // Studio opens a visible artifact. Explain a scope where every artifact is hidden.
-    setText(studioNote, studio && totals.all > 0 && startable === 0
-      ? "Every artifact here is hidden. Studio opens visible artifacts, so unhide one or keep browsing."
-      : "");
     queueLibraryStateSave();
     document.dispatchEvent(new CustomEvent("collections:filters-changed"));
-  }
-
-  // An explicit Browse, filter or folder address. The default address is a new Studio start.
-  function hasExplicitDestination(url) {
-    return ["browse", "inbox"].concat(Object.keys(filterDefaults), collectionParams).some(function (key) {
-      return url.searchParams.has(key);
-    });
   }
 
   function clearResultFilters() {

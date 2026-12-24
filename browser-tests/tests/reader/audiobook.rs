@@ -716,9 +716,11 @@ pub async fn view_continuity_and_fallback(t: ReaderCtx) -> Result<String, Error>
     )
     .await?;
 
-    page.locator(".vsettings").press("Enter").await?;
-    page.locator("[name=workspace-layout][value=studio]")
-        .check()
+    page.locator(".viewer-studio-appearance")
+        .press("Enter")
+        .await?;
+    page.locator("#workspace-account-dialog [data-open-personal]")
+        .press("Enter")
         .await?;
     page.locator("[name=workspace-color][value=light]")
         .check()
