@@ -1,7 +1,13 @@
 import { test, assert, readText, readParts } from "./harness.js";
 
+/** The library page with its card partial in place. */
+async function readGallery() {
+  const [page, card] = await Promise.all([readText("templates/gallery.html"), readText("templates/gallery-card.html")]);
+  return page.replace('{% include "gallery-card.html" %}', () => card);
+}
+
 test("gallery places search, organization and counted status in the shared workspace", async () => {
-  const template = await readText("templates/gallery.html");
+  const template = await readGallery();
   assert.match(template, /block header_content %}[\s\S]*?<input id="q"/);
   assert.match(template, /block nav_organization %}[\s\S]*?<select id="org-filter" aria-label="Filter by organization">/);
   assert.match(template, /block nav_all_count %}<small data-library-total="all"/);
@@ -23,7 +29,7 @@ test("gallery places search, organization and counted status in the shared works
 
 test("gallery actions keep the viewer routes and mount one shared share panel", async () => {
   const [template, script, toolbar, styles] = await Promise.all([
-    readText("templates/gallery.html"),
+    readGallery(),
     readParts("assets/portal"),
     readText("assets/collection-toolbar.js"),
     readText("assets/collection-toolbar.css"),
@@ -59,7 +65,7 @@ test("gallery foundation keeps three, two, then one responsive columns and state
   assert.match(script, /window\.addEventListener\("pageshow", function \(event\) \{/);
   assert.match(script, /if \(!event\.persisted\) return;/);
   assert.match(script, /restoreScrollPosition\(position\)/);
-  assert.match(script, /window\.scrollTo\(\{ top: returnScrollY, left: 0, behavior: "instant" \}\)/);
+  assert.match(script, /restoreScrollPosition\(returnScrollY\);\s+reachedScrollY = window\.scrollY;/);
   assert.match(script, /localStorage\.setItem\("artifact-layout"/);
   assert.match(script, /orgFilter\.addEventListener\("change"/);
   assert.match(script, /categoryFilter\.addEventListener\("change"/);
@@ -78,7 +84,7 @@ test("gallery keeps the approved brand block and organization-colored card strip
 
 test("authenticated pages extend one workspace navigation with a clear current destination", async () => {
   const [gallery, settings, shell, css] = await Promise.all([
-    readText("templates/gallery.html"),
+    readGallery(),
     readText("templates/settings.html"),
     readText("templates/workspace-shell.html"),
     readText("assets/workspace-shell.css"),
@@ -138,7 +144,7 @@ test("visible previews resize at display density and release the extra bitmap of
 
 test("gallery adds the Studio invitation, Browse scope links and search slot without duplicating navigation", async () => {
   const [template, css] = await Promise.all([
-    readText("templates/gallery.html"),
+    readGallery(),
     readText("assets/gallery-workspace.css"),
   ]);
   // The invitation sits in the title row so it never shifts the library or its popovers.
@@ -313,7 +319,7 @@ test("gallery-card navigation records an explicit viewer return when referrers a
 
 test("grid cards carry the full card hierarchy and the Library offers the starter catalogue", async () => {
   const [template, css] = await Promise.all([
-    readText("templates/gallery.html"),
+    readGallery(),
     readText("assets/gallery-workspace.css"),
   ]);
   const label = template.slice(template.indexOf('<div class="label">'), template.indexOf("</article>{% endfor %}"));

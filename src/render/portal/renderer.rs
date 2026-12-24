@@ -81,6 +81,9 @@ pub(super) fn render<T: Template>(template: &T) -> Result<String, AppError> {
 
 impl PageRenderer for AskamaPageRenderer {
     fn gallery(&self, view: &GalleryView) -> Result<String, AppError> {
+        if view.cards == GalleryCards::List {
+            return render(&gallery_cards_template(self, view));
+        }
         render(&gallery_template(self, view))
     }
 

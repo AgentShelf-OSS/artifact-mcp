@@ -261,6 +261,14 @@ html:not([data-viewer-view="review"]) .artifact-workspace .vrecent,
 html[data-workspace-layout="library"] .artifact-workspace .vrecent { display: none !important; }
 .artifact-workspace .vrecent-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .artifact-workspace .vrecent-head h2 { margin: 0; color: var(--workspace-accent); font: 700 11.5px/1.2 var(--font-ui); letter-spacing: .14em; text-transform: uppercase; }
+.artifact-workspace .vrecent-head h2 { margin-inline-end: auto; }
+.artifact-workspace .vrecent-pager { display: flex; align-items: center; gap: 4px; margin-inline-end: 8px; }
+.artifact-workspace .vrecent-pager[hidden] { display: none; }
+.artifact-workspace .vrecent-pager span { color: var(--workspace-muted); font: 550 12px var(--font-ui); font-variant-numeric: tabular-nums; }
+.artifact-workspace .vrecent-pager .vtool { width: 30px; min-width: 30px; height: 30px; min-height: 30px; padding: 0; }
+@media (min-width: 901px) {
+  .artifact-workspace .vrecent:has(.vrecent-pager:not([hidden])) .vrecent-list { grid-auto-flow: row; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
 .artifact-workspace .vrecent-head a { color: var(--workspace-ink); font: 600 13px var(--font-ui); }
 .artifact-workspace .vrecent-list { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin: 0; padding: 0; list-style: none; }
 .artifact-workspace .vrecent-list a {
@@ -557,6 +565,9 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
 }
 @media (max-width: 615px) {
   .artifact-workspace .vrecent-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Title and link share the first row; the arrows get the second. */
+  .artifact-workspace .vrecent-head { flex-wrap: wrap; row-gap: 4px; }
+  .artifact-workspace .vrecent-pager { order: 1; width: 100%; justify-content: space-between; margin: 0; }
 }
 @container viewer (max-width: 1000px) {
   .artifact-workspace .vwork-name { display: none; }
@@ -625,6 +636,7 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
 @media (max-width: 760px) {
   .artifact-workspace :is(.vguide-actions, .vstory-actions) .vtool { min-width: 44px; min-height: 44px; }
   .artifact-workspace .vguide-dismiss { width: 44px; height: 44px; }
+  .artifact-workspace .vrecent-pager .vtool { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
   .artifact-workspace .vbar,
   html[data-workspace-layout="studio"]:where([data-viewer-view="review"]) .artifact-workspace .vbar {
     grid-template-columns: auto auto auto minmax(0, 1fr);

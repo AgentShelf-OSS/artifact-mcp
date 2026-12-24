@@ -18,7 +18,7 @@ use crate::{
     error::AppError,
     model::{ArtifactMeta, OrgId},
     ports::PageRenderer,
-    render::view_models::{GalleryView, SettingsView, ShellView},
+    render::view_models::{GalleryCards, GalleryView, SettingsView, ShellView},
     security::access::AccessPolicy,
     security::{
         audit::parse_hmac_key,

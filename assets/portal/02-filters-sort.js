@@ -248,9 +248,26 @@
     });
   });
 
+  // While the rest of a large library loads, the server's totals stay on the page.
+  var cardsPending = !!document.getElementById("cards-more");
+
+  function searchTerm() { return (search && search.value || "").trim().toLowerCase(); }
+  function inDestination(card) {
+    return (activeOrg === "all" || card.dataset.org === activeOrg) &&
+      (activeView === "all" ||
+        (activeView === "favorites" && card.dataset.fav === "1") ||
+        (activeView === "review" && card.dataset.needsReview === "1") ||
+        (activeView === "hidden" && card.dataset.hidden === "1")) &&
+      (!collectionScope || collectionScope(card.dataset.id));
+  }
+  function matchesResultFilters(card, term) {
+    return (activeCategory === "all" || card.dataset.category === activeCategory) &&
+      (!term || (card.dataset.q + " " + (card.dataset.collectionNames || "")).indexOf(term) !== -1);
+  }
+
   function applyFilters() {
     performanceStats.filterRuns += 1;
-    var term = (search && search.value || "").trim().toLowerCase();
+    var term = searchTerm();
     var totals = { all: 0, favorites: 0, review: 0, hidden: 0 };
     var shown = 0;
     var inScope = 0;
@@ -268,17 +285,9 @@
         if (review) totals.review += 1;
         if (hidden) totals.hidden += 1;
       }
-      var viewMatch =
-        activeView === "all" ||
-        (activeView === "favorites" && favorite) ||
-        (activeView === "review" && review) ||
-        (activeView === "hidden" && hidden);
-      var categoryMatch = activeCategory === "all" || card.dataset.category === activeCategory;
-      var termMatch = !term || (card.dataset.q + " " + (card.dataset.collectionNames || "")).indexOf(term) !== -1;
-      var scopeMatch = !collectionScope || collectionScope(card.dataset.id);
-      var inDestination = viewMatch && orgMatch && scopeMatch;
-      if (inDestination) inScope += 1;
-      var visible = inDestination && categoryMatch && termMatch;
+      var destined = inDestination(card);
+      if (destined) inScope += 1;
+      var visible = destined && matchesResultFilters(card, term);
       if (card.hidden === visible) {
         card.hidden = !visible;
         performanceStats.cardVisibilityWrites += 1;
@@ -327,7 +336,7 @@
       var current = !foldersRoute && !folderRow && value === destination;
       if (current) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
-      if (value !== "uncollected") setText(link.querySelector("small"), String(totals[value]));
+      if (value !== "uncollected" && !cardsPending) setText(link.querySelector("small"), String(totals[value]));
       link.setAttribute("href", destinationHref(value, null, true));
     });
     scopeLinks.forEach(function (link) {
@@ -350,10 +359,12 @@
     setText(studioKicker, folderRow ? scopeName + " · Folder" : scopeName);
     if (studioOrg) studioOrg.value = activeOrg;
     if (grid) grid.toggleAttribute("data-org-scoped", !orgFilter || activeOrg !== "all");
-    setText(count?.firstElementChild, shown === inScope ? String(shown) : shown + " / " + inScope);
-    setText(document.getElementById("results-unit"), shown === 1 && inScope === 1 ? " artifact" : " artifacts");
-    setText(count?.lastElementChild, shown + " of " + inScope + " shown");
-    if (empty) empty.hidden = shown !== 0;
+    if (!cardsPending) {
+      setText(count?.firstElementChild, shown === inScope ? String(shown) : shown + " / " + inScope);
+      setText(document.getElementById("results-unit"), shown === 1 && inScope === 1 ? " artifact" : " artifacts");
+      setText(count?.lastElementChild, shown + " of " + inScope + " shown");
+    }
+    if (empty) empty.hidden = shown !== 0 || cardsPending;
     var filtered = !!term || activeCategory !== "all";
     var emptyMessage = "No artifacts in this organization";
     if (activeOrg === "all" && orgFilter) emptyMessage = "No artifacts in the library";

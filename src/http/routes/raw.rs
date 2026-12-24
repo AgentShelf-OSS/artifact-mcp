@@ -4,6 +4,7 @@ use axum::{
     Router,
     extract::{Path, RawQuery, State},
     http::HeaderMap,
+    middleware::from_fn,
     response::Response,
     routing::get,
 };
@@ -27,6 +28,7 @@ pub(crate) fn router() -> Router<AppDeps> {
         .route("/raw/{id}/{*path}", get(current_file))
         .route("/raw/{id}/", get(current_entry))
         .route("/raw/{id}", get(current_root))
+        .layer(from_fn(super::workspace::compress_text))
 }
 
 async fn current_root(
@@ -196,9 +198,10 @@ async fn revision_root_result(
 async fn revision_file(
     State(deps): State<AppDeps>,
     Path((id, revision, path)): Path<(String, String, String)>,
+    RawQuery(query): RawQuery,
     headers: HeaderMap,
 ) -> Response {
-    match revision_file_result(&deps, &headers, &id, &revision, &path, None).await {
+    match revision_file_result(&deps, &headers, &id, &revision, &path, query.as_deref()).await {
         Ok(response) => response,
         Err(error) => page_error_response(&deps, error),
     }

@@ -41,6 +41,7 @@ mod portal_characterization_tests {
         let renderer = AskamaPageRenderer::with_fixed_clock(&AppConfig::default(), 1_767_232_800);
         let artifact = meta("artifact1234", "acme", "Reports");
         let member = GalleryView {
+            cards: GalleryCards::All,
             account: Default::default(),
             viewer: Viewer {
                 email: Some(EmailAddress::from("viewer@example.test")),
@@ -129,8 +130,8 @@ mod portal_characterization_tests {
                 digest(admin_html.as_bytes())
             ],
             [
-                "b5624ac07f1783738722e2c3d64b59ffe396e6791bb207ace3b76872e735554c",
-                "c003e46090e9b74b72a79d3c601c82abfe0d69485ae1d2190571648f4de3e566",
+                "9455295697a99e4b29468869bdab547ec22b098ad92a86e8aa8c27ad190009d0",
+                "18e1367d8e0a3404586bc8dfb0a02c103af9a6e8235570c102057aeb0efaf423",
             ]
         );
     }

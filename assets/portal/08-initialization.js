@@ -103,9 +103,61 @@
 
   var returnScrollY = restoreLibraryState();
   applyFilters();
+  var reachedScrollY = null;
   if (returnScrollY !== null) requestAnimationFrame(function () {
-    window.scrollTo({ top: returnScrollY, left: 0, behavior: "instant" });
+    restoreScrollPosition(returnScrollY);
+    reachedScrollY = window.scrollY;
   });
+
+  // A large library arrives with its newest cards. Add the others at once, a batch at a time,
+  // so the page answers input between batches. The list repeats the first cards, which are
+  // skipped by ID, so nothing is missed when an artifact changes between the two requests.
+  var cardsMore = document.getElementById("cards-more");
+  async function loadRemainingCards() {
+    var status = cardsMore.querySelector("[role=status]");
+    var retry = cardsMore.querySelector("button");
+    status.textContent = "Loading the rest of the library…";
+    retry.hidden = true;
+    try {
+      var response = await fetch("/?cards=list", { cache: "no-store", credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout?.(30000) });
+      // Only the trusted, autoescaped card list is valid here, never a sign-in page.
+      if (!response.ok || response.headers.get("x-artifact-cards") !== "1") throw new Error();
+      var batches = (await response.text()).split("<!--batch-->");
+      var known = new Set(cards.map(function (card) { return card.dataset.id; }));
+      var holder = document.createElement("template");
+      for (var batch of batches) {
+        holder.innerHTML = batch;
+        var term = searchTerm();
+        var added = Array.from(holder.content.children).filter(function (card) { return !known.has(card.dataset.id); });
+        if (!added.length) continue;
+        added.forEach(function (card) {
+          known.add(card.dataset.id);
+          card.classList.add("settled");
+          card.hidden = !(inDestination(card) && matchesResultFilters(card, term));
+          cards.push(card);
+        });
+        grid.append(...added);
+        added.forEach(revealCardPreview);
+        await new Promise(function (resolve) { setTimeout(resolve, 0); });
+      }
+    } catch (_error) {
+      status.textContent = "Could not load the rest of the library.";
+      retry.hidden = false;
+      return;
+    }
+    cardsPending = false;
+    cardsMore.remove();
+    sortDirty = true;
+    // Folder data may have arrived first; it adds selection, dragging and folder-name search.
+    document.dispatchEvent(new CustomEvent("gallery:cards-added"));
+    applyFilters();
+    // The first cards may have been too short for the position to return to.
+    if (reachedScrollY !== null && reachedScrollY < returnScrollY && window.scrollY === reachedScrollY) restoreScrollPosition(returnScrollY);
+  }
+  if (cardsMore) {
+    cardsMore.querySelector("button").addEventListener("click", loadRemainingCards);
+    loadRemainingCards();
+  }
 
   // Collection views render the same artifact actions in a different arrangement. Keep
   // their integration on this trusted portal surface so they reuse the gallery's existing

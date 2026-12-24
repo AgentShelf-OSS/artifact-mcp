@@ -908,6 +908,7 @@
     if (libraryOrg() !== state.org) refresh();
     else render();
   });
+  document.addEventListener("gallery:cards-added", function () { if (projectionReady || projectionFailed) enhanceCanonicalCards(); });
   document.addEventListener("artifact:updated", function () { refresh(); });
   window.ArtifactCollections = Object.freeze({
     refresh: refresh,

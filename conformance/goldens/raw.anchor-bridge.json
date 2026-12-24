@@ -43,6 +43,7 @@
           "content-type": "text/html; charset=utf-8",
           "etag": "W/\"4c32-EBXadImWSBMpc59cg+gkpOrcOoQ\"",
           "referrer-policy": "no-referrer",
+          "vary": "Accept-Encoding",
           "x-content-type-options": "nosniff"
         }
       },

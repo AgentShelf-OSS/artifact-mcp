@@ -388,6 +388,46 @@
   // Studio lists the organization's recent artifacts from the same authorized library API.
   var recentError=document.getElementById('vrecent-error'),recentRetryTimer;
   recentError?.querySelector('button').addEventListener('click',function(){reviewLoadRecent();});
+  // Six artifacts at a time. The page is kept while it holds the open artifact, so opening one
+  // of its artifacts returns to the same place; any other artifact starts from the newest.
+  var RECENT_SIZE=6,RECENT_LIMIT=200,recentRows=[],recentPage=0,recentPager=document.getElementById('vrecent-pager'),recentPageKey='artifact-recent-page:'+reviewOrg;
+  function recentStartPage(){
+    var page=0;
+    try{page=Number(sessionStorage.getItem(recentPageKey))||0;}catch(_){}
+    var index=recentRows.findIndex(function(row){return row.id===artifactId;});
+    return index>=0&&Math.floor(index/RECENT_SIZE)===page?page:0;
+  }
+  function reviewPaintRecent(){
+    var start=recentPage*RECENT_SIZE,rows=recentRows.slice(start,start+RECENT_SIZE);
+    reviewRecentList.textContent='';
+    rows.forEach(function(row){
+      var item=document.createElement('li'),link=document.createElement('a'),image=document.createElement('img'),label=document.createElement('span'),kind=document.createElement('small');
+      link.href='/'+encodeURIComponent(row.id);
+      if(row.id===artifactId&&!historicalView){
+        link.setAttribute('aria-current','page');
+        link.addEventListener('click',function(event){
+          if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey&&event.button===0)event.preventDefault();
+        });
+      }
+      image.src='/thumbnails/'+encodeURIComponent(row.id)+'?v='+encodeURIComponent(row.content_digest||'')+'&view=gallery720';image.alt='';image.loading='lazy';image.decoding='async';image.addEventListener('error',function(){image.hidden=true;});
+      label.textContent=String(row.title||'Untitled artifact');kind.textContent=String(row.category||'');
+      link.appendChild(image);link.appendChild(label);if(row.category)label.appendChild(kind);item.appendChild(link);reviewRecentList.appendChild(item);
+    });
+    if(!recentPager)return;
+    recentPager.hidden=recentRows.length<=RECENT_SIZE;
+    recentPager.querySelector('[role=status]').textContent=(start+1)+'–'+(start+rows.length)+' of '+recentRows.length+(recentRows.length===RECENT_LIMIT?'+':'');
+    recentPager.querySelector('[data-recent-step="-1"]').disabled=recentPage===0;
+    recentPager.querySelector('[data-recent-step="1"]').disabled=start+RECENT_SIZE>=recentRows.length;
+  }
+  recentPager?.addEventListener('click',function(event){
+    var button=event.target.closest('[data-recent-step]');
+    if(!button)return;
+    recentPage+=Number(button.dataset.recentStep);
+    try{sessionStorage.setItem(recentPageKey,String(recentPage));}catch(_){}
+    reviewPaintRecent();
+    // A disabled button drops keyboard focus; hand it to the other arrow.
+    if(button.disabled)recentPager.querySelector('button:enabled').focus();
+  });
   function reviewLoadRecent(retry=true){
     if(reviewRecentLoaded||!reviewRecent||reviewRoot.dataset.workspaceLayout!=='studio')return;
     clearTimeout(recentRetryTimer);
@@ -404,23 +444,11 @@
       return response.json();
     }).then(function(body){
       var orgs=Array.isArray(body&&body.orgs)?body.orgs:[];
-      var section=orgs.find(function(row){return row&&row.org===reviewOrg;}),rows=section&&Array.isArray(section.artifacts)?section.artifacts.slice(0,6):[];
-      reviewRecentList.textContent='';
-      rows.forEach(function(row){
-        if(!row||typeof row.id!=='string'||!row.id)return;
-        var item=document.createElement('li'),link=document.createElement('a'),image=document.createElement('img'),label=document.createElement('span'),kind=document.createElement('small');
-        link.href='/'+encodeURIComponent(row.id);
-        if(row.id===artifactId&&!historicalView){
-          link.setAttribute('aria-current','page');
-          link.addEventListener('click',function(event){
-            if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey&&event.button===0)event.preventDefault();
-          });
-        }
-        image.src='/thumbnails/'+encodeURIComponent(row.id)+'?v='+encodeURIComponent(row.content_digest||'')+'&view=gallery720';image.alt='';image.loading='lazy';image.decoding='async';image.addEventListener('error',function(){image.hidden=true;});
-        label.textContent=String(row.title||'Untitled artifact');kind.textContent=String(row.category||'');
-        link.appendChild(image);link.appendChild(label);if(row.category)label.appendChild(kind);item.appendChild(link);reviewRecentList.appendChild(item);
-      });
-      reviewRecent.hidden=!reviewRecentList.children.length;
+      var section=orgs.find(function(row){return row&&row.org===reviewOrg;}),rows=section&&Array.isArray(section.artifacts)?section.artifacts:[];
+      recentRows=rows.filter(function(row){return row&&typeof row.id==='string'&&row.id;});
+      recentPage=recentStartPage();
+      reviewPaintRecent();
+      reviewRecent.hidden=!recentRows.length;
       var picker=document.getElementById('studio-organization');
       if(picker){
         picker.replaceChildren(new Option('All organizations','all'),...orgs.map(row=>new Option(row.org,row.org)));

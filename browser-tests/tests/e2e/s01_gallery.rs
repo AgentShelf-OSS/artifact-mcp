@@ -29,6 +29,11 @@ pub fn cases() -> Vec<Case> {
         ),
         e2e_case!(
             SPEC,
+            "a large library shows its newest cards first and then adds the others",
+            large_library
+        ),
+        e2e_case!(
+            SPEC,
             "renders and lists an artifact published into the throwaway org",
             renders_and_lists
         ),
@@ -123,6 +128,96 @@ fn min_height(dimensions: &Value) -> f64 {
         .flatten()
         .filter_map(Value::as_f64)
         .fold(f64::INFINITY, f64::min)
+}
+
+async fn large_library(t: Ctx) -> Result<(), Error> {
+    let org = format!("{}-large", t.org);
+    create_org(&t, &org).await?;
+    let key = t.publisher_key_for_org(&org).await?;
+    for index in 0..65 {
+        t.publish(
+            &key,
+            &format!("Large library {index:02}"),
+            "<p>Card</p>",
+            Some("Guides"),
+        )
+        .await?;
+    }
+    let email = "large-library@example.test";
+    let added = t
+        .api(
+            "POST",
+            &format!("/settings/orgs/{}/emails", encode_component(&org)),
+            Some(json!({"email":email})),
+        )
+        .await?;
+    assert_eq!(added.status, 200, "{}", added.text());
+    let member = Identity::email(email);
+    let first = t.request_as(&member).get("/?browse=1").await?.text();
+    assert_eq!(first.matches("data-ui=\"artifact-card\"").count(), 60);
+    let filtered = t
+        .request_as(&member)
+        .get("/?browse=1&sort=title")
+        .await?
+        .text();
+    assert_eq!(filtered.matches("data-ui=\"artifact-card\"").count(), 65);
+
+    let page = t.page_as(member).await?;
+    // The first request for the others fails. The page keeps its totals and offers a retry.
+    let failed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    page.route_glob("**/?cards=list", move |route| {
+        let failed = failed.clone();
+        async move {
+            if failed.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                route.fallback();
+                Ok(())
+            } else {
+                route.abort("Failed").await
+            }
+        }
+    })
+    .await?;
+    page.goto("/?browse=1").await?;
+    let more = page.locator("#cards-more");
+    expect(&more)
+        .to_contain_text("Could not load the rest of the library.")
+        .await?;
+    expect(&page.locator("#artifact-grid > .card"))
+        .to_have_count(60)
+        .await?;
+    expect(&page.locator("#count"))
+        .to_contain_text("65 artifacts")
+        .await?;
+    // A search made before the others arrive also applies to them.
+    page.locator("#q").fill("large library 02").await?;
+    expect(&page.locator("#empty")).to_be_hidden().await?;
+    more.locator("button").click().await?;
+    expect(&more).to_have_count(0).await?;
+    expect(&page.locator("#artifact-grid > .card"))
+        .to_have_count(65)
+        .await?;
+    expect(&page.locator("#artifact-grid > .card:visible"))
+        .to_have_count(1)
+        .await?;
+    expect(&page.locator("#count"))
+        .to_contain_text("1 / 65")
+        .await?;
+    page.locator("#q").fill("").await?;
+    expect(&page.locator("#artifact-grid > .card:visible"))
+        .to_have_count(65)
+        .await?;
+    let order = page
+        .evaluate(
+            r##"(() => {
+              const cards = [...document.querySelectorAll("#artifact-grid > .card")];
+              return { unique: new Set(cards.map(card => card.dataset.id)).size,
+                ordered: cards.every((card, index) => !index || cards[index - 1].dataset.updated >= card.dataset.updated),
+                ready: cards.every(card => card.classList.contains("settled") && card.draggable) };
+            })()"##,
+        )
+        .await?;
+    assert_eq!(order, json!({"unique":65,"ordered":true,"ready":true}));
+    Ok(())
 }
 
 async fn phone_dark_gallery(t: Ctx) -> Result<(), Error> {

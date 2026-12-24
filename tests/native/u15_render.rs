@@ -13,7 +13,8 @@ use artifact_mcp::{
             AskamaPageRenderer, artifact_install_name, artifact_install_short_name, js_literal,
         },
         view_models::{
-            ArtifactNavigation, GalleryView, SettingsOrganization, SettingsView, ShellView,
+            ArtifactNavigation, GalleryCards, GalleryView, SettingsOrganization, SettingsView,
+            ShellView,
         },
     },
     security::access::AccessPolicy,
@@ -95,6 +96,7 @@ fn gallery_renders_fixed_clock_state_and_escapes_hostile_metadata() {
         unread: true,
     };
     let view = GalleryView {
+        cards: GalleryCards::All,
         account: Default::default(),
         viewer: Viewer {
             email: Some(EmailAddress::from("viewer@example.test")),
@@ -495,6 +497,7 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
     uncategorized.category = String::new();
     uncategorized.body_sha256 = String::new();
     let gallery_view = GalleryView {
+        cards: GalleryCards::All,
         account: Default::default(),
         viewer,
         sections: vec![
@@ -536,6 +539,7 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
         .expect("Rust gallery parity fixture");
     let admin_gallery = renderer
         .gallery(&GalleryView {
+            cards: GalleryCards::All,
             account: Default::default(),
             viewer: Viewer {
                 is_admin: true,
