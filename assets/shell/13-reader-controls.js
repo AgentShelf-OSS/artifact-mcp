@@ -306,7 +306,7 @@
       if (data.type === 'reader:ready') { ready = true; pickMode(); refreshOutline(); paint(); maybeAutoplay(); watchNativeProgress(); return; }
       if (data.type === 'reader:changed') {
         const changedScope = typeof data.scopeKey === 'string' ? data.scopeKey : '';
-        if ((!changedScope && !readerScopeKey) || (changedScope && changedScope === readerScopeKey)) { stop('Page changed. Press Play to read it.'); clearTarget(); refreshOutline(); }
+        if ((!changedScope && !readerScopeKey) || (changedScope && changedScope === readerScopeKey)) { stop(queue.length || wants ? 'Page changed. Press Play to read it.' : ''); clearTarget(); refreshOutline(); }
         return;
       }
       if (data.type === 'reader:error' && outlineRequest && data.requestId === outlineRequest) { clearTimeout(outlineTimer); outlineRequest = ''; get('outline').replaceChildren(new Option('Sections unavailable','')); renderChapters(get('outline')); get('outline').disabled = true; paint(); return; }

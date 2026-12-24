@@ -97,6 +97,13 @@ pub(super) const ICONS: Icons = Icons {
 };
 
 #[derive(Template)]
+#[template(path = "gallery-cards.html")]
+pub(super) struct GalleryCardsTemplate {
+    pub(super) icons: Icons,
+    pub(super) cards: Vec<CardTemplate>,
+}
+
+#[derive(Template)]
 #[template(path = "gallery.html")]
 pub(super) struct GalleryTemplate<'a> {
     pub(super) public_base_url: &'a str,
@@ -109,6 +116,7 @@ pub(super) struct GalleryTemplate<'a> {
     pub(super) needs_review_total: usize,
     pub(super) hidden_total: usize,
     pub(super) has_delete_actions: bool,
+    pub(super) more_cards: bool,
     pub(super) cards: Vec<CardTemplate>,
     pub(super) chips: Vec<GalleryChipTemplate>,
     pub(super) categories: Vec<CategoryFilterTemplate>,

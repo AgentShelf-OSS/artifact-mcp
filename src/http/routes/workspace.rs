@@ -1,13 +1,16 @@
 //! Delivery for private portal pages and their public, content-addressed workspace assets.
 //! The listener's `no-transform` stops the edge compressing these pages, so the origin does it.
-//! This is deliberately opt-in. Never transform artifact bodies, downloads or streams.
+//! This is deliberately opt-in. Artifact text may be gzipped in transit, which is lossless; its
+//! stored bytes, downloads and streams are never changed.
 
 use std::{io::Write, sync::LazyLock};
 
 use axum::{
     Router,
-    body::Bytes,
-    http::{HeaderMap, HeaderValue, header},
+    body::{Body, Bytes, HttpBody, to_bytes},
+    extract::Request,
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    middleware::Next,
     response::{IntoResponse, Response},
     routing::get,
 };
@@ -89,6 +92,75 @@ pub(super) async fn page_html(headers: &HeaderMap, html: String) -> Response {
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
+}
+
+const SMALL_TEXT_BYTES: u64 = 1 << 20;
+// Larger bodies are mostly embedded media, which gzip barely shrinks for the time it takes.
+const LARGEST_TEXT_BYTES: u64 = 4 << 20;
+
+fn text_type(headers: &HeaderMap) -> bool {
+    let value = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    let mime = value.split(';').next().unwrap_or_default().trim();
+    (mime.starts_with("text/") && mime != "text/event-stream")
+        || matches!(
+            mime,
+            "application/json"
+                | "application/javascript"
+                | "application/manifest+json"
+                | "application/xml"
+                | "image/svg+xml"
+        )
+}
+
+/// Gzip complete text responses in transit. Downloads, streams, media and very large bodies pass
+/// through unchanged. Mount this inside `express_etag`, so each encoding gets its own tag.
+pub(super) async fn compress_text(request: Request, next: Next) -> Response {
+    let accepted = wants_gzip(request.headers());
+    let response = next.run(request).await;
+    let size = response.body().size_hint().exact().unwrap_or(0);
+    let headers = response.headers();
+    if response.status() != StatusCode::OK
+        || !(1024..=LARGEST_TEXT_BYTES).contains(&size)
+        || headers.contains_key(header::CONTENT_ENCODING)
+        || headers.contains_key(header::CONTENT_DISPOSITION)
+        || !text_type(headers)
+    {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    parts
+        .headers
+        .append(header::VARY, HeaderValue::from_static("Accept-Encoding"));
+    if !accepted {
+        return Response::from_parts(parts, body);
+    }
+    let bytes = match to_bytes(body, usize::MAX).await {
+        Ok(bytes) => bytes,
+        Err(error) => return crate::error::internal("buffer text response", error).into_response(),
+    };
+    let input = bytes.clone();
+    let level = if size <= SMALL_TEXT_BYTES {
+        Compression::default()
+    } else {
+        Compression::fast()
+    };
+    let compressed = tokio::task::spawn_blocking(move || gzip(&input, level))
+        .await
+        .unwrap_or_default()
+        .filter(|packed| packed.len() / 9 < bytes.len() / 10);
+    let body = if let Some(packed) = compressed {
+        parts
+            .headers
+            .insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+        parts.headers.remove(header::CONTENT_LENGTH);
+        packed
+    } else {
+        bytes
+    };
+    Response::from_parts(parts, Body::from(body))
 }
 
 // Exact paths only. No directory mount, request-derived filenames or tenant data.
@@ -196,6 +268,71 @@ mod tests {
         assert_eq!(plain.headers()[header::VARY], "Accept-Encoding");
         assert!(!plain.headers().contains_key(header::CONTENT_ENCODING));
         assert_eq!(to_bytes(plain.into_body(), usize::MAX).await.unwrap(), html);
+    }
+
+    #[tokio::test]
+    async fn text_is_compressed_in_transit_and_everything_else_is_untouched() {
+        let text = "<p>artifact \u{e9}</p>".repeat(400);
+        let large = "x".repeat(usize::try_from(LARGEST_TEXT_BYTES).unwrap() + 1);
+        let page = || [(header::CONTENT_TYPE, "text/html; charset=utf-8")];
+        let app =
+            Router::<()>::new()
+                .route(
+                    "/page",
+                    get({
+                        let text = text.clone();
+                        move || async move { (page(), text) }
+                    }),
+                )
+                .route(
+                    "/binary",
+                    get(|| async { ([(header::CONTENT_TYPE, "image/png")], vec![0u8; 4096]) }),
+                )
+                .route(
+                    "/download",
+                    get({
+                        let text = text.clone();
+                        move || async move {
+                            (page(), [(header::CONTENT_DISPOSITION, "attachment")], text)
+                        }
+                    }),
+                )
+                .route("/short", get(move || async move { (page(), "short") }))
+                .route("/large", get(move || async move { (page(), large) }))
+                .route(
+                    "/missing",
+                    get({
+                        let text = text.clone();
+                        move || async move { (StatusCode::NOT_FOUND, page(), text) }
+                    }),
+                )
+                .layer(from_fn(compress_text));
+        let fetch = |path: &'static str, encoding: &'static str| {
+            let app = app.clone();
+            async move {
+                app.oneshot(
+                    Request::get(path)
+                        .header(header::ACCEPT_ENCODING, encoding)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+            }
+        };
+        assert_eq!(decode(fetch("/page", "gzip").await).await, text);
+        let plain = fetch("/page", "identity").await;
+        assert_eq!(plain.headers()[header::VARY], "Accept-Encoding");
+        assert!(!plain.headers().contains_key(header::CONTENT_ENCODING));
+        assert_eq!(to_bytes(plain.into_body(), usize::MAX).await.unwrap(), text);
+        for path in ["/binary", "/download", "/short", "/large", "/missing"] {
+            let response = fetch(path, "gzip").await;
+            assert!(
+                !response.headers().contains_key(header::CONTENT_ENCODING),
+                "{path}"
+            );
+            assert!(!response.headers().contains_key(header::VARY), "{path}");
+        }
     }
 
     #[tokio::test]

@@ -2,6 +2,25 @@ use super::*;
 use crate::render::view_models::GalleryTotals;
 use crate::render::workspace::{WorkspaceSection, WorkspaceShell};
 
+/// Cards in the first page and in each batch that the page then adds.
+pub(super) const CARD_BATCH: usize = 60;
+
+pub(super) fn gallery_cards_template(
+    renderer: &AskamaPageRenderer,
+    view: &GalleryView,
+) -> GalleryCardsTemplate {
+    let collection = gallery_collection(view);
+    let now = (renderer.clock)();
+    GalleryCardsTemplate {
+        icons: ICONS,
+        cards: collection
+            .artifacts
+            .iter()
+            .map(|artifact| card_template(artifact, view, collection.is_admin, now))
+            .collect(),
+    }
+}
+
 pub(super) fn gallery_template<'a>(
     renderer: &'a AskamaPageRenderer,
     view: &'a GalleryView,
@@ -9,12 +28,16 @@ pub(super) fn gallery_template<'a>(
     let collection = gallery_collection(view);
     let (org_category_index, categories) = gallery_categories(view);
     let now = (renderer.clock)();
-    let cards: Vec<_> = collection
+    let mut cards: Vec<_> = collection
         .artifacts
         .iter()
         .map(|artifact| card_template(artifact, view, collection.is_admin, now))
         .collect();
     let has_delete_actions = cards.iter().any(|card| card.can_manage);
+    let more_cards = view.cards == GalleryCards::First && cards.len() > CARD_BATCH;
+    if more_cards {
+        cards.truncate(CARD_BATCH);
+    }
     let notifications = gallery_notifications(view, now);
     let viewer_org = view.viewer.org.as_ref().map_or("", |org| org.0.as_str());
     let identity_org = if collection.is_admin {
@@ -51,6 +74,7 @@ pub(super) fn gallery_template<'a>(
         needs_review_total: collection.totals.review,
         hidden_total: collection.totals.hidden,
         has_delete_actions,
+        more_cards,
         cards,
         chips: collection.chips,
         categories,

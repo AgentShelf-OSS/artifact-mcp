@@ -1,0 +1,34 @@
+<article class="card{% if card.hidden %} is-hidden{% endif %}" data-ui="artifact-card" data-id="{{ card.id }}" data-org="{{ card.org }}" data-category="{{ card.category }}" data-hidden="{% if card.hidden %}1{% else %}0{% endif %}" data-fav="{% if card.favorite %}1{% else %}0{% endif %}" data-vote="{{ card.vote }}" data-needs-review="{% if card.needs_review %}1{% else %}0{% endif %}" data-owned="{% if card.is_owned_by_viewer %}1{% else %}0{% endif %}"
+             data-q="{{ card.search_text }}" data-updated="{{ card.updated_datetime }}" data-views="{{ card.views }}"
+             style="--org-k:{{ card.color }};--k:color-mix(in oklab,var(--org-k) 72%,var(--ink))">
+            <div class="preview">
+              <img class="pv" src="{{ card.thumbnail_src }}" loading="lazy" decoding="async" width="720" height="384" alt="" aria-hidden="true">
+              <div class="preview-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
+              <div class="glass" aria-hidden="true"></div>
+              <a class="preview-hit" href="/{{ card.id }}" aria-label="Open {{ card.title }}"></a>
+              <span class="format-badge {% if card.is_bundle %}bundle{% else %}single{% endif %}">{% if card.is_bundle %}Bundle{% else %}HTML{% endif %}</span>
+            </div>
+            <div class="label">
+              <div class="card-overline"><span class="org-tag"><span class="org-dot"></span><span><span class="card-organization">{{ card.org }} · </span><span class="card-category">{{ card.category_label }}</span></span><span class="hidden-tag">Hidden</span></span><button class="act save{% if card.favorite %} active{% endif %}" data-action="favorite" type="button" title="{% if card.favorite %}Remove from favorites{% else %}Save to favorites{% endif %}" aria-pressed="{% if card.favorite %}true{% else %}false{% endif %}" aria-label="{% if card.favorite %}Remove{% else %}Save{% endif %} {{ card.title }} {% if card.favorite %}from{% else %}to{% endif %} favorites">{{ icons.heart }}<span>{% if card.favorite %}Favorited{% else %}Favorite{% endif %}</span></button></div>
+              <h3 class="card-title"><a href="/{{ card.id }}">{{ card.title }}</a></h3>
+              {% if card.has_description %}<p class="desc">{{ card.description }}</p>{% else %}<p class="desc desc-empty">No description supplied.</p>{% endif %}
+              <div class="facts">
+                {% if card.has_views %}<span class="view-badge" title="{{ card.unique_viewers }} unique viewer{% if card.unique_viewers_plural %}s{% endif %}">{{ card.views }} {% if card.views == 1 %}view{% else %}views{% endif %}</span>{% endif %}
+                {% if card.show_admin && card.sentiment_favorites + card.sentiment_up + card.sentiment_down > 0 %}<div class="sentiment" role="group" aria-label="Aggregate reactions: {{ card.sentiment_favorites }} favorites, {{ card.sentiment_up }} positive, {{ card.sentiment_down }} negative">
+                  <span title="Favorites">{{ icons.heart }}{{ card.sentiment_favorites }}</span><span title="Positive votes">{{ icons.up }}{{ card.sentiment_up }}</span><span title="Negative votes">{{ icons.down }}{{ card.sentiment_down }}</span>
+                </div>{% else if card.vote > 0 %}<span class="your-vote positive">Approved</span>{% else if card.vote < 0 %}<span class="your-vote negative">Needs work</span>{% endif %}
+                <span class="card-format"><span class="fact-label">Format </span>{% if card.is_bundle %}Multi-file{% else %}{{ card.bytes_label }}{% endif %}</span>
+              </div>
+              <div class="card-footer">
+                <a class="card-history" href="/{{ card.id }}?panel=history" aria-label="v{{ card.revision }} version history for {{ card.title }}">v{{ card.revision }}</a>
+                <span class="card-byline"><span class="fact-label">Published by </span>{{ card.who }}<span aria-hidden="true"> · </span><time datetime="{{ card.updated_datetime }}">{{ card.updated_label }}</time></span>
+                <div class="card-review-slot">{% if card.needs_review %}<a class="card-review" href="/{{ card.id }}?panel=feedback" aria-label="{% if card.show_admin %}Needs review{% else %}Needs work{% endif %} for {{ card.title }}. Open feedback."><span>{% if card.show_admin %}Needs review{% else %}Needs work{% endif %}</span></a>{% endif %}</div>
+                <div class="actions">
+                  <button class="act share" data-action="share" type="button" aria-label="Share {{ card.title }}" title="Share">{{ icons.share }}<span>Share</span></button>
+                  <button class="act icon-act more" data-action="more" aria-haspopup="dialog" type="button" aria-label="More actions for {{ card.title }}" title="More actions" aria-expanded="false" aria-controls="card-menu-{{ card.id }}">{{ icons.more }}</button>
+                  <dialog class="card-menu vaction-dialog" id="card-menu-{{ card.id }}" data-ui="card-menu" aria-label="More actions for {{ card.title }}"{% if card.can_manage %} data-can-manage{% endif %} hidden></dialog>
+                  <noscript><a href="/{{ card.id }}?panel=history">History</a>{% if !card.is_bundle %} <a href="/raw/{{ card.id }}?download" download>Download HTML</a>{% endif %}</noscript>
+                </div>
+              </div>
+            </div>
+          </article>

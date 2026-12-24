@@ -24,7 +24,7 @@ pub fn cases() -> Vec<Case> {
         ),
         e2e_case!(
             SPEC,
-            "portal pages are compressed and artifact bodies are not",
+            "portal pages and artifact text are compressed without changing them",
             compressed_pages
         ),
         e2e_case!(
@@ -80,7 +80,8 @@ async fn compressed_pages(t: Ctx) -> Result<(), Error> {
         ("/settings".to_owned(), true),
         ("/starters?catalog=1".to_owned(), true),
         ("/starters/decision-brief".to_owned(), true),
-        (format!("/raw/{id}"), false),
+        (format!("/raw/{id}"), true),
+        (format!("/raw/{id}?download"), false),
     ] {
         let plain = t.request().get(&path).await?;
         let response = t

@@ -18,8 +18,21 @@ pub struct WorkspaceAccountView {
     pub unread_notifications: Option<u64>,
 }
 
+/// Which cards a gallery response carries.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GalleryCards {
+    /// The page with every card.
+    #[default]
+    All,
+    /// The page with its newest cards. Its script then requests [`GalleryCards::List`].
+    First,
+    /// Only the cards, without a page.
+    List,
+}
+
 #[derive(Clone, Debug)]
 pub struct GalleryView {
+    pub cards: GalleryCards,
     pub account: WorkspaceAccountView,
     pub viewer: Viewer,
     pub sections: Vec<OrgArtifacts>,

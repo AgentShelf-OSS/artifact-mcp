@@ -4,6 +4,7 @@ use axum::{
     Router,
     extract::{Path, State},
     http::HeaderMap,
+    middleware::from_fn,
     response::Response,
     routing::get,
 };
@@ -24,6 +25,7 @@ pub(crate) fn router() -> Router<AppDeps> {
         .route("/s/{token}/{*path}", get(shared_file))
         .route("/s/{token}/", get(shared_entry))
         .route("/s/{token}", get(shared_root))
+        .layer(from_fn(super::workspace::compress_text))
 }
 
 async fn shared_artifact(

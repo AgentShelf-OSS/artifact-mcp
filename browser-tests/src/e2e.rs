@@ -347,7 +347,8 @@ impl Fixture {
     /// then the organizations.
     pub async fn teardown(&self) -> Result<String, Error> {
         let org = &self.org;
-        let listed = self.api("GET", "/?browse=1", None).await?;
+        // The default page carries only the newest cards.
+        let listed = self.api("GET", "/?browse=1&cards=all", None).await?;
         if !listed.ok() {
             return Err(Error::Assertion(format!(
                 "QA fixture cleanup failed: could not list QA artifacts: {}",

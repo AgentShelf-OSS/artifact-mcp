@@ -27,6 +27,16 @@ pub fn cases() -> Vec<Case> {
     vec![
         e2e_case!(
             SPEC,
+            "Studio pages through recently updated artifacts and keeps the page",
+            recent_pages
+        ),
+        e2e_case!(
+            SPEC,
+            "Compare keeps its Escape helper on an earlier bundle's inner pages",
+            compare_bundle_pages
+        ),
+        e2e_case!(
+            SPEC,
             "expands and presents a long document in the same mounted frame",
             long_document
         ),
@@ -1924,5 +1934,113 @@ async fn roles_and_delivery(t: Ctx) -> Result<(), Error> {
     expect(&standalone.locator("#author-position"))
         .to_have_text("3 / 5")
         .await?;
+    Ok(())
+}
+
+async fn recent_pages(t: Ctx) -> Result<(), Error> {
+    let org = format!("{}-recent", t.org);
+    let created = t
+        .api("POST", "/settings/orgs", Some(json!({"name": org})))
+        .await?;
+    assert!(created.ok(), "{}", created.text());
+    let key = t.publisher_key_for_org(&org).await?;
+    let mut ids = Vec::new();
+    for index in 0..14 {
+        let row = t
+            .publish(&key, &format!("Recent {index:02}"), "<p>Recent</p>", None)
+            .await?;
+        ids.push(row["id"].as_str().expect("artifact id").to_owned());
+    }
+    let page = t.page().await?;
+    let studio = t
+        .api(
+            "PATCH",
+            "/api/me/appearance",
+            Some(json!({"workspaceLayout":"studio","studioDiscoveryDismissed":true})),
+        )
+        .await?;
+    assert_eq!(studio.status, 200);
+    page.goto(&format!("/{}", ids[13])).await?;
+    let items = page.locator("#vrecent-list a");
+    let range = page.locator("#vrecent-pager [role=status]");
+    let newer = page.get_by_label("Newer artifacts");
+    let older = page.get_by_label("Older artifacts");
+    expect(&range).to_have_text("1–6 of 14").await?;
+    expect(&items).to_have_count(6).await?;
+    expect(&newer).to_be_disabled().await?;
+    // Artifacts published in the same second are ordered by ID, so read the newest from the list.
+    let newest = items
+        .first()
+        .get_attribute("href")
+        .await?
+        .expect("newest artifact link");
+    older.click().await?;
+    expect(&range).to_have_text("7–12 of 14").await?;
+    // Opening an artifact from this page keeps the page.
+    items.first().click().await?;
+    expect(&range).to_have_text("7–12 of 14").await?;
+    expect(&page.locator("#vrecent-list a[aria-current=page]"))
+        .to_have_count(1)
+        .await?;
+    older.click().await?;
+    expect(&range).to_have_text("13–14 of 14").await?;
+    expect(&items).to_have_count(2).await?;
+    // The last page disables this arrow, and focus moves to the other one.
+    expect(&older).to_be_disabled().await?;
+    expect(&newer).to_be_focused().await?;
+    for width in [1440, 390, 320] {
+        page.set_viewport(width, 844, 1.0).await?;
+        let fits = page
+            .evaluate("document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.vrecent-head h2, .vrecent-head > a, #vrecent-pager span')].every(e => e.getBoundingClientRect().height < 24) && [...document.querySelectorAll('#vrecent-pager button')].every(b => b.getBoundingClientRect().height >= (innerWidth <= 760 ? 44 : 30))")
+            .await?;
+        assert_eq!(fits, json!(true), "{width}");
+    }
+    // Any other artifact starts from the newest.
+    page.goto(&newest).await?;
+    expect(&range).to_have_text("1–6 of 14").await?;
+    t.api(
+        "PATCH",
+        "/api/me/appearance",
+        Some(json!({"workspaceLayout":"library"})),
+    )
+    .await?;
+    Ok(())
+}
+
+async fn compare_bundle_pages(t: Ctx) -> Result<(), Error> {
+    let key = t.publisher_key().await?;
+    let files = json!({
+        "index.html": "<!doctype html><a href=\"two.html\">Two</a>",
+        "two.html": "<!doctype html><p>Second page</p>"
+    });
+    let reply = t
+        .mcp_call(
+            &key,
+            "publish_bundle",
+            json!({"title":"Compared bundle","files":files,"entry":"index.html"}),
+        )
+        .await?
+        .json();
+    let text = reply["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or("{}")
+        .to_owned();
+    let row: Value = serde_json::from_str(&text).unwrap_or_else(|_| panic!("{reply}"));
+    let id = row["id"].as_str().expect("bundle id");
+    let updated = t
+        .mcp_call(
+            &key,
+            "update_artifact",
+            json!({"id":id,"files":{"index.html":"<!doctype html><p>Second version</p>"},"entry":"index.html"}),
+        )
+        .await?;
+    assert!(updated.ok(), "{}", updated.text());
+    for path in ["", "two.html"] {
+        let base = format!("/raw/{id}/rev/1/{path}");
+        let plain = t.request().get(&base).await?;
+        assert!(!plain.text().contains("view:escape"), "{base}");
+        let compared = t.request().get(&format!("{base}?compare=1")).await?;
+        assert!(compared.text().contains("view:escape"), "{base}");
+    }
     Ok(())
 }

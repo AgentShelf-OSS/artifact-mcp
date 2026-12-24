@@ -5,6 +5,7 @@ use axum::{
     body::Body,
     extract::{OriginalUri, Path, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
+    middleware::from_fn,
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -15,7 +16,9 @@ use crate::{
     error::AppError,
     http::ingress::ViewerCost,
     model::{ArtifactId, OrgArtifacts, OrgId, Reaction, ViewCounts, Viewer},
-    render::view_models::{ArtifactNavigation, GalleryTotals, GalleryView, ShellView},
+    render::view_models::{
+        ArtifactNavigation, GalleryCards, GalleryTotals, GalleryView, ShellView,
+    },
     security::access::{AccessPolicy, AuthorizedArtifact, resolve_for_viewer},
 };
 
@@ -32,7 +35,10 @@ const LIBRARY_LIMIT: usize = 200;
 pub(crate) fn router() -> Router<AppDeps> {
     Router::new()
         .route("/", get(gallery))
-        .route("/api/library", get(library))
+        .route(
+            "/api/library",
+            get(library).layer(from_fn(super::workspace::compress_text)),
+        )
         .route("/notifications/seen", post(mark_notifications_seen))
         .route("/{id}", get(shell))
 }
@@ -213,7 +219,9 @@ async fn gallery_result(
     let org_colors = deps.admin.color_map().await?;
     let org_categories = deps.admin.categories_for_orgs(&orgs).await?;
 
+    let cards = gallery_cards(query);
     let body = deps.pages.gallery(&GalleryView {
+        cards,
         account,
         viewer,
         sections,
@@ -225,7 +233,26 @@ async fn gallery_result(
         notifications,
         unread_notifications,
     })?;
-    Ok(super::workspace::page_html(headers, body).await)
+    let mut response = super::workspace::page_html(headers, body).await;
+    if cards == GalleryCards::List {
+        response
+            .headers_mut()
+            .insert("x-artifact-cards", HeaderValue::from_static("1"));
+    }
+    Ok(response)
+}
+
+/// The default page starts with its newest cards. A filtered address needs every card at once.
+fn gallery_cards(query: Option<&str>) -> GalleryCards {
+    let mut cards = GalleryCards::First;
+    for (key, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
+        match (key.as_ref(), value.as_ref()) {
+            ("cards", "list") => return GalleryCards::List,
+            ("browse" | "inbox" | "return" | "deleted", _) => {}
+            _ => cards = GalleryCards::All,
+        }
+    }
+    cards
 }
 
 /// ADR-0019: the artifacts this viewer may open, grouped by organization, for native media
@@ -644,7 +671,7 @@ fn artifact_navigation(ids: &[ArtifactId], current_id: &ArtifactId) -> ArtifactN
 
 #[cfg(test)]
 mod library_tests {
-    use super::{artifact_navigation, library_body};
+    use super::{GalleryCards, artifact_navigation, gallery_cards, library_body};
     use crate::model::{ArtifactId, ArtifactMeta, OrgArtifacts, OrgId, Timestamp};
 
     fn meta(id: &str, updated: &str, hidden: bool) -> ArtifactMeta {
@@ -657,6 +684,31 @@ mod library_tests {
             hidden,
             ..ArtifactMeta::fixture(id, "acme")
         }
+    }
+
+    #[test]
+    fn only_an_unfiltered_page_starts_with_part_of_the_library() {
+        for query in [
+            None,
+            Some(""),
+            Some("browse=1"),
+            Some("browse=1&inbox=1&return=%2Fa"),
+            Some("deleted=1"),
+        ] {
+            assert_eq!(gallery_cards(query), GalleryCards::First, "{query:?}");
+        }
+        for query in [
+            "cards=all",
+            "browse=1&view=favorites",
+            "q=a",
+            "collection=c",
+            "folders=1&browse=1",
+            "sort=title",
+            "other=1",
+        ] {
+            assert_eq!(gallery_cards(Some(query)), GalleryCards::All, "{query}");
+        }
+        assert_eq!(gallery_cards(Some("cards=list")), GalleryCards::List);
     }
 
     #[test]
