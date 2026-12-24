@@ -1,33 +1,36 @@
 {% extends "starters-workspace.html" %}
 {% block title %}{{ card.name }} · Starters · {{ workspace.app_name }}{% endblock %}
-{% block header_content %}
-<div class="starter-breadcrumb"><a href="/starters?catalog=1"><span aria-hidden="true">←</span> All starters</a><span>{{ card.kind.label() }}</span></div>
-{% endblock %}
 {% block content %}
+<a class="starter-back" href="/starters?catalog=1" data-back-to-starters><span aria-hidden="true">←</span> All starters</a>
 <header class="starter-title" data-starter="{{ card.slug }}" data-starter-name="{{ card.name }}"
   data-starter-summary="{{ card.summary }}" data-starter-template="{{ prompt }}"
   {% if let Some(example) = card.example %}data-example-topic="{{ example.topic }}" data-example-audience="{{ example.audience }}" data-example-sources="{{ example.sources }}"{% endif %}>
-  <h1>{{ card.name }}</h1>
-  <button class="starter-button starter-primary" type="button" data-use-starter>Use starter</button>
-  <p>{{ card.summary }}{% if !card.replaces.is_empty() %} <span class="starter-replaces"><strong>Replaces</strong> {{ card.replaces.join(", ") }}.</span>{% endif %}</p>
+  <div>
+    <p class="starter-kind">{{ card.kind.label() }} sample</p>
+    <h1>{{ card.name }}</h1>
+  </div>
+  <div class="starter-sample-controls">
+    <button class="starter-button" type="button" id="starter-inspect" aria-expanded="false" aria-controls="starter-inspector">Runtime inspector</button>
+    <button class="starter-button" type="button" id="starter-reset">Reset sample</button>
+  </div>
+  <p class="starter-summary">{{ card.summary }}{% if !card.replaces.is_empty() %} <span class="starter-replaces"><strong>What it replaces</strong> {{ card.replaces.join(", ") }}.</span>{% endif %}</p>
+  <div class="starter-sample-actions">
+    <button class="starter-button starter-primary" type="button" data-use-starter>Use with an agent</button>
+    {% if teammate %}<button class="starter-button" type="button" id="starter-teammate">Simulate teammate</button>{% endif %}
+  </div>
 </header>
-<div class="starter-sample-controls">
-  {% if teammate %}<button class="starter-button" type="button" id="starter-teammate">Simulate teammate</button>{% endif %}
-  <button class="starter-button" type="button" id="starter-inspect" aria-expanded="false" aria-controls="starter-inspector">Runtime inspector</button>
-  <button class="starter-button" type="button" id="starter-reset">Reset sample</button>
-</div>
+<p id="starter-stage-status" role="status" class="starter-stage-status"></p>
 <section id="starter-inspector" class="starter-inspector" aria-label="Runtime inspector" hidden>
   <h2>Runtime inspector</h2>
   <p>Requests in this preview use synthetic data and stay in this tab.</p>
   <ol id="starter-activity" aria-live="polite"></ol>
 </section>
 <section class="starter-stage" aria-label="Starter preview">
-  <div class="starter-stage-bar"><span>Interactive sample · Changes reset on exit</span><span>Simulated viewer</span></div>
+  <div class="starter-stage-bar"><span>Interactive sample · Synthetic data</span><span>Changes reset on exit</span></div>
   <div class="vstage" id="starter-stage" data-frame-src="{{ frame_src }}" data-frame-title="{{ card.name }} sample" data-fixtures="{{ fixture }}"
     data-reminders="{% if reminders %}true{% else %}false{% endif %}" data-csv="{% if csv %}true{% else %}false{% endif %}"></div>
   <noscript><p>Enable JavaScript to try the isolated sample.</p></noscript>
 </section>
-<p id="starter-stage-status" role="status" class="starter-stage-status"></p>
 {% include "starters-prompt.html" %}
 <dialog id="starter-csv-confirm" class="starter-dialog" aria-labelledby="starter-csv-title" aria-describedby="starter-csv-detail">
   <h2 id="starter-csv-title">Download sample CSV</h2>

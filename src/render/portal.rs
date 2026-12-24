@@ -18,7 +18,7 @@ use crate::{
     error::AppError,
     model::{ArtifactMeta, OrgId},
     ports::PageRenderer,
-    render::view_models::{GalleryView, SettingsView, ShellView},
+    render::view_models::{GalleryCards, GalleryView, SettingsView, ShellView},
     security::access::AccessPolicy,
     security::{
         audit::parse_hmac_key,
@@ -37,6 +37,7 @@ mod templates;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use gallery::gallery_unavailable;
 use gallery::*;
 use helpers::*;
 use shell::*;
@@ -82,6 +83,7 @@ const PORTAL_SCRIPT: TrustedStatic = TrustedStatic::new(concat!(
     include_str!("../../assets/portal/05-menus.js"),
     include_str!("../../assets/portal/06-share-delete.js"),
     include_str!("../../assets/portal/07-card-actions.js"),
+    include_str!("../../assets/portal/08-archive.js"),
     include_str!("../../assets/portal/08-initialization.js"),
 ));
 const COLLECTION_TOOLBAR_CSS: TrustedStatic =
@@ -92,8 +94,10 @@ const COLLECTION_CSS: TrustedStatic =
     TrustedStatic::new(include_str!("../../assets/collections.css"));
 const COLLECTION_SCRIPT: TrustedStatic =
     TrustedStatic::new(include_str!("../../assets/collections.js"));
-pub(super) const THEME_BOOT: TrustedStatic =
-    TrustedStatic::new(include_str!("../../assets/theme-boot.js"));
+// Standalone pages share this script. Its bytes, including the newline, affect the missing-page ETag.
+pub(super) const THEME_BOOT: TrustedStatic = TrustedStatic::new(
+    "(function(){try{var t=localStorage.getItem('artifact-theme');if(t)document.documentElement.dataset.theme=t;}catch(e){}})();\n",
+);
 const NOT_FOUND_CSS: TrustedStatic = TrustedStatic::new(include_str!("../../assets/not-found.css"));
 const NOT_SIGNED_IN_CSS: TrustedStatic =
     TrustedStatic::new(include_str!("../../assets/not-signed-in.css"));

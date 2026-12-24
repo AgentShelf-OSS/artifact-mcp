@@ -417,7 +417,8 @@ fn webhook_encryption_columns_exist_after_migration_eighteen() {
             "last_error",
             "url_cipher",
             "url_nonce",
-            "url_tag"
+            "url_tag",
+            "paused_events"
         ]
     );
     assert_eq!(
@@ -575,6 +576,10 @@ fn migration_ledger_records_the_frozen_versions_and_names() {
         (40, "artifact-keys".to_owned()),
         (41, "oauth-authorization-server".to_owned()),
         (42, "artifact-starter-attribution".to_owned()),
+        (43, "viewer-appearance".to_owned()),
+        (44, "notification-read-boundary".to_owned()),
+        (45, "webhook-pause".to_owned()),
+        (46, "artifact-archive".to_owned()),
     ];
     assert_eq!(recorded_migrations(&conn), expected);
     assert_eq!(

@@ -2,13 +2,13 @@
 // Copyright 2026 Neil Blackman
 //! `settings administration`, from `playwright/tests/08-settings.spec.mjs`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use browser_tests::e2e::{
-    CREDENTIAL_VARIABLE, Case, Ctx, IDENTITY_HEADER, Identity, encode_component,
+    CREDENTIAL_VARIABLE, Case, Ctx, Fixture, IDENTITY_HEADER, Identity, encode_component,
 };
 use browser_tests::server::{Server, ServerOptions, binary_from_env};
-use browser_tests::{Error, Page, Role, e2e_case, expect, regex};
+use browser_tests::{Error, Page, Role, chrome_from_env, e2e_case, expect, regex};
 use serde_json::{Value, json};
 
 const SPEC: &str = "08-settings";
@@ -78,10 +78,10 @@ pub fn cases() -> Vec<Case> {
 async fn settings_renders(t: Ctx) -> Result<(), Error> {
     let page = t.page().await?;
     page.goto("/settings").await?;
-    expect(&page.get_by_role(Role::new("heading").name(regex("^Settings$", "i"))))
+    expect(&page.get_by_role(Role::new("heading").exact_name("Organizations")))
         .to_be_visible()
         .await?;
-    expect(&page.get_by_role(Role::new("tab").name(regex("^Organization$", "i"))))
+    expect(&page.get_by_role(Role::new("tab").exact_name("Organizations")))
         .to_be_visible()
         .await
 }
@@ -96,7 +96,7 @@ async fn dark_phone_layout(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("html"))
         .to_have_attribute("data-theme", "dark")
         .await?;
-    expect(&page.get_by_role(Role::new("heading").name(regex("^Settings$", "i"))))
+    expect(&page.get_by_role(Role::new("heading").exact_name("Organizations")))
         .to_be_visible()
         .await?;
     let dimensions = page
@@ -162,8 +162,8 @@ async fn org_lifecycle(t: Ctx) -> Result<(), Error> {
         .to_have_attribute("data-settings-org", name.as_str())
         .await?;
     page.locator("#settings-tab-notifications").click().await?;
-    expect(&page.locator(".settings-copy"))
-        .to_contain_text("for Temp")
+    expect(&page.locator("[data-delivery-scope]"))
+        .to_contain_text("Organization: Temp")
         .await?;
     expect(&page.locator(&format!(r#"[data-notification-org="{name}"]"#)))
         .to_contain_text("No delivery destinations configured.")
@@ -226,6 +226,9 @@ async fn publisher_key_once(t: Ctx) -> Result<(), Error> {
     page.goto(&format!("/settings#tab=keys&org={}", t.org))
         .await?;
     page.locator("#open-key-issue").click().await?;
+    expect(&page.locator("#key-issue-dialog:modal"))
+        .to_be_visible()
+        .await?;
     page.locator("#name").fill(&client_id).await?;
     expect(&page.locator("#org"))
         .to_have_value(t.org.as_str())
@@ -238,6 +241,29 @@ async fn publisher_key_once(t: Ctx) -> Result<(), Error> {
         page.evaluate("Boolean(document.querySelector('#secret').textContent)")
             .await?,
         true
+    );
+    // Verify the clipboard payload with a fixture-local boolean. Keep the secret out of logs.
+    page.evaluate(r#"(() => {
+        Object.defineProperty(navigator, 'clipboard', {
+            configurable: true,
+            value: {writeText: async value => {
+                window.copiedIssuedKey = Boolean(value) && value === document.querySelector('#secret').textContent;
+            }}
+        });
+    })()"#).await?;
+    page.locator("#copy").press("Enter").await?;
+    expect(&page.locator("#copy"))
+        .to_have_text("Copied")
+        .await?;
+    assert_eq!(page.evaluate("window.copiedIssuedKey").await?, true);
+    page.keyboard().press("Escape").await?;
+    expect(&page.locator("#key-issue-dialog"))
+        .to_be_hidden()
+        .await?;
+    assert_eq!(
+        page.evaluate("Boolean(document.querySelector('#secret').textContent)")
+            .await?,
+        false
     );
     page.locator("#settings-tab-organizations").click().await?;
     assert_eq!(
@@ -296,7 +322,10 @@ async fn key_metadata_edit(t: Ctx) -> Result<(), Error> {
         .click()
         .await?;
 
-    let editor = page.locator(".key-edit-row");
+    let editor = page.locator(".key-edit-dialog");
+    expect(&page.locator(".key-edit-dialog:modal"))
+        .to_be_visible()
+        .await?;
     expect(&editor).to_be_visible().await?;
     expect(&editor.get_by_text(regex(format!("organization {org}"), "")))
         .to_be_visible()
@@ -359,7 +388,7 @@ async fn key_metadata_edit(t: Ctx) -> Result<(), Error> {
         .get_by_role(Role::new("button").exact_name("Manage"))
         .click()
         .await?;
-    expect(&page.locator(r#".key-edit-row input[name="ownerEmail"]"#))
+    expect(&page.locator(r#".key-edit-dialog input[name="ownerEmail"]"#))
         .to_have_value(owner_email.as_str())
         .await
 }
@@ -467,6 +496,9 @@ async fn webhook_add_delete(t: Ctx) -> Result<(), Error> {
     .await?;
     let panel = page.locator(&format!(r#"[data-notification-org="{}"]"#, t.org));
     page.locator("#open-webhook-add").click().await?;
+    expect(&panel.locator(".webhook-add-dialog:modal"))
+        .to_be_visible()
+        .await?;
     panel
         .locator(r#"[name="label"]"#)
         .fill("Synthetic release rule")
@@ -480,7 +512,7 @@ async fn webhook_add_delete(t: Ctx) -> Result<(), Error> {
         response.url.ends_with(&expected) && response.status == 200
     });
     panel
-        .get_by_role(Role::new("button").name("Add webhook"))
+        .get_by_role(Role::new("button").exact_name("Add webhook"))
         .click()
         .await?;
     let added = page.response_text(&added.await?).await?;
@@ -504,6 +536,47 @@ async fn webhook_add_delete(t: Ctx) -> Result<(), Error> {
     row.locator("summary").click().await?;
     expect(&row.locator("[data-event]"))
         .to_have_count(6)
+        .await?;
+    for event in [
+        "published",
+        "updated",
+        "restored",
+        "deleted",
+        "feedback",
+        "resolved",
+    ] {
+        let control = row.locator(&format!("[data-event={event}]"));
+        control.press("Space").await?;
+        expect(&control)
+            .to_have_attribute("aria-pressed", "false")
+            .await?;
+    }
+    let state = row.locator("[data-webhook-state]");
+    expect(&state).to_have_text("No events").await?;
+    page.reload().await?;
+    expect(&state).to_have_text("No events").await?;
+    row.locator("summary").press("Enter").await?;
+
+    // Pausing keeps the selection, unlike deselecting every event.
+    let published = row.locator("[data-event=published]");
+    published.press("Space").await?;
+    expect(&state).to_have_text("Enabled").await?;
+    row.get_by_role(Role::new("button").exact_name("Pause"))
+        .click()
+        .await?;
+    expect(&state).to_have_text("Paused").await?;
+    page.reload().await?;
+    expect(&state).to_have_text("Paused").await?;
+    row.locator("summary").press("Enter").await?;
+    expect(&published)
+        .to_have_attribute("aria-pressed", "true")
+        .await?;
+    row.get_by_role(Role::new("button").exact_name("Resume"))
+        .click()
+        .await?;
+    expect(&state).to_have_text("Enabled").await?;
+    expect(&published)
+        .to_have_attribute("aria-pressed", "true")
         .await?;
     row.get_by_role(Role::new("button").name("Remove webhook"))
         .click()
@@ -592,6 +665,45 @@ async fn non_admin_settings(t: Ctx) -> Result<(), Error> {
         .get(&format!("{}/settings", t.base_url()))
         .await?;
     assert_eq!(response.status, 403);
+    let email = format!("settings-viewer-{}@example.test", t.run_id);
+    let enrolled = t
+        .api(
+            "POST",
+            &format!("/settings/orgs/{}/emails", t.org),
+            Some(json!({ "email": email })),
+        )
+        .await?;
+    assert_eq!(enrolled.status, 200);
+    let identity = Identity::email(email);
+    let client = t.request_as(&identity);
+    let viewer = t.page_as(identity).await?;
+    // A layout saved by an older version no longer changes the page.
+    for layout in ["library", "studio"] {
+        let patched = client
+            .send(
+                "PATCH",
+                "/api/me/appearance",
+                Some(browser_tests::http::Body::Json(
+                    json!({"workspaceLayout": layout}),
+                )),
+                &[
+                    ("X-Artifact-Mutation", "1"),
+                    ("Sec-Fetch-Site", "same-origin"),
+                ],
+            )
+            .await?;
+        assert_eq!(patched.status, 200);
+        viewer.goto("/?browse=1").await?;
+        expect(&viewer.locator("html"))
+            .to_have_attribute("data-workspace-layout", "library")
+            .await?;
+        expect(&viewer.locator("[data-ui=nav-administration]"))
+            .to_have_count(0)
+            .await?;
+        for route in ["/settings", "/settings/connections"] {
+            assert_eq!(client.get(route).await?.status, 403, "{layout} {route}");
+        }
+    }
     Ok(())
 }
 
@@ -674,6 +786,7 @@ async fn connection_credential_picker(t: Ctx) -> Result<(), Error> {
     let version = stored["version"].clone();
 
     // A new reference offers only the managed variables, never other process variables.
+    page.locator("#conn-detail-close").click().await?;
     page.get_by_role(Role::new("button").name("New connection"))
         .click()
         .await?;
@@ -732,7 +845,7 @@ async fn choose_org(page: &Page, org: &str) -> Result<(), Error> {
         .await
 }
 
-async fn new_source(t: &Ctx, id: &str, org: &str, enabled: bool) -> Result<Value, Error> {
+async fn new_source(t: &Fixture, id: &str, org: &str, enabled: bool) -> Result<Value, Error> {
     let response = t
         .api(
             "POST",
@@ -747,7 +860,7 @@ async fn new_source(t: &Ctx, id: &str, org: &str, enabled: bool) -> Result<Value
     Ok(response.json())
 }
 
-async fn seed_scope(t: &Ctx, org: &str, name: &str) -> Result<String, Error> {
+async fn seed_scope(t: &Fixture, org: &str, name: &str) -> Result<String, Error> {
     let value = t.api("POST", "/settings/keys", Some(json!({
         "clientId": format!("{org}-publisher"), "org": org, "label": format!("{name} publisher")
     }))).await?;
@@ -782,6 +895,35 @@ async fn seed_scope(t: &Ctx, org: &str, name: &str) -> Result<String, Error> {
 }
 
 async fn organization_scope_and_evidence(t: Ctx) -> Result<(), Error> {
+    let before = t.request().get("/api/me/appearance").await?;
+    assert_eq!(before.status, 200, "could not read shared admin appearance");
+    let before = before.json();
+    assert!(before.is_object(), "expected shared admin appearance");
+
+    // Appearance is stored per account. Give the theme journey its own database.
+    let chrome = chrome_from_env().expect("e2e browser");
+    let binary = binary_from_env()
+        .map_err(Error::Protocol)?
+        .expect("e2e server binary");
+    let isolated = Fixture::setup(chrome, binary).await?;
+    let journey = check_organization_scope(&isolated).await;
+    isolated.dispose_pages().await;
+    let teardown = isolated.teardown().await;
+    drop(isolated);
+    journey?;
+    teardown?;
+
+    let after = t.request().get("/api/me/appearance").await?;
+    assert_eq!(after.status, 200, "could not read shared admin appearance");
+    assert_eq!(
+        after.json(),
+        before,
+        "the settings journey changed shared admin appearance"
+    );
+    Ok(())
+}
+
+async fn check_organization_scope(t: &Fixture) -> Result<(), Error> {
     let primary = &t.org;
     let secondary = format!("settings-peer-{}", t.run_id);
     let response = t
@@ -794,8 +936,8 @@ async fn organization_scope_and_evidence(t: Ctx) -> Result<(), Error> {
         )
         .await?;
     assert_eq!(response.status, 200);
-    let primary_hook = seed_scope(&t, primary, "Operations").await?;
-    let secondary_hook = seed_scope(&t, &secondary, "Design").await?;
+    let primary_hook = seed_scope(t, primary, "Operations").await?;
+    let secondary_hook = seed_scope(t, &secondary, "Design").await?;
 
     let page = t.page().await?;
     page.set_viewport(390, 844, 1.0).await?;
@@ -836,11 +978,12 @@ async fn organization_scope_and_evidence(t: Ctx) -> Result<(), Error> {
                 expect(&forest)
                     .to_have_attribute("aria-pressed", "true")
                     .await?;
-                let manage_categories =
-                    visible.get_by_role(Role::new("button").exact_name("Manage categories"));
-                manage_categories.click().await?;
-                expect(&manage_categories)
-                    .to_have_attribute("aria-expanded", "true")
+                visible
+                    .locator(".org-values-open[data-kind=category]")
+                    .click()
+                    .await?;
+                expect(&visible.locator(".org-values-dialog[open]"))
+                    .to_be_visible()
                     .await?;
                 let category = panel
                     .locator(r#"[data-org-detail]:not([hidden]) .chip-add[data-kind="category"]"#);
@@ -849,6 +992,7 @@ async fn organization_scope_and_evidence(t: Ctx) -> Result<(), Error> {
                 expect(&panel.locator("[data-org-detail]:not([hidden])"))
                     .to_contain_text("Studio handbook")
                     .await?;
+                page.keyboard().press("Escape").await?;
             }
             "keys" => {
                 let row = panel.locator(&format!(r#"#keys [data-id="{secondary}-publisher"]"#));
@@ -858,22 +1002,31 @@ async fn organization_scope_and_evidence(t: Ctx) -> Result<(), Error> {
                 panel.locator("#key-all-organizations").click().await?;
                 expect(&other).to_be_visible().await?;
                 row.locator(".key-edit").click().await?;
-                expect(&panel.locator(".key-edit-row"))
+                expect(&panel.locator(".key-edit-dialog"))
                     .to_be_visible()
                     .await?;
+                panel.locator(".key-edit-close").click().await?;
                 panel.locator("#open-key-issue").click().await?;
+                expect(&panel.locator("#key-issue-dialog:modal"))
+                    .to_be_visible()
+                    .await?;
                 expect(&panel.locator("#org"))
                     .to_have_value(secondary.as_str())
                     .await?;
+                panel.locator("#key-issue-close").click().await?;
             }
             "notifications" => {
                 let delivery = panel.locator("[data-notification-org]:not([hidden])");
                 expect(&delivery).to_contain_text("Design updates").await?;
                 panel.locator("#open-webhook-add").click().await?;
+                expect(&panel.locator(".webhook-add-dialog:modal"))
+                    .to_be_visible()
+                    .await?;
                 delivery
                     .locator(r#"[name="url"]"#)
                     .fill("https://example.invalid/draft")
                     .await?;
+                delivery.locator(".webhook-add-close").click().await?;
             }
             "connections" => {
                 let peer = panel.locator(&format!(r#"[data-connection-id="{secondary}-metrics"]"#));
@@ -886,10 +1039,15 @@ async fn organization_scope_and_evidence(t: Ctx) -> Result<(), Error> {
                 expect(&panel.locator("#conn-title"))
                     .to_have_text(format!("{secondary}-metrics"))
                     .await?;
+                panel.locator("#conn-detail-close").click().await?;
                 panel.locator("#conn-new").click().await?;
+                expect(&panel.locator("#conn-detail-dialog:modal"))
+                    .to_be_visible()
+                    .await?;
                 expect(&panel.locator("#conn-org"))
                     .to_have_value(secondary.as_str())
                     .await?;
+                panel.locator("#conn-detail-close").click().await?;
             }
             _ => unreachable!(),
         }
@@ -912,7 +1070,7 @@ async fn organization_scope_and_evidence(t: Ctx) -> Result<(), Error> {
                     .await?;
             }
             "keys" => {
-                expect(&panel.locator(".key-edit-row"))
+                expect(&panel.locator(".key-edit-dialog"))
                     .to_have_count(0)
                     .await?;
                 expect(&panel.locator("#key-issue")).to_be_hidden().await?;
@@ -964,7 +1122,7 @@ async fn organization_scope_and_evidence(t: Ctx) -> Result<(), Error> {
         .to_have_attribute("aria-selected", "true")
         .await?;
 
-    check_views_and_capture(&page, &secondary).await?;
+    check_views_and_capture(t, &page, &secondary).await?;
 
     for (org, hook) in [
         (primary.as_str(), primary_hook),
@@ -1020,93 +1178,127 @@ async fn organization_scope_and_evidence(t: Ctx) -> Result<(), Error> {
     Ok(())
 }
 
-async fn check_views_and_capture(page: &Page, org: &str) -> Result<(), Error> {
-    let evidence = std::env::var_os("ARTIFACT_UI_EVIDENCE")
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from);
-    for theme in ["light", "dark"] {
-        page.evaluate(&format!(
-            "localStorage.setItem('artifact-theme', '{theme}')"
-        ))
+async fn check_views_and_capture(t: &Fixture, page: &Page, org: &str) -> Result<(), Error> {
+    let evidence = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ui-evidence");
+    set_settings_appearance(t, "library", "light").await?;
+    page.goto(&format!("/settings#tab=organizations&org={org}"))
         .await?;
-        page.goto(&format!("/settings#tab=organizations&org={org}"))
-            .await?;
-        page.reload().await?;
-        expect(&page.locator("html"))
-            .to_have_attribute("data-theme", theme)
-            .await?;
-        for (index, tab) in TABS.into_iter().enumerate() {
-            let tab_button = page.locator(&format!("#settings-tab-{tab}"));
-            if index == 0 {
-                tab_button.press("Home").await?;
-            } else {
-                page.keyboard().press("ArrowRight").await?;
-            }
-            expect(&tab_button).to_be_focused().await?;
-            expect(&tab_button)
-                .to_have_attribute("tabindex", "0")
+    for layout in ["library"] {
+        for theme in ["light", "dark"] {
+            set_settings_appearance(t, layout, theme).await?;
+            page.reload().await?;
+            expect(&page.locator("html"))
+                .to_have_attribute("data-workspace-layout", layout)
                 .await?;
-            if tab == "connections" {
-                expect(&page.locator(&format!(r#"[data-connection-id="{org}-metrics"]"#)))
-                    .to_be_visible()
-                    .await?;
-            }
-            if tab == "notifications" {
-                expect(
-                    &page.locator(
-                        "[data-discussion-org]:not([hidden]) [data-discussion-connection]",
-                    ),
-                )
-                .to_contain_text("No organization credential is configured")
+            expect(&page.locator("html"))
+                .to_have_attribute("data-theme", theme)
                 .await?;
-            }
-            page.set_viewport(320, 844, 1.0).await?;
-            let layout = page.evaluate(r#"(() => {
-                const root = document.documentElement;
-                const unlabeled = [...document.querySelectorAll('#settings-content :is(input,select,textarea)')]
-                    .filter(control => control.getClientRects().length && !control.labels?.length &&
-                        !control.hasAttribute('aria-label') && !control.hasAttribute('aria-labelledby'))
-                    .map(control => control.id || control.name || control.type);
-                const profile = document.querySelector('[data-org-detail]:not([hidden]) .org-profile').getBoundingClientRect();
-                const forms = document.querySelector('[data-org-detail]:not([hidden]) .org-settings-forms').getBoundingClientRect();
-                return { width: root.clientWidth, scroll: root.scrollWidth, unlabeled, profileFirst: profile.bottom <= forms.top };
-            })()"#).await?;
-            assert_eq!(
-                layout["scroll"], layout["width"],
-                "{tab} in {theme} at 320px: {layout}"
-            );
-            assert_eq!(layout["unlabeled"], json!([]), "{tab} in {theme} at 320px");
-            if tab == "organizations" {
-                assert_eq!(layout["profileFirst"], true);
-                expect(
-                    &page.locator("[data-org-detail]:not([hidden]) .org-preset[aria-pressed=true]"),
-                )
-                .to_have_attribute("aria-label", "Forest")
-                .await?;
-            }
-            if tab == "keys" {
-                expect(&page.locator("#key-result-count"))
-                    .to_have_text("1 shown")
+            for (index, tab) in TABS.into_iter().enumerate() {
+                let tab_button = page.locator(&format!("#settings-tab-{tab}"));
+                if index == 0 {
+                    tab_button.press("Home").await?;
+                } else {
+                    page.keyboard().press("ArrowRight").await?;
+                }
+                expect(&tab_button).to_be_focused().await?;
+                expect(&tab_button)
+                    .to_have_attribute("tabindex", "0")
                     .await?;
-                expect(&page.locator("#key-owner-records"))
-                    .to_be_hidden()
+                expect(&page.locator("#settings-content"))
+                    .to_have_attribute("data-settings-org", org)
                     .await?;
-            }
-            if tab == "connections" {
-                expect(&page.locator("#conn-result-count"))
-                    .to_have_text("1 shown")
-                    .await?;
-            }
-            if let Some(dir) = &evidence {
-                for (width, height) in [(1440, 920), (390, 844)] {
-                    page.set_viewport(width, height, 1.0).await?;
-                    page.evaluate("window.scrollTo(0,0)").await?;
-                    capture(page, dir, &format!("admin-{tab}-{width}-{theme}.png")).await?;
+                match tab {
+                    "organizations" => {
+                        expect(&page.locator("#settings-directory-slot [aria-current=true]"))
+                            .to_have_attribute("data-org-select", org)
+                            .await?;
+                        expect(&page.locator(
+                            "[data-org-detail]:not([hidden]) .org-preset[aria-pressed=true]",
+                        ))
+                        .to_have_attribute("aria-label", "Forest")
+                        .await?;
+                    }
+                    "keys" => {
+                        expect(&page.locator("#key-result-count"))
+                            .to_have_text("1 shown")
+                            .await?;
+                        expect(&page.locator("#key-owner-records"))
+                            .to_be_hidden()
+                            .await?;
+                        expect(&page.locator("#keys tr[data-id]:not([hidden]) .key-edit"))
+                            .to_be_visible()
+                            .await?;
+                    }
+                    "notifications" => {
+                        expect(&page.locator(
+                            "[data-discussion-org]:not([hidden]) [data-discussion-connection]",
+                        ))
+                        .to_contain_text("No organization credential is configured")
+                        .await?;
+                        expect(&page.locator(
+                            "[data-notification-org]:not([hidden]) [data-webhook-events]",
+                        ))
+                        .to_have_text("feedback")
+                        .await?;
+                    }
+                    "connections" => {
+                        expect(&page.locator(&format!(r#"[data-connection-id="{org}-metrics"]"#)))
+                            .to_be_visible()
+                            .await?;
+                        expect(&page.locator("#conn-result-count"))
+                            .to_have_text("1 shown")
+                            .await?;
+                    }
+                    _ => unreachable!(),
+                }
+                for width in [320, 390, 768, 1024, 1440] {
+                    page.set_viewport(width, 900, 1.0).await?;
+                    let dimensions = page.evaluate(r#"(() => {
+                        const root = document.documentElement;
+                        const unlabeled = [...document.querySelectorAll('#settings-content :is(input,select,textarea)')]
+                            .filter(control => control.getClientRects().length && !control.labels?.length &&
+                                !control.hasAttribute('aria-label') && !control.hasAttribute('aria-labelledby'))
+                            .map(control => control.id || control.name || control.type);
+                        return { width: root.clientWidth, scroll: root.scrollWidth, unlabeled };
+                    })()"#).await?;
+                    assert_eq!(
+                        dimensions["scroll"], dimensions["width"],
+                        "{layout} {theme} {tab} {width}px {dimensions}"
+                    );
+                    assert_eq!(
+                        dimensions["unlabeled"],
+                        json!([]),
+                        "{layout} {theme} {tab} {width}px"
+                    );
+                    if matches!(width, 390 | 1440) && tab != "connections" {
+                        page.evaluate("window.scrollTo(0, 0)").await?;
+                        capture(
+                            page,
+                            &evidence,
+                            &format!("admin-{tab}-{layout}-{theme}-{width}.png"),
+                        )
+                        .await?;
+                    }
                 }
             }
         }
     }
     assert!(page.page_errors().is_empty(), "{:?}", page.page_errors());
+    set_settings_appearance(t, "library", "light").await?;
+    Ok(())
+}
+
+async fn set_settings_appearance(t: &Fixture, layout: &str, theme: &str) -> Result<(), Error> {
+    let response = t
+        .api(
+            "PATCH",
+            "/api/me/appearance",
+            Some(json!({
+                "workspaceLayout": layout, "libraryTheme": theme, "studioTheme": theme
+            })),
+        )
+        .await?;
+    assert_eq!(response.status, 200, "{}", response.text());
     Ok(())
 }
 

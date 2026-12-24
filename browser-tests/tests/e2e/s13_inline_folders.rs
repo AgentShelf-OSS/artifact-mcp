@@ -116,9 +116,7 @@ async fn fixture<'p>(t: &Ctx, page: &'p Page) -> Result<Opened<'p>, Error> {
         .to_have_count(0)
         .await?;
     card.locator("[data-action=\"more\"]").click().await?;
-    card.locator("[data-collection-folder-picker]")
-        .click()
-        .await?;
+    card.locator(".menu-organize").click().await?;
     let panel = card.locator("[data-collection-folder-panel]");
     expect(&panel).to_be_visible().await?;
     Ok(Opened {
@@ -178,12 +176,15 @@ async fn dismissing_more_resets(t: Ctx) -> Result<(), Error> {
     page.keyboard().press("Escape").await?;
     expect(&card.locator(".card-menu")).to_be_hidden().await?;
     expect(&panel).to_be_hidden().await?;
-    expect(&card.locator("[data-collection-folder-picker]"))
-        .to_have_attribute("aria-expanded", "false")
-        .await?;
-    card.locator("[data-action=\"more\"]").click().await?;
+    let more = card.locator("[data-action=more]");
+    expect(&more).to_be_focused().await?;
+    more.press("Enter").await?;
     expect(&card.locator(".card-menu")).to_be_visible().await?;
-    expect(&panel).to_be_hidden().await
+    expect(&panel).to_be_hidden().await?;
+    card.locator(".menu-organize").click().await?;
+    expect(&panel).to_be_visible().await?;
+    card.locator(".menu-organize-done").click().await?;
+    expect(&more).to_be_focused().await
 }
 
 async fn popup_adds_and_removes(t: Ctx) -> Result<(), Error> {
@@ -201,7 +202,7 @@ async fn popup_adds_and_removes(t: Ctx) -> Result<(), Error> {
     poll_membership(&t, &opened.folder_id, &opened.artifact_id, true).await?;
     expect(&checkbox).to_be_enabled().await?;
     expect(&checkbox).to_be_checked().await?;
-    expect(&card.locator("[data-collection-folder-picker]"))
+    expect(&opened.panel)
         .to_contain_text(opened.folder_name.as_str())
         .await?;
     checkbox.uncheck().await?;
@@ -305,9 +306,7 @@ async fn preview_picker(t: Ctx, view: &str) -> Result<(), Error> {
     };
     let card = page.locator(&format!("{scope} .card[data-id=\"{artifact_id}\"]"));
     card.locator("[data-action=\"more\"]").click().await?;
-    card.locator("[data-collection-folder-picker]")
-        .click()
-        .await?;
+    card.locator(".menu-organize").click().await?;
     let checkbox = card.locator(&format!("[data-collection-folder-option=\"{target_id}\"]"));
     checkbox.check().await?;
     poll_membership(&t, &target_id, &artifact_id, true).await?;
@@ -335,8 +334,8 @@ async fn new_folder_escape(t: Ctx) -> Result<(), Error> {
 async fn new_folder_returns(t: Ctx, close: &str) -> Result<(), Error> {
     let page = t.page().await?;
     let Opened { card, panel, .. } = fixture(&t, &page).await?;
-    panel.locator("[data-picker-new]").click().await?;
-    let dialog = page.get_by_role(Role::new("dialog").exact_name("Create a folder"));
+    card.locator("[data-picker-new]").click().await?;
+    let dialog = page.get_by_role(Role::new("dialog").exact_name("New folder"));
     expect(&dialog).to_be_visible().await?;
     if close == "Escape" {
         page.keyboard().press("Escape").await?;

@@ -32,6 +32,18 @@ pub(super) fn valid_hex_color(value: &str) -> bool {
         && value.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
 }
 
+/// A thumbnail requires the full body digest. Raw frame URLs use a shorter version.
+pub(super) fn gallery_thumbnail_src(artifact: &ArtifactMeta) -> String {
+    if artifact.body_sha256.is_empty() {
+        format!("/thumbnails/{}", artifact.id.0)
+    } else {
+        format!(
+            "/thumbnails/{}?v={}&view=gallery720",
+            artifact.id.0, artifact.body_sha256
+        )
+    }
+}
+
 pub(super) fn body_version(artifact: &ArtifactMeta) -> String {
     let value = if artifact.body_sha256.is_empty() {
         if artifact.revision == 0 {

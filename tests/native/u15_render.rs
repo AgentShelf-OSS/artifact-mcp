@@ -13,7 +13,8 @@ use artifact_mcp::{
             AskamaPageRenderer, artifact_install_name, artifact_install_short_name, js_literal,
         },
         view_models::{
-            ArtifactNavigation, GalleryView, SettingsOrganization, SettingsView, ShellView,
+            ArtifactNavigation, GalleryCards, GalleryView, SettingsOrganization, SettingsView,
+            ShellView,
         },
     },
     security::access::AccessPolicy,
@@ -90,9 +91,13 @@ fn gallery_renders_fixed_clock_state_and_escapes_hostile_metadata() {
         parent_id: None,
         resolved: false,
         has_anchor: false,
+        artifact_revision: 2,
+        has_replies: true,
         unread: true,
     };
     let view = GalleryView {
+        cards: GalleryCards::All,
+        account: Default::default(),
         viewer: Viewer {
             email: Some(EmailAddress::from("viewer@example.test")),
             org: Some(artifact.org.clone()),
@@ -104,6 +109,7 @@ fn gallery_renders_fixed_clock_state_and_escapes_hostile_metadata() {
         }],
         reactions: BTreeMap::new(),
         sentiment: BTreeMap::new(),
+        tidy: BTreeMap::new(),
         view_counts: BTreeMap::new(),
         org_colors: BTreeMap::new(),
         org_categories: BTreeMap::from([(
@@ -120,6 +126,8 @@ fn gallery_renders_fixed_clock_state_and_escapes_hostile_metadata() {
     assert!(html.contains("1.3 MB"));
     assert!(html.contains("Just now"));
     assert!(html.contains("/thumbnails/artifact1234?v=deadbeefcafebabe"));
+    assert!(html.contains("Replied · v2"));
+    assert!(html.contains("notif-preview"));
     assert!(html.contains("/gallery.js\"></script>"));
     assert!(!html.contains("markNotificationsSeen"));
     assert!(html.contains("<option value=\"Runbooks\">Runbooks (0)</option>"));
@@ -177,6 +185,7 @@ fn settings_renders_management_surfaces_without_trusting_runtime_values() {
         key_count: 1,
     };
     let view = SettingsView {
+        account: Default::default(),
         viewer: Viewer {
             email: Some(EmailAddress::from(format!("admin+{attack}@example.test"))),
             org: Some(OrgId::from("admin")),
@@ -195,6 +204,7 @@ fn settings_renders_management_surfaces_without_trusting_runtime_values() {
             organization: org,
             webhooks: vec![WebhookSummary {
                 id: WebhookId::from("webhook-1"),
+                paused: false,
                 label: attack.to_owned(),
                 events: vec![WebhookEvent::Published, WebhookEvent::Feedback],
                 url: format!("https://masked.invalid/{attack}"),
@@ -288,6 +298,9 @@ fn viewer_shell_uses_the_single_js_encoder_and_exact_opaque_origin_sandbox() {
         external_deleted_at: None,
     };
     let view = ShellView {
+        inspector_only: false,
+        account: Default::default(),
+        categories: vec!["Field & Travel".into()],
         artifact: authorized,
         navigation: ArtifactNavigation {
             previous_id: Some(ArtifactId::from("newer123456")),
@@ -317,7 +330,15 @@ fn viewer_shell_uses_the_single_js_encoder_and_exact_opaque_origin_sandbox() {
         "\"\\u003c\\u003e\\u0026\\u2028\\u2029\\\"🎉\""
     );
     let html = renderer.shell(&view).expect("render viewer shell");
+    assert!(!html.contains("vdetails-owner"));
+    let mut admin = view.clone();
+    admin.viewer.is_admin = true;
+    admin.inspector_only = true;
+    let details = renderer.shell(&admin).expect("admin inspector");
+    assert!(details.contains("vdetails-owner"));
+    assert!(details.contains("Owner · &#60;/script&#62;"));
     assert!(html.contains("data-cast-enabled=\"1\""));
+    assert!(html.contains("<option>Field &#38; Travel</option>"));
     // Installing from the viewer page installs this artifact, named after its escaped title.
     assert!(html.contains(
         "<link rel=\"manifest\" href=\"/artifact1234/manifest.webmanifest\" crossorigin=\"use-credentials\">"
@@ -357,16 +378,24 @@ fn viewer_shell_uses_the_single_js_encoder_and_exact_opaque_origin_sandbox() {
     assert!(html.contains("data-thread-id=\"feedback-1\""));
     assert!(html.contains("id=\"vdelete-trigger\""));
     assert!(html.contains("id=\"delete-dialog\""));
-    assert!(html.contains("id=\"vtitle-toggle\""));
-    assert!(html.contains("id=\"vtitle-menu\" role=\"menu\""));
+    assert!(html.contains("id=\"vheading\""));
+    assert!(!html.contains("id=\"vtitle-toggle\""));
     assert!(html.contains("id=\"vcomment-toggle\""));
-    assert!(html.contains("id=\"vcomment-toggle\" type=\"button\" title=\"Comment on a place\" aria-label=\"Comment on a place\" aria-pressed=\"false\"><svg"));
-    assert!(!html.contains("id=\"vcomment-toggle\" type=\"button\" title=\"Comment on a place\" aria-label=\"Comment on a place\" aria-pressed=\"false\">▣"));
+    assert!(html.contains("id=\"vcomment-toggle\" type=\"button\" title=\"Pin a note to a place in the artifact\" aria-pressed=\"false\"><svg"));
+    assert!(html.contains("<span>Pin a note</span></button>"));
+    assert!(html.contains("id=\"vexpand\" type=\"button\" aria-pressed=\"false\""));
+    assert!(html.contains("id=\"vpresent\" type=\"button\""));
+    assert!(html.contains("id=\"vcompare-frame\" title=\""));
+    assert!(html.contains(
+        "sandbox=\"allow-scripts\" referrerpolicy=\"no-referrer\" tabindex=\"-1\"></iframe>"
+    ));
+    // The comparison frame stays empty until a viewer opens Compare.
+    let compare = &html[html.find("id=\"vcompare-frame\"").expect("compare frame")..];
+    assert!(!compare[..compare.find("</iframe>").expect("compare frame end")].contains(" src="));
     assert!(html.contains("id=\"vshare-toggle\""));
     assert!(html.contains("id=\"vmore-menu\" role=\"menu\""));
-    assert!(html.contains("aria-label=\"Back to artifact library\""));
-    assert!(html.contains("role=\"menuitemcheckbox\""));
-    assert!(html.contains("aria-checked=\"true\""));
+    assert!(html.contains("title=\"Back to Library\""));
+    assert!(html.contains(r#"data-act="down" type="button" aria-pressed="true""#));
 }
 
 #[test]
@@ -405,6 +434,9 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
     let feedback = parity_feedback(attack);
     let shell = renderer
         .shell(&ShellView {
+            inspector_only: false,
+            account: Default::default(),
+            categories: vec!["Field & Travel".into()],
             artifact: authorized,
             navigation: ArtifactNavigation {
                 previous_id: Some(ArtifactId::from("newer123456")),
@@ -437,8 +469,16 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
         "fullscreen"
     );
     assert_eq!(
-        decode_html_attribute(&html_attribute(&shell, "src")),
+        decode_html_attribute(&html_attribute_after(&shell, "id=\"vframe\"", "src")),
         shell_src
+    );
+    assert_eq!(
+        decode_html_attribute(&html_attribute_after(
+            &shell,
+            "id=\"viewer-devices-art\"",
+            "data-src"
+        )),
+        thumbnail_src
     );
     assert_eq!(
         decode_html_attribute(&html_attribute(&shell, "data-viewer-email")),
@@ -458,6 +498,8 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
     uncategorized.category = String::new();
     uncategorized.body_sha256 = String::new();
     let gallery_view = GalleryView {
+        cards: GalleryCards::All,
+        account: Default::default(),
         viewer,
         sections: vec![
             OrgArtifacts {
@@ -471,6 +513,7 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
         ],
         reactions: BTreeMap::new(),
         sentiment: BTreeMap::new(),
+        tidy: BTreeMap::new(),
         view_counts: BTreeMap::new(),
         org_colors: BTreeMap::new(),
         org_categories: BTreeMap::new(),
@@ -487,6 +530,8 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
             parent_id: None,
             resolved: false,
             has_anchor: false,
+            artifact_revision: 2,
+            has_replies: true,
             unread: true,
         }],
         unread_notifications: 1,
@@ -496,6 +541,8 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
         .expect("Rust gallery parity fixture");
     let admin_gallery = renderer
         .gallery(&GalleryView {
+            cards: GalleryCards::All,
+            account: Default::default(),
             viewer: Viewer {
                 is_admin: true,
                 ..gallery_view.viewer.clone()

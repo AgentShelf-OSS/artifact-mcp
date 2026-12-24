@@ -19,8 +19,13 @@ pub fn cases() -> Vec<Case> {
     vec![
         e2e_case!(
             SPEC,
-            "gallery assets are reused while the viewer starts inline",
+            "gallery and viewer assets are reused between pages",
             workspace_asset_cache
+        ),
+        e2e_case!(
+            SPEC,
+            "portal pages and artifact text are compressed without changing them",
+            compressed_pages
         ),
         e2e_case!(
             SPEC,
@@ -59,6 +64,48 @@ fn path_of(url: &str) -> &str {
 
 fn id_of(row: &Value) -> String {
     row["id"].as_str().unwrap_or("").to_owned()
+}
+
+/// The listener's `no-transform` keeps the edge from compressing, so the origin must.
+async fn compressed_pages(t: Ctx) -> Result<(), Error> {
+    let key = t.publisher_key().await?;
+    let body = format!(
+        "<!doctype html><main>{}</main>",
+        "<p>Plain body.</p>".repeat(200)
+    );
+    let id = id_of(&t.publish(&key, "Compression fixture", &body, None).await?);
+    for (path, gzip) in [
+        ("/".to_owned(), true),
+        (format!("/{id}"), true),
+        ("/settings".to_owned(), true),
+        ("/starters?catalog=1".to_owned(), true),
+        ("/starters/decision-brief".to_owned(), true),
+        (format!("/raw/{id}"), true),
+        (format!("/raw/{id}?download"), false),
+    ] {
+        let plain = t.request().get(&path).await?;
+        let response = t
+            .request()
+            .send("GET", &path, None, &[("Accept-Encoding", "gzip")])
+            .await?;
+        assert_eq!((plain.status, response.status), (200, 200), "{path}");
+        assert_eq!(plain.header("content-encoding"), None, "{path}");
+        assert_eq!(
+            response.header("content-encoding"),
+            gzip.then_some("gzip"),
+            "{path}"
+        );
+        if gzip {
+            assert_eq!(response.header("vary"), Some("Accept-Encoding"), "{path}");
+            assert!(
+                response.body.len() * 3 < plain.body.len(),
+                "{path}: {} of {} bytes",
+                response.body.len(),
+                plain.body.len()
+            );
+        }
+    }
+    Ok(())
 }
 
 async fn workspace_asset_cache(t: Ctx) -> Result<(), Error> {
@@ -120,21 +167,48 @@ async fn workspace_asset_cache(t: Ctx) -> Result<(), Error> {
     }
     let previous_requests = page.requests().len();
     page.goto(&format!("/{}", id_of(&row))).await?;
-    expect(&page.locator("#vtitle-toggle"))
+    expect(&page.locator("#vmore-toggle"))
         .to_be_visible()
         .await?;
     expect(&page.frame_locator("#vframe").locator("main"))
         .to_have_text("Inline fixture.")
         .await?;
-    // The viewer and its frames still need no application asset requests.
-    let asset_requests: Vec<String> = page
-        .requests()
-        .into_iter()
-        .skip(previous_requests)
-        .filter(|request| path_of(&request.url).starts_with("/assets/"))
-        .map(|request| request.url)
-        .collect();
-    assert_eq!(asset_requests, Vec::<String>::new());
+    // The frame brokers stay inline. The viewer's styles and the Listen player are shared files,
+    // so the next artifact downloads neither of them again.
+    expect(&page.locator(".vreader")).to_have_count(1).await?;
+    let viewer_assets = |requests: Vec<browser_tests::NetworkRequest>| -> Vec<String> {
+        let mut names: Vec<String> = requests
+            .iter()
+            .map(|request| path_of(&request.url))
+            .filter(|path| path.starts_with("/assets/"))
+            .filter_map(|path| path.rsplit('/').next().map(str::to_owned))
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(
+        viewer_assets(
+            page.requests()
+                .into_iter()
+                .skip(previous_requests)
+                .collect()
+        ),
+        ["reader.js", "viewer.css", "workspace.css", "workspace.js"]
+    );
+    page.reload().await?;
+    expect(&page.locator(".vreader")).to_have_count(1).await?;
+    let transferred = page
+        .evaluate(
+            r#"performance.getEntriesByType('resource')
+        .filter(entry => new URL(entry.name).pathname.startsWith('/assets/') && entry.transferSize > 0)
+        .map(entry => entry.name)"#,
+        )
+        .await?;
+    assert_eq!(
+        transferred,
+        json!([]),
+        "the viewer downloaded cached files again"
+    );
     Ok(())
 }
 
@@ -243,6 +317,11 @@ async fn search_preserves_sort(t: Ctx) -> Result<(), Error> {
         .await?;
     page.locator("#library-view-toggle").click().await?;
     page.locator("[data-library-view=\"reel\"]").click().await?;
+    expect(&page.locator("#folders-page"))
+        .to_be_visible()
+        .await?;
+    expect(&search).to_be_hidden().await?;
+    assert!(page.url().contains("folders=1"));
     expect(&page.locator(".collection-grid"))
         .to_be_visible()
         .await?;
@@ -293,8 +372,8 @@ async fn discussion_fetched_once(t: Ctx) -> Result<(), Error> {
         .wait_for(WaitState::Visible)
         .await?;
     assert_eq!(requests(), 0);
-    page.locator("#vtitle-toggle").click().await?;
-    page.locator("[data-inspector-open=\"details\"]")
+    page.locator("#vmore-toggle").click().await?;
+    page.locator("#vmore-menu [data-inspector-open=\"details\"]")
         .click()
         .await?;
     poll(
@@ -308,8 +387,8 @@ async fn discussion_fetched_once(t: Ctx) -> Result<(), Error> {
         .to_have_text("Checking status…")
         .await?;
     page.locator("#vinspector-close").click().await?;
-    page.locator("#vtitle-toggle").click().await?;
-    page.locator("[data-inspector-open=\"details\"]")
+    page.locator("#vmore-toggle").click().await?;
+    page.locator("#vmore-menu [data-inspector-open=\"details\"]")
         .click()
         .await?;
     assert_eq!(requests(), 1);

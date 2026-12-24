@@ -24,3 +24,37 @@ pub(super) fn m042_artifact_starter_attribution(
         "../../../migrations/042-artifact-starter-attribution.sql"
     ))
 }
+
+/// Migration 43 stores account appearance separately from legacy gallery preferences.
+pub(super) fn m043_viewer_appearance(
+    tx: &Transaction<'_>,
+    _ctx: &MigrationContext,
+) -> rusqlite::Result<()> {
+    tx.execute_batch(include_str!(
+        "../../../migrations/043-viewer-appearance.sql"
+    ))
+}
+
+pub(super) fn m044_notification_read_boundary(
+    tx: &Transaction<'_>,
+    _ctx: &MigrationContext,
+) -> rusqlite::Result<()> {
+    tx.execute_batch(include_str!(
+        "../../../migrations/044-notification-read-boundary.sql"
+    ))
+}
+
+pub(super) fn m045_webhook_pause(
+    tx: &Transaction<'_>,
+    _ctx: &MigrationContext,
+) -> rusqlite::Result<()> {
+    tx.execute_batch(include_str!("../../../migrations/045-webhook-pause.sql"))
+}
+
+/// Migration 46 (ADR-0028) records when an artifact was archived. Purely additive.
+pub(super) fn m046_artifact_archive(
+    tx: &Transaction<'_>,
+    _ctx: &MigrationContext,
+) -> rusqlite::Result<()> {
+    tx.execute_batch(include_str!("../../../migrations/046-artifact-archive.sql"))
+}

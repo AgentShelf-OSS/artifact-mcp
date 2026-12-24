@@ -40,14 +40,17 @@ use m032_m040::{
     m037_artifact_collections_and_viewer_preferences, m038_collection_principals,
     m039_web_push_reminders, m040_artifact_keys,
 };
-use m041_m050::{m041_oauth_authorization_server, m042_artifact_starter_attribution};
+use m041_m050::{
+    m041_oauth_authorization_server, m042_artifact_starter_attribution, m043_viewer_appearance,
+    m044_notification_read_boundary, m045_webhook_pause, m046_artifact_archive,
+};
 use schema_helpers::table_exists;
 pub use webhook_urls::{
     EncryptedUrl, WebhookUrlCipher, encrypt_plaintext_webhook_urls, mask_webhook_url,
 };
 
 /// Latest schema version. The ledger is append-only; preserve shipped versions and names.
-pub const LATEST_SCHEMA_VERSION: i64 = 42;
+pub const LATEST_SCHEMA_VERSION: i64 = 46;
 
 /// Environment-derived inputs consumed by migrations with programmatic side effects.
 ///
@@ -314,6 +317,26 @@ pub static MIGRATIONS: &[Migration] = &[
         version: 42,
         name: "artifact-starter-attribution",
         up: m042_artifact_starter_attribution,
+    },
+    Migration {
+        version: 43,
+        name: "viewer-appearance",
+        up: m043_viewer_appearance,
+    },
+    Migration {
+        version: 44,
+        name: "notification-read-boundary",
+        up: m044_notification_read_boundary,
+    },
+    Migration {
+        version: 45,
+        name: "webhook-pause",
+        up: m045_webhook_pause,
+    },
+    Migration {
+        version: 46,
+        name: "artifact-archive",
+        up: m046_artifact_archive,
     },
 ];
 

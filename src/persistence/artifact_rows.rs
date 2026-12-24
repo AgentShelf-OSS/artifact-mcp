@@ -5,7 +5,7 @@ use crate::model::{ArtifactId, ArtifactMeta, ClientId, OrgId, Timestamp};
 /// Artifact metadata columns shared by lifecycle and feedback queries.
 pub(crate) const META_COLUMNS: &str = "id, client_id, org, title, description, bytes, created_at, updated_at, \
      uploader_label, owner_email, is_bundle, entry, revision, category, hidden, body_sha256, \
-     artifact_key, starter_slug";
+     artifact_key, starter_slug, archived_at";
 
 pub(crate) fn meta_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ArtifactMeta> {
     Ok(ArtifactMeta {
@@ -27,6 +27,7 @@ pub(crate) fn meta_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Artifac
         body_sha256: row.get("body_sha256")?,
         artifact_key: row.get("artifact_key")?,
         starter_slug: row.get("starter_slug")?,
+        archived_at: row.get::<_, Option<String>>("archived_at")?.map(Timestamp),
     })
 }
 
@@ -47,7 +48,7 @@ mod tests {
         'publisher' AS client_id, 'Report' AS title, 'Description' AS description, \
         'created' AS created_at, 'updated' AS updated_at, 'Publisher' AS uploader_label, \
         'owner@example.test' AS owner_email, 1 AS is_bundle, 'report.html' AS entry, \
-        'Reports' AS category, 1 AS hidden, 'digest' AS body_sha256";
+        'Reports' AS category, 1 AS hidden, 'digest' AS body_sha256, 'archived' AS archived_at";
 
     #[test]
     fn artifact_metadata_uses_column_names_and_preserves_the_key_and_starter() {
@@ -71,6 +72,7 @@ mod tests {
             body_sha256: "digest".to_owned(),
             artifact_key: Some("project/report".to_owned()),
             starter_slug: Some("org:report".to_owned()),
+            archived_at: Some(Timestamp("archived".to_owned())),
             ..ArtifactMeta::fixture("report0001", "acme")
         };
         assert_eq!(meta, expected);

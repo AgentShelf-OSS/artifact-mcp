@@ -1,4 +1,5 @@
 00-prelude.js
+00-viewer-set.js
 01-state-broker.js
 02-geo-broker.js
 03-native-broker.js
@@ -7,14 +8,13 @@
 06-reactions-inspector.js
 07-comment-bridge-wiring.js
 08-speech-broker.js
-09-reader-ui.js
-10-reader-place.js
-11-reader-host.js
-12-reader-ahead.js
-13-reader-controls.js
-14-reader-voices.js
+14-reader-start.js
 15-anchors-comments.js
 16-csv-download.js
+19-viewer-review.js
+19-viewer-library.js
 16-frame-wiring.js
+16-inspector-content.js
 17-discussion-category.js
 18-history-audience.js
+20-end.js

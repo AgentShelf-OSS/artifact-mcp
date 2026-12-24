@@ -1,13 +1,13 @@
 //! Owned by U01 (sol) — artifact lifecycle and authorized-read contract.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use super::{BoxFuture, PreviewService};
 use crate::{
     error::AppError,
     model::{
-        ArtifactFile, ArtifactFilePage, ArtifactId, ArtifactMeta, ArtifactUpdate, ClientId,
-        DigestBackfillReport, OrgArtifacts, OrgId, PublishArtifact, PublishedArtifact,
+        ArchiveAction, ArtifactFile, ArtifactFilePage, ArtifactId, ArtifactMeta, ArtifactUpdate,
+        ClientId, DigestBackfillReport, OrgArtifacts, OrgId, PublishArtifact, PublishedArtifact,
         PublisherIdentity, RestoreArtifactResult, RevisionHistory, StorageAuditReport,
         UpdateArtifactResult,
     },
@@ -56,10 +56,12 @@ pub trait ArtifactService: Send + Sync {
         include_hidden: bool,
     ) -> BoxFuture<'_, Result<Vec<OrgArtifacts>, AppError>>;
 
+    /// Either the library or, with `archived`, the archive. The two never mix.
     fn list_org_ids<'a>(
         &'a self,
         org: &'a OrgId,
         include_hidden: bool,
+        archived: bool,
     ) -> BoxFuture<'a, Result<Vec<ArtifactId>, AppError>>;
 
     fn read_body<'a>(
@@ -171,6 +173,17 @@ pub trait ArtifactService: Send + Sync {
         hidden: bool,
         audit: MutationAudit,
     ) -> BoxFuture<'_, Result<ArtifactMeta, AppError>>;
+
+    /// Archive or restore artifacts together (ADR-0028). Returns the ones that moved.
+    fn set_archived(
+        &self,
+        artifacts: Vec<AuthorizedArtifact>,
+        action: ArchiveAction,
+        audit: MutationAudit,
+    ) -> BoxFuture<'_, Result<Vec<ArtifactId>, AppError>>;
+
+    /// Artifacts that look finished, each with the reason to show (ADR-0028).
+    fn tidy_suggestions(&self) -> BoxFuture<'_, Result<BTreeMap<ArtifactId, String>, AppError>>;
 
     fn move_to_org(
         &self,

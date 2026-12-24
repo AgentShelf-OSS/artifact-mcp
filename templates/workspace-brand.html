@@ -1,4 +1,4 @@
 <a class="workspace-brand" href="/" aria-label="{{ workspace.app_name }} home" title="{{ workspace.site_host }}">
-  <span class="brand-mark" aria-hidden="true">{{ workspace.app_brand }}</span>
+  <span class="brand-mark" aria-hidden="true">{% if workspace.app_brand == "A" %}<svg viewBox="0 0 36 36" focusable="false"><path fill="currentColor" d="m1 24 17-9 17 9-17 10z"></path><path stroke="var(--workspace-bg)" stroke-width="2" fill="#e9894a" d="m1 18 17-9 17 9-17 10z"></path><path stroke="var(--workspace-bg)" stroke-width="2" fill="currentColor" d="m1 12 17-10 17 10-17 10z"></path></svg>{% else %}{{ workspace.app_brand }}{% endif %}</span>
   <strong>{{ workspace.app_name }}</strong>
 </a>

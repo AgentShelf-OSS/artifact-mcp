@@ -4,6 +4,7 @@ use axum::{
     Router,
     extract::{Path, RawQuery, State},
     http::HeaderMap,
+    middleware::from_fn,
     response::Response,
     routing::get,
 };
@@ -27,6 +28,7 @@ pub(crate) fn router() -> Router<AppDeps> {
         .route("/raw/{id}/{*path}", get(current_file))
         .route("/raw/{id}/", get(current_entry))
         .route("/raw/{id}", get(current_root))
+        .layer(from_fn(super::workspace::compress_text))
 }
 
 async fn current_root(
@@ -153,9 +155,10 @@ async fn current_file_result(
 async fn revision_root(
     State(deps): State<AppDeps>,
     Path((id, revision)): Path<(String, String)>,
+    RawQuery(query): RawQuery,
     headers: HeaderMap,
 ) -> Response {
-    match revision_root_result(&deps, &headers, &id, &revision).await {
+    match revision_root_result(&deps, &headers, &id, &revision, query.as_deref()).await {
         Ok(response) => response,
         Err(error) => page_error_response(&deps, error),
     }
@@ -166,6 +169,7 @@ async fn revision_root_result(
     headers: &HeaderMap,
     id: &str,
     raw_revision: &str,
+    query: Option<&str>,
 ) -> Result<Response, AppError> {
     let (_viewer, artifact) = resolve_page_artifact(deps, headers, id).await?;
     let parsed = JsNumber::parse(raw_revision);
@@ -182,15 +186,22 @@ async fn revision_root_result(
     else {
         return Err(AppError::ConcealedNotFound);
     };
-    artifact_response(file, ArtifactResponseOptions::default())
+    artifact_response(
+        file,
+        ArtifactResponseOptions {
+            comparison: query == Some("compare=1"),
+            ..ArtifactResponseOptions::default()
+        },
+    )
 }
 
 async fn revision_file(
     State(deps): State<AppDeps>,
     Path((id, revision, path)): Path<(String, String, String)>,
+    RawQuery(query): RawQuery,
     headers: HeaderMap,
 ) -> Response {
-    match revision_file_result(&deps, &headers, &id, &revision, &path).await {
+    match revision_file_result(&deps, &headers, &id, &revision, &path, query.as_deref()).await {
         Ok(response) => response,
         Err(error) => page_error_response(&deps, error),
     }
@@ -199,9 +210,10 @@ async fn revision_file(
 async fn revision_entry(
     State(deps): State<AppDeps>,
     Path((id, revision)): Path<(String, String)>,
+    RawQuery(query): RawQuery,
     headers: HeaderMap,
 ) -> Response {
-    match revision_file_result(&deps, &headers, &id, &revision, "").await {
+    match revision_file_result(&deps, &headers, &id, &revision, "", query.as_deref()).await {
         Ok(response) => response,
         Err(error) => page_error_response(&deps, error),
     }
@@ -213,6 +225,7 @@ async fn revision_file_result(
     id: &str,
     raw_revision: &str,
     path: &str,
+    query: Option<&str>,
 ) -> Result<Response, AppError> {
     let (_viewer, artifact) = resolve_page_artifact(deps, headers, id).await?;
     let Some(revision) = JsNumber::parse(raw_revision).as_u64() else {
@@ -226,7 +239,13 @@ async fn revision_file_result(
     else {
         return Err(AppError::ConcealedNotFound);
     };
-    artifact_response(file, ArtifactResponseOptions::default())
+    artifact_response(
+        file,
+        ArtifactResponseOptions {
+            comparison: query == Some("compare=1"),
+            ..ArtifactResponseOptions::default()
+        },
+    )
 }
 
 fn express_wildcard(path: &str) -> &str {

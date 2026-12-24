@@ -11,11 +11,17 @@ const SPEC: &str = "workspace-shell";
 const ARTIFACTS: &str = r#"[data-ui="nav-artifacts"]"#;
 const SETTINGS: &str = r#"[data-ui="nav-administration"]"#;
 const STARTERS: &str = r#"[data-ui="nav-starters"]"#;
+const PERSONAL: &str = r#"[data-ui="nav-personal-settings"]"#;
 const TRIGGER: &str = "#workspace-nav-toggle";
 const DRAWER: &str = "#workspace-drawer";
 
 pub fn cases() -> Vec<Case> {
     vec![
+        e2e_case!(
+            SPEC,
+            "starter and administration headers return to the current workspace",
+            starter_returns
+        ),
         e2e_case!(
             SPEC,
             "navigation shows authorized destinations and verifies identity",
@@ -44,6 +50,50 @@ pub fn cases() -> Vec<Case> {
     ]
 }
 
+async fn starter_returns(t: Ctx) -> Result<(), Error> {
+    let page = t.page().await?;
+    page.set_viewport(1440, 900, 1.0).await?;
+    page.goto("/starters?catalog=1&q=decision").await?;
+    page.locator(SETTINGS).click().await?;
+    page.locator(".settings-back").click().await?;
+    expect(&page.locator("#starter-search"))
+        .to_be_visible()
+        .await?;
+    assert!(page.url().contains("q=decision"));
+
+    page.set_viewport(320, 780, 1.0).await?;
+    page.goto("/starters/kanban-tracker").await?;
+    for surface in ["sample", "administration"] {
+        expect(&page.locator(".workspace-header .workspace-browse"))
+            .to_be_visible()
+            .await?;
+        let inbox = page.locator("#notif-toggle");
+        expect(&inbox).to_be_visible().await?;
+        no_horizontal_overflow(&page, surface).await?;
+        inbox.click().await?;
+        page.locator("#feedback-inbox .inbox-back").click().await?;
+        if surface == "sample" {
+            expect(&page.locator("[data-use-starter]"))
+                .to_be_visible()
+                .await?;
+            page.locator(TRIGGER).click().await?;
+            page.locator(SETTINGS).click().await?;
+            page.locator("#settings-tab-notifications").click().await?;
+        }
+    }
+    let picker = page.locator("#notifications-workspace [data-settings-org-picker]");
+    picker.click().await?;
+    let dialog = page.locator("#settings-org-dialog");
+    expect(&dialog).to_be_visible().await?;
+    page.mouse().click(3.0, 3.0).await?;
+    expect(&dialog).to_be_hidden().await?;
+    expect(&picker).to_be_focused().await?;
+    page.locator(".settings-back").click().await?;
+    expect(&page.locator("[data-use-starter]"))
+        .to_be_visible()
+        .await
+}
+
 async fn destinations(t: Ctx) -> Result<(), Error> {
     let admin = t.page().await?;
     admin.set_viewport(1440, 920, 1.0).await?;
@@ -60,6 +110,23 @@ async fn destinations(t: Ctx) -> Result<(), Error> {
     expect(&admin.locator(SETTINGS))
         .to_have_attribute("href", "/settings")
         .await?;
+    expect(&admin.locator(PERSONAL)).to_be_visible().await?;
+    admin.locator(PERSONAL).click().await?;
+    expect(&admin.locator("[data-ui=personal-settings]"))
+        .to_be_visible()
+        .await?;
+    expect(&admin.locator("[data-ui=connected-apps]"))
+        .to_have_count(0)
+        .await?;
+    admin.locator("[data-personal-back]").click().await?;
+    admin.locator("[data-open-account]").first().click().await?;
+    expect(&admin.locator("#workspace-account-dialog"))
+        .to_be_visible()
+        .await?;
+    expect(&admin.locator("#workspace-account-dialog [href='/settings']"))
+        .to_be_visible()
+        .await?;
+    admin.keyboard().press("Escape").await?;
     admin.locator(SETTINGS).click().await?;
     expect(&admin.locator("#settings-content"))
         .to_be_visible()
@@ -67,7 +134,7 @@ async fn destinations(t: Ctx) -> Result<(), Error> {
     expect(&admin.locator(SETTINGS))
         .to_have_attribute("aria-current", "page")
         .await?;
-    expect(&admin.locator("nav [aria-current=page]"))
+    expect(&admin.locator("#workspace-nav [aria-current=page]"))
         .to_have_count(1)
         .await?;
     expect(&admin.locator(".workspace-identity small"))
@@ -105,9 +172,31 @@ async fn destinations(t: Ctx) -> Result<(), Error> {
     expect(&member.locator(DRAWER).locator(STARTERS))
         .to_be_visible()
         .await?;
+    expect(&member.locator(DRAWER).locator(PERSONAL))
+        .to_be_visible()
+        .await?;
     expect(&member.locator(DRAWER).locator(SETTINGS))
         .to_have_count(0)
         .await?;
+    member.locator(DRAWER).locator(PERSONAL).click().await?;
+    expect(&member.locator("[data-ui=personal-settings]"))
+        .to_be_visible()
+        .await?;
+    expect(&member.locator("[data-ui=connected-apps]"))
+        .to_have_count(0)
+        .await?;
+    member.locator("[data-personal-back]").click().await?;
+    member
+        .locator(".workspace-header [data-open-account]")
+        .click()
+        .await?;
+    expect(&member.locator("#workspace-account-dialog"))
+        .to_be_visible()
+        .await?;
+    expect(&member.locator("#workspace-account-dialog [href='/settings']"))
+        .to_have_count(0)
+        .await?;
+    member.keyboard().press("Escape").await?;
     assert_eq!(t.request_as(&identity).get("/settings").await?.status, 403);
     Ok(())
 }
@@ -168,7 +257,10 @@ async fn phone_drawer(t: Ctx) -> Result<(), Error> {
         .await?;
     expect(&drawer.locator(SETTINGS)).to_be_visible().await?;
     page.keyboard().press("Tab").await?;
-    expect(&drawer.locator(STARTERS)).to_be_focused().await?;
+    expect(&drawer.locator("#org-filter"))
+        .to_be_focused()
+        .await?;
+    drawer.locator(STARTERS).focus().await?;
     page.keyboard().press("/").await?;
     expect(&drawer.locator(STARTERS)).to_be_focused().await?;
     expect(&page.locator("#q")).not().to_be_focused().await?;
@@ -180,6 +272,21 @@ async fn phone_drawer(t: Ctx) -> Result<(), Error> {
     expect(&trigger).to_be_focused().await?;
     page.keyboard().press("/").await?;
     expect(&page.locator("#q")).to_be_focused().await?;
+
+    // A delayed native dialog close event must not steal focus after the user
+    // has already moved to Search.
+    trigger.click().await?;
+    let focus_after_close = page
+        .evaluate(
+            r#"new Promise(resolve => {
+                const drawer = document.querySelector('#workspace-drawer');
+                drawer.close();
+                document.querySelector('#q').focus();
+                setTimeout(() => resolve(document.activeElement.id), 30);
+            })"#,
+        )
+        .await?;
+    assert_eq!(focus_after_close, json!("q"));
 
     trigger.press("Enter").await?;
     close.press("Enter").await?;
@@ -215,8 +322,16 @@ async fn theme_persists(t: Ctx) -> Result<(), Error> {
     let page = t.page().await?;
     page.set_viewport(1440, 920, 1.0).await?;
     page.goto("/").await?;
-    page.evaluate("localStorage.setItem('artifact-theme', 'light')")
-        .await?;
+    assert_eq!(
+        t.api(
+            "PATCH",
+            "/api/me/appearance",
+            Some(json!({"libraryTheme": "light"}))
+        )
+        .await?
+        .status,
+        200
+    );
     page.goto("/").await?;
     let root = page.locator("html");
     let theme = page.locator("#theme");
@@ -227,6 +342,9 @@ async fn theme_persists(t: Ctx) -> Result<(), Error> {
     theme.click().await?;
     expect(&root)
         .to_have_attribute("data-theme", "dark")
+        .await?;
+    expect(&page.locator(".appearance-save-notice [role=status]"))
+        .to_have_text("Appearance saved.")
         .await?;
     page.locator(SETTINGS).click().await?;
     expect(&page.locator("#settings-content"))
@@ -244,6 +362,9 @@ async fn theme_persists(t: Ctx) -> Result<(), Error> {
     theme.click().await?;
     expect(&root)
         .to_have_attribute("data-theme", "light")
+        .await?;
+    expect(&page.locator(".appearance-save-notice [role=status]"))
+        .to_have_text("Appearance saved.")
         .await?;
     page.locator(ARTIFACTS).click().await?;
     expect(&page.locator("#stage")).to_be_visible().await?;
@@ -305,10 +426,16 @@ async fn phone_width_and_evidence(t: Ctx) -> Result<(), Error> {
     page.goto("/").await?;
     let gallery = format!("/?org={}&libraryView=all", encode_component(&t.org));
     for theme in ["light", "dark"] {
-        page.evaluate(&format!(
-            "localStorage.setItem('artifact-theme', '{theme}')"
-        ))
-        .await?;
+        assert_eq!(
+            t.api(
+                "PATCH",
+                "/api/me/appearance",
+                Some(json!({"libraryTheme": theme}))
+            )
+            .await?
+            .status,
+            200
+        );
         for (section, route, main) in [
             ("gallery", gallery.as_str(), "#stage"),
             ("settings", "/settings", "#settings-content"),

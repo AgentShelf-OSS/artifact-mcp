@@ -1,4 +1,5 @@
 use super::*;
+use crate::render::workspace::{WORKSPACE_THEME_BOOT, WorkspaceSection, WorkspaceShell};
 
 pub(super) fn install_name(value: &str, limit: usize) -> String {
     let clean: String = value.chars().filter(|c| !c.is_control()).collect();
@@ -44,7 +45,7 @@ pub fn js_literal(value: &str) -> String {
 
 pub(super) fn shell_template<'a>(
     renderer: &'a AskamaPageRenderer,
-    view: &ShellView,
+    view: &'a ShellView,
 ) -> Result<ShellTemplate<'a>, AppError> {
     let meta = view.artifact.meta();
     let viewer_email = view
@@ -74,26 +75,48 @@ pub(super) fn shell_template<'a>(
     let (previous_id, next_id) = shell_navigation(view);
     let viewers = shell_viewers(view);
     Ok(ShellTemplate {
+        inspector_only: view.inspector_only,
+        owner: meta
+            .owner_email
+            .as_deref()
+            .filter(|email| view.viewer.is_admin && !email.is_empty()),
+        workspace: WorkspaceShell::new(
+            &renderer.site_host,
+            &renderer.app_name,
+            &renderer.app_brand,
+            &view.viewer,
+            WorkspaceSection::Review,
+            view.org_accent.as_deref(),
+            view.account,
+        ),
         viewer_boot: TrustedStatic::new(include_str!("../../../assets/viewer-boot.js")),
         favicon: FAVICON,
-        theme_boot: THEME_BOOT,
-        css: SHELL_CSS,
+        theme_boot: WORKSPACE_THEME_BOOT,
         script: SHELL_SCRIPT,
         cast_script: CAST_SCRIPT,
         action_script: ACTION_SCRIPT,
-        share_panel_css: SHARE_PANEL_CSS,
         share_panel_script: SHARE_PANEL_SCRIPT,
         public_base_url: &renderer.public_base_url,
         cast_enabled: view.cast_enabled,
         icons: ICONS,
         app_name: &renderer.app_name,
         title: meta.title.clone(),
+        description: meta.description.clone(),
+        has_description: !meta.description.trim().is_empty(),
+        hidden: meta.hidden,
+        archived: meta.archived_at.is_some(),
         org: meta.org.0.clone(),
         color: org_color(&meta.org.0, view.org_accent.as_deref()),
         who,
         is_bundle: meta.is_bundle,
         category: meta.category.clone(),
         has_category: !meta.category.is_empty(),
+        categories: view
+            .categories
+            .iter()
+            .filter(|name| !name.is_empty() && **name != meta.category)
+            .cloned()
+            .collect(),
         favorite: view.reaction.favorite != 0,
         vote: view.reaction.vote,
         previous_id: previous_id.clone(),
@@ -128,6 +151,7 @@ pub(super) fn shell_template<'a>(
         next_id_literal: js_literal(&next_id),
         bundle_raw_prefix_literal: js_literal(&format!("/raw/{}/", meta.id.0)),
         version_query_literal: js_literal(&version_query),
+        thumbnail_src: gallery_thumbnail_src(meta),
         viewer_email_literal: js_literal(viewer_email),
         viewer_email: viewer_email.to_owned(),
         viewer_id_literal: js_literal(&viewer_id),

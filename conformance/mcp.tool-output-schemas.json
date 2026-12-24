@@ -55,6 +55,7 @@
     "type": "object",
     "properties": {
       "count": { "type": "integer" },
+      "archived_count": { "type": "integer" },
       "artifacts": {
         "type": "array",
         "items": {
@@ -74,7 +75,8 @@
             "entry": { "type": "string" },
             "hidden": { "type": "integer" },
             "uploader_label": { "type": "string" },
-            "artifact_key": { "type": "string" }
+            "artifact_key": { "type": "string" },
+            "archived_at": { "type": "string" }
           },
           "required": [
             "id", "url", "title", "description", "created_at", "org", "category",
@@ -106,6 +108,16 @@
       "warnings": { "type": "array", "items": { "type": "string" } }
     },
     "required": ["id", "url", "revision", "bytes", "entry", "category"]
+  },
+  "archive_artifacts": {
+    "type": "object",
+    "properties": {
+      "archived": { "type": "boolean" },
+      "changed": { "type": "array", "items": { "type": "string" } },
+      "unchanged": { "type": "array", "items": { "type": "string" } },
+      "refused": { "type": "array", "items": { "type": "string" } }
+    },
+    "required": ["archived", "changed", "unchanged", "refused"]
   },
   "set_visibility": {
     "type": "object",

@@ -21,8 +21,8 @@ use crate::{
     },
     mcp::protocol::OrderedJson,
     model::{
-        ArtifactPublicView, ArtifactRevision, CreateShare, OrgId, PublicShare, ReactionUpdate,
-        ShareToken, Timestamp, Viewer,
+        ArchiveAction, ArtifactId, ArtifactPublicView, ArtifactRevision, CreateShare, OrgId,
+        PublicShare, ReactionUpdate, ShareToken, Timestamp, Viewer,
     },
     security::{
         access::{AccessPolicy, AuthorizedArtifact, FORBIDDEN_MESSAGE, resolve_for_viewer},
@@ -39,6 +39,7 @@ pub(crate) fn router() -> Router<AppDeps> {
         .route("/{id}/shares", get(list_shares))
         .route("/{id}/shares/{token}", delete(revoke_share))
         .route("/{id}/visibility", post(set_visibility))
+        .route("/api/archive", post(set_archived))
         .route("/{id}/move", post(move_artifact))
         .route("/{id}/history", get(history))
         .route("/{id}/restore", post(restore))
@@ -288,6 +289,102 @@ async fn set_visibility(
         .into_response(),
         Err(error) => error.into_response(),
     }
+}
+
+/// Artifacts per archive request, as for folder memberships.
+const MAX_ARCHIVE_IDS: usize = 100;
+
+/// `changed` moved to or from the archive. `unchanged` was already in place. `refused` holds the rest,
+/// without saying whether an artifact exists.
+#[derive(Serialize)]
+struct ArchiveResponse {
+    changed: Vec<ArtifactId>,
+    unchanged: Vec<ArtifactId>,
+    refused: Vec<String>,
+}
+
+async fn set_archived(State(deps): State<AppDeps>, request: Request) -> Response {
+    let audit_request_id = request_id_from_request(&request);
+    let (headers, body) = match parse_json_request(
+        request,
+        deps.config.body.category_json,
+        &deps.config.ingress,
+    )
+    .await
+    {
+        Ok(parsed) => parsed,
+        Err(response) => return response,
+    };
+    match set_archived_result(&deps, &headers, &body, audit_request_id.as_ref()).await {
+        Ok(result) => Json(result).into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+async fn set_archived_result(
+    deps: &AppDeps,
+    headers: &HeaderMap,
+    body: &OrderedJson,
+    audit_request_id: Option<&AuditRequestId>,
+) -> Result<ArchiveResponse, AppError> {
+    let viewer = deps.viewer_identity.resolve(headers).await?;
+    if !deps
+        .ingress
+        .allow_verified_viewer(headers, &viewer, ViewerCost::Read)
+    {
+        return Err(AppError::RateLimited);
+    }
+    if !AccessPolicy::is_signed_in(&viewer) {
+        return Err(AppError::Forbidden(FORBIDDEN_MESSAGE.to_owned()));
+    }
+    let action = match body.get("action").and_then(OrderedJson::as_str) {
+        Some("archive") => ArchiveAction::Archive,
+        Some("keep") => ArchiveAction::Keep,
+        Some("undo") => ArchiveAction::Undo,
+        _ => {
+            return Err(AppError::Validation(
+                "action must be archive, keep or undo".to_owned(),
+            ));
+        }
+    };
+    let ids = body
+        .get("artifactIds")
+        .and_then(OrderedJson::as_array)
+        .filter(|ids| !ids.is_empty() && ids.len() <= MAX_ARCHIVE_IDS)
+        .and_then(|ids| {
+            ids.iter()
+                .map(OrderedJson::as_str)
+                .collect::<Option<std::collections::BTreeSet<_>>>()
+        })
+        .ok_or_else(|| {
+            AppError::Validation(format!("artifactIds must hold 1 to {MAX_ARCHIVE_IDS} ids"))
+        })?;
+    let mut managed = Vec::new();
+    let mut refused = Vec::new();
+    for id in ids {
+        match resolve_for_viewer(deps.artifacts.as_ref(), &viewer, id).await {
+            // Archive, hide and delete share one administrator-or-immutable-owner policy.
+            Ok(artifact) if AccessPolicy::viewer_can_manage_artifact(&viewer, artifact.meta()) => {
+                managed.push(artifact);
+            }
+            Ok(_) | Err(AppError::ConcealedNotFound) => refused.push(id.to_owned()),
+            Err(error) => return Err(error),
+        }
+    }
+    if managed.is_empty() {
+        return Err(AppError::Forbidden(FORBIDDEN_MESSAGE.to_owned()));
+    }
+    let mut unchanged: Vec<_> = managed.iter().map(|item| item.meta().id.clone()).collect();
+    let changed = deps
+        .artifacts
+        .set_archived(managed, action, viewer_audit(&viewer, audit_request_id)?)
+        .await?;
+    unchanged.retain(|id| !changed.contains(id));
+    Ok(ArchiveResponse {
+        changed,
+        unchanged,
+        refused,
+    })
 }
 
 #[derive(Serialize)]

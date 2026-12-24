@@ -62,6 +62,10 @@ the replacement while highlighting the original displayed term. See the
 Artifacts can also declare named character voice roles and tag dialogue or whole passages. Listen
 lets each viewer choose voices for those roles; see [Voice roles](docs/readable-artifacts.md#voice-roles).
 
+E-readers with a [recorded audiobook](docs/readable-artifacts.md#recorded-audiobooks)
+can play a complete cast recording without generating speech during playback.
+Operators can [render and install a recording](ops/audiobook/README.md) for a specific revision.
+
 The expanded player also offers Replay sentence when Pocket word timings are available. It reuses
 the current paragraph audio without another synthesis request or an additional persistent cache.
 The existing streamed-audio limit bounds decoded samples to 8 MiB per chunk; stopping, leaving the

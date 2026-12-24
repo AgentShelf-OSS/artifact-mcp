@@ -1,56 +1,108 @@
 {% extends "starters-workspace.html" %}
 {% block title %}Starters · {{ workspace.app_name }}{% endblock %}
-{% block header_content %}
-<div class="starter-search">
-  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15 15 5 5" stroke="currentColor" stroke-width="1.8"/></svg>
-  <input id="starter-search" type="search" aria-label="Search starters" placeholder="Search starters…">
-  <kbd aria-hidden="true">/</kbd>
-</div>
-{% endblock %}
 {% block content %}
+<div class="starter-catalog-heading">
+  <a class="starter-back" href="/" aria-label="Back to Library">← <span>Library</span></a>
+  <h1>Starters</h1>
+</div>
 <header class="starter-catalog-controls">
-  <h1>Starters <span class="starter-count" id="starter-count" aria-live="polite">{{ total }}</span></h1>
+  <h2>What would you like to make?</h2>
+  <p class="starter-intro">Try a sample, then bring its instructions to your agent.</p>
   <details class="starter-help">
-    <summary class="starter-button"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 6c-3-2-6-2-10-1v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1Zm0 0v14"/></svg>How it works</summary>
-    <p>Preview a sample, then select Use starter to prepare an editable prompt for your agent.</p>
+    <summary class="starter-button">How it works</summary>
+    <p>Preview a sample, then tailor an editable prompt to copy into your agent.</p>
   </details>
-  <p class="starter-intro">Try a working example, then tailor a prompt for your agent.</p>
-  <label class="starter-feature"><span>Feature</span>
-    <select id="starter-feature" aria-label="Feature">
-      <option value="">Any feature</option>
-      {% for feature in features %}<option value="{{ feature.as_str() }}">{{ feature.label() }}</option>{% endfor %}
+  <div class="starter-search">
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15 15 5 5" stroke="currentColor" stroke-width="1.8"/></svg>
+    <input id="starter-search" type="search" aria-label="Search starters by task or what they replace" placeholder="Find a starter" aria-keyshortcuts="/">
+    <kbd aria-hidden="true">/</kbd>
+  </div>
+  <label class="starter-feature"><span>Builds with</span>
+    <select id="starter-feature">
+      <option value="">Any capability</option>
+      {% for (feature, count) in features %}<option value="{{ feature.as_str() }}" data-label="{{ feature.label() }}">{{ feature.label() }} ({{ count }})</option>{% endfor %}
     </select>
   </label>
+  <div class="starter-filter-status">
+    <span aria-live="polite"><span id="starter-count">{{ total }}</span> of {{ total }} starters</span>
+    <button class="starter-button" type="button" id="clear-starter-filters" hidden>Clear filters</button>
+  </div>
   <div class="starter-tabs" role="group" aria-label="Starter type">
-    <button type="button" data-kind="all" aria-pressed="true">All starters <small>{{ total }}</small></button>
+    <button type="button" data-kind="all" aria-pressed="true">All <small>{{ total }}</small></button>
     <button type="button" data-kind="document" aria-pressed="false">Documents <small>{{ documents }}</small></button>
     <button type="button" data-kind="tool" aria-pressed="false">Internal tools <small>{{ tools }}</small></button>
   </div>
 </header>
-<div class="artifact-grid starter-grid" id="starter-grid">
-  {% for entry in cards %}
-  <article class="card settled starter-card" data-starter="{{ entry.card.slug }}" data-starter-kind="{{ entry.card.kind.as_str() }}"
-    data-starter-uses="{% for feature in entry.card.uses %}{{ feature.as_str() }} {% endfor %}"
-    data-starter-name="{{ entry.card.name }}" data-starter-summary="{{ entry.card.summary }}" data-starter-template="{{ entry.prompt }}"
-    {% if let Some(example) = entry.card.example %}data-example-topic="{{ example.topic }}" data-example-audience="{{ example.audience }}" data-example-sources="{{ example.sources }}"{% endif %}>
-    {% if let Some(cover) = entry.cover %}{% include "starters-cover.html" %}{% endif %}
-    <div class="starter-card-body">
-      <h2>{{ entry.card.name }}</h2>
-      <p>{{ entry.card.caption }}</p>
-      {% if !entry.card.replaces.is_empty() %}<p class="starter-replaces"><strong>What it replaces</strong> {{ entry.card.replaces.join(", ") }}</p>{% endif %}
-      <div class="starter-card-actions">
-        <span class="starter-kind">{{ entry.card.kind.label() }}</span>
-        <a href="{{ entry.card.preview_href }}" aria-label="Preview {{ entry.card.name }}">Preview</a>
-        <button type="button" data-use-starter aria-label="Use starter for {{ entry.card.name }}">Use starter <span aria-hidden="true">→</span></button>
+<div class="starter-catalog-main" id="starter-grid">
+  <ul class="starter-list" aria-label="Starter options">
+    {% for entry in cards %}
+    <li class="starter-card" data-starter="{{ entry.card.slug }}" data-starter-kind="{{ entry.card.kind.as_str() }}"
+        data-starter-uses="{% for feature in entry.card.uses %}{{ feature.as_str() }} {% endfor %}">
+      {% if let Some(cover) = entry.cover %}
+      <span class="starter-thumbnail" data-cover="{{ cover.variant.as_str() }}" aria-hidden="true">
+        <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        {% match cover.variant %}
+        {% when StarterCover::Brief %}<path d="M3 6h17m-4-3 4 3-4 3M21 18H4m4-3-4 3 4 3"/>
+        {% when StarterCover::Report %}<path d="M3 12a9 9 0 1 1 2.8 6.5M3 6v6h6m3-4v4l3 2"/>
+        {% when StarterCover::Snapshot %}<path d="M3 3v18h18M7 16l4-5 4 2 5-7"/>
+        {% when StarterCover::Proposal %}<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/>
+        {% when StarterCover::Runbook %}<path d="M4 12l5 5L20 6"/>
+        {% when StarterCover::Kanban %}<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m6-16v16M5 8h2m4 0h2m4 0h2"/>
+        {% when StarterCover::Queue %}<path d="M4 5h16v14H4zM8 9h8m-8 4h6"/>
+        {% when StarterCover::Retro %}<path d="m12 3 2.6 5.6 6.2.7-4.6 4.2 1.3 6.2-5.5-3.2-5.5 3.2 1.3-6.2-4.6-4.2 6.2-.7z"/>
+        {% when StarterCover::Ops %}<path d="M2 12h5l3-6 4 12 3-6h5"/>
+        {% endmatch %}
+        </svg>
+      </span>
+      {% endif %}
+      <button class="starter-select" type="button" data-select-starter
+              aria-label="Open details for {{ entry.card.name }}" aria-pressed="{% if loop.first %}true{% else %}false{% endif %}"
+              aria-controls="starter-detail-{{ entry.card.slug }}" aria-describedby="starter-caption-{{ entry.card.slug }}">
+        <span class="starter-card-copy">
+          <span class="starter-kind">{{ entry.card.kind.label() }}</span>
+          <strong>{{ entry.card.name }}</strong>
+          <span id="starter-caption-{{ entry.card.slug }}">{{ entry.card.caption }}</span>
+          {% if !entry.card.replaces.is_empty() %}<span class="starter-replaces"><b>What it replaces</b> {{ entry.card.replaces.join(", ") }}</span>{% endif %}
+          <span class="starter-tags">
+            {% for feature in entry.card.uses %}{% if loop.index <= 3 %}<span>{{ feature.label() }}</span>{% endif %}{% endfor %}
+          </span>
+        </span>
+        <span class="starter-open" aria-hidden="true"><span>Open</span> ›</span>
+      </button>
+    </li>
+    {% endfor %}
+  </ul>
+  <div class="starter-details">
+    {% for entry in cards %}
+    <section class="starter-detail" id="starter-detail-{{ entry.card.slug }}" aria-labelledby="starter-detail-title-{{ entry.card.slug }}"
+      data-starter="{{ entry.card.slug }}" data-starter-name="{{ entry.card.name }}"
+      data-starter-summary="{{ entry.card.summary }}" data-starter-template="{{ entry.prompt }}"
+      {% if let Some(example) = entry.card.example %}data-example-topic="{{ example.topic }}" data-example-audience="{{ example.audience }}" data-example-sources="{{ example.sources }}"{% endif %}
+      {% if !loop.first %}hidden{% endif %}>
+      <p class="starter-kind">{{ entry.card.kind.label() }}</p>
+      <h2 id="starter-detail-title-{{ entry.card.slug }}" tabindex="-1">{{ entry.card.name }}</h2>
+      <p>{{ entry.card.summary }}</p>
+      {% if !entry.card.replaces.is_empty() %}<p class="starter-replaces"><b>What it replaces</b> {{ entry.card.replaces.join(", ") }}</p>{% endif %}
+      {% if !entry.card.uses.is_empty() %}
+      <h3>What this can do</h3>
+      <ul class="starter-capabilities">
+        {% for feature in entry.card.uses %}
+        <li><strong>{{ feature.label() }}</strong><span>{{ feature.description() }}</span></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <div class="starter-detail-actions">
+        <a class="starter-button" href="{{ entry.card.preview_href }}" aria-label="Preview {{ entry.card.name }}" data-preview-starter>Try sample</a>
+        <button class="starter-button starter-primary" type="button" data-use-starter aria-label="Use starter for {{ entry.card.name }}">Use with an agent</button>
       </div>
-    </div>
-  </article>
-  {% endfor %}
+      {% if let Some(cover) = entry.cover %}{% include "starters-cover.html" %}{% endif %}
+    </section>
+    {% endfor %}
+  </div>
 </div>
 <section class="starter-empty" id="starter-empty" hidden>
   <h2>No starters match</h2>
   <p>Try a different search or clear your filters.</p>
-  <button type="button" class="starter-button" id="clear-starter-filters">Show all starters</button>
 </section>
 {% include "starters-prompt.html" %}
 {% endblock %}

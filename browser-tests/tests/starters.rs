@@ -2,12 +2,13 @@
 // Copyright 2026 Neil Blackman
 //! Real Starters pages against the disposable browser fixture.
 
-use std::{path::Path, path::PathBuf, sync::Arc};
+use std::{path::Path, sync::Arc};
 
 use browser_tests::{
     Error, Page, Role, chrome_from_env,
     e2e::{Ctx, Fixture, Identity},
     expect,
+    http::Body,
     server::binary_from_env,
 };
 use serde_json::{Value, json};
@@ -207,7 +208,7 @@ async fn catalog_filters_restore_on_back_and_prompt_uses_edits_and_keyboard() ->
     let count = page.locator("#starter-count");
     page.keyboard().press("/").await?;
     expect(&search).to_be_focused().await?;
-    search.fill("kAnBaN").await?;
+    search.fill("tReLLo").await?;
     feature.select_option(&["csv-export"]).await?;
     page.locator(".starter-tabs [data-kind=document]")
         .click()
@@ -220,18 +221,22 @@ async fn catalog_filters_restore_on_back_and_prompt_uses_edits_and_keyboard() ->
     expect(&search).to_be_focused().await?;
     expect(&count).not().to_have_text("0").await?;
 
-    search.fill("kAnBaN").await?;
+    search.fill("tReLLo").await?;
     feature.select_option(&["csv-export"]).await?;
     page.locator(".starter-tabs [data-kind=tool]")
         .click()
         .await?;
     expect(&count).to_have_text("1").await?;
-    page.get_by_role(Role::new("link").exact_name("Preview Kanban tracker"))
-        .click()
-        .await?;
+    let preview = page.get_by_role(Role::new("link").exact_name("Preview Kanban tracker"));
+    preview.click().await?;
     ready(&page, "1").await?;
     page.go_back().await?;
-    expect(&search).to_have_value("kAnBaN").await?;
+    expect(&search).to_have_value("tReLLo").await?;
+    preview.click().await?;
+    ready(&page, "1").await?;
+    let back = page.get_by_role(Role::new("link").exact_name("All starters"));
+    back.click().await?;
+    expect(&search).to_have_value("tReLLo").await?;
     expect(&feature).to_have_value("csv-export").await?;
     expect(&page.locator(".starter-tabs [data-kind=tool]"))
         .to_have_attribute("aria-pressed", "true")
@@ -258,8 +263,11 @@ async fn catalog_filters_restore_on_back_and_prompt_uses_edits_and_keyboard() ->
     page.locator("#starter-edit-inputs").click().await?;
     expect(&topic).to_have_value("Product launch board").await?;
     topic.fill("Release plan {{sources}}").await?;
-    page.get_by_role(Role::new("button").exact_name("Review prompt"))
-        .click()
+    expect(&page.locator("dialog[open]"))
+        .to_have_count(0)
+        .await?;
+    expect(&page.locator("#starter-prompt-sample"))
+        .to_be_visible()
         .await?;
     assert!(
         text.input_value()
@@ -273,8 +281,58 @@ async fn catalog_filters_restore_on_back_and_prompt_uses_edits_and_keyboard() ->
         .await?;
     assert_eq!(page.evaluate("document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd)").await?, "My edited prompt");
     assert_no_overflow(&page).await?;
+    assert_eq!(
+        page.evaluate("document.querySelector('#starter-prompt').scrollWidth <= document.querySelector('#starter-prompt').clientWidth + 1").await?,
+        true
+    );
     page.keyboard().press("Escape").await?;
     expect(&use_starter).to_be_focused().await?;
+
+    // Try sample and All starters are separate documents. The tab-scoped handoff must
+    // preserve both the prompt inputs and a hand-edited prompt across each navigation.
+    use_starter.click().await?;
+    topic.fill("Release coordination").await?;
+    page.locator("#starter-prompt [name=audience]")
+        .fill("Launch team")
+        .await?;
+    page.locator("#starter-prompt [name=sources]")
+        .fill("Schedule and sign-off criteria")
+        .await?;
+    page.get_by_role(Role::new("button").exact_name("Review prompt"))
+        .click()
+        .await?;
+    text.fill("Manually edited release prompt").await?;
+    page.locator("#starter-prompt-sample").click().await?;
+    ready(&page, "1").await?;
+    page.locator(".starter-title [data-use-starter]")
+        .click()
+        .await?;
+    expect(&page.locator("#starter-prompt [name=topic]"))
+        .to_have_value("Release coordination")
+        .await?;
+    expect(&page.locator("#starter-prompt [name=audience]"))
+        .to_have_value("Launch team")
+        .await?;
+    expect(&page.locator("#starter-prompt [name=sources]"))
+        .to_have_value("Schedule and sign-off criteria")
+        .await?;
+    expect(&page.locator("#starter-prompt-text"))
+        .to_have_value("Manually edited release prompt")
+        .await?;
+    page.locator("#starter-prompt-all").click().await?;
+    page.locator("[data-starter=kanban-tracker] [data-select-starter]")
+        .click()
+        .await?;
+    page.locator("[data-starter=kanban-tracker] [data-use-starter]")
+        .click()
+        .await?;
+    expect(&page.locator("#starter-prompt [name=topic]"))
+        .to_have_value("Release coordination")
+        .await?;
+    expect(&page.locator("#starter-prompt-text"))
+        .to_have_value("Manually edited release prompt")
+        .await?;
+    page.keyboard().press("Escape").await?;
     Ok(())
 }
 
@@ -605,7 +663,7 @@ async fn preview_csv_requires_fresh_confirmation_and_exports_edited_bytes() -> R
 }
 
 #[tokio::test]
-async fn each_tool_can_export_its_preview_fixture() -> Result<(), Error> {
+async fn each_tool_can_export_and_simulate_a_teammate() -> Result<(), Error> {
     let Some(t) = fixture().await? else {
         return Ok(());
     };
@@ -659,6 +717,14 @@ async fn each_tool_can_export_its_preview_fixture() -> Result<(), Error> {
         assert!(bytes.contains(row));
         assert!(!bytes.contains("sample-viewer") && !bytes.contains("sample-teammate"));
         ready(&page, "1").await?;
+        page.locator("#starter-inspect").press("Enter").await?;
+        page.locator("#starter-teammate").press("Enter").await?;
+        expect(&page.locator("#starter-activity"))
+            .to_contain_text("Teammate edited org/")
+            .await?;
+        expect(&page.locator("#starter-stage-status"))
+            .to_contain_text("A teammate edited a record.")
+            .await?;
     }
     Ok(())
 }
@@ -673,109 +739,255 @@ async fn capture(page: &Page, dir: &Path, name: &str) -> Result<(), Error> {
         .map_err(|error| Error::Protocol(format!("{}: {error}", path.display())))
 }
 
+async fn assert_cover_fits(page: &Page, slug: &str) -> Result<(), Error> {
+    let cover = page.locator(&format!("#starter-detail-{slug} .starter-cover"));
+    expect(&cover).to_be_visible().await?;
+    let problems = cover
+        .evaluate(
+            r#"cover => {
+                const bounds = cover.getBoundingClientRect();
+                const walker = document.createTreeWalker(cover, NodeFilter.SHOW_TEXT);
+                const text = [];
+                const problems = [];
+                while (walker.nextNode()) {
+                    const node = walker.currentNode;
+                    const label = node.textContent.trim();
+                    if (!label) continue;
+                    const range = document.createRange();
+                    range.selectNodeContents(node);
+                    const rects = [...range.getClientRects()];
+                    if (!rects.length || (node.parentElement.matches(
+                        '.cover-scores div > span:last-child, .cover-metric strong, ' +
+                        '.cover-total strong:last-child, .cover-badge, [data-cover="ops"] li > span:last-child'
+                    ) && rects.length !== 1)) problems.push(label);
+                    for (const rect of rects) {
+                        if (rect.bottom > bounds.bottom + 1 || rect.right > bounds.right + 1 ||
+                            rect.top < bounds.top - 1 || rect.left < bounds.left - 1 ||
+                            rect.width <= 0 || rect.height <= 0) {
+                            problems.push(label);
+                        }
+                        for (const other of text) {
+                            if (Math.min(rect.right, other.rect.right) - Math.max(rect.left, other.rect.left) > 1 &&
+                                Math.min(rect.bottom, other.rect.bottom) - Math.max(rect.top, other.rect.top) > 1) {
+                                problems.push(label + ' overlaps ' + other.label);
+                            }
+                        }
+                    }
+                    text.push(...rects.map(rect => ({rect, label})));
+                }
+                return text.length ? problems : ['Cover has no rendered text'];
+            }"#,
+            Value::Null,
+        )
+        .await?;
+    assert_eq!(problems, json!([]), "{slug} cover");
+    Ok(())
+}
+
+async fn assert_keyboard_outline(page: &Page, selector: &str) -> Result<(), Error> {
+    let outline = page
+        .locator(selector)
+        .evaluate(
+            r#"element => {
+                const style = getComputedStyle(element);
+                return [style.outlineStyle, style.outlineWidth, style.outlineColor];
+            }"#,
+            Value::Null,
+        )
+        .await?;
+    assert_eq!(outline[0], "solid", "{selector}");
+    assert_eq!(outline[1], "2px", "{selector}");
+    assert_ne!(outline[2], "rgba(0, 0, 0, 0)", "{selector}");
+    Ok(())
+}
+
 #[tokio::test]
-async fn responsive_gallery_and_sample_in_both_themes() -> Result<(), Error> {
+async fn responsive_gallery_and_samples_in_both_layouts_and_themes() -> Result<(), Error> {
     let Some(t) = fixture().await? else {
         return Ok(());
     };
     let page = t.page().await?;
-    let evidence = std::env::var_os("ARTIFACT_UI_EVIDENCE")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from);
-    for theme in ["light", "dark"] {
-        for (width, height) in [(320, 780), (390, 844), (1440, 920)] {
-            page.set_viewport(width, height, 1.0).await?;
-            page.goto(CATALOG).await?;
-            page.evaluate(&format!(
-                "localStorage.setItem('artifact-theme', '{theme}')"
-            ))
-            .await?;
-            page.reload().await?;
-            expect(&page.locator("html"))
-                .to_have_attribute("data-theme", theme)
-                .await?;
-            assert_no_overflow(&page).await?;
-            assert_eq!(page.evaluate(r#"
-                document.documentElement.lang === 'en' &&
-                [...document.querySelectorAll('input, textarea, select')].every(e => e.labels?.length || e.getAttribute('aria-label'))
-            "#).await?, true);
-            let clipped = page
-                .evaluate(
-                    r#"(() => Array.from(document.querySelectorAll('.starter-cover')).flatMap(cover => {
-                        const bounds = cover.getBoundingClientRect();
-                        const walker = document.createTreeWalker(cover, NodeFilter.SHOW_TEXT);
-                        const clipped = [];
-                        while (walker.nextNode()) {
-                            const node = walker.currentNode;
-                            if (!node.textContent.trim()) continue;
-                            const range = document.createRange();
-                            range.selectNodeContents(node);
-                            const rects = range.getClientRects();
-                            if (node.parentElement.matches('.cover-scores div > span:last-child')
-                                && rects.length !== 1) {
-                                clipped.push(node.textContent.trim());
-                            }
-                            for (const rect of rects) {
-                                if (rect.bottom > bounds.bottom || rect.right > bounds.right
-                                    || rect.top < bounds.top || rect.left < bounds.left) {
-                                    clipped.push(node.textContent.trim());
-                                }
-                            }
-                        }
-                        return clipped;
-                    }))()"#,
+    let evidence = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ui-evidence");
+    for layout in ["library"] {
+        for theme in ["light", "dark"] {
+            let saved = t
+                .request()
+                .send(
+                    "PATCH",
+                    "/api/me/appearance",
+                    Some(Body::Json(json!({
+                        "workspaceLayout": layout, "libraryTheme": theme, "studioTheme": theme
+                    }))),
+                    &[
+                        ("X-Artifact-Mutation", "1"),
+                        ("Sec-Fetch-Site", "same-origin"),
+                    ],
                 )
                 .await?;
-            assert_eq!(clipped, json!([]), "{theme} at {width}px");
-            if width <= 390 {
-                let offsets: [f64; 5] = serde_json::from_value(
-                    page.evaluate(r#"[
-                        '.starter-catalog-controls h1', '.starter-help summary',
-                        '.starter-feature', '.starter-tabs', '.starter-cover'
-                    ].map(selector => document.querySelector(selector).getBoundingClientRect().top)"#).await?,
-                ).map_err(|error| Error::Protocol(error.to_string()))?;
-                assert!(
-                    (offsets[0] - offsets[1]).abs() < 12.0
-                        && offsets[2] < offsets[3]
-                        && (width < 390 || offsets[4] <= 328.0),
-                    "heading, help, feature, tabs and cover offsets at {width}px, {theme}: {offsets:?}"
+            assert_eq!(saved.status, 200, "{}", saved.text());
+            for (width, height) in [(320, 780), (390, 844), (768, 900), (1024, 900), (1440, 920)] {
+                page.set_viewport(width, height, 1.0).await?;
+                page.goto(CATALOG).await?;
+                expect(&page.locator("html"))
+                    .to_have_attribute("data-workspace-layout", layout)
+                    .await?;
+                expect(&page.locator("html"))
+                    .to_have_attribute("data-theme", theme)
+                    .await?;
+                assert_no_overflow(&page).await?;
+                assert_eq!(
+                    page.evaluate(
+                        r#"
+                    document.documentElement.lang === 'en' &&
+                    [...document.querySelectorAll('input, textarea, select')].every(e =>
+                        e.labels?.length || e.getAttribute('aria-label'))
+                "#
+                    )
+                    .await?,
+                    true
                 );
-                page.locator("#starter-feature").press("Tab").await?;
-                expect(&page.locator(".starter-tabs [data-kind=all]"))
+                expect(&page.locator("#starter-feature option[data-label]"))
+                    .to_have_count(13)
+                    .await?;
+                expect(&page.locator(".starter-tabs [data-kind=document] small"))
+                    .to_have_text("5")
+                    .await?;
+                expect(&page.locator(".starter-tabs [data-kind=tool] small"))
+                    .to_have_text("4")
+                    .await?;
+                let record = [320, 390, 1440].contains(&width);
+                if record {
+                    capture(
+                        &page,
+                        &evidence,
+                        &format!("starters-catalog-{layout}-{theme}-{width}.png"),
+                    )
+                    .await?;
+                }
+                expect(&page.locator(".starter-thumbnail > svg"))
+                    .to_have_count(9)
+                    .await?;
+                if width <= 390 {
+                    page.locator("#starter-feature").press("Tab").await?;
+                    let all = ".starter-tabs [data-kind=all]";
+                    expect(&page.locator(all)).to_be_focused().await?;
+                    assert_keyboard_outline(&page, all).await?;
+                    for _ in 0..3 {
+                        page.keyboard().press("Tab").await?;
+                    }
+                    let first = ".starter-card[data-starter=decision-brief]";
+                    expect(&page.locator(&format!("{first} .starter-select")))
+                        .to_be_focused()
+                        .await?;
+                    assert_keyboard_outline(&page, first).await?;
+                    capture(
+                        &page,
+                        &evidence,
+                        &format!("starters-keyboard-{layout}-{theme}-{width}.png"),
+                    )
+                    .await?;
+                }
+                for slug in [
+                    "decision-brief",
+                    "report-audit",
+                    "quote-proposal",
+                    "guide-runbook",
+                    "kanban-tracker",
+                    "request-queue",
+                    "retro-board",
+                    "ops-dashboard",
+                    "dashboard-snapshot",
+                ] {
+                    page.locator(&format!(
+                        ".starter-card[data-starter='{slug}'] .starter-select"
+                    ))
+                    .press("Enter")
+                    .await?;
+                    assert_cover_fits(&page, slug).await?;
+                }
+                let metric = page.locator(".starter-detail:not([hidden]) .cover-metric strong");
+                expect(&metric).to_have_text("520").await?;
+                assert_eq!(
+                    metric
+                        .evaluate(
+                            "element => element.getBoundingClientRect().height >= 16",
+                            Value::Null
+                        )
+                        .await?,
+                    true,
+                    "dashboard value at {width}px, {layout}/{theme}"
+                );
+                if record {
+                    page.evaluate(
+                        r#"document.querySelector('.starter-detail:not([hidden]) .starter-cover')
+                            .scrollIntoView({block: 'center', behavior: 'instant'})"#,
+                    )
+                    .await?;
+                    capture(
+                        &page,
+                        &evidence,
+                        &format!("starters-dashboard-cover-{layout}-{theme}-{width}.png"),
+                    )
+                    .await?;
+                }
+                let option = page
+                    .get_by_role(Role::new("button").exact_name("Open details for Decision brief"));
+                option.press("Enter").await?;
+                expect(&option)
+                    .to_have_attribute("aria-pressed", "true")
+                    .await?;
+                expect(&page.locator("#starter-detail-title-decision-brief"))
                     .to_be_focused()
                     .await?;
-                assert_eq!(
-                    page.evaluate("getComputedStyle(document.activeElement).outlineStyle")
-                        .await?,
-                    "solid"
-                );
-                page.evaluate("document.activeElement.blur()").await?;
-            }
-            if let Some(dir) = &evidence
-                && width != 320
-            {
-                capture(&page, dir, &format!("starters-{width}-{theme}.png")).await?;
-                page.evaluate(r#"document.querySelector('[data-starter="kanban-tracker"]').scrollIntoView({block: 'start', behavior: 'instant'})"#).await?;
-                capture(&page, dir, &format!("starters-{width}-{theme}-tools.png")).await?;
-            }
-            page.goto(SAMPLE).await?;
-            ready(&page, "1").await?;
-            assert_no_overflow(&page).await?;
-            assert_eq!(
-                page.evaluate(
-                    r#"new Set(Array.from(
-                    document.querySelectorAll('.starter-sample-controls button'),
-                    button => button.getBoundingClientRect().top
-                )).size"#
+                page.keyboard().press("Tab").await?;
+                let preview =
+                    page.get_by_role(Role::new("link").exact_name("Preview Decision brief"));
+                expect(&preview).to_be_focused().await?;
+                preview.press("Enter").await?;
+                expect(
+                    &page
+                        .frame_locator(FRAME)
+                        .get_by_role(Role::new("heading").level(1)),
                 )
-                .await?,
-                1,
-                "sample controls at {width}px, {theme}"
-            );
-            if let Some(dir) = &evidence
-                && width != 320
-            {
-                capture(&page, dir, &format!("kanban-{width}-{theme}.png")).await?;
+                .to_be_visible()
+                .await?;
+                assert_no_overflow(&page).await?;
+                if record {
+                    capture(
+                        &page,
+                        &evidence,
+                        &format!("starters-document-{layout}-{theme}-{width}.png"),
+                    )
+                    .await?;
+                }
+                page.goto(SAMPLE).await?;
+                ready(&page, "1").await?;
+                assert_no_overflow(&page).await?;
+                if record {
+                    capture(
+                        &page,
+                        &evidence,
+                        &format!("starters-tool-{layout}-{theme}-{width}.png"),
+                    )
+                    .await?;
+                    page.locator(".starter-title [data-use-starter]")
+                        .click()
+                        .await?;
+                    expect(&page.locator("#starter-prompt [name=topic]"))
+                        .to_be_focused()
+                        .await?;
+                    page.locator("#starter-example").click().await?;
+                    page.get_by_role(Role::new("button").exact_name("Review prompt"))
+                        .click()
+                        .await?;
+                    capture(
+                        &page,
+                        &evidence,
+                        &format!("starters-prompt-{layout}-{theme}-{width}.png"),
+                    )
+                    .await?;
+                    page.keyboard().press("Escape").await?;
+                }
             }
         }
     }
@@ -837,10 +1049,18 @@ async fn integrated_nine_catalog_and_runbook() -> Result<(), Error> {
         .await?;
     for ((slug, snapshot), miniature) in expected {
         let card = page.locator(&format!(".starter-card[data-starter='{slug}']"));
-        expect(&card.locator(miniature).first())
-            .to_be_visible()
+        card.locator("[data-select-starter]").click().await?;
+        expect(
+            &page
+                .locator(&format!("#starter-detail-{slug}"))
+                .locator(miniature)
+                .first(),
+        )
+        .to_be_visible()
+        .await?;
+        page.locator(&format!("#starter-detail-{slug} [data-use-starter]"))
+            .click()
             .await?;
-        card.locator("[data-use-starter]").click().await?;
         page.locator("#starter-example").click().await?;
         page.get_by_role(Role::new("button").exact_name("Review prompt"))
             .click()

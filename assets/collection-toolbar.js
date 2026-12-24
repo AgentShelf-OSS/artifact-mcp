@@ -27,8 +27,6 @@
     const phone = matchMedia('(max-width: 910px)');
 
     function placeOrganization() {
-      // The shell moves the whole navigation. Move its one selector ahead of the
-      // Library links inside the drawer, where it follows the global destinations.
       const anchor = phone.matches ? library : destinations;
       if (organization.nextElementSibling === anchor) return;
       const focused = document.activeElement === org;
@@ -49,17 +47,24 @@
 
   const view = el('div', { className: 'library-view', id: 'library-view' });
   const viewToggle = el('button', { type: 'button', id: 'library-view-toggle', className: 'library-tool-button' }, 'View');
+  viewToggle.setAttribute('aria-label', 'View options');
   viewToggle.setAttribute('aria-expanded', 'false');
   viewToggle.setAttribute('aria-controls', 'library-view-menu');
-  const menu = el('div', { id: 'library-view-menu', className: 'library-view-menu', hidden: true });
-  menu.setAttribute('role', 'group');
-  menu.setAttribute('aria-label', 'View options');
+  viewToggle.setAttribute('aria-haspopup', 'dialog');
+  const menu = el('dialog', { id: 'library-view-menu', className: 'library-view-menu' });
+  menu.setAttribute('aria-labelledby', 'library-view-title');
+  const menuHead = el('header', { className: 'library-view-dialog-head' });
+  menuHead.append(el('h2', { id: 'library-view-title' }, 'View options'));
+  const closeView = el('button', { type: 'button', className: 'library-view-close', ariaLabel: 'Close view options' }, '×');
+  closeView.addEventListener('click', () => menu.close());
+  menuHead.append(closeView);
+  menu.append(menuHead);
   view.append(viewToggle, menu);
 
   const folderGroup = el('div', { className: 'library-view-group library-view-folders' });
   folderGroup.setAttribute('role', 'group');
   folderGroup.setAttribute('aria-labelledby', 'library-view-folders-label');
-  folderGroup.append(el('p', { className: 'library-view-heading', id: 'library-view-folders-label' }, 'Presentation'));
+  folderGroup.append(el('h3', { className: 'library-view-heading', id: 'library-view-folders-label' }, 'Folder views'));
   for (const [value, label] of [
     ['all', 'Artifact library'],
     ['reel', 'Shelf'],
@@ -69,8 +74,13 @@
     const button = el('button', { type: 'button', className: 'library-view-choice' }, label);
     button.dataset.libraryView = value;
     button.addEventListener('click', () => {
-      window.ArtifactCollections?.setView(value);
       setMenu(false, true);
+      const foldersPage = document.getElementById('folders-page');
+      if (value !== 'all' && foldersPage?.hidden) {
+        window.ArtifactPortal.enterFolders(value);
+        return;
+      }
+      window.ArtifactCollections?.setView(value);
     });
     folderGroup.append(button);
   }
@@ -78,7 +88,7 @@
   const sizeRow = el('div', { className: 'library-view-row', id: 'library-view-size' });
   sizeRow.setAttribute('role', 'group');
   sizeRow.setAttribute('aria-labelledby', 'library-view-size-label');
-  sizeRow.append(el('p', { className: 'library-view-heading', id: 'library-view-size-label' }, 'Previews'));
+  sizeRow.append(el('h3', { className: 'library-view-heading', id: 'library-view-size-label' }, 'Preview size'));
   const size = el('div', { className: 'layout-toggle library-size-toggle' });
   for (const [value, label] of [['compact', 'Compact'], ['large', 'Large']]) {
     const button = el('button', { type: 'button' }, label);
@@ -87,7 +97,7 @@
     size.append(button);
   }
   sizeRow.append(size);
-  menu.append(folderGroup, sizeRow);
+  menu.append(sizeRow, folderGroup);
 
   const create = el('button', { type: 'button', id: 'new-folder', className: 'library-view-choice', disabled: true, hidden: true }, 'New folder');
   create.addEventListener('click', () => window.ArtifactCollections?.launchCreate(create));
@@ -99,54 +109,30 @@
   phone.addEventListener('change', placeCreateShortcut);
   placeCreateShortcut();
 
-  const filters = document.getElementById('library-filters-toggle');
-  const filterPanel = document.getElementById('library-filter-panel');
-  const filterGroup = filters.closest('.library-filters');
-  filters.hidden = false;
-  function setFilters(open, focus) {
-    filterPanel.hidden = !open;
-    filters.setAttribute('aria-expanded', String(open));
-    if (!open && focus) filters.focus();
-  }
-  setFilters(false);
-  filters.addEventListener('click', () => setFilters(filterPanel.hidden));
-
-  function sizeMenu() {
-    if (menu.hidden) return;
-    const viewport = window.visualViewport;
-    const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
-    menu.style.maxHeight = Math.max(0, bottom - menu.getBoundingClientRect().top - 12) + 'px';
-  }
-
   function setMenu(open, focus) {
-    menu.hidden = !open;
     viewToggle.setAttribute('aria-expanded', String(open));
-    if (open) sizeMenu();
-    if (!open && focus) viewToggle.focus();
+    if (open && !menu.open) menu.showModal();
+    else if (!open && menu.open) menu.close();
+    if (!open && focus) viewToggle.focus({ preventScroll: true });
   }
 
-  viewToggle.addEventListener('click', () => setMenu(menu.hidden));
-  document.addEventListener('click', event => {
-    if (event.target.closest('dialog') || document.querySelector('dialog[open]')) return;
-    if (!menu.hidden && !view.contains(event.target)) setMenu(false);
-    if (!filterPanel.hidden && !filterGroup.contains(event.target)) setFilters(false);
+  menu.addEventListener('close', () => {
+    // Native focus restoration precedes this queued event. A shortcut can
+    // already have moved focus to search or reopened the menu.
+    if (menu.open) return;
+    const wasExpanded = viewToggle.getAttribute('aria-expanded') === 'true';
+    viewToggle.setAttribute('aria-label', 'View options');
+  viewToggle.setAttribute('aria-expanded', 'false');
+    if (wasExpanded && document.activeElement === document.body) viewToggle.focus({ preventScroll: true });
   });
-  document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || (menu.hidden && filterPanel.hidden) || document.querySelector('dialog[open]')) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    if (!menu.hidden) setMenu(false, true);
-    else setFilters(false, true);
-  }, true);
-  view.addEventListener('focusout', event => {
-    if (!menu.hidden && event.relatedTarget && !view.contains(event.relatedTarget) && !document.querySelector('dialog[open]')) setMenu(false);
+  menu.addEventListener('click', event => {
+    if (event.target !== menu) return;
+    const bounds = menu.getBoundingClientRect();
+    const outside = event.clientX < bounds.left || event.clientX > bounds.right ||
+      event.clientY < bounds.top || event.clientY > bounds.bottom;
+    if (outside) menu.close();
   });
-  filterGroup.addEventListener('focusout', event => {
-    if (!filterPanel.hidden && event.relatedTarget && !filterGroup.contains(event.relatedTarget) && !document.querySelector('dialog[open]')) setFilters(false);
-  });
-  window.visualViewport?.addEventListener('resize', sizeMenu);
-  window.addEventListener('resize', sizeMenu);
-
+  viewToggle.addEventListener('click', () => setMenu(!menu.open));
   const chips = el('div', { id: 'library-active-filters', className: 'library-active-filters', hidden: true });
   chips.setAttribute('role', 'group');
   chips.setAttribute('aria-label', 'Active filters');
@@ -209,7 +195,12 @@
     size.querySelectorAll('[data-preview-size]').forEach(button => {
       button.setAttribute('aria-pressed', String(button.dataset.previewSize === (prefs.previewSize || 'compact')));
     });
-    sizeRow.hidden = Boolean(c?.selected) || !['reel', 'ribbons'].includes(activeView);
+    // Preview size applies to the artifact grid in every presentation and to Shelf and
+    // Ribbons folder previews. A list shows no grid previews, so the row stays only while
+    // folder previews remain on screen.
+    const listed = document.getElementById('artifact-grid')?.dataset.layout === 'list';
+    const folderPreviews = !c?.selected && ['reel', 'ribbons'].includes(activeView);
+    sizeRow.hidden = listed && !folderPreviews;
     create.disabled = !c?.projectionReady;
     renderChips(p);
   }
@@ -219,6 +210,7 @@
   layout.addEventListener('click', event => {
     const button = event.target.closest('[data-layout]');
     if (button && event.isTrusted) window.ArtifactCollections?.setLayout(button.dataset.layout);
+    if (button) sync();
   });
   org?.addEventListener('change', event => {
     if (event.isTrusted) org.closest('dialog[open]')?.close();

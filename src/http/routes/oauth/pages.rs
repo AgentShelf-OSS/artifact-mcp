@@ -1,4 +1,7 @@
 //! Browser pages behind Cloudflare Access: consent and connected apps.
+//!
+//! Signed-in pages use the viewer's saved workspace appearance. Requests without a verified
+//! account render with the browser's saved or system theme and never read account settings.
 
 use std::time::Duration;
 
@@ -11,13 +14,17 @@ use serde::Deserialize;
 
 use crate::{
     AppDeps,
-    http::ingress::read_body_limited,
+    http::{ingress::read_body_limited, routes::appearance::workspace_account},
     model::Viewer,
-    render::oauth::{consent_page, grants_page, message_page},
+    ports::collections::ViewerAppearance,
+    render::oauth::{GrantsViewer, PageMessage, consent_page, grants_page, message_page},
     security::oauth_server::{AuthorizeOutcome, AuthorizeQuery, ConsentDecision},
 };
 
 use super::{no_store, not_configured, server};
+
+const CONNECTION_REQUEST: &str = "Connection request";
+const CONNECTED_APPS: &str = "Connected apps";
 
 /// Largest accepted consent or revoke form.
 const MAX_FORM_BYTES: usize = 8 * 1024;
@@ -47,10 +54,29 @@ fn page(status: StatusCode, html: String, form_origin: Option<&str>) -> Response
     response
 }
 
-fn message(deps: &AppDeps, status: StatusCode, title: &str, text: &str) -> Response {
-    match message_page(&deps.config, title, text) {
+/// A message page. `appearance` is present only for a verified, signed-in viewer.
+fn message(
+    deps: &AppDeps,
+    appearance: Option<&ViewerAppearance>,
+    status: StatusCode,
+    message: &PageMessage<'_>,
+) -> Response {
+    match message_page(&deps.config, appearance, message) {
         Ok(html) => page(status, html, None),
         Err(error) => error.into_response(),
+    }
+}
+
+/// The saved appearance of a signed-in viewer. Anonymous requests never read account settings.
+async fn viewer_appearance(deps: &AppDeps, viewer: &Viewer) -> ViewerAppearance {
+    workspace_account(deps, viewer).await.appearance
+}
+
+/// The account appearance for a page rendered before the route resolved its viewer.
+async fn request_appearance(deps: &AppDeps, headers: &HeaderMap) -> Option<ViewerAppearance> {
+    match deps.viewer_identity.resolve(headers).await {
+        Ok(viewer) if viewer.email.is_some() => Some(viewer_appearance(deps, &viewer).await),
+        _ => None,
     }
 }
 
@@ -70,12 +96,102 @@ async fn signed_in_viewer(deps: &AppDeps, headers: &HeaderMap) -> Result<Viewer,
         Ok(viewer) if viewer.email.is_some() => Ok(viewer),
         Ok(_) => Err(message(
             deps,
+            None,
             StatusCode::UNAUTHORIZED,
-            "Sign in required",
-            "Sign in to your organization, then start again from the app.",
+            &PageMessage {
+                kicker: CONNECTION_REQUEST,
+                title: "Sign in required",
+                text: "Sign in to your organization, then start again from the app.",
+            },
         )),
         Err(error) => Err(error.into_response()),
     }
+}
+
+fn safe_workspace_return(value: Option<&str>, fallback: &str) -> String {
+    let Some(value) = value.filter(|value| {
+        !value.is_empty()
+            && value.starts_with('/')
+            && !value.starts_with("//")
+            && !value.contains('\\')
+            && !value.chars().any(char::is_control)
+            && value.len() <= 2048
+    }) else {
+        return fallback.to_owned();
+    };
+    let raw_path = value.split(['?', '#']).next().unwrap_or(value);
+    if raw_path.split('/').any(|segment| {
+        matches!(
+            segment.to_ascii_lowercase().as_str(),
+            "." | ".." | "%2e" | ".%2e" | "%2e." | "%2e%2e"
+        )
+    }) {
+        return fallback.to_owned();
+    }
+    let Ok(base) = url::Url::parse("https://artifact-mcp.invalid/") else {
+        return fallback.to_owned();
+    };
+    let Ok(candidate) = base.join(value) else {
+        return fallback.to_owned();
+    };
+    let artifact_path = candidate.path().strip_prefix('/').and_then(|segment| {
+        (!segment.contains('/')
+            && !crate::artifacts::validation::is_reserved_artifact_id(segment)
+            && !matches!(segment, "notifications" | "thumbnails" | "starters"))
+        .then_some(segment)
+    });
+    let starter_catalog = candidate.path() == "/starters"
+        && candidate
+            .query_pairs()
+            .any(|(key, value)| key == "catalog" && value == "1");
+    if candidate.origin() != base.origin()
+        || candidate.username() != ""
+        || candidate.password().is_some()
+        || !(candidate.path() == "/" || starter_catalog || artifact_path.is_some())
+    {
+        return fallback.to_owned();
+    }
+    let mut result = candidate.path().to_owned();
+    if let Some(query) = candidate.query() {
+        result.push('?');
+        result.push_str(query);
+    }
+    if let Some(fragment) = candidate.fragment() {
+        result.push('#');
+        result.push_str(fragment);
+    }
+    result
+}
+
+fn with_personal_marker(path: &str) -> String {
+    let Ok(base) = url::Url::parse("https://artifact-mcp.invalid/") else {
+        return "/?personal=1".to_owned();
+    };
+    let Ok(mut candidate) = base.join(path) else {
+        return "/?personal=1".to_owned();
+    };
+    candidate.query_pairs_mut().append_pair("personal", "1");
+    let mut result = candidate.path().to_owned();
+    if let Some(query) = candidate.query() {
+        result.push('?');
+        result.push_str(query);
+    }
+    if let Some(fragment) = candidate.fragment() {
+        result.push('#');
+        result.push_str(fragment);
+    }
+    result
+}
+
+fn connected_apps_path(return_to: &str, appearance_to: &str, revoked: bool) -> String {
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    if revoked {
+        query.append_pair("revoked", "1");
+    }
+    query
+        .append_pair("return_to", return_to)
+        .append_pair("appearance_to", appearance_to);
+    format!("/settings/oauth?{}", query.finish())
 }
 
 fn parse_form<T: for<'de> Deserialize<'de>>(body: &[u8]) -> Option<T> {
@@ -109,19 +225,26 @@ async fn read_form(deps: &AppDeps, request: Request) -> (HeaderMap, Option<Vec<u
     (parts.headers, bytes)
 }
 
-fn outcome_response(deps: &AppDeps, outcome: AuthorizeOutcome) -> Response {
+async fn outcome_response(deps: &AppDeps, viewer: &Viewer, outcome: AuthorizeOutcome) -> Response {
     match outcome {
         AuthorizeOutcome::Redirect(location) => redirect(&location),
         AuthorizeOutcome::ErrorPage(text) => message(
             deps,
+            Some(&viewer_appearance(deps, viewer).await),
             StatusCode::BAD_REQUEST,
-            "This request cannot continue",
-            text,
+            &PageMessage {
+                kicker: CONNECTION_REQUEST,
+                title: "This request cannot continue",
+                text,
+            },
         ),
-        AuthorizeOutcome::Consent(view) => match consent_page(&deps.config, &view) {
-            Ok(html) => page(StatusCode::OK, html, Some(&view.redirect_origin)),
-            Err(error) => error.into_response(),
-        },
+        AuthorizeOutcome::Consent(view) => {
+            let appearance = viewer_appearance(deps, viewer).await;
+            match consent_page(&deps.config, &view, &appearance) {
+                Ok(html) => page(StatusCode::OK, html, Some(&view.redirect_origin)),
+                Err(error) => error.into_response(),
+            }
+        }
     }
 }
 
@@ -136,9 +259,13 @@ pub(super) async fn authorize(
     let Ok(Query(query)) = query else {
         return message(
             &deps,
+            request_appearance(&deps, &headers).await.as_ref(),
             StatusCode::BAD_REQUEST,
-            "This request cannot continue",
-            "The authorization request is malformed or repeats a parameter.",
+            &PageMessage {
+                kicker: CONNECTION_REQUEST,
+                title: "This request cannot continue",
+                text: "The authorization request is malformed or repeats a parameter.",
+            },
         );
     };
     let viewer = match signed_in_viewer(&deps, &headers).await {
@@ -146,7 +273,7 @@ pub(super) async fn authorize(
         Err(response) => return response,
     };
     match server.begin_authorization(&query, &viewer).await {
-        Ok(outcome) => outcome_response(&deps, outcome),
+        Ok(outcome) => outcome_response(&deps, &viewer, outcome).await,
         Err(error) => error.into_response(),
     }
 }
@@ -163,13 +290,17 @@ pub(super) async fn decide(State(deps): State<AppDeps>, request: Request) -> Res
     let Some(decision) = body.as_deref().and_then(parse_form::<ConsentDecision>) else {
         return message(
             &deps,
+            Some(&viewer_appearance(&deps, &viewer).await),
             StatusCode::BAD_REQUEST,
-            "This request cannot continue",
-            "The consent form was malformed. Start again from the app.",
+            &PageMessage {
+                kicker: CONNECTION_REQUEST,
+                title: "This request cannot continue",
+                text: "The consent form was malformed. Start again from the app.",
+            },
         );
     };
     match server.decide(&decision, &viewer).await {
-        Ok(outcome) => outcome_response(&deps, outcome),
+        Ok(outcome) => outcome_response(&deps, &viewer, outcome).await,
         Err(error) => error.into_response(),
     }
 }
@@ -177,6 +308,8 @@ pub(super) async fn decide(State(deps): State<AppDeps>, request: Request) -> Res
 #[derive(Deserialize)]
 pub(super) struct GrantsQuery {
     revoked: Option<String>,
+    return_to: Option<String>,
+    appearance_to: Option<String>,
 }
 
 pub(super) async fn grants(
@@ -196,10 +329,37 @@ pub(super) async fn grants(
         .as_ref()
         .map(|email| email.0.clone())
         .unwrap_or_default();
-    let revoked = query.is_ok_and(|Query(query)| query.revoked.as_deref() == Some("1"));
+    let query = query.ok().map(|Query(query)| query);
+    let revoked = query
+        .as_ref()
+        .is_some_and(|query| query.revoked.as_deref() == Some("1"));
+    let appearance = viewer_appearance(&deps, &viewer).await;
+    let return_to = safe_workspace_return(
+        query.as_ref().and_then(|query| query.return_to.as_deref()),
+        "/",
+    );
+    let appearance_to = safe_workspace_return(
+        query
+            .as_ref()
+            .and_then(|query| query.appearance_to.as_deref()),
+        &with_personal_marker(&return_to),
+    );
+    let connected_to = connected_apps_path(&return_to, &appearance_to, revoked);
     let rendered = async {
         let grants = server.grants_for_viewer(&viewer).await?;
-        grants_page(&deps.config, &email, &grants, revoked)
+        grants_page(
+            &deps.config,
+            &GrantsViewer {
+                email: &email,
+                is_admin: viewer.is_admin,
+                appearance: &appearance,
+                return_to: &return_to,
+                appearance_to: &appearance_to,
+                connected_to: &connected_to,
+            },
+            &grants,
+            revoked,
+        )
     }
     .await;
     match rendered {
@@ -211,6 +371,8 @@ pub(super) async fn grants(
 #[derive(Deserialize)]
 struct RevokeForm {
     token: String,
+    return_to: Option<String>,
+    appearance_to: Option<String>,
 }
 
 pub(super) async fn revoke_grant(
@@ -229,22 +391,75 @@ pub(super) async fn revoke_grant(
     let Some(form) = body.as_deref().and_then(parse_form::<RevokeForm>) else {
         return message(
             &deps,
+            Some(&viewer_appearance(&deps, &viewer).await),
             StatusCode::BAD_REQUEST,
-            "The app was not revoked",
-            "The form was malformed. Reload Connected apps and try again.",
+            &PageMessage {
+                kicker: CONNECTED_APPS,
+                title: "The app was not revoked",
+                text: "The form was malformed. Reload Connected apps and try again.",
+            },
         );
     };
     match server
         .revoke_for_viewer(&viewer, &grant_id, &form.token)
         .await
     {
-        Ok(true) => redirect("/settings/oauth?revoked=1"),
+        Ok(true) => {
+            let return_to = safe_workspace_return(form.return_to.as_deref(), "/");
+            let appearance_to = safe_workspace_return(
+                form.appearance_to.as_deref(),
+                &with_personal_marker(&return_to),
+            );
+            redirect(&connected_apps_path(&return_to, &appearance_to, true))
+        }
         Ok(false) => message(
             &deps,
+            Some(&viewer_appearance(&deps, &viewer).await),
             StatusCode::NOT_FOUND,
-            "The app was not revoked",
-            "That connection does not exist or is already revoked. Reload Connected apps.",
+            &PageMessage {
+                kicker: CONNECTED_APPS,
+                title: "The app was not revoked",
+                text: "That connection does not exist or is already revoked. Reload Connected apps.",
+            },
         ),
         Err(error) => error.into_response(),
+    }
+}
+
+#[cfg(test)]
+mod return_path_tests {
+    use super::{safe_workspace_return, with_personal_marker};
+
+    #[test]
+    fn workspace_return_allows_library_studio_and_artifact_routes() {
+        for path in ["/", "/?browse=1", "/starters?catalog=1", "/abc123"] {
+            assert_eq!(safe_workspace_return(Some(path), "/fallback"), path);
+        }
+    }
+
+    #[test]
+    fn workspace_return_rejects_external_and_non_workspace_routes() {
+        for path in [
+            "//elsewhere.invalid/",
+            r"/\\elsewhere.invalid",
+            "/settings",
+            "/starters",
+            "/notifications",
+            "/thumbnails",
+            "/a/b",
+            "/../artifact",
+            "/%2e%2e/artifact",
+        ] {
+            assert_eq!(safe_workspace_return(Some(path), "/fallback"), "/fallback");
+        }
+        assert_eq!(safe_workspace_return(None, "/fallback"), "/fallback");
+    }
+
+    #[test]
+    fn personal_marker_preserves_workspace_query_and_fragment() {
+        assert_eq!(
+            with_personal_marker("/artifact?browse=1#comments"),
+            "/artifact?browse=1&personal=1#comments"
+        );
     }
 }

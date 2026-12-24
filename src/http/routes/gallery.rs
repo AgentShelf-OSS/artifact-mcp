@@ -5,6 +5,7 @@ use axum::{
     body::Body,
     extract::{OriginalUri, Path, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
+    middleware::from_fn,
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -14,10 +15,14 @@ use crate::{
     AppDeps,
     error::AppError,
     http::ingress::ViewerCost,
-    model::{OrgArtifacts, OrgId, Reaction, ViewCounts, Viewer},
-    render::view_models::{ArtifactNavigation, GalleryView, ShellView},
+    model::{ArtifactId, OrgArtifacts, OrgId, Reaction, ViewCounts, Viewer},
+    render::view_models::{
+        ArtifactNavigation, GalleryCards, GalleryTotals, GalleryView, ShellView,
+    },
     security::access::{AccessPolicy, AuthorizedArtifact, resolve_for_viewer},
 };
+
+use super::appearance::workspace_account;
 
 const HTML_CONTENT_TYPE: &str = "text/html; charset=utf-8";
 const NOTIFICATION_LIMIT: usize = 30;
@@ -27,7 +32,10 @@ const LIBRARY_LIMIT: usize = 200;
 pub(crate) fn router() -> Router<AppDeps> {
     Router::new()
         .route("/", get(gallery))
-        .route("/api/library", get(library))
+        .route(
+            "/api/library",
+            get(library).layer(from_fn(super::workspace::compress_text)),
+        )
         .route("/notifications/seen", post(mark_notifications_seen))
         .route("/{id}", get(shell))
 }
@@ -38,11 +46,17 @@ pub(crate) async fn resolve_page_artifact(
     headers: &HeaderMap,
     id: &str,
 ) -> Result<(Viewer, AuthorizedArtifact), AppError> {
+    resolve_page_read(deps, headers, id, ViewerCost::Read).await
+}
+
+pub(super) async fn resolve_page_read(
+    deps: &AppDeps,
+    headers: &HeaderMap,
+    id: &str,
+    cost: ViewerCost,
+) -> Result<(Viewer, AuthorizedArtifact), AppError> {
     let viewer = deps.viewer_identity.resolve(headers).await?;
-    if !deps
-        .ingress
-        .allow_verified_viewer(headers, &viewer, ViewerCost::Read)
-    {
+    if !deps.ingress.allow_verified_viewer(headers, &viewer, cost) {
         return Err(AppError::RateLimited);
     }
     let artifact = resolve_for_viewer(deps.artifacts.as_ref(), &viewer, id).await?;
@@ -99,7 +113,7 @@ pub(crate) fn found_redirect(location: &str, noindex: bool) -> Result<Response, 
     Ok(response)
 }
 
-async fn gallery(State(deps): State<AppDeps>, headers: HeaderMap) -> Response {
+async fn gallery(State(deps): State<AppDeps>, uri: OriginalUri, headers: HeaderMap) -> Response {
     let viewer = match deps.viewer_identity.resolve(&headers).await {
         Ok(viewer) => viewer,
         Err(error) => return error.into_response(),
@@ -110,9 +124,25 @@ async fn gallery(State(deps): State<AppDeps>, headers: HeaderMap) -> Response {
     {
         return AppError::RateLimited.into_response();
     }
-    match gallery_result(&deps, viewer, &headers).await {
+    match gallery_result(&deps, viewer.clone(), &headers, uri.0.query()).await {
         Ok(response) => response,
         Err(error) => {
+            // Only an authenticated document request gets the retry page. The API
+            // and clients requesting JSON retain the standard error envelope.
+            if matches!(error, AppError::Internal | AppError::Unavailable(_))
+                && AccessPolicy::is_signed_in(&viewer)
+                && headers
+                    .get(header::ACCEPT)
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|value| value.split(',').any(|mime| mime.trim() == "text/html"))
+            {
+                let account = workspace_account(&deps, &viewer).await;
+                if let Ok(body) =
+                    crate::render::portal::gallery_unavailable(&deps.config, &viewer, account)
+                {
+                    return html_response(error.http_status(), body, true);
+                }
+            }
             let mut response = error.into_response();
             response
                 .headers_mut()
@@ -126,6 +156,7 @@ async fn gallery_result(
     deps: &AppDeps,
     viewer: Viewer,
     headers: &HeaderMap,
+    query: Option<&str>,
 ) -> Result<Response, AppError> {
     if !AccessPolicy::is_signed_in(&viewer) {
         let body = deps.pages.not_signed_in()?;
@@ -133,6 +164,7 @@ async fn gallery_result(
     }
 
     let sections = gallery_sections(deps, &viewer).await?;
+    let account = workspace_account(deps, &viewer).await;
     let orgs = sections
         .iter()
         .map(|section| section.org.clone())
@@ -173,23 +205,67 @@ async fn gallery_result(
     let org_colors = deps.admin.color_map().await?;
     let org_categories = deps.admin.categories_for_orgs(&orgs).await?;
 
+    // Suggestions are a convenience, so the library opens without them after a failure.
+    let mut tidy = deps
+        .artifacts
+        .tidy_suggestions()
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(error = %error, "tidy suggestions unavailable");
+            std::collections::BTreeMap::new()
+        });
+    let managed: std::collections::BTreeSet<_> = sections
+        .iter()
+        .flat_map(|section| &section.items)
+        .filter(|item| AccessPolicy::viewer_can_manage_artifact(&viewer, item))
+        .map(|item| &item.id)
+        .collect();
+    tidy.retain(|id, _| managed.contains(id));
+
+    let cards = gallery_cards(query);
     let body = deps.pages.gallery(&GalleryView {
+        cards,
+        account,
         viewer,
         sections,
         reactions,
         sentiment,
+        tidy,
         view_counts,
         org_colors,
         org_categories,
         notifications,
         unread_notifications,
     })?;
-    Ok(super::workspace::gallery_html(headers, body).await)
+    let mut response = super::workspace::page_html(headers, body).await;
+    if cards == GalleryCards::List {
+        response
+            .headers_mut()
+            .insert("x-artifact-cards", HeaderValue::from_static("1"));
+    }
+    Ok(response)
+}
+
+/// The default page starts with its newest cards. A filtered address needs every card at once.
+fn gallery_cards(query: Option<&str>) -> GalleryCards {
+    let mut cards = GalleryCards::First;
+    for (key, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
+        match (key.as_ref(), value.as_ref()) {
+            ("cards", "list") => return GalleryCards::List,
+            ("browse" | "inbox" | "return" | "deleted", _) => {}
+            _ => cards = GalleryCards::All,
+        }
+    }
+    cards
 }
 
 /// ADR-0019: the artifacts this viewer may open, grouped by organization, for native media
-/// libraries such as Android Auto. Visibility matches the gallery, without hidden uploads.
-async fn library(State(deps): State<AppDeps>, headers: HeaderMap) -> Response {
+/// libraries such as Android Auto. Visibility matches the gallery, without hidden or archived work.
+async fn library(
+    State(deps): State<AppDeps>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+) -> Response {
     let viewer = match deps.viewer_identity.resolve(&headers).await {
         Ok(viewer) => viewer,
         Err(error) => return error.into_response(),
@@ -209,10 +285,42 @@ async fn library(State(deps): State<AppDeps>, headers: HeaderMap) -> Response {
         )
             .into_response();
     }
-    let sections = gallery_sections(&deps, &viewer).await;
-    let colors = deps.admin.color_map().await.unwrap_or_default();
-    match sections {
-        Ok(sections) => (no_store, Json(library_body(sections, &colors))).into_response(),
+    let view = super::raw::QueryValues::parse(uri.query()).single("view");
+    let result = async {
+        let sections = gallery_sections(&deps, &viewer).await?;
+        // Navigation uses the full gallery scope. The media list is capped and excludes hidden and archived work.
+        if view.as_deref() == Some("navigation") {
+            let reactions = deps.engagement.reactions_for_viewer(&viewer).await?;
+            let sentiment = if viewer.is_admin {
+                deps.engagement.sentiment().await?
+            } else {
+                std::collections::BTreeMap::new()
+            };
+            let orgs = sections
+                .iter()
+                .map(|section| {
+                    let mut totals = serde_json::json!(GalleryTotals::count(
+                        &section.items,
+                        viewer.is_admin,
+                        &reactions,
+                        &sentiment,
+                    ));
+                    totals["org"] = section.org.0.as_str().into();
+                    totals
+                })
+                .collect::<Vec<_>>();
+            return Ok::<_, AppError>(serde_json::json!({ "orgs": orgs }));
+        }
+        let colors = deps.admin.color_map().await.unwrap_or_default();
+        Ok(library_body(
+            sections,
+            &colors,
+            view.as_deref() == Some("gallery720"),
+        ))
+    }
+    .await;
+    match result {
+        Ok(body) => (no_store, Json(body)).into_response(),
         Err(error) => {
             let mut response = error.into_response();
             response
@@ -238,6 +346,7 @@ fn library_color(
 pub(crate) fn library_body(
     sections: Vec<OrgArtifacts>,
     colors: &std::collections::BTreeMap<OrgId, Option<String>>,
+    previews: bool,
 ) -> serde_json::Value {
     let orgs = sections
         .into_iter()
@@ -245,7 +354,7 @@ pub(crate) fn library_body(
             let mut items: Vec<_> = section
                 .items
                 .into_iter()
-                .filter(|item| !item.hidden)
+                .filter(|item| !item.hidden && item.archived_at.is_none())
                 .collect();
             items.sort_by(|a, b| {
                 b.updated_at
@@ -258,12 +367,16 @@ pub(crate) fn library_body(
                 .iter()
                 .map(|item| {
                     let item = crate::model::ArtifactPublicView::from_meta(item);
-                    serde_json::json!({
+                    let mut row = serde_json::json!({
                         "id": item.id.0,
                         "title": item.title,
                         "category": item.category,
                         "updated_at": item.details.updated_at.0,
-                    })
+                    });
+                    if previews {
+                        row["content_digest"] = item.details.content_digest.into();
+                    }
+                    row
                 })
                 .collect::<Vec<_>>();
             serde_json::json!({
@@ -390,18 +503,28 @@ async fn shell_result(
     query: Option<&str>,
 ) -> Result<Response, AppError> {
     let (viewer, artifact) = resolve_page_artifact(deps, headers, id).await?;
-    authorized_shell(deps, viewer, artifact, query).await
+    authorized_shell(deps, headers, viewer, artifact, query).await
 }
 
 pub(crate) async fn authorized_shell(
     deps: &AppDeps,
+    headers: &HeaderMap,
     viewer: Viewer,
     artifact: AuthorizedArtifact,
     query: Option<&str>,
 ) -> Result<Response, AppError> {
-    record_shell_view(deps, &artifact, &viewer).await;
+    // The gallery uses the same authorized controls without opening the artifact.
+    // Only a visit to the actual viewer should contribute to audience analytics.
+    let inspector_only = headers
+        .get("x-artifact-inspector")
+        .is_some_and(|value| value == "1");
+    let navigation = if inspector_only {
+        ArtifactNavigation::default()
+    } else {
+        record_shell_view(deps, &artifact, &viewer).await;
+        shell_navigation(deps, &artifact, &viewer).await?
+    };
     let (view_counts, viewers) = shell_analytics(deps, &artifact, &viewer).await;
-    let navigation = shell_navigation(deps, &artifact, &viewer).await?;
     let feedback = deps.engagement.list_feedback(&artifact).await?;
     let reaction = deps.engagement.reaction(&artifact, &viewer).await?;
     let org_accent = deps
@@ -428,7 +551,21 @@ pub(crate) async fn authorized_shell(
             .config
             .cast_ids
             .contains(&(artifact.meta().id.0.clone(), artifact.meta().revision));
+    let account = if inspector_only {
+        workspace_account(deps, &viewer).await
+    } else {
+        super::appearance::workspace_with_inbox(deps, &viewer).await
+    };
+    // A missing registry should leave the current value and manual editor usable.
+    let categories = deps
+        .admin
+        .categories(&artifact.meta().org)
+        .await
+        .unwrap_or_default();
     let body = deps.pages.shell(&ShellView {
+        inspector_only,
+        categories,
+        account,
         artifact,
         navigation,
         reaction: Reaction {
@@ -446,15 +583,20 @@ pub(crate) async fn authorized_shell(
         org_accent,
         cast_enabled,
     })?;
-    Ok(html_response(StatusCode::OK, body, true))
+    let mut response = super::workspace::page_html(headers, body).await;
+    if inspector_only {
+        response
+            .headers_mut()
+            .insert("x-artifact-inspector", HeaderValue::from_static("1"));
+    }
+    Ok(response)
 }
 
 async fn record_shell_view(deps: &AppDeps, artifact: &AuthorizedArtifact, viewer: &Viewer) {
-    if !viewer.is_admin
-        && viewer
-            .email
-            .as_ref()
-            .is_some_and(|email| !email.0.is_empty())
+    if viewer
+        .email
+        .as_ref()
+        .is_some_and(|email| !email.0.is_empty())
         && let Err(error) = deps.engagement.record_view(artifact, viewer).await
     {
         tracing::warn!(
@@ -500,9 +642,11 @@ async fn shell_navigation(
     artifact: &AuthorizedArtifact,
     viewer: &Viewer,
 ) -> Result<ArtifactNavigation, AppError> {
+    // An archived artifact steps through the archive, everything else through the library.
+    let archived = artifact.meta().archived_at.is_some();
     let ids = if viewer.is_admin {
         deps.artifacts
-            .list_org_ids(&artifact.meta().org, true)
+            .list_org_ids(&artifact.meta().org, true, archived)
             .await?
     } else {
         let owner = viewer.email.as_ref().map(|email| email.0.to_lowercase());
@@ -511,30 +655,31 @@ async fn shell_navigation(
             .await?
             .into_iter()
             .filter(|item| {
-                !item.hidden || item.owner_email.as_ref().map(|email| email.to_lowercase()) == owner
+                item.archived_at.is_some() == archived
+                    && (!item.hidden
+                        || item.owner_email.as_ref().map(|email| email.to_lowercase()) == owner)
             })
             .map(|item| item.id)
             .collect()
     };
-    let position = ids
-        .iter()
-        .position(|candidate| candidate == &artifact.meta().id);
-    Ok(ArtifactNavigation {
-        previous_id: position
-            .filter(|index| *index > 0)
-            .map(|index| ids[index - 1].clone()),
-        next_id: position
-            .filter(|index| *index + 1 < ids.len())
-            .map(|index| ids[index + 1].clone()),
+    Ok(artifact_navigation(&ids, &artifact.meta().id))
+}
+
+fn artifact_navigation(ids: &[ArtifactId], current_id: &ArtifactId) -> ArtifactNavigation {
+    let position = ids.iter().position(|candidate| candidate == current_id);
+    let active = position.filter(|_| ids.len() > 1);
+    ArtifactNavigation {
+        previous_id: active.map(|i| ids[(i + ids.len() - 1) % ids.len()].clone()),
+        next_id: active.map(|i| ids[(i + 1) % ids.len()].clone()),
         index: position.map_or(1, |index| index + 1),
         total: ids.len().max(1),
-    })
+    }
 }
 
 #[cfg(test)]
 mod library_tests {
-    use super::library_body;
-    use crate::model::{ArtifactMeta, OrgArtifacts, OrgId, Timestamp};
+    use super::{GalleryCards, artifact_navigation, gallery_cards, library_body};
+    use crate::model::{ArtifactId, ArtifactMeta, OrgArtifacts, OrgId, Timestamp};
 
     fn meta(id: &str, updated: &str, hidden: bool) -> ArtifactMeta {
         ArtifactMeta {
@@ -545,6 +690,48 @@ mod library_tests {
             category: "Family".into(),
             hidden,
             ..ArtifactMeta::fixture(id, "acme")
+        }
+    }
+
+    #[test]
+    fn only_an_unfiltered_page_starts_with_part_of_the_library() {
+        for query in [
+            None,
+            Some(""),
+            Some("browse=1"),
+            Some("browse=1&inbox=1&return=%2Fa"),
+            Some("deleted=1"),
+        ] {
+            assert_eq!(gallery_cards(query), GalleryCards::First, "{query:?}");
+        }
+        for query in [
+            "cards=all",
+            "browse=1&view=favorites",
+            "q=a",
+            "collection=c",
+            "folders=1&browse=1",
+            "sort=title",
+            "other=1",
+        ] {
+            assert_eq!(gallery_cards(Some(query)), GalleryCards::All, "{query}");
+        }
+        assert_eq!(gallery_cards(Some("cards=list")), GalleryCards::List);
+    }
+
+    #[test]
+    fn artifact_navigation_wraps_without_changing_order_or_single_item_behavior() {
+        let ids = ["first", "middle", "last"].map(ArtifactId::from);
+        for (i, prev, next) in [(0, 2, 1), (1, 0, 2), (2, 1, 0)] {
+            let nav = artifact_navigation(&ids, &ids[i]);
+            assert_eq!(nav.previous_id.as_ref(), Some(&ids[prev]));
+            assert_eq!(nav.next_id.as_ref(), Some(&ids[next]));
+            assert_eq!((nav.index, nav.total), (i + 1, 3));
+        }
+        for list in [&ids[..0], &ids[..1], &ids[1..]] {
+            let nav = artifact_navigation(list, &ids[0]);
+            assert_eq!(nav.previous_id, None);
+            assert_eq!(nav.next_id, None);
+            assert_eq!((nav.index, nav.total), (1, list.len().max(1)));
         }
     }
 
@@ -562,6 +749,7 @@ mod library_tests {
                 ],
             }],
             &colors,
+            false,
         );
         assert_eq!(
             body,
@@ -585,6 +773,7 @@ mod library_tests {
                 items,
             }],
             &colors,
+            false,
         );
         assert_eq!(body["orgs"][0]["color"], serde_json::Value::Null);
         assert_eq!(body["orgs"][0]["artifacts"].as_array().unwrap().len(), 200);
@@ -601,7 +790,7 @@ mod public_projection_tests {
             items: vec![crate::model::ArtifactMeta::fixture("a", "acme")],
         }];
         assert_eq!(
-            super::library_body(sections, &colors).to_string(),
+            super::library_body(sections, &colors, false).to_string(),
             r#"{"orgs":[{"artifacts":[{"category":"","id":"a","title":"Artifact","updated_at":""}],"color":null,"org":"acme"}]}"#
         );
     }

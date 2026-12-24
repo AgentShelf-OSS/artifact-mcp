@@ -1,7 +1,7 @@
 //! Collection operations and gallery preferences, independent of storage and transport.
 
 use super::BoxFuture;
-use crate::{error::AppError, security::audit::MutationAudit};
+use crate::{error::AppError, model::EmailAddress, security::audit::MutationAudit};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -92,6 +92,94 @@ impl Default for GalleryPreferences {
     }
 }
 
+/// An account's signed-in workspace layout.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum WorkspaceLayout {
+    #[default]
+    Library,
+    Studio,
+}
+
+impl WorkspaceLayout {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Library => "library",
+            Self::Studio => "studio",
+        }
+    }
+}
+
+/// A viewer's explicit color theme for one layout.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum WorkspaceTheme {
+    Light,
+    Dark,
+}
+
+impl WorkspaceTheme {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewerAppearance {
+    pub workspace_layout: WorkspaceLayout,
+    pub library_theme: Option<WorkspaceTheme>,
+    pub studio_theme: Option<WorkspaceTheme>,
+    pub studio_discovery_dismissed: bool,
+}
+
+impl ViewerAppearance {
+    /// One color theme covers every page. Accounts that chose themes per layout keep the one for
+    /// the layout they used.
+    #[must_use]
+    pub fn theme(&self) -> Option<WorkspaceTheme> {
+        match self.workspace_layout {
+            WorkspaceLayout::Library => self.library_theme.or(self.studio_theme),
+            WorkspaceLayout::Studio => self.studio_theme.or(self.library_theme),
+        }
+    }
+}
+
+/// Absent fields keep their stored values. An explicit null is invalid.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+pub struct AppearancePatch {
+    #[serde(deserialize_with = "present")]
+    pub workspace_layout: Option<WorkspaceLayout>,
+    #[serde(deserialize_with = "present")]
+    pub library_theme: Option<WorkspaceTheme>,
+    #[serde(deserialize_with = "present")]
+    pub studio_theme: Option<WorkspaceTheme>,
+    #[serde(deserialize_with = "present")]
+    pub studio_discovery_dismissed: Option<bool>,
+}
+
+impl AppearancePatch {
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.workspace_layout.is_none()
+            && self.library_theme.is_none()
+            && self.studio_theme.is_none()
+            && self.studio_discovery_dismissed.is_none()
+    }
+}
+
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
+}
+
 /// Publisher facts used by collection policy, independent of transport authentication.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CollectionPublisher {
@@ -122,7 +210,7 @@ pub struct NewCollection {
     pub artifact_ids: Vec<String>,
 }
 
-/// Organization-scoped collection operations.
+/// Organization-scoped collections and verified account preferences.
 pub trait CollectionService: Send + Sync {
     fn list<'a>(
         &'a self,
@@ -200,6 +288,15 @@ pub trait CollectionService: Send + Sync {
         actor: &'a CollectionActor,
         preferences: GalleryPreferences,
     ) -> BoxFuture<'a, Result<GalleryPreferences, AppError>>;
+    fn appearance<'a>(
+        &'a self,
+        email: &'a EmailAddress,
+    ) -> BoxFuture<'a, Result<ViewerAppearance, AppError>>;
+    fn patch_appearance<'a>(
+        &'a self,
+        email: &'a EmailAddress,
+        patch: AppearancePatch,
+    ) -> BoxFuture<'a, Result<ViewerAppearance, AppError>>;
 }
 
 /// Explicit unavailable adapter for compositions without a collection database.
@@ -303,6 +400,20 @@ impl CollectionService for InertCollections {
         _: &'a CollectionActor,
         _: GalleryPreferences,
     ) -> BoxFuture<'a, Result<GalleryPreferences, AppError>> {
+        Box::pin(async { Err(AppError::Unavailable("database unavailable".into())) })
+    }
+    fn appearance<'a>(
+        &'a self,
+        _: &'a EmailAddress,
+    ) -> BoxFuture<'a, Result<ViewerAppearance, AppError>> {
+        Box::pin(async { Err(AppError::Unavailable("database unavailable".into())) })
+    }
+
+    fn patch_appearance<'a>(
+        &'a self,
+        _: &'a EmailAddress,
+        _: AppearancePatch,
+    ) -> BoxFuture<'a, Result<ViewerAppearance, AppError>> {
         Box::pin(async { Err(AppError::Unavailable("database unavailable".into())) })
     }
 }

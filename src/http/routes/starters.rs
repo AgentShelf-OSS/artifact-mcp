@@ -86,14 +86,10 @@ pub(super) async fn catalog_or_legacy_shell(
             return sign_in(deps);
         }
         if let Some(artifact) = legacy_artifact(deps.artifacts.as_ref(), &viewer, query).await? {
-            return authorized_shell(deps, viewer, artifact, query).await;
+            return authorized_shell(deps, headers, viewer, artifact, query).await;
         }
         let navigation = navigation(deps, viewer).await?;
-        Ok(html_response(
-            StatusCode::OK,
-            render_catalog(&deps.config, &navigation)?,
-            true,
-        ))
+        Ok(super::workspace::page_html(headers, render_catalog(&deps.config, &navigation)?).await)
     }
     .await;
     page(deps, result)
@@ -132,18 +128,15 @@ async fn sample(
             .get(&slug)
             .ok_or(AppError::ConcealedNotFound)?;
         let frame_src = format!("/starters/{slug}/preview/");
-        let mut response = html_response(
-            StatusCode::OK,
-            render_sample(
-                &deps.config,
-                &StarterSampleView {
-                    navigation: navigation(&deps, viewer).await?,
-                    entry,
-                    frame_src,
-                },
-            )?,
-            true,
-        );
+        let html = render_sample(
+            &deps.config,
+            &StarterSampleView {
+                navigation: navigation(&deps, viewer).await?,
+                entry,
+                frame_src,
+            },
+        )?;
+        let mut response = super::workspace::page_html(&headers, html).await;
         let policy = format!(
             "frame-src {}; object-src 'none'; base-uri 'none'",
             preview_source(&deps, entry)
@@ -252,7 +245,9 @@ async fn navigation(deps: &AppDeps, viewer: Viewer) -> Result<StarterNavigation,
     } else {
         None
     };
+    let account = super::appearance::workspace_with_inbox(deps, &viewer).await;
     Ok(StarterNavigation {
+        account,
         viewer,
         organization_color,
         folders,

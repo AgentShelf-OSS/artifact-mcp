@@ -1,17 +1,29 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8">
+<!doctype html><html lang="en"{% if look.account %} data-workspace-layout="{{ look.layout }}" data-theme="{{ look.theme }}"{% endif %}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer"><link rel="icon" href="{{ favicon }}"><title>Connected apps &middot; {{ app_name }}</title>
-<script>{{ theme_boot }}</script><style>{{ css }}{{ oauth_css }}</style></head>
-<body><main class="si oauth oauth-wide" data-ui="oauth-grants">
-  <div class="brand"><span class="mark" aria-hidden="true">{{ app_brand }}</span><span><strong>{{ app_name }}</strong><small>{{ site_host }}</small></span></div>
-  <div class="code">Settings</div>
-  <h1>Connected apps</h1>
-  <p>Apps you allowed to use your artifacts as <strong>{{ email }}</strong>. Revoking an app stops its access on its next request.</p>
-  {% if revoked %}<p class="oauth-flash" role="status">The app was disconnected.</p>{% endif %}
-  {% if grants.is_empty() %}<p class="oauth-empty">No apps are connected.</p>{% else %}
-  <ul class="oauth-grants">{% for grant in grants %}<li class="oauth-grant" data-grant-id="{{ grant.grant_id }}">
-    <div class="oauth-grant-head"><strong>{{ grant.client_name }}</strong><code>{{ grant.org }}</code></div>
-    <dl class="oauth-grant-meta"><dt>Returns to</dt><dd>{% for origin in grant.origins %}<code>{{ origin }}</code> {% endfor %}</dd><dt>Access</dt><dd>{% for scope in grant.scopes %}<code>{{ scope }}</code> {% endfor %}</dd><dt>Connected</dt><dd>{{ grant.created }}</dd><dt>Last refreshed</dt><dd>{{ grant.last_used }}</dd><dt>Expires</dt><dd>{{ grant.expires }}</dd></dl>
-    <form method="post" action="/settings/oauth/grants/{{ grant.grant_id }}/revoke"><input type="hidden" name="token" value="{{ grant.revoke_token }}"><button class="oauth-deny" type="submit" aria-label="Revoke {{ grant.client_name }}">Revoke</button></form>
+<script>{{ theme_boot }}</script><style>{{ css }}{{ oauth_css }}{{ dialog_css }}</style></head>
+<body class="access-page">
+<header class="access-bar" data-ui="account-bar">
+  <a class="brand" href="/" aria-label="{{ app_name }} home" title="{{ site_host }}"><span class="mark" aria-hidden="true">{{ app_brand }}</span><span><strong>{{ app_name }}</strong><small>{{ site_host }}</small></span></a>
+  <nav class="access-account" aria-label="Account">
+    <span class="access-identity" title="{{ email }}"><strong>{{ email }}</strong><small>{{ role }}</small></span>
+    <a class="go" href="{{ return_to }}">Back to work</a>
+    <a class="btn" href="/cdn-cgi/access/logout">Sign out</a>
+  </nav>
+</header>
+<main class="access-main oauth" id="connected-apps" data-ui="oauth-grants" aria-labelledby="access-title">
+  <p class="kicker">Your settings &middot; Account access</p>
+  <h1 id="access-title">Connected apps</h1>
+  <nav class="personal-tabs" aria-label="Personal settings"><a href="{{ appearance_to }}">Appearance</a><a href="{{ connected_to }}" aria-current="page">Connected apps</a></nav>
+  <p class="access-sub">Apps you allowed to use your artifacts as <strong>{{ email }}</strong>. Revoking an app stops its access on its next request.</p>
+  {% if revoked %}<p class="access-flash" role="status" data-ui="oauth-revoked">The app was disconnected. It can no longer use your artifacts.</p>{% endif %}
+  {% if grants.is_empty() %}<section class="access-empty" data-ui="oauth-empty" aria-labelledby="access-empty-title"><h2 id="access-empty-title">No apps are connected</h2><p>When an app asks to use your artifacts, you approve it on a connection request. It is listed here until you revoke it or its access expires.</p></section>{% else %}
+  <ul class="access-grants">{% for grant in grants %}<li class="access-grant" data-grant-id="{{ grant.grant_id }}">
+    <article aria-labelledby="grant-{{ grant.grant_id }}">
+    <div class="access-grant-head"><h2 id="grant-{{ grant.grant_id }}">{{ grant.client_name }}</h2>
+      <button class="btn" type="button" data-open-revoke="revoke-{{ grant.grant_id }}">Revoke<span class="sr-only"> {{ grant.client_name }}</span></button>
+      <dialog class="artifact-confirm-dialog" id="revoke-{{ grant.grant_id }}" aria-labelledby="revoke-title-{{ grant.grant_id }}"><header><h2 id="revoke-title-{{ grant.grant_id }}">Disconnect this app?</h2><button type="button" data-close-revoke aria-label="Close">Close</button></header><div class="artifact-confirm-body">Disconnect <strong>{{ grant.client_name }}</strong>? Access stops on its next request. Your artifacts stay in place.</div><footer><button type="button" data-close-revoke>Cancel</button><form method="post" action="/settings/oauth/grants/{{ grant.grant_id }}/revoke"><input type="hidden" name="token" value="{{ grant.revoke_token }}"><input type="hidden" name="return_to" value="{{ return_to }}"><input type="hidden" name="appearance_to" value="{{ appearance_to }}"><button class="artifact-confirm-primary is-danger" type="submit">Disconnect</button></form></footer></dialog></div>
+    <dl class="access-kv"><dt>Organization</dt><dd>{{ grant.org }}</dd><dt>Returns to</dt><dd>{% for origin in grant.origins %}<code>{{ origin }}</code> {% endfor %}</dd><dt>Permissions</dt><dd><ul>{% for scope in grant.scopes %}<li>{{ scope.description }} <code>{{ scope.name }}</code></li>{% endfor %}</ul></dd><dt>Connected</dt><dd>{{ grant.created }}</dd><dt>Last refreshed</dt><dd>{{ grant.last_used }}</dd><dt>Expires</dt><dd>{{ grant.expires }}</dd></dl>
+    </article>
   </li>{% endfor %}</ul>{% endif %}
-  <p class="hint"><a href="/">Back to artifacts</a></p>
-</main></body></html>
+  <p class="hint">This list shows only the apps you approved with this account.</p>
+</main><script>{{ grants_script }}</script></body></html>

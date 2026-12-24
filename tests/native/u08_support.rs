@@ -168,7 +168,7 @@ impl Fixture {
         conn.query_row(
             "SELECT id, client_id, org, title, description, bytes, created_at, updated_at, \
              uploader_label, owner_email, is_bundle, entry, revision, category, hidden, body_sha256, \
-             artifact_key, starter_slug \
+             artifact_key, starter_slug, archived_at \
              FROM artifacts WHERE id = ?1",
             params![meta.id.0],
             |row| {
@@ -191,6 +191,9 @@ impl Fixture {
                     body_sha256: row.get(15)?,
                     artifact_key: row.get(16)?,
                     starter_slug: row.get(17)?,
+                    archived_at: row
+                        .get::<_, Option<String>>(18)?
+                        .map(artifact_mcp::model::Timestamp),
                 })
             },
         )

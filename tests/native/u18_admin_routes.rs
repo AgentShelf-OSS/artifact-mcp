@@ -68,6 +68,8 @@ enum AdminCall {
     UpdateKey(ClientId, UpdatePublisherKey),
     RevokeKey(ClientId),
     CreateOrg(CreateOrganization),
+    UpdateOrgLabel(OrgId, String),
+    SetWebhookPaused(OrgId, WebhookId, bool),
     DeleteOrg(OrgId),
     AddDomain(OrgId, String),
     RemoveDomain(OrgId, String),
@@ -296,6 +298,40 @@ impl AdminService for Harness {
         Box::pin(async move { Ok(organizations) })
     }
 
+    fn update_org_label(
+        &self,
+        org: OrgId,
+        label: String,
+        _audit: artifact_mcp::security::audit::MutationAudit,
+    ) -> BoxFuture<'_, Result<Option<String>, AppError>> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(AdminCall::UpdateOrgLabel(org, label.clone()));
+        Box::pin(async move { Ok(Some(label)) })
+    }
+
+    fn set_webhook_paused<'a>(
+        &'a self,
+        org: &'a OrgId,
+        id: &'a WebhookId,
+        paused: bool,
+        _audit: artifact_mcp::security::audit::MutationAudit,
+    ) -> BoxFuture<'a, Result<Option<WebhookSummary>, AppError>> {
+        self.calls.lock().unwrap().push(AdminCall::SetWebhookPaused(
+            org.clone(),
+            id.clone(),
+            paused,
+        ));
+        Box::pin(async move {
+            Ok(Some(WebhookSummary {
+                id: id.clone(),
+                paused,
+                ..sample_webhook()
+            }))
+        })
+    }
+
     fn create_org(
         &self,
         request: CreateOrganization,
@@ -459,6 +495,7 @@ impl AdminService for Harness {
             .push(AdminCall::CreateWebhook(request.clone()));
         Box::pin(async move {
             Ok(WebhookSummary {
+                paused: false,
                 id: WebhookId::from("wh0000000002"),
                 label: request.label,
                 events: request.events.unwrap_or_else(|| {
@@ -510,6 +547,7 @@ impl AdminService for Harness {
         let events = events.to_vec();
         Box::pin(async move {
             Ok(Some(WebhookSummary {
+                paused: false,
                 id,
                 label: "Ops".to_owned(),
                 events,
@@ -865,6 +903,7 @@ fn sample_org() -> Organization {
 
 fn sample_webhook() -> WebhookSummary {
     WebhookSummary {
+        paused: false,
         id: WebhookId::from("wh0000000001"),
         label: "Ops".to_owned(),
         events: vec![WebhookEvent::Published],
@@ -1643,6 +1682,68 @@ async fn webhook_creation_delegates_the_secret_but_returns_only_the_masked_summa
 }
 
 #[tokio::test]
+async fn organization_label_and_webhook_pause_require_an_administrator_and_preserve_scope() {
+    let harness = Harness::admin();
+    let app = artifact_mcp::build_router(harness.deps());
+    let org = "/settings/orgs/acme";
+    let hook = "/settings/orgs/acme/webhooks/wh0000000001/pause";
+    for (method, path, body, expected) in [
+        (
+            "PATCH",
+            org,
+            json!({"label":"Design"}),
+            json!({"name":"acme","label":"Design"}),
+        ),
+        (
+            "POST",
+            hook,
+            json!({"paused":true}),
+            json!(WebhookSummary {
+                paused: true,
+                ..sample_webhook()
+            }),
+        ),
+        (
+            "POST",
+            hook,
+            json!({"paused":false}),
+            json!(sample_webhook()),
+        ),
+    ] {
+        for admin in [true, false] {
+            harness.viewer.lock().unwrap().is_admin = admin;
+            let request = Request::builder()
+                .method(method)
+                .uri(path)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            if admin {
+                assert_eq!(response.status(), StatusCode::OK);
+                assert_eq!(
+                    serde_json::from_slice::<Value>(
+                        &to_bytes(response.into_body(), 4096).await.unwrap()
+                    )
+                    .unwrap(),
+                    expected
+                );
+            } else {
+                assert_eq!(response.status(), StatusCode::FORBIDDEN);
+            }
+        }
+    }
+    assert_eq!(
+        harness.calls.lock().unwrap().as_slice(),
+        [
+            AdminCall::UpdateOrgLabel(OrgId::from("acme"), "Design".to_owned()),
+            AdminCall::SetWebhookPaused(OrgId::from("acme"), sample_webhook().id, true),
+            AdminCall::SetWebhookPaused(OrgId::from("acme"), sample_webhook().id, false),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn webhook_event_update_and_delete_remain_org_scoped() {
     let harness = Harness::admin();
     let app = artifact_mcp::build_router(harness.deps());
@@ -2261,8 +2362,13 @@ async fn audit_routes_require_scoped_oauth_and_preserve_tenant_boundaries() {
     let _ = std::fs::remove_dir_all(data_dir);
 }
 
+/// Ingress counts throttled audit reads for the whole process, not for one router. Tests that
+/// compare exact `rate_limit` values take turns, so one cannot move the other's count.
+static RATE_LIMIT_SIGNAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[tokio::test]
 async fn scope_denial_is_not_rate_limit_but_single_operation_throttle_is() {
+    let _turn = RATE_LIMIT_SIGNAL.lock().await;
     let harness = Harness::admin();
     let mut config = AppConfig::defaults();
     config.ingress.reads_per_window = 1;
@@ -2322,6 +2428,7 @@ async fn scope_denial_is_not_rate_limit_but_single_operation_throttle_is() {
 #[tokio::test]
 async fn audit_route_throttle_emits_the_sustained_rate_limit_signal_without_counting_scope_denials()
 {
+    let _turn = RATE_LIMIT_SIGNAL.lock().await;
     let (mut scope_config, scope_dir) = audit_route_config("scope-denial");
     scope_config.ingress.reads_per_window = 10;
     let scope_harness = Harness::admin();

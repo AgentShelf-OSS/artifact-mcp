@@ -30,6 +30,9 @@ pub struct ArtifactMeta {
     /// Private analytics attribution from the most recent publish that supplied a starter.
     #[serde(skip)]
     pub starter_slug: Option<String>,
+    /// When it left the library lists (ADR-0028). Links, history and folders are unaffected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<Timestamp>,
 }
 
 #[cfg(any(test, feature = "test-util"))]
@@ -57,8 +60,20 @@ impl ArtifactMeta {
             body_sha256: String::new(),
             artifact_key: None,
             starter_slug: None,
+            archived_at: None,
         }
     }
+}
+
+/// What a person decided about an artifact's place in the library (ADR-0028).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArchiveAction {
+    /// Take it out of the library lists.
+    Archive,
+    /// It belongs in the library: restore it if it is archived, and stop suggesting it for a while.
+    Keep,
+    /// Reverse an archive that was a mistake. Tidy up may suggest it again.
+    Undo,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

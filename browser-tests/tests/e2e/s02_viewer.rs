@@ -39,12 +39,17 @@ pub fn cases() -> Vec<Case> {
         ),
         e2e_case!(
             SPEC,
+            "viewer dialogs open in place, so an early click is not lost",
+            dialogs_open_in_place
+        ),
+        e2e_case!(
+            SPEC,
             "anchored comment composer keeps a v2 draft separate from prompt copy",
             anchored_composer_draft
         ),
         e2e_case!(
             SPEC,
-            "anchored composer uses bridge pixels and stays clamped at desktop, tablet, and mobile sizes",
+            "anchored composer stays centered at desktop, tablet, and mobile sizes",
             anchored_composer_clamped
         ),
         e2e_case!(
@@ -446,6 +451,15 @@ async fn csv_confirmation(t: Ctx) -> Result<(), Error> {
     export.click().await?;
     expect(&dialog).to_contain_text("sample.csv").await?;
     expect(&dialog).to_contain_text("2 data rows").await?;
+    expect(&dialog.locator(".viewer-csv-preview"))
+        .to_contain_text("RÉSUMÉ, \"draft\"")
+        .await?;
+    expect(&dialog.locator(".viewer-csv-preview"))
+        .to_contain_text("'  =SUM(1,2)")
+        .await?;
+    expect(&dialog.locator(".viewer-csv-preview table tbody tr"))
+        .to_have_count(2)
+        .await?;
     expect(&cancel).to_be_focused().await?;
     capture_csv_dialog(&page, "viewer-csv-desktop.png").await?;
     send_csv_message(&page, csv_request("second.csv")).await?;
@@ -582,14 +596,33 @@ async fn same_document_links(t: Ctx) -> Result<(), Error> {
             None,
         )
         .await?;
-    page.goto(&format!("/{}", id_of(&artifact))).await?;
-    let artifact_frame = page
-        .frames()
-        .into_iter()
-        .find(|frame| frame.id != page.main_frame_id())
-        .map(|frame| frame.id);
-    assert!(artifact_frame.is_some(), "the artifact frame exists");
-    let artifact_frame = artifact_frame.unwrap_or_default();
+    let id = id_of(&artifact);
+    page.goto(&format!("/{id}")).await?;
+    // The viewer page holds more than one child frame (for example the idle compare frame at
+    // about:blank), and frame order is not stable. Resolve #vframe by its exact live document:
+    // the current raw path for this artifact with the viewer's anchor query, never a
+    // historical /raw/{id}/rev/{n} preview.
+    let raw_path = format!("/raw/{id}");
+    let is_artifact_frame = |url: &str| {
+        let document = url.split('#').next().unwrap_or_default();
+        let (path, query) = document.split_once('?').unwrap_or((document, ""));
+        path.ends_with(&raw_path) && query.split('&').any(|pair| pair == "anchor=1")
+    };
+    let artifact_frame = poll(
+        "the viewer resolves the #vframe artifact frame",
+        || async {
+            Ok(page
+                .frames()
+                .into_iter()
+                .filter(|frame| frame.parent_id.as_deref() == Some(page.main_frame_id()))
+                .filter(|frame| is_artifact_frame(&frame.url))
+                .map(|frame| frame.id)
+                .collect::<Vec<_>>())
+        },
+        |frames| frames.len() == 1,
+    )
+    .await?
+    .remove(0);
 
     page.frame_locator("#vframe")
         .get_by_role(Role::new("link").name("Jump to details"))
@@ -624,12 +657,11 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
         page.set_viewport(width, height, 1.0).await?;
         page.goto(&format!("/{id}")).await?;
 
-        let title = page.locator("#vtitle-toggle");
-        let title_menu = page.get_by_role(Role::new("menu").name("Artifact overview"));
+        let title = page.locator("#vheading");
         let more = page.get_by_role(Role::new("button").name("More artifact actions"));
         let more_menu = page.get_by_role(Role::new("menu").name("More artifact actions"));
-        let comment = page.get_by_role(Role::new("button").name("Comment on a place"));
-        let revision = page.get_by_role(Role::new("button").exact_name("Version v1 history"));
+        let comment = page.locator("#vcomment-toggle");
+        let revision = page.locator(".vstory-actions [data-inspector-open=history]");
         let inspector = page.locator("#vinspector");
         let focus = "(button) => button.focus()";
         let contains_focus = "(panel) => panel.contains(document.activeElement)";
@@ -643,21 +675,22 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
             &inspector.evaluate(contains_focus, Value::Null).await?
         ));
 
-        title.press("Enter").await?;
-        expect(&title_menu).to_be_visible().await?;
-        title.press("ArrowDown").await?;
-        expect(&page.get_by_role(Role::new("menuitem").name("Details")))
-            .to_be_focused()
+        expect(&title)
+            .to_contain_text(format!("PW Chrome {}", t.org))
             .await?;
-        page.keyboard().press("End").await?;
-        expect(&page.get_by_role(Role::new("menuitemcheckbox").name("Mark as needing work")))
-            .to_be_focused()
+        expect(&title)
+            .not()
+            .to_have_attribute("role", "button")
             .await?;
-        page.keyboard().press("Escape").await?;
-        expect(&title).to_be_focused().await?;
 
         revision.press("Space").await?;
-        expect(&page.get_by_role(Role::new("tab").exact_name("History")))
+        expect(&page.locator("#inspector-title"))
+            .to_have_text("Version history")
+            .await?;
+        expect(&page.locator(".inspector-tabs"))
+            .to_be_hidden()
+            .await?;
+        expect(&page.locator("#vinspector-close"))
             .to_be_focused()
             .await?;
         expect(&inspector.locator(".vhist-item.current"))
@@ -671,30 +704,45 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
 
         more.press("Enter").await?;
         expect(&more_menu).to_be_visible().await?;
-        more.press("ArrowDown").await?;
-        expect(&more_menu.get_by_role(Role::new("menuitem").name("Open raw artifact")))
+        page.keyboard().press("ArrowDown").await?;
+        expect(&more_menu.get_by_role(Role::new("menuitem").name("Details")))
+            .to_be_focused()
+            .await?;
+        page.keyboard().press("End").await?;
+        expect(&more_menu.get_by_role(Role::new("menuitem").name("Delete artifact")))
             .to_be_focused()
             .await?;
         page.keyboard().press("Escape").await?;
         expect(&more).to_be_focused().await?;
 
-        title.press("Enter").await?;
-        title.press("ArrowDown").await?;
-        page.get_by_role(Role::new("menuitem").name("Details"))
+        more.press("Enter").await?;
+        page.keyboard().press("ArrowDown").await?;
+        more_menu
+            .get_by_role(Role::new("menuitem").name("Details"))
             .click()
             .await?;
         expect(&inspector)
             .not()
             .to_have_attribute("inert", "")
             .await?;
-        page.get_by_role(Role::new("tab").name("History"))
-            .click()
+        expect(&page.locator(".inspector-tabs"))
+            .to_be_hidden()
+            .await?;
+        expect(&page.locator("#inspector-title"))
+            .to_have_text(&format!("PW Chrome {}", t.org))
+            .await?;
+        expect(&page.locator("#vcat")).to_be_visible().await?;
+        expect(&page.locator("#vdetails-folders"))
+            .to_have_text("Unfiled")
+            .await?;
+        expect(&page.locator("#inspector-details .vreact.up"))
+            .to_be_visible()
             .await?;
         page.get_by_role(Role::new("button").name("Close inspector"))
             .click()
             .await?;
         expect(&inspector).to_have_attribute("inert", "").await?;
-        expect(&title).to_be_focused().await?;
+        expect(&more).to_be_focused().await?;
         inspector
             .locator("#vinspector-close")
             .evaluate(focus, Value::Null)
@@ -720,11 +768,12 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
             scroll_width.as_f64().unwrap_or(f64::MAX) <= f64::from(width),
             "{scroll_width}"
         );
+        let back = page.get_by_role(Role::new("link").exact_name("Library"));
+        expect(&back).to_be_visible().await?;
         if width <= 760 {
             for target in [
-                title.clone(),
-                page.get_by_role(Role::new("link").name("Back to artifact library")),
-                page.get_by_role(Role::new("button").name("Save to favorites")),
+                back.clone(),
+                page.locator(".vstory-actions .vreact.fav"),
                 comment.clone(),
                 revision.clone(),
                 page.get_by_role(Role::new("button").name("Share")),
@@ -739,6 +788,50 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
     }
 
     assert_eq!(console_errors(&page, true), Vec::<String>::new());
+    Ok(())
+}
+
+/// A dialog fades in where it stays. If it starts elsewhere, a click during the opening
+/// transition is pressed on one spot and released after the button has moved.
+async fn dialogs_open_in_place(t: Ctx) -> Result<(), Error> {
+    let key = t.publisher_key().await?;
+    let page = t.page().await?;
+    let artifact = t
+        .publish(
+            &key,
+            &format!("PW Dialog Motion {}", t.org),
+            "<!doctype html><h1>motion</h1>",
+            None,
+        )
+        .await?;
+    page.goto(&format!("/{}", id_of(&artifact))).await?;
+    for mode in ["details", "history", "share"] {
+        // One task: measure before the browser can advance the transition.
+        let travel = page
+            .evaluate(&format!(
+                r#"(() => {{
+                    const panel = document.getElementById('vinspector');
+                    document.querySelector("[data-inspector-open={mode}]").click();
+                    const place = () => panel.getBoundingClientRect();
+                    const start = place();
+                    const motion = panel.getAnimations();
+                    motion.forEach((animation) => animation.finish());
+                    const end = place();
+                    const moved = Math.hypot(start.left - end.left, start.top - end.top);
+                    document.getElementById('vinspector-close').click();
+                    return {{ transitions: motion.length, moved }};
+                }})()"#
+            ))
+            .await?;
+        assert!(
+            travel["transitions"].as_u64().unwrap_or(0) > 0,
+            "{mode} opens with a transition: {travel}"
+        );
+        assert!(
+            travel["moved"].as_f64().unwrap_or(f64::MAX) <= 12.0,
+            "{mode} opens in place: {travel}"
+        );
+    }
     Ok(())
 }
 
@@ -764,9 +857,7 @@ async fn anchored_composer_draft(t: Ctx) -> Result<(), Error> {
             Value::Null,
         )
         .await?;
-    page.get_by_role(Role::new("button").name("Comment on a place"))
-        .click()
-        .await?;
+    page.locator("#vcomment-toggle").click().await?;
     frame
         .locator("body")
         .evaluate(
@@ -776,6 +867,24 @@ async fn anchored_composer_draft(t: Ctx) -> Result<(), Error> {
         .await?;
     let composer = page.locator("#vanchor-composer");
     expect(&composer).to_be_visible().await?;
+    assert!(
+        composer
+            .evaluate("element => element.open", Value::Null)
+            .await?
+            .as_bool()
+            .unwrap_or(false)
+    );
+    assert_eq!(
+        composer.get_attribute("aria-modal").await?.as_deref(),
+        Some("true")
+    );
+    assert_eq!(
+        page.evaluate("document.activeElement.id").await?.as_str(),
+        Some("vanchor-body")
+    );
+    expect(&composer.locator("#vanchor-composer-title"))
+        .to_have_text("Pin a note")
+        .await?;
     composer
         .get_by_label("Anchored feedback")
         .fill("Please revise the target copy.")
@@ -783,10 +892,62 @@ async fn anchored_composer_draft(t: Ctx) -> Result<(), Error> {
     expect(&composer.get_by_role(Role::new("button").name("Copy prompt")))
         .to_be_visible()
         .await?;
+    composer
+        .get_by_role(Role::new("button").name("Choose another spot"))
+        .click()
+        .await?;
+    expect(&composer).to_be_hidden().await?;
+    assert!(
+        page.locator("body")
+            .evaluate(
+                "element => element.classList.contains('vpinning')",
+                Value::Null
+            )
+            .await?
+            .as_bool()
+            .unwrap_or(false)
+    );
+    frame
+        .locator("body")
+        .evaluate(
+            "() => parent.postMessage({ type: 'anchor:picked', version: 2, kind: 'element', path: 'main > p', nodeId: 'target', quote: 'anchor target', x: 0.7, y: 0.65, approx: false }, '*')",
+            Value::Null,
+        )
+        .await?;
+    expect(&composer).to_be_visible().await?;
+    expect(&composer.get_by_label("Anchored feedback"))
+        .to_have_value("Please revise the target copy.")
+        .await?;
+    for (width, height) in [(844, 390), (390, 844)] {
+        page.set_viewport(width, height, 1.0).await?;
+        let bounds = composer.bounding_box().await?.expect("modal has bounds");
+        assert!(
+            (bounds.x + bounds.width / 2.0 - f64::from(width) / 2.0).abs() < 2.0,
+            "{bounds:?}"
+        );
+        assert!(
+            (bounds.y + bounds.height / 2.0 - f64::from(height) / 2.0).abs() < 2.0,
+            "{bounds:?}"
+        );
+    }
+    page.mouse().click(4.0, 4.0).await?;
+    expect(&composer).to_be_hidden().await?;
+    page.locator("#vcomment-toggle").click().await?;
+    expect(&composer.get_by_label("Anchored feedback"))
+        .to_have_value("Please revise the target copy.")
+        .await?;
+    page.keyboard().press("Escape").await?;
+    expect(&composer).to_be_hidden().await?;
+    page.locator("#vcomment-toggle").click().await?;
+    expect(&composer).to_be_visible().await?;
+    expect(&composer.get_by_label("Anchored feedback"))
+        .to_have_value("Please revise the target copy.")
+        .await?;
     for target in [
         composer.get_by_role(Role::new("button").name("Copy prompt")),
         composer.get_by_role(Role::new("button").name("Add comment")),
         composer.get_by_role(Role::new("button").name("Cancel anchored comment")),
+        composer.get_by_role(Role::new("button").name("Choose another spot")),
     ] {
         let bounds = target.bounding_box().await?;
         let bounds = bounds.unwrap_or_else(|| panic!("{} has no box", target.describe()));
@@ -817,7 +978,7 @@ async fn anchored_composer_draft(t: Ctx) -> Result<(), Error> {
         .unwrap_or(Value::Null);
     let expected = json!({
         "version": 2, "kind": "element", "path": "main > p", "nodeId": "target",
-        "quote": "anchor target", "approx": false, "x": 0.2, "y": 0.3,
+        "quote": "anchor target", "approx": false, "x": 0.7, "y": 0.65,
     });
     for (field, value) in expected.as_object().into_iter().flatten() {
         assert_eq!(&anchor[field], value, "anchor.{field} in {anchor}");
@@ -828,12 +989,18 @@ async fn anchored_composer_draft(t: Ctx) -> Result<(), Error> {
     expect(&composer.get_by_role(Role::new("button").name("Saved")))
         .to_be_disabled()
         .await?;
+    expect(&composer.locator("#vanchor-reselect"))
+        .to_be_hidden()
+        .await?;
+    expect(&composer.locator("#vanchor-dismiss"))
+        .to_be_enabled()
+        .await?;
     expect(&composer.get_by_label("Anchored feedback"))
         .to_have_value("Please revise the target copy.")
         .await?;
     page.keyboard().press("Escape").await?;
     expect(&composer).to_be_hidden().await?;
-    expect(&page.get_by_role(Role::new("button").name("Comment on a place")))
+    expect(&page.locator("#vcomment-toggle"))
         .to_be_focused()
         .await?;
     let scroll_width = page
@@ -870,9 +1037,7 @@ async fn anchored_composer_clamped(t: Ctx) -> Result<(), Error> {
                 Value::Null,
             )
             .await?;
-        page.get_by_role(Role::new("button").name("Comment on a place"))
-            .click()
-            .await?;
+        page.locator("#vcomment-toggle").click().await?;
         frame
             .locator("body")
             .evaluate(
@@ -888,12 +1053,14 @@ async fn anchored_composer_clamped(t: Ctx) -> Result<(), Error> {
         assert!(bounds.x >= 0.0, "{bounds:?}");
         assert!(bounds.x + bounds.width <= width, "{bounds:?} in {width}");
         assert!(bounds.y + bounds.height <= height, "{bounds:?} in {height}");
-        if width <= 760.0 {
-            assert!(
-                bounds.y + bounds.height > height - 6.0,
-                "{bounds:?} in {height}"
-            );
-        }
+        assert!(
+            (bounds.x + bounds.width / 2.0 - width / 2.0).abs() < 2.0,
+            "{bounds:?} in {width}"
+        );
+        assert!(
+            (bounds.y + bounds.height / 2.0 - height / 2.0).abs() < 2.0,
+            "{bounds:?} in {height}"
+        );
         page.keyboard().press("Escape").await?;
     }
     assert_eq!(console_errors(&page, false), Vec::<String>::new());
@@ -970,8 +1137,83 @@ async fn history_after_update(t: Ctx) -> Result<(), Error> {
         .to_have_text("v2")
         .await?;
     let retained = format!("/raw/{id}/rev/1");
-    expect(&page.get_by_role(Role::new("link").exact_name("View")))
-        .to_have_attribute("href", retained.as_str())
+    let view = page.locator(".vh-view[data-rev='1']");
+    view.click().await?;
+    expect(&page.locator("#vh-preview")).to_be_visible().await?;
+    expect(&page.locator("#vh-preview-frame"))
+        .to_have_attribute("src", retained.as_str())
+        .await?;
+    expect(&page.locator("#vh-preview-frame"))
+        .to_have_attribute("sandbox", "allow-scripts")
+        .await?;
+    page.locator("#vh-preview-back").click().await?;
+    expect(&page.locator("#vh-preview")).to_be_hidden().await?;
+    expect(&view).to_be_focused().await?;
+    let compare = page.locator(".vh-compare[data-rev='1']");
+    expect(&compare).to_be_visible().await?;
+    compare.click().await?;
+    expect(&page.locator("#vcompare-bar"))
+        .to_be_visible()
+        .await?;
+    expect(&page.locator("#vcompare-revision"))
+        .to_have_value("1")
+        .await?;
+    page.locator("[data-compare-snap='100']").click().await?;
+    expect(&page.locator("#vcompare-reveal"))
+        .to_have_attribute("aria-valuetext", "Earlier version covers 100%")
+        .await?;
+    page.locator("[data-compare-snap='0']").click().await?;
+    expect(&page.locator("#vcompare-reveal"))
+        .to_have_attribute("aria-valuetext", "Earlier version covers 0%")
+        .await?;
+    // Recover the divider from the edge and drag across both sandboxed frames.
+    let layer = page
+        .locator("#vcompare-layer")
+        .bounding_box()
+        .await?
+        .unwrap();
+    let y = layer.y + layer.height / 2.0;
+    let mouse = page.mouse();
+    mouse.move_to(layer.x + 12.0, y, 1).await?;
+    mouse.down().await?;
+    for percent in [75, 25, 50] {
+        let x = layer.x + layer.width * f64::from(percent) / 100.0;
+        mouse.move_to(x, y, 3).await?;
+        expect(&page.locator("#vcompare-reveal"))
+            .to_have_value(&percent.to_string())
+            .await?;
+    }
+    mouse.up().await?;
+    expect(&page.locator("#vcompare-reveal"))
+        .to_have_attribute("aria-valuetext", "Earlier version covers 50%")
+        .await?;
+    expect(&page.locator("#vcompare-frame"))
+        .to_have_attribute("src", format!("{retained}?compare=1").as_str())
+        .await?;
+    page.locator("#vcompare-close").click().await?;
+    expect(&page.locator("#vcompare-bar"))
+        .to_be_hidden()
+        .await?;
+    expect(&compare).to_be_focused().await?;
+    page.locator("#vpresent").click().await?;
+    expect(&page.locator("html"))
+        .to_have_attribute("data-viewer-view", "present")
+        .await?;
+    page.locator("#vpresent-exit").click().await?;
+    expect(&page.locator("#vinspector"))
+        .to_have_class(regex("open", ""))
+        .await?;
+    let docked = page
+        .locator("#vinspector")
+        .evaluate("node => !node.classList.contains('is-sheet')", Value::Null)
+        .await?;
+    assert_eq!(
+        docked,
+        Value::Bool(true),
+        "Present must restore the direct history layout"
+    );
+    expect(&page.locator("#tab-history"))
+        .to_have_attribute("aria-selected", "true")
         .await?;
     let raw = t.request().get(&retained).await?;
     assert_eq!(raw.status, 200);
@@ -1008,6 +1250,25 @@ async fn feedback_panel_links(t: Ctx) -> Result<(), Error> {
     assert_eq!(feedback.status, 201);
     let feedback = feedback.json();
     let feedback_id = feedback["id"].as_str().expect("feedback ID");
+    page.reload().await?;
+    let item = page.locator(&format!(".vfb-item[data-id=\"{feedback_id}\"]"));
+    page.locator("[data-feedback-thread-open]")
+        .first()
+        .click()
+        .await?;
+    let delete = item.get_by_role(Role::new("button").exact_name("Delete"));
+    delete.click().await?;
+    let confirm = page.locator("dialog.artifact-confirm-dialog");
+    expect(&confirm).to_be_visible().await?;
+    expect(&confirm.get_by_role(Role::new("heading").exact_name("Delete this comment?")))
+        .to_be_visible()
+        .await?;
+    confirm
+        .get_by_role(Role::new("button").exact_name("Cancel"))
+        .click()
+        .await?;
+    expect(&confirm).to_be_hidden().await?;
+    expect(&item).to_be_visible().await?;
     page.goto(&format!(
         "/{id}?panel=history&feedback={}",
         encode_component(feedback_id)
@@ -1033,9 +1294,22 @@ async fn discussion_details(t: Ctx) -> Result<(), Error> {
         )
         .await?;
     page.goto(&format!("/{}", id_of(&artifact))).await?;
-    page.locator("#vtitle-toggle").click().await?;
+    page.locator("#vmore-toggle").click().await?;
     page.get_by_role(Role::new("menuitem").name("Details"))
         .click()
+        .await?;
+    page.locator("#vcat-new").click().await?;
+    page.locator("#vcat-input").fill("Field guides").await?;
+    page.locator("#vcat-edit .vcat-save").click().await?;
+    expect(&page.locator("#vcat"))
+        .to_have_value("Field guides")
+        .await?;
+    expect(&page.locator("#vstory-category"))
+        .to_have_text("Field guides")
+        .await?;
+    page.locator("#vcat").select_option(&[""]).await?;
+    expect(&page.locator("#vstory-category"))
+        .to_have_text("HTML")
         .await?;
     expect(&page.get_by_role(Role::new("link").name(regex("Open Thread", "i"))))
         .to_have_count(0)
@@ -1044,6 +1318,10 @@ async fn discussion_details(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#vdiscussion-state"))
         .to_have_text("Artifact MCP only")
         .await?;
+    expect(&page.locator("#vdiscussion-actions"))
+        .to_be_hidden()
+        .await?;
+    page.locator("#vdiscussion summary").click().await?;
     expect(&page.get_by_role(Role::new("button").name("Keep discussion in Artifact MCP")))
         .to_be_visible()
         .await?;
@@ -1104,7 +1382,7 @@ async fn discussion_owner_only(t: Ctx) -> Result<(), Error> {
     let id = id_of(&artifact);
     let owner_page = t.page_as(Identity::email(&owner)).await?;
     owner_page.goto(&format!("{}/{id}", t.base_url())).await?;
-    owner_page.locator("#vtitle-toggle").click().await?;
+    owner_page.locator("#vmore-toggle").click().await?;
     owner_page
         .get_by_role(Role::new("menuitem").name("Details"))
         .click()
@@ -1116,7 +1394,7 @@ async fn discussion_owner_only(t: Ctx) -> Result<(), Error> {
 
     let page = t.page_as(Identity::email(&member)).await?;
     page.goto(&format!("{}/{id}", t.base_url())).await?;
-    page.locator("#vtitle-toggle").click().await?;
+    page.locator("#vmore-toggle").click().await?;
     page.get_by_role(Role::new("menuitem").name("Details"))
         .click()
         .await?;

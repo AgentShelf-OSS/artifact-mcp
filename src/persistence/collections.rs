@@ -10,7 +10,9 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 use crate::{
     error::AppError,
+    model::EmailAddress,
     persistence::db::{self, DbPool},
+    ports::collections::{AppearancePatch, ViewerAppearance, WorkspaceLayout, WorkspaceTheme},
     security::audit::{AuditEvent, MutationAudit, append_in_transaction},
 };
 
@@ -26,8 +28,8 @@ const GET_COLLECTION_SQL: &str = "SELECT c.id,c.org,c.name,c.description,c.color
 const LIST_MEMBERS_SQL: &str = "SELECT artifact_id FROM collection_artifacts WHERE collection_id=?1 AND org=?2 ORDER BY created_at ASC,artifact_id ASC LIMIT 1000";
 const LIST_ORG_MEMBERS_SQL: &str = "SELECT collection_id,artifact_id FROM (SELECT m.collection_id,m.artifact_id,ROW_NUMBER() OVER (PARTITION BY m.collection_id ORDER BY m.created_at ASC,m.artifact_id ASC) AS position FROM collection_artifacts m INNER JOIN collections c ON c.id=m.collection_id AND c.org=m.org WHERE m.org=?1) WHERE position<=1000 ORDER BY collection_id ASC,position ASC";
 const LIST_VISIBLE_ARTIFACT_PREVIEWS_SQL: &str =
-    "SELECT id,hidden,owner_email,body_sha256 FROM artifacts WHERE org=?1";
-const LIST_MEMBER_CANDIDATES_SQL: &str = "SELECT m.artifact_id FROM collection_artifacts m JOIN artifacts a ON a.id=m.artifact_id AND a.org=m.org WHERE m.collection_id=?1 AND m.org=?2 ORDER BY m.artifact_id ASC LIMIT 1000";
+    "SELECT id,hidden,owner_email,body_sha256 FROM artifacts WHERE org=?1 AND archived_at IS NULL";
+const LIST_MEMBER_CANDIDATES_SQL: &str = "SELECT m.artifact_id FROM collection_artifacts m JOIN artifacts a ON a.id=m.artifact_id AND a.org=m.org WHERE m.collection_id=?1 AND m.org=?2 AND a.archived_at IS NULL ORDER BY m.artifact_id ASC LIMIT 1000";
 const UPDATE_COLLECTION_SQL: &str = "UPDATE collections SET name=?1,name_key=?2,description=?3,color=?4,cover_artifact_id=?5,cover_artifact_org=?6,updated_at=datetime('now') WHERE id=?7";
 const UPSERT_PREFERENCES_SQL: &str = "INSERT INTO gallery_preferences(viewer_email,view,preview_size,artifact_layout,state_json,updated_at) VALUES (?1,?2,?3,?4,?5,datetime('now')) ON CONFLICT(viewer_email) DO UPDATE SET view=excluded.view,preview_size=excluded.preview_size,artifact_layout=excluded.artifact_layout,state_json=excluded.state_json,updated_at=datetime('now')";
 
@@ -561,6 +563,90 @@ impl CollectionStore {
             Ok(normalized)
         }).await
     }
+    pub async fn appearance(&self, email: &EmailAddress) -> Result<ViewerAppearance, AppError> {
+        let email = email.0.trim().to_lowercase();
+        db::interact(&self.pool, move |conn| {
+            conn.query_row(
+                "SELECT workspace_layout, library_theme, studio_theme, studio_discovery_dismissed
+                 FROM gallery_preferences WHERE viewer_email = ?1",
+                [email],
+                appearance_from_row,
+            )
+            .optional()
+            .map(Option::unwrap_or_default)
+            .map_err(|error| crate::error::internal("load viewer appearance", error))
+        })
+        .await
+    }
+
+    pub async fn patch_appearance(
+        &self,
+        email: &EmailAddress,
+        patch: AppearancePatch,
+    ) -> Result<ViewerAppearance, AppError> {
+        if patch.is_empty() {
+            return Err(AppError::Validation(
+                "appearance patch must contain a setting".into(),
+            ));
+        }
+        let email = email.0.trim().to_lowercase();
+        db::interact(&self.pool, move |conn| {
+            let save_error = |error| crate::error::internal("save viewer appearance", error);
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(save_error)?;
+            let appearance = tx.query_row(
+                "INSERT INTO gallery_preferences
+                    (viewer_email, workspace_layout, library_theme, studio_theme, studio_discovery_dismissed)
+                 VALUES (?1, COALESCE(?2, 'library'), ?3, ?4, COALESCE(?5, 0))
+                 ON CONFLICT (viewer_email) DO UPDATE SET
+                    workspace_layout = COALESCE(?2, workspace_layout),
+                    library_theme = COALESCE(?3, library_theme),
+                    studio_theme = COALESCE(?4, studio_theme),
+                    studio_discovery_dismissed = COALESCE(?5, studio_discovery_dismissed)
+                 RETURNING workspace_layout, library_theme, studio_theme, studio_discovery_dismissed",
+                params![
+                    email,
+                    patch.workspace_layout.map(WorkspaceLayout::as_str),
+                    patch.library_theme.map(WorkspaceTheme::as_str),
+                    patch.studio_theme.map(WorkspaceTheme::as_str),
+                    patch.studio_discovery_dismissed
+                ],
+                appearance_from_row,
+            )
+            .map_err(save_error)?;
+            tx.commit().map_err(save_error)?;
+            Ok(appearance)
+        })
+        .await
+    }
+}
+
+impl rusqlite::types::FromSql for WorkspaceLayout {
+    fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
+        match value.as_str()? {
+            "library" => Ok(Self::Library),
+            "studio" => Ok(Self::Studio),
+            _ => Err(rusqlite::types::FromSqlError::InvalidType),
+        }
+    }
+}
+
+impl rusqlite::types::FromSql for WorkspaceTheme {
+    fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
+        match value.as_str()? {
+            "light" => Ok(Self::Light),
+            "dark" => Ok(Self::Dark),
+            _ => Err(rusqlite::types::FromSqlError::InvalidType),
+        }
+    }
+}
+
+fn appearance_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ViewerAppearance> {
+    Ok(ViewerAppearance {
+        workspace_layout: row.get(0)?,
+        library_theme: row.get(1)?,
+        studio_theme: row.get(2)?,
+        studio_discovery_dismissed: row.get(3)?,
+    })
 }
 
 fn authorize_org(actor: &CollectionActor) -> Result<(), AppError> {

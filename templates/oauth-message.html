@@ -1,10 +1,13 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8">
+<!doctype html><html lang="en"{% if look.account %} data-workspace-layout="{{ look.layout }}" data-theme="{{ look.theme }}"{% endif %}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer"><link rel="icon" href="{{ favicon }}"><title>{{ title }} &middot; {{ app_name }}</title>
 <script>{{ theme_boot }}</script><style>{{ css }}{{ oauth_css }}</style></head>
-<body><main class="si oauth" data-ui="oauth-message">
-  <div class="brand"><span class="mark" aria-hidden="true">{{ app_brand }}</span><span><strong>{{ app_name }}</strong><small>{{ site_host }}</small></span></div>
-  <div class="code">Connection request</div>
-  <h1>{{ title }}</h1>
-  <p>{{ message }}</p>
-  <a class="go" href="/">Go to artifacts</a>
+<body><main class="door oauth" data-ui="oauth-message" aria-labelledby="gateway-title" aria-describedby="gateway-message">
+  <div class="door-art" aria-hidden="true"></div>
+  <div class="door-copy">
+    <div class="brand"><span class="mark" aria-hidden="true">{{ app_brand }}</span><span><strong>{{ app_name }}</strong><small>{{ site_host }}</small></span></div>
+    <p class="kicker">{{ kicker }}</p>
+    <h1 id="gateway-title">{{ title }}</h1>
+    <p id="gateway-message">{{ message }}</p>
+    <div class="actions">{% if look.account %}<a class="go" href="/settings/oauth">Review connected apps</a><a class="btn" href="/">Back to artifacts</a>{% else %}<a class="go" href="/">Sign in <span aria-hidden="true">&rarr;</span></a>{% endif %}</div>
+  </div>
 </main></body></html>

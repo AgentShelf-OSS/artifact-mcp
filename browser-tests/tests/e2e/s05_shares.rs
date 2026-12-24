@@ -188,11 +188,26 @@ async fn viewer_share_controls(t: Ctx) -> Result<(), Error> {
     let page = t.page().await?;
     page.set_viewport(390, 844, 1.0).await?;
     page.goto(&format!("/{id}?panel=feedback")).await?;
+    // On a phone the inspector is a bottom sheet: with Feedback open, the review row above it
+    // still switches to Share. Wait for the sheet to finish opening so the click proves that.
+    expect(&page.locator("#vinspector"))
+        .to_have_attribute("aria-hidden", "false")
+        .await?;
+    page.evaluate(
+        "Promise.all(document.querySelector('#vinspector').getAnimations().map(a => a.finished)).then(() => true)",
+    )
+    .await?;
     page.locator("#vshare-toggle").click().await?;
     let inspector = page.locator("#inspector-share");
     expect(&inspector.locator("[data-share-internal]"))
         .to_have_value(&format!("{}/{id}", t.base_url()))
         .await?;
+    capture(
+        &page,
+        &Path::new(env!("CARGO_TARGET_TMPDIR")).join("ui-evidence"),
+        "shares-viewer-390-sheet.png",
+    )
+    .await?;
     let create = page.get_by_role(Role::new("button").exact_name("Create public link"));
     let list = inspector.locator("[data-share-list]");
     for (index, expiry) in ["1h", "never"].into_iter().enumerate() {
@@ -375,8 +390,13 @@ async fn viewer_evidence(t: Ctx) -> Result<(), Error> {
             if let Some(dir) = evidence.as_ref().filter(|_| width != 320) {
                 capture(&page, dir, &format!("viewer-history-{width}-{theme}.png")).await?;
             }
-            page.get_by_role(Role::new("tab").exact_name("Share"))
-                .click()
+            page.keyboard().press("Escape").await?;
+            page.locator("#vshare-toggle").click().await?;
+            expect(&page.locator(".inspector-tabs"))
+                .to_be_hidden()
+                .await?;
+            expect(&page.locator("#inspector-title"))
+                .to_have_text(&format!("Share {title}"))
                 .await?;
             expect(&page.locator("[data-share-token]"))
                 .to_have_count(2)

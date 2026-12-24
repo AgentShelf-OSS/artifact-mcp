@@ -27,6 +27,7 @@ pub struct CurrentArtifactPublicFields {
     pub updated_at: Timestamp,
     pub uploader_label: String,
     pub hidden: bool,
+    pub archived_at: Option<Timestamp>,
     pub artifact_key: Option<String>,
     /// Full digest for the existing thumbnail cache URLs and MCP preview-regeneration result.
     /// Collection previews keep an empty `?v=` when absent; never shorten this digest.
@@ -81,6 +82,7 @@ impl From<ArtifactMeta> for ArtifactPublicView {
             body_sha256,
             artifact_key,
             starter_slug: _,
+            archived_at,
         } = meta;
         Self {
             id,
@@ -97,6 +99,7 @@ impl From<ArtifactMeta> for ArtifactPublicView {
                 updated_at,
                 uploader_label,
                 hidden,
+                archived_at,
                 artifact_key,
                 content_digest: body_sha256,
             },
@@ -160,6 +163,7 @@ mod tests {
         let mut meta = ArtifactMeta::fixture("a", "acme");
         meta.artifact_key = Some("project/topic".into());
         meta.starter_slug = Some("org:private-starter".into());
+        meta.archived_at = Some(Timestamp("2026-12-24 08:00:00".into()));
         let actual = serde_json::to_value(meta).unwrap();
         let mut expected = vec![
             "id",
@@ -176,6 +180,7 @@ mod tests {
             "category",
             "hidden",
             "artifact_key",
+            "archived_at",
         ];
         assert!(ArtifactPublicView::WITHHELD_META_FIELDS.contains(&"starter_slug"));
         expected.extend(

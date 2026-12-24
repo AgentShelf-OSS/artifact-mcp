@@ -59,6 +59,11 @@ pub fn cases() -> Vec<Case> {
     vec![
         e2e_case!(
             SPEC,
+            "keeps the open preview, draft and inspector through appearance changes",
+            mounted_preview
+        ),
+        e2e_case!(
+            SPEC,
             "Kanban migrates and merges two edits to one card",
             kanban
         ),
@@ -78,6 +83,94 @@ pub fn cases() -> Vec<Case> {
             ops
         ),
     ]
+}
+
+async fn mounted_preview(t: Ctx) -> Result<(), Error> {
+    let email = format!("starter-appearance-{}@example.test", unique_suffix());
+    let enrollment = t
+        .api(
+            "POST",
+            &format!("/settings/orgs/{}/emails", t.org),
+            Some(json!({"email": email})),
+        )
+        .await?;
+    assert_eq!(enrollment.status, 200, "{}", enrollment.text());
+    let page = t.page_as(Identity::email(email)).await?;
+    page.set_viewport(390, 844, 1.0).await?;
+    page.goto("/starters/kanban-tracker").await?;
+    let root = page.locator("html");
+    expect(&root)
+        .to_have_attribute("data-workspace-layout", "library")
+        .await?;
+    let frame = page.frame_locator("#starter-frame");
+    expect(&frame.locator("body"))
+        .to_have_attribute("data-revision", "1")
+        .await?;
+    page.locator("#starter-inspect").click().await?;
+    expect(&page.locator("#starter-activity"))
+        .to_contain_text("Read org/board, revision 1")
+        .await?;
+    frame
+        .locator("[data-item=draft] [data-edit]")
+        .first()
+        .click()
+        .await?;
+    let draft = frame.get_by_role(Role::new("textbox").exact_name("Title"));
+    draft
+        .fill("Keep this draft across Appearance changes")
+        .await?;
+    expect(&draft).to_be_focused().await?;
+    page.evaluate("window.savedStarterFrame = document.querySelector('#starter-frame'); true")
+        .await?;
+    page.evaluate("document.querySelector('#theme').click()")
+        .await?;
+    expect(&draft).to_be_focused().await?;
+
+    let appearance = page.locator(".workspace-header [data-open-account]");
+    appearance.click().await?;
+    page.locator("#workspace-account-dialog [data-open-personal]")
+        .click()
+        .await?;
+    page.locator("#account-appearance [name=workspace-color][value=light]")
+        .click()
+        .await?;
+    expect(&root)
+        .to_have_attribute("data-theme", "light")
+        .await?;
+    expect(&page.locator("#account-appearance [data-appearance-status]"))
+        .to_have_text("Appearance saved.")
+        .await?;
+    page.locator("[data-personal-back]").press("Enter").await?;
+    expect(&appearance).to_be_focused().await?;
+    expect(&draft)
+        .to_have_value("Keep this draft across Appearance changes")
+        .await?;
+    expect(&page.locator("#starter-inspect"))
+        .to_have_attribute("aria-expanded", "true")
+        .await?;
+    expect(&page.locator("#starter-activity"))
+        .to_contain_text("Read org/board, revision 1")
+        .await?;
+    assert_eq!(
+        page.evaluate("document.querySelector('#starter-frame') === window.savedStarterFrame")
+            .await?,
+        true
+    );
+    frame
+        .get_by_role(Role::new("button").exact_name("Apply"))
+        .press("Enter")
+        .await?;
+    expect(&frame.locator("body"))
+        .to_have_attribute("data-revision", "2")
+        .await?;
+    page.locator("#workspace-nav-toggle").click().await?;
+    expect(&page.locator("#workspace-drawer [data-ui=nav-starters]"))
+        .to_be_visible()
+        .await?;
+    expect(&page.locator("[data-ui=nav-administration]"))
+        .to_have_count(0)
+        .await?;
+    Ok(())
 }
 
 async fn kanban(t: Ctx) -> Result<(), Error> {

@@ -59,7 +59,7 @@ impl WebhookStore {
         let org = trimmed(&org.0);
         let rows = db::interact(&self.pool, move |conn| rows_for_org(conn, &org)).await?;
         rows.iter()
-            .filter(|row| row.events.contains(event))
+            .filter(|row| !row.paused && row.events.contains(event))
             .map(|row| row.delivery(&self.protection))
             .collect()
     }
@@ -228,7 +228,9 @@ impl WebhookStore {
                 return Ok(Some(row));
             }
             tx.execute(
-                "UPDATE org_webhooks SET events = ?1 WHERE org = ?2 AND id = ?3",
+                "UPDATE org_webhooks SET events = CASE WHEN paused_events IS NULL THEN ?1 ELSE '' END, \
+                 paused_events = CASE WHEN paused_events IS NULL THEN NULL ELSE ?1 END \
+                 WHERE org = ?2 AND id = ?3",
                 (&normalized, &org, &id),
             )
             .map_err(|error| crate::error::internal("set events audited", error))?;
@@ -247,6 +249,84 @@ impl WebhookStore {
             tx.commit()
                 .map_err(|error| crate::error::internal("set events audited", error))?;
             Ok(Some(row))
+        })
+        .await
+    }
+
+    /// Pause or resume a webhook while preserving its selected event set.
+    pub async fn set_paused_audited(
+        &self,
+        org: OrgId,
+        id: WebhookId,
+        paused: bool,
+        audit: MutationAudit,
+        audit_key: [u8; 32],
+    ) -> Result<Option<WebhookSummary>, AppError> {
+        let org = trimmed(&org.0);
+        let id = trimmed(&id.0);
+        let target = org.clone();
+        db::interact(&self.pool, move |conn| {
+            let audit = audit.for_target_tenant(&org)?;
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(|error| crate::error::internal("set webhook pause", error))?;
+            let Some(current) = row_by_id(&tx, &id)?.filter(|row| row.org.0 == org) else {
+                tx.commit()
+                    .map_err(|error| crate::error::internal("set webhook pause", error))?;
+                return Ok(None);
+            };
+            if current.paused == paused {
+                let result = current.public();
+                tx.commit()
+                    .map_err(|error| crate::error::internal("set webhook pause", error))?;
+                return Ok(Some(result));
+            }
+            if paused && discussion_anchor_exists(&tx, &org, &id)? {
+                return Err(AppError::Conflict(
+                    "Published notifications are required by the Discord thread connection."
+                        .to_owned(),
+                ));
+            }
+            let changed = if paused {
+                tx.execute(
+                    "UPDATE org_webhooks SET paused_events = events, events = '' \
+                     WHERE org = ?1 AND id = ?2 AND paused_events IS NULL",
+                    (&org, &id),
+                )
+            } else {
+                tx.execute(
+                    "UPDATE org_webhooks SET events = paused_events, paused_events = NULL \
+                     WHERE org = ?1 AND id = ?2 AND paused_events IS NOT NULL",
+                    (&org, &id),
+                )
+            }
+            .map_err(|error| crate::error::internal("set webhook pause", error))?;
+            if changed != 1 {
+                return Err(AppError::Internal);
+            }
+            let result = row_by_id(&tx, &id)?.ok_or(AppError::Internal)?.public();
+            let event = AuditEvent {
+                operation: if paused {
+                    "webhook.pause"
+                } else {
+                    "webhook.resume"
+                }
+                .to_owned(),
+                target_type: "organization".to_owned(),
+                target_id: target,
+                result: "success".to_owned(),
+                classification: if paused {
+                    "webhook_paused"
+                } else {
+                    "webhook_resumed"
+                }
+                .to_owned(),
+                revision: None,
+            };
+            append_in_transaction(&tx, &audit_key, &audit.event_id()?, audit.context(), &event)?;
+            tx.commit()
+                .map_err(|error| crate::error::internal("set webhook pause", error))?;
+            Ok(Some(result))
         })
         .await
     }
@@ -397,7 +477,9 @@ impl WebhookStore {
             }
             let changed = conn
                 .execute(
-                    "UPDATE org_webhooks SET events = ?1 WHERE org = ?2 AND id = ?3",
+                    "UPDATE org_webhooks SET events = CASE WHEN paused_events IS NULL THEN ?1 ELSE '' END, \
+                     paused_events = CASE WHEN paused_events IS NULL THEN NULL ELSE ?1 END \
+                     WHERE org = ?2 AND id = ?3",
                     (&normalized, &org, &id),
                 )
                 .map_err(|error| crate::error::internal("set events", error))?;
@@ -444,6 +526,11 @@ impl WebhookStore {
         };
         if row.org.0 != expected_org {
             return Err(WebhookDeliveryResolutionFailure::InvalidReference);
+        }
+        // A job may already be queued when an administrator pauses the destination.
+        // Use the worker's bounded retry policy without revealing the destination.
+        if row.paused {
+            return Err(WebhookDeliveryResolutionFailure::Retryable);
         }
         row.delivery(&self.protection)
             .map_err(|_| WebhookDeliveryResolutionFailure::DecryptFailed)

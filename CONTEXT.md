@@ -30,6 +30,9 @@ The application is a dependency-light modular monolith: one server process, one 
 - **Collection membership** — a reference between a collection and an artifact. It does not copy the artifact or change its access, category, or content revision.
 - **Library presentation** — the viewer's chosen display of collections: Reel Shelf, Contact Sheets, or Gallery Ribbons. All artifacts remains an ungrouped gallery presentation.
 - **Gallery preference** — display choices belonging to the verified viewer, including presentation, preview size, artifact layout, collection order, and collapsed ribbons.
+- **Workspace appearance** — the verified account's color theme for every page. It applies across organizations and leaves gallery presentation preferences independent. The API still accepts the former layout and per-layout themes, but the layout no longer changes a page.
+- **Library and Studio** — the two page layouts. A page that lists artifacts uses Library; an open artifact uses Studio. Neither is a setting.
+- **Viewer set** — the list an artifact was opened from: a folder, a search or a filtered library, in the order shown. It stays in that browser tab. The viewer's Back link, arrows, position and bottom strip follow it; without one they follow the artifact's organization.
 - **Viewer shell** — trusted application chrome around a sandboxed raw artifact.
 - **Data source**: An API or producer channel belonging to one organization. It exposes named operations and subscriptions while keeping connection settings and credentials on the server.
 - **Managed connection**: A data source whose configuration an administrator maintains in the Connections workspace.
@@ -38,7 +41,9 @@ The application is a dependency-light modular monolith: one server process, one 
 - **Live data**: Runtime JSON snapshots and events delivered through the viewer shell. Its lifetime is separate from artifact HTML revisions and viewer state.
 - **Streaming operation**: a live-data operation whose upstream answers newline-delimited JSON; the broker relays each line to the artifact as `data:chunk` before the final `data:result`. POST operations send typed JSON bodies. See ADR-0017.
 - **Voice catalog**: the operator's Pocket voice list with tags (`POCKET_TTS_VOICE_CATALOG`), which drives the searchable Listen voice picker. See ADR-0020.
-- **Artifact library**: `GET /api/library`, the viewer's visible artifacts grouped by organization (no hidden uploads), used by native media libraries such as Android Auto. See ADR-0019.
+- **Artifact library**: `GET /api/library`, the viewer's visible artifacts grouped by organization (no hidden or archived uploads), used by native media libraries such as Android Auto. See ADR-0019.
+- **Archive**: artifacts taken out of the library lists by a person (`archived_at`). Links still open them and folders remember them. Different from `hidden`, which only unlists. See ADR-0028.
+- **Tidy up**: the library view that suggests finished-looking artifacts for the archive. Rules only suggest; a person archives or keeps. See ADR-0028.
 - **Listen saved place**: the Listen checkpoint for one artifact (and bundle page). The browser keeps it in `localStorage`; for signed-in viewers it is also kept in viewer-scope state key `listen-place`, and the newer copy by `savedAt` wins. Native hosts with `media.progress` also receive Listen's position, chapters and failure reasons. See ADR-0022.
 - **Native host**: the Artifact MCP Android app hosting the viewer. The shell detects it through an origin-scoped `ArtifactNative` channel and relays consented background location, car audio (including location-triggered audio) and notifications to the artifact. Browsers report `native:ready {available:false}`. See ADR-0018.
 - **Viewer geolocation**: a one-shot position the viewer shell reads for its artifact after the viewer allows it for that artifact (once or always). Artifacts send `geo:request` and receive `geo:position` or `geo:error`. See ADR-0016.

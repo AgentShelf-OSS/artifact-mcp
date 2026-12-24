@@ -15,6 +15,7 @@ pub(crate) fn router() -> Router<AppDeps> {
         .merge(routes::mcp::router())
         .merge(routes::oauth::router())
         .merge(routes::admin::router())
+        .merge(routes::appearance::router())
         .merge(routes::discussions::router())
         .merge(routes::public_share::router())
         .merge(routes::thumbnails::router())

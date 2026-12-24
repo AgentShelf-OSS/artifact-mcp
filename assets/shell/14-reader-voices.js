@@ -1,73 +1,141 @@
     // ADR-0020: with many voices, search and filter the list by catalog tags; saved voices are
     // kept in this browser for every artifact.
-    const finder = {query:'', filter:'all', accent:''};
     const FAVORITES_KEY = 'artifact-reader-favorite-voices';
     function favoriteVoices() { try { const list = JSON.parse(localStorage.getItem(FAVORITES_KEY) || '[]'); return Array.isArray(list) ? list.filter(v => typeof v === 'string').slice(0, 200) : []; } catch (_) { return []; } }
     function setFavorites(list) { try { localStorage.setItem(FAVORITES_KEY, JSON.stringify(list.slice(0, 200))); } catch (_) {} }
-    function voiceMatches(item, favorites) {
-      const tags = item.tags || {};
-      if (finder.filter === 'female' && tags.gender !== 'female') return false;
-      if (finder.filter === 'male' && tags.gender !== 'male') return false;
-      if (finder.filter === 'saved' && !favorites.includes(item.id)) return false;
-      if (finder.accent && tags.accent !== finder.accent) return false;
-      const q = finder.query.trim().toLowerCase();
-      return !q || [item.name, tags.accent, tags.style, tags.gender].filter(Boolean).join(' ').toLowerCase().includes(q);
-    }
     // One builder for every voice menu (main voice and character roles), so they always offer the
     // same voices, grouped and labelled the same way: saved voices first, then each engine, with
     // the Pocket list alphabetical.
     function voiceGroupLabel(item) { return item.provider || (/pocket/i.test(item.id + ' ' + item.name) ? 'Pocket TTS' : /^raven_/.test(item.id) ? 'RAVEN trial' : /qwen/i.test(item.id + ' ' + item.name) ? 'Qwen3-TTS' : /^moss_/.test(item.id) ? 'MOSS-TTS-Nano' : 'Kokoro'); }
-    function voiceOptionLabel(item) { const tags = item.tags || {}, details = [tags.accent, tags.style].filter(Boolean).join(', '); return item.name.replace(/ · (Kokoro|Pocket|RAVEN|Qwen|MOSS(?:-TTS Nano)?)(?: TTS)?/i, '') + (details ? ' (' + details + ')' : ''); }
-    function appendVoiceOptions(select, options) {
-      const opts = options || {}, favorites = favoriteVoices(), groups = new Map(), saved = [];
-      let shown = 0;
+    function voiceName(item) { return item.name.replace(/ · (Kokoro|Pocket|RAVEN|Qwen|MOSS(?:-TTS Nano)?)(?: TTS)?/i, ''); }
+    function voiceOptionLabel(item) { const tags = item.tags || {}, details = [tags.accent, tags.style].filter(Boolean).join(', '); return voiceName(item) + (details ? ' (' + details + ')' : ''); }
+    function appendVoiceOptions(select) {
+      const favorites = favoriteVoices(), groups = new Map(), saved = [];
       for (const item of availableVoices) {
-        const keep = item.id === opts.current;
-        if (!keep && opts.filter && !opts.filter(item, favorites)) continue;
-        if (!keep || !opts.filter || opts.filter(item, favorites)) shown++;
         if (favorites.includes(item.id)) { saved.push(item); continue; }
         const label = voiceGroupLabel(item); if (!groups.has(label)) groups.set(label, []); groups.get(label).push(item);
       }
       const add = (label, items) => { if (!items.length) return; const group = document.createElement('optgroup'); group.label = label; items.forEach(item => group.appendChild(new Option(voiceOptionLabel(item), item.id))); select.appendChild(group); };
       add('Saved voices', saved.sort((a, b) => favorites.indexOf(a.id) - favorites.indexOf(b.id)));
       groups.forEach((items, label) => add(label, label === 'Pocket TTS' ? items.slice().sort((a, b) => voiceOptionLabel(a).localeCompare(voiceOptionLabel(b))) : items));
-      return shown;
     }
     function renderVoiceOptions(keep) {
       const select = get('voice'), current = keep || select.value;
       select.textContent = '';
-      const shown = appendVoiceOptions(select, {current, filter: voiceMatches});
+      appendVoiceOptions(select);
       if (current && Array.from(select.options).some(option => option.value === current)) select.value = current;
-      const count = get('voice-count'); if (count) count.textContent = shown + ' of ' + availableVoices.length + ' voices';
       const save = get('voice-save'); if (save) { const savedNow = favoriteVoices().includes(select.value); save.textContent = savedNow ? 'Saved voice' : 'Save this voice'; save.setAttribute('aria-pressed', String(savedNow)); }
       refreshRoleOptions();
     }
     // Character role menus follow the same list; rebuilt when saved voices change.
     function refreshRoleOptions() {
       const rows = get('cast-roles'); if (!rows) return;
-      rows.querySelectorAll('select[data-role]').forEach(select => { const value = select.value; select.textContent = ''; select.appendChild(new Option('Main voice', '')); appendVoiceOptions(select, {current: value}); select.value = value; });
+      rows.querySelectorAll('select[data-role]').forEach(select => { const value = select.value; select.textContent = ''; select.appendChild(new Option('Main voice', '')); appendVoiceOptions(select); select.value = value; });
     }
     function setupFinder() {
-      const box2 = get('finder'); if (!box2) return;
-      box2.hidden = availableVoices.length < 12;
-      const accents = Array.from(new Set(availableVoices.map(v => v.tags && v.tags.accent).filter(Boolean))).sort();
-      const accentSelect = get('voice-accent'); accentSelect.hidden = !accents.length;
-      accentSelect.innerHTML = '<option value="">Any accent</option>' + accents.map(a => '<option></option>').join('');
-      accents.forEach((a, i) => { accentSelect.options[i + 1].value = a; accentSelect.options[i + 1].textContent = a; });
-      if (box2.dataset.wired) return; box2.dataset.wired = '1';
-      get('voice-search').addEventListener('input', e => { finder.query = e.target.value; renderVoiceOptions(); });
-      accentSelect.addEventListener('change', e => { finder.accent = e.target.value; renderVoiceOptions(); });
-      box2.querySelector('.vreader-chips').addEventListener('click', e => { const b = e.target.closest('[data-voice-filter]'); if (!b) return; finder.filter = b.dataset.voiceFilter; box2.querySelectorAll('[data-voice-filter]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); renderVoiceOptions(); });
-      get('voice-save').addEventListener('click', () => { const id = get('voice').value; if (!id) return; const list = favoriteVoices(); const at = list.indexOf(id); if (at >= 0) list.splice(at, 1); else list.unshift(id); setFavorites(list); renderVoiceOptions(); });
+      const dialog = get('voice-dialog'), browse = get('browse-voices'), select = get('voice');
+      const search = get('voice-search'), gender = get('voice-type'), accent = get('voice-accent'), saved = get('voice-saved');
+      const list = get('voice-list');
+      // Built-in Kokoro names carry the accent and their voice codes encode the
+      // voice type. Prefer explicit catalog metadata whenever supplied.
+      const choices = availableVoices.map(item => {
+        const kokoro = / · Kokoro \(([^)]+)\)$/.exec(item.name);
+        const code = kokoro && /^[ab]([fm])_/.exec(item.id);
+        const tags = item.tags || {};
+        const gender = tags.gender || (code ? (code[1] === 'f' ? 'female' : 'male') : '');
+        const accent = tags.accent || kokoro?.[1];
+        const name = kokoro ? item.name.slice(0, kokoro.index) : voiceName(item);
+        const details = [tags.style, accent, gender, item.provider].filter(Boolean).join(' · ');
+        return {id:item.id, name, gender, accent, details, searchText:(item.name + ' ' + details).toLowerCase()};
+      });
+      const accents = Array.from(new Set(choices.map(v => v.accent).filter(Boolean))).sort();
+      accent.closest('label').hidden = !accents.length;
+      gender.closest('label').hidden = !choices.some(v => v.gender);
+      accents.forEach(value => accent.add(new Option(value, value)));
+
+      // Filtering the dialog must never change the player's voice or the character menus.
+      function renderRows() {
+        const favorites = favoriteVoices(), query = search.value.trim().toLowerCase();
+        const rows = document.createDocumentFragment();
+        for (const item of choices) {
+          const selected = item.id === select.value;
+          if (selected) get('voice-name').textContent = item.name;
+          if (gender.value && item.gender !== gender.value) continue;
+          if (accent.value && item.accent !== accent.value) continue;
+          if (saved.checked && !favorites.includes(item.id)) continue;
+          if (query && !item.searchText.includes(query)) continue;
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.value = item.id;
+          row.setAttribute('aria-pressed', String(selected));
+          row.innerHTML = '<span aria-hidden="true"></span><span><strong></strong><small></small></span>';
+          row.firstChild.textContent = item.name.trim()[0] || '♪';
+          row.querySelector('strong').textContent = item.name;
+          row.querySelector('small').textContent = item.details;
+          if (selected) row.append('Selected');
+          rows.append(row);
+        }
+        const count = rows.childElementCount;
+        get('voice-count').textContent = count ? count + ' of ' + availableVoices.length + ' voices' : 'No voices match these filters.';
+        list.replaceChildren(rows);
+        list.scrollTop = 0;
+      }
+      get('finder').addEventListener('input', renderRows);
+      get('voice-save').addEventListener('click', () => {
+        const favorites = favoriteVoices(), at = favorites.indexOf(select.value);
+        if (at >= 0) favorites.splice(at, 1);
+        else favorites.unshift(select.value);
+        setFavorites(favorites);
+        renderVoiceOptions();
+        renderRows();
+      });
+      browse.hidden = availableVoices.length === 0;
+      browse.onclick = () => {
+        cancelVoicePreview();
+        search.value = gender.value = accent.value = '';
+        saved.checked = false;
+        renderRows();
+        // Native dialog restoration is synchronous. A delayed close handler
+        // could steal focus after the user has already left the reader.
+        browse.focus({preventScroll:true});
+        dialog.showModal();
+        search.focus();
+      };
+      list.addEventListener('click', event => {
+        const row = event.target.closest('button');
+        if (!row) return;
+        if (row.value !== select.value) {
+          select.value = row.value;
+          select.dispatchEvent(new Event('change', {bubbles:true}));
+        }
+        dialog.close();
+      });
+      get('voice-dialog-close').onclick = () => dialog.close();
     }
-    function loadVoices() { return fetch('/' + encodeURIComponent(artifactId) + '/speech/voices').then(r => r.ok ? r.json() : null).then(data => {
-      if (!data || !data.enabled || !Array.isArray(data.voices) || !data.voices.length) { box.hidden = true; return; }
-      availableVoices = data.voices.filter(item => item && typeof item.id === 'string');
+    // Keep the one reader-ready promise pending through a single retry. The
+    // rest of the viewer can be used while the catalog is unavailable.
+    async function voiceCatalog() {
+      const url = '/' + encodeURIComponent(artifactId) + '/speech/voices';
+      let response = await fetch(url);
+      const delay = viewerRetryDelay(response);
+      if (delay) {
+        await new Promise(resolve => setTimeout(resolve, delay));
+        response = await fetch(url);
+      }
+      return response.ok ? response.json() : null;
+    }
+    function loadVoices() { return voiceCatalog().then(data => {
+      availableVoices = data?.enabled && Array.isArray(data.voices) ? data.voices.filter(item => item && typeof item.id === 'string' && typeof item.name === 'string') : [];
+      offerRecording(data?.audiobookRevision);
+      if (!availableVoices.length && !recordingRoot) { box.hidden = true; return; }
+      if (!availableVoices.length) {
+        for (const option of get('mode').options) option.disabled = !['page','here'].includes(option.value);
+      }
       voiceGains = new Map(availableVoices.filter(item => Number.isFinite(item.gainDb)).map(item => [item.id, item.gainDb]));
       if (pendingCast) renderCast(pendingCast);
       renderVoiceOptions(savedVoice); setupFinder();
       if (Array.from(get('voice').options).some(option => option.value === savedVoice)) get('voice').value = savedVoice;
-      voice = get('voice').value; enabled = true; get('toggle').disabled = false; placeSync.load(); updateStyle(); send('reader:hello'); paint();
+      voice = get('voice').value; enabled = true; toggle.disabled = false; toggle.hidden = menuGroup.hidden = false; menuGroup.querySelectorAll('button').forEach(button => { button.hidden = false; }); placeSync.load(); updateStyle(); send('reader:hello'); get('status').textContent = 'Ready'; paint();
     }).catch(() => { box.hidden = true; }); }
     get('toggle').disabled = true; box.hidden = false; get('status').textContent = 'Loading voices…';
     paint();
@@ -75,19 +143,14 @@
       active = active === true;
       if (captureActive === active) return;
       captureActive = active;
+      paintViewerDevices();
       if (active) {
         stop('Reading paused while casting. Your place is saved.', true);
-        box.inert = true;
+        box.inert = toggle.inert = true; menuGroup.querySelectorAll('button').forEach(button => { button.disabled = true; });
       } else {
-        box.inert = false;
+        box.inert = toggle.inert = false; menuGroup.querySelectorAll('button').forEach(button => { button.disabled = false; });
         paint();
       }
     }
-    return { setCaptureActive, loadVoices };
-  }
-  nativeReader=createNativeReader();
-  function scheduleOptionalViewerWork(callback){
-    if(typeof window.requestIdleCallback==='function'){window.requestIdleCallback(callback,{timeout:2000});return;}
-    setTimeout(callback,0);
-  }
-  scheduleOptionalViewerWork(function(){if(nativeReader)nativeReader.loadVoices();});
+    return { setCaptureActive, loadVoices, canListen: () => enabled && !captureActive };
+};

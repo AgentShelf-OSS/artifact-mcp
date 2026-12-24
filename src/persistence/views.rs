@@ -328,6 +328,27 @@ pub async fn record_pooled(
     Ok(())
 }
 
+/// Note that an administrator opened an artifact, at most once a day. Their visits stay out of
+/// audience analytics, but Tidy up (ADR-0028) must not call the artifact unused.
+///
+/// # Errors
+/// [`AppError::Internal`] or [`AppError::Unavailable`] when the write fails.
+pub async fn record_admin_open_pooled(
+    pool: &DbPool,
+    artifact_id: ArtifactId,
+) -> Result<(), AppError> {
+    db::interact(pool, move |conn| {
+        conn.execute(
+            "UPDATE artifacts SET last_opened_at = datetime('now') WHERE id = ?1 \
+             AND (last_opened_at IS NULL OR last_opened_at < datetime('now', '-1 day'))",
+            [&artifact_id.0],
+        )
+        .map(|_| ())
+        .map_err(|error| crate::error::internal("record administrator visit", error))
+    })
+    .await
+}
+
 /// Pooled [`counts_for`].
 ///
 /// # Errors

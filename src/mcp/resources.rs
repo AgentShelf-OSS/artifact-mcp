@@ -87,6 +87,10 @@ async fn list_resources(
             .await
             .map_err(resource_app_error)?,
     };
+    let rows: Vec<_> = rows
+        .into_iter()
+        .filter(|row| row.archived_at.is_none())
+        .collect();
     resource_page(
         &rows,
         builtin_catalog(),

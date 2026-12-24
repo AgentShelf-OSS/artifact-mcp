@@ -33,13 +33,13 @@ The server separates three access paths:
 | `/.well-known/oauth-authorization-server`, `/oauth/*` | Optional built-in OAuth authorization server (ADR-0027): metadata, consent, token, registration, revocation, JWKS and userinfo. |
 | `GET /settings/oauth` | A signed-in person's connected OAuth apps, with revocation. |
 | `GET /metrics` | Prometheus request, outcome, latency, cancellation, and bounded result-size metrics. |
-| `GET /` | Organization-scoped gallery. Administrators can see all organizations. HTML uses `no-store` and negotiates gzip. |
+| `GET /` | Organization-scoped gallery. Administrators can see all organizations. This page, the viewer, Starters and `/settings` use `no-store` and negotiate gzip, because `no-transform` stops the edge compressing them. The default address carries the newest 60 cards; its script then requests `/?cards=list` for the others. |
 | `GET /assets/:sha256/:name` | Exact content-addressed paths for the workspace and gallery CSS and JavaScript embedded in the binary. These public assets contain no viewer data and can be cached for one year. |
 | `GET /:id` | Trusted viewer shell around a sandboxed artifact iframe. |
 | `GET /:id/data`, `POST /:id/data/query` | Authorized live-data bindings and named JSON queries. |
 | `GET /:id/data/events` | One authorized SSE stream combining selected subscriptions from several bindings. |
 | `GET /thumbnails/:id?v=<body_sha256>` | Authenticated current-revision thumbnail or a no-store placeholder. Add `&view=gallery720` for the card image. The standard image serves as a non-cacheable fallback while the card renders. |
-| `GET /raw/:id` and `GET /raw/:id/*` | Raw single-file or bundle delivery. `?anchor=1` injects the comment bridge, and `?download` forces an attachment. |
+| `GET /raw/:id` and `GET /raw/:id/*` | Raw single-file or bundle delivery. Text up to 4 MiB negotiates gzip in transit; downloads never do. `?anchor=1` injects the comment bridge, and `?download` forces an attachment. |
 | `GET /raw/:id/rev/:n/*` | Deliver a retained revision body or bundle path. |
 | `GET /s/:token` and `GET /s/:token/*` | Public read-only delivery for an active share token. |
 | `GET /:id/history` and `POST /:id/restore` | Revision history and restore. |
@@ -50,6 +50,7 @@ The server separates three access paths:
 | `POST /:id/category` | Assign a category for an authorized artifact. |
 | `POST /:id/share`, `GET /:id/shares`, `DELETE /:id/shares/:token` | Create, list, or revoke public shares. |
 | `POST /:id/visibility` | Hide or show an artifact as its verified uploader or an administrator. |
+| `POST /api/archive` | Archive or restore up to 100 artifacts together, under the same rule as visibility ([ADR-0028](adr/0028-artifact-archive.md)). |
 | `POST /:id/move` | Change category or organization. Organization moves require an administrator. |
 | `DELETE /:id` | Delete an artifact as its verified uploader or an administrator. |
 | `GET /push/config`, `PUT`/`DELETE /push/subscriptions` | Web Push status and the viewer's device subscriptions ([reminders](web-push-reminders.md)). |

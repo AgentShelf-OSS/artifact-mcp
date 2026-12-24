@@ -1,24 +1,51 @@
-<dialog class="starter-dialog" id="starter-prompt" aria-labelledby="starter-prompt-title">
-  <header class="starter-title">
-    <h2 id="starter-prompt-title">Use starter</h2>
-    <button type="button" class="starter-button" id="starter-prompt-close" aria-label="Close prompt">×</button>
+<section hidden class="starter-dialog starter-prompt" id="starter-prompt" aria-labelledby="starter-prompt-title">
+  <header class="starter-prompt-header">
+    <div>
+      <p class="starter-kind">Prompt builder</p>
+      <h2 id="starter-prompt-title">Use starter</h2>
+    </div>
+    <nav class="starter-dialog-actions" aria-label="Starter navigation">
+      <a class="starter-button" id="starter-prompt-all" href="/starters?catalog=1">All starters</a>
+      <a class="starter-button" id="starter-prompt-sample">Try sample</a>
+      <button type="button" class="starter-button" id="starter-prompt-close">Back</button>
+    </nav>
   </header>
-  <form id="starter-prompt-form">
-    <p id="starter-prompt-summary"></p>
-    <label>What are you building? <input name="topic" required maxlength="250" autofocus></label>
-    <label>Who will use it? <input name="audience" maxlength="250"></label>
-    <label>Source material or references <textarea name="sources" rows="3" maxlength="2000"></textarea></label>
-    <div class="starter-dialog-actions">
-      <button type="button" class="starter-button" id="starter-example">Use example</button>
-      <button type="submit" class="starter-button starter-primary">Review prompt</button>
+  <div class="starter-prompt-columns">
+    <form id="starter-prompt-form">
+      <p id="starter-prompt-summary"></p>
+      <label>What are you building? <input name="topic" required maxlength="250"></label>
+      <label>Who is it for? <input name="audience" maxlength="250"></label>
+      <label>References or source material <textarea name="sources" rows="3" maxlength="2000"></textarea></label>
+      <div class="starter-dialog-actions">
+        <button type="button" class="starter-button" id="starter-example">Use example</button>
+        <button type="submit" class="starter-button starter-primary">Review prompt</button>
+      </div>
+    </form>
+    <div class="starter-draft">
+      <h3>Your draft</h3>
+      <p id="starter-prompt-instructions">Enter a topic or use the example, and the draft will appear here.</p>
+      <section id="starter-prompt-review" hidden>
+        <label for="starter-prompt-text" class="starter-visually-hidden">Starter prompt</label>
+        <textarea id="starter-prompt-text" rows="13" spellcheck="false"></textarea>
+        <p>Review and edit the prompt before copying it into your agent.</p>
+        <div class="starter-dialog-actions">
+          <button type="button" class="starter-button" id="starter-rebuild" hidden>Rebuild from inputs</button>
+          <button type="button" class="starter-button" id="starter-edit-inputs">Edit inputs</button>
+          <button type="button" class="starter-button starter-primary" id="starter-copy-prompt">Copy prompt</button>
+        </div>
+      </section>
+      <p id="starter-copy-status" role="status" tabindex="-1"></p>
     </div>
+  </div>
+</section>
+<dialog id="starter-handoff-status" class="starter-dialog" aria-labelledby="starter-handoff-title" aria-describedby="starter-handoff-note">
+  <h2 id="starter-handoff-title">Keep your drafts</h2>
+  <p id="starter-handoff-note">This tab could not carry your drafts to the next page. Copy any you want to keep before leaving.</p>
+  <p data-handoff-message role="status"></p>
+  <textarea data-handoff-copy-area aria-label="Draft to copy" rows="6" readonly hidden></textarea>
+  <div class="starter-dialog-actions" data-handoff-actions></div>
+  <form method="dialog" class="starter-dialog-actions">
+    <button class="starter-button starter-primary" autofocus>Stay here</button>
+    <a class="starter-button" data-handoff-leave>Leave without saving</a>
   </form>
-  <section id="starter-prompt-review" hidden>
-    <label>Starter prompt <textarea id="starter-prompt-text" rows="13" spellcheck="false"></textarea></label>
-    <p id="starter-copy-status" role="status"></p>
-    <div class="starter-dialog-actions">
-      <button type="button" class="starter-button" id="starter-edit-inputs">Edit inputs</button>
-      <button type="button" class="starter-button starter-primary" id="starter-copy-prompt">Copy prompt</button>
-    </div>
-  </section>
 </dialog>

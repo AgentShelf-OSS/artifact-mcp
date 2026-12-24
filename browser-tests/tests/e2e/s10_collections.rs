@@ -32,6 +32,11 @@ pub fn cases() -> Vec<Case> {
         ),
         e2e_case!(
             SPEC,
+            "keeps bulk selection actions visible in folder previews and carries selection into a new folder",
+            folder_preview_bulk_selection
+        ),
+        e2e_case!(
+            SPEC,
             "restores the active presentation and exact library URL after a preference write failure",
             preference_write_failure
         ),
@@ -238,16 +243,21 @@ async fn select_org(page: &Page, org: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// Folder views live in the View menu; open it when the choice is folded away and close it
-/// again afterwards, so the open menu does not cover the shelf.
+/// View-menu folder choices open the Folders page. Once there, use its page-level view tabs.
 async fn view_button(page: &Page, view: &str) -> Result<(), Error> {
+    if view != "all" && page.locator("#folders-page").is_visible().await? {
+        page.locator(&format!("#folders-page [data-folder-view='{view}']"))
+            .click()
+            .await?;
+        return Ok(());
+    }
     let button = page.locator(&format!("[data-library-view='{view}']"));
     let opened = !button.is_visible().await?;
     if opened {
         page.locator("#library-view-toggle").click().await?;
     }
     button.click().await?;
-    if opened {
+    if opened && !page.locator("#folders-page").is_visible().await? {
         page.keyboard().press("Escape").await?;
     }
     Ok(())
@@ -340,6 +350,7 @@ async fn toolbar_switches_views(t: Ctx) -> Result<(), Error> {
     )
     .await?;
     assert!(created.ok(), "{} {}", created.status, created.text());
+    let collection_id = id_of(&created.json());
     page.goto(&library("reel", &t.org)).await?;
     select_org(&page, &t.org).await?;
     expect(&page.locator("#org-filter"))
@@ -362,6 +373,125 @@ async fn toolbar_switches_views(t: Ctx) -> Result<(), Error> {
         |view| *view == "ribbons",
     )
     .await?;
+    for scope in [
+        format!("collection={collection_id}"),
+        "collectionStatus=uncollected".to_owned(),
+    ] {
+        page.goto(&format!(
+            "/?browse=1&org={}&view=favorites&q=Juniper&{scope}",
+            encode_component(&t.org)
+        ))
+        .await?;
+        page.locator("#workspace-nav [data-gallery-folders]")
+            .click()
+            .await?;
+        let return_url = page
+            .locator("#folders-page .inbox-back")
+            .get_attribute("href")
+            .await?
+            .expect("folder return link");
+        assert!(return_url.contains(&scope), "{scope}: {return_url}");
+        assert!(return_url.contains("q=Juniper"), "{return_url}");
+    }
+    Ok(())
+}
+
+async fn folder_preview_bulk_selection(t: Ctx) -> Result<(), Error> {
+    before_each(&t).await?;
+    let key = t.publisher_key().await?;
+    let page = t.page().await?;
+    let artifact = t
+        .publish(
+            &key,
+            "Folder preview selection QA",
+            &html("Folder preview selection"),
+            Some("UI/UX"),
+        )
+        .await?;
+    let artifact_id = id_of(&artifact);
+    let collection = create_collection(
+        &t,
+        json!({
+            "org": t.org,
+            "name": "Folder preview selection source",
+            "artifactIds": [artifact_id],
+        }),
+    )
+    .await?;
+    assert!(
+        collection.ok(),
+        "{} {}",
+        collection.status,
+        collection.text()
+    );
+
+    page.goto(&format!(
+        "/?browse=1&folders=1&org={}&libraryView=reel",
+        encode_component(&t.org)
+    ))
+    .await?;
+
+    for view in ["reel", "ribbons"] {
+        if view == "reel" {
+            page.locator("[data-collection-peek]")
+                .filter_has_text("Folder preview selection source")
+                .press("Enter")
+                .await?;
+        } else {
+            page.locator("#folders-page [data-folder-view='ribbons']")
+                .click()
+                .await?;
+        }
+
+        let checkbox = page.locator(&format!(
+            "#collection-surface [data-collection-select='{artifact_id}']"
+        ));
+        expect(&checkbox).to_be_visible().await?;
+        assert_eq!(
+            page.evaluate("getComputedStyle(document.querySelector('#collection-surface .facts > span'), '::before').content").await?,
+            json!("none"),
+            "folder cards must not prefix file size with an author label"
+        );
+        checkbox.check().await?;
+        let selection = page.locator("#collection-selection");
+        expect(&selection).to_be_visible().await?;
+        expect(&selection).to_contain_text("1 selected").await?;
+        expect(&selection.locator("[data-bulk-collect]"))
+            .to_be_visible()
+            .await?;
+        expect(&selection.locator("[data-bulk-clear]"))
+            .to_be_visible()
+            .await?;
+
+        selection.locator("[data-bulk-clear]").click().await?;
+        expect(&checkbox).not().to_be_checked().await?;
+        expect(&selection).to_be_hidden().await?;
+
+        checkbox.check().await?;
+        selection.locator("[data-bulk-collect]").click().await?;
+        let picker = page.locator(".collection-picker-dialog");
+        expect(&picker).to_be_visible().await?;
+        picker.locator("[data-picker-new]").click().await?;
+        let editor = page.locator(".collection-create-dialog");
+        expect(&editor).to_be_visible().await?;
+        expect(&editor.locator(".collection-preview-face span"))
+            .to_contain_text("1 artifact")
+            .await?;
+        editor
+            .locator("[data-dialog-close]")
+            .first()
+            .click()
+            .await?;
+        expect(&picker).to_be_visible().await?;
+        picker
+            .locator("[data-dialog-close]")
+            .first()
+            .click()
+            .await?;
+        expect(&selection).to_be_visible().await?;
+        expect(&selection).to_contain_text("1 selected").await?;
+        selection.locator("[data-bulk-clear]").click().await?;
+    }
     Ok(())
 }
 
@@ -520,11 +650,9 @@ async fn keyboard_reel(t: Ctx) -> Result<(), Error> {
         .await?;
     let card = reel.locator(".collection-reel-card").first();
     card.locator("[data-action='more']").click().await?;
+    card.locator(".menu-organize").click().await?;
     expect(&card.locator("[data-collection-folder-picker]"))
         .to_be_visible()
-        .await?;
-    card.locator("[data-collection-folder-picker]")
-        .click()
         .await?;
     expect(&card.locator("[data-collection-folder-panel]"))
         .to_be_visible()
@@ -720,9 +848,7 @@ async fn picker_creates_folder(t: Ctx) -> Result<(), Error> {
         .await?;
     let card = page.locator(".collection-reel-card .card").first();
     card.locator("[data-action='more']").click().await?;
-    card.locator("[data-collection-folder-picker]")
-        .click()
-        .await?;
+    card.locator(".menu-organize").click().await?;
     page.locator("[data-picker-new]").click().await?;
     let dialog = page.locator(".collection-create-dialog");
     dialog
@@ -988,10 +1114,11 @@ async fn open_folder_and_return(t: Ctx) -> Result<(), Error> {
     before_each(&t).await?;
     let key = t.publisher_key().await?;
     let page = t.page().await?;
-    let (alpha, _) = make_artifacts(&t, &key).await?;
+    page.set_viewport(1280, 720, 1.0).await?;
+    let (alpha, beta) = make_artifacts(&t, &key).await?;
     let created = create_collection(
         &t,
-        json!({"org": t.org, "name": "Open folder QA", "artifactIds": [alpha]}),
+        json!({"org": t.org, "name": "Open folder QA", "description": "Routes for March", "artifactIds": [alpha]}),
     )
     .await?;
     assert!(created.ok(), "{} {}", created.status, created.text());
@@ -1014,6 +1141,56 @@ async fn open_folder_and_return(t: Ctx) -> Result<(), Error> {
     expect(&page.locator(&format!("#artifact-grid .card[data-id='{alpha}']")))
         .to_be_visible()
         .await?;
+    expect(&page.locator(".folder-description"))
+        .to_have_text("Routes for March")
+        .await?;
+    let organize = page.locator("[data-organize-folder]");
+    let picker = page.locator(".folder-members");
+    let save = picker.locator("button[type=submit]");
+    let folder = id_of(&created.json());
+    organize.click().await?;
+    // The suite shares an organization. Check the two rows created by this case.
+    for id in [&alpha, &beta] {
+        expect(&picker.locator(&format!("input[value='{id}'] + .picker-thumbnail")))
+            .to_have_attribute("src", regex(id.as_str(), ""))
+            .await?;
+    }
+    let desktop_columns = page
+        .evaluate("getComputedStyle(document.querySelector('.folder-members .picker-list')).gridTemplateColumns")
+        .await?;
+    assert_eq!(
+        desktop_columns
+            .as_str()
+            .unwrap_or_default()
+            .split_whitespace()
+            .count(),
+        2
+    );
+    picker
+        .locator(&format!("input[value='{alpha}']"))
+        .click()
+        .await?;
+    save.click().await?;
+    expect(&picker).to_be_hidden().await?;
+    expect(&organize).to_be_focused().await?;
+    assert_eq!(
+        member_ids(&get_projection(&t).await?, &folder),
+        Some(vec![])
+    );
+    organize.click().await?;
+    picker
+        .locator(&format!("input[value='{beta}']"))
+        .check()
+        .await?;
+    save.click().await?;
+    expect(&picker).to_be_hidden().await?;
+    expect(&page.locator(&format!("#artifact-grid .card[data-id='{beta}']")))
+        .to_be_visible()
+        .await?;
+    assert_eq!(
+        member_ids(&get_projection(&t).await?, &folder),
+        Some(vec![beta])
+    );
     page.locator("[data-collection-back]").click().await?;
     expect(&page.locator("[data-library-view='reel']"))
         .to_have_attribute("aria-pressed", "true")
@@ -1070,6 +1247,20 @@ async fn rail_navigation(t: Ctx) -> Result<(), Error> {
         .to_have_attribute("aria-current", "page")
         .await?;
     expect(&title).to_have_text("Rail navigation").await?;
+    expect(&search).to_have_value("").await?;
+    expect(&page.locator("#category-filter"))
+        .to_have_value("all")
+        .await?;
+    expect(&first).to_be_visible().await?;
+    assert!(!has_query_param(&page.url(), "q"));
+    assert!(!has_query_param(&page.url(), "category"));
+
+    // Filters chosen inside the folder still work and can be cleared individually.
+    search.fill("Rail navigation").await?;
+    page.locator("#category-filter")
+        .select_option(&["Research"])
+        .await?;
+    expect(&search).to_have_value("Rail navigation").await?;
     expect(&page.locator("#empty-title"))
         .to_have_text("No matching artifacts")
         .await?;

@@ -12,8 +12,9 @@ use axum::{
 use crate::{
     AppDeps,
     error::AppError,
+    http::ingress::ViewerCost,
     http::routes::{
-        gallery::{page_error_response, resolve_page_artifact},
+        gallery::{page_error_response, resolve_page_read},
         raw::QueryValues,
     },
     ports::integrations::ThumbnailVariant,
@@ -41,7 +42,7 @@ async fn thumbnail_result(
     id: &str,
     query: Option<&str>,
 ) -> Result<Response, AppError> {
-    let (_viewer, artifact) = resolve_page_artifact(deps, headers, id).await?;
+    let (_viewer, artifact) = resolve_page_read(deps, headers, id, ViewerCost::Thumbnail).await?;
     let query = QueryValues::parse(query);
     let digest = query.single("v").unwrap_or_default();
     let gallery = query.single("view").as_deref() == Some("gallery720");

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Neil Blackman
 //! `reader-place-sync` (ADR-0022): the saved Listen place follows the signed-in viewer to a
-//! second browser, keeps the new speeds, and "Finished" clears the server copy too, from
+//! second browser, keeps the new speeds, and "Finished" clears progress while retaining manual bookmarks. Adapted from
 //! `playwright/tests/reader-place-sync.cjs`.
 
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
 use browser_tests::reader::{Audio, ReaderCtx, ReaderFixture};
 use browser_tests::{Error, Page, expect};
@@ -67,19 +67,12 @@ async fn poll_place(
     )))
 }
 
-async fn open(
-    t: &ReaderCtx,
-    fixture: &ReaderFixture,
-    url: &str,
-    rate: &str,
-) -> Result<Page, Error> {
+async fn new_browser(t: &ReaderCtx, fixture: &ReaderFixture, rate: &str) -> Result<Page, Error> {
     let page = t
         .page_with(Some((1200, 800)), &fixture.viewer_headers())
         .await?;
     page.add_init_script(&preferences_script("pocket_alba", rate))
         .await?;
-    page.goto(url).await?;
-    crate::common::open_reader(&page).await?;
     Ok(page)
 }
 
@@ -91,6 +84,59 @@ async fn playing(page: &Page) -> Result<(), Error> {
     )
     .await?;
     Ok(())
+}
+
+async fn check_playback_across_views(page: &Page) -> Result<(), Error> {
+    page.evaluate(
+        "window.readerNodes = ['.vreader', '#vreader-audio', '#vframe'].map(selector => document.querySelector(selector)); window.readerFrameLoads = 0; readerNodes[2].addEventListener('load', () => readerFrameLoads++);",
+    ).await?;
+    page.locator("#vreader-minimize").click().await?;
+    page.locator(".viewer-studio-appearance").click().await?;
+    page.locator("#workspace-account-dialog [data-open-personal]")
+        .click()
+        .await?;
+    page.locator("#account-appearance [data-personal-back]")
+        .click()
+        .await?;
+    page.locator("#vexpand").click().await?;
+    expect(&page.locator("#vreader-mini"))
+        .to_be_visible()
+        .await?;
+    page.locator("#vpresent").click().await?;
+    expect(&page.locator("#vreader-mini"))
+        .to_be_hidden()
+        .await?;
+    page.locator("#vpresent-exit").press("Escape").await?;
+    expect(&page.locator("#vreader-mini"))
+        .to_be_visible()
+        .await?;
+    assert_eq!(page.evaluate(
+        "readerFrameLoads === 0 && ['.vreader', '#vreader-audio', '#vframe'].every((selector, i) => readerNodes[i] === document.querySelector(selector))",
+    ).await?, json!(true), "layout or view switch recreated the reader or frame");
+    playing(page).await?;
+    expect(&page.locator("#vreader-mini-play"))
+        .to_have_attribute("aria-label", "Pause reading")
+        .await?;
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ui-evidence");
+    let png = page.screenshot().await?;
+    std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::write(dir.join("artifact-reader-devices-active-playback.png"), png))
+        .map_err(|error| Error::Protocol(format!("{}: {error}", dir.display())))?;
+    page.locator("#vreader-mini-play").click().await?;
+    expect(&page.locator("#vreader-seek"))
+        .to_be_visible()
+        .await?;
+    page.locator("#vreader-seek").press("Home").await?;
+    page.locator("#vreader-seek").press("ArrowRight").await?;
+    let current = checkpoint(page).await?;
+    let offset = num(&current["current"]["offset"]);
+    assert!(
+        (0.05..=0.15).contains(&offset),
+        "seek did not save the media offset: {current}"
+    );
+    page.locator("#vreader-expand").click().await?;
+    page.locator("#vreader-play").click().await?;
+    playing(page).await
 }
 
 pub async fn run(t: ReaderCtx) -> Result<String, Error> {
@@ -106,7 +152,15 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
     fixture.assert_speech_routes(&id).await?;
 
     // First browser: a new speed, the second paragraph, then pause.
-    let first = open(&t, &fixture, &published.url, "2.5").await?;
+    let first = new_browser(&t, &fixture, "2.5").await?;
+    first.goto(&published.url).await?;
+    crate::common::open_reader(&first).await?;
+    expect(&first.locator("#vreader-continue"))
+        .to_have_text("Start listening")
+        .await?;
+    expect(&first.locator("#vreader-saved-at"))
+        .to_be_hidden()
+        .await?;
     let rates = first
         .locator("#vreader-rate")
         .evaluate(
@@ -131,6 +185,7 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
     );
     first.locator("#vreader-play").click().await?;
     playing(&first).await?;
+    check_playback_across_views(&first).await?;
     first.locator("#vreader-next").click().await?;
     playing(&first).await?;
     wait(1500).await;
@@ -144,11 +199,8 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
         .await?;
     let paused = checkpoint(&first).await?;
     check_saved(&paused);
-    // The upload is the paused place, or the same place as it settles: Pause saves at once, but
-    // the audio clock runs on until `AudioContext.suspend()` resolves, so the shell's 2 s save
-    // tick can store a slightly later offset (with a new `savedAt`), and a pause within 2 s of
-    // the previous upload sends that settled copy instead. Either way the server must hold
-    // exactly a place this browser saved after the pause.
+    // Pause saves the current position. A recent upload can defer its flush for up to
+    // two seconds. The paused timer must not stamp the same position again.
     let mut last = Value::Null;
     let mut matched = None;
     for _ in 0..12 {
@@ -181,20 +233,103 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
         uploaded["pages"][""]["place"]["current"],
         saved["current"]
     );
+    // A manual bookmark stays fixed while automatic playback progress continues to move.
+    let save = first.locator("#vreader-save");
+    expect(&save).to_have_text("Save place").await?;
+    save.click().await?;
+    expect(&first.locator("#vreader-saved-at"))
+        .to_be_visible()
+        .await?;
+    expect(&save).to_have_text("Clear saved place").await?;
+    let pinned = checkpoint(&first).await?;
+    let bookmark = pinned["bookmark"].clone();
+    assert!(!bookmark.is_null(), "manual bookmark was not stored");
+    first.locator("#vreader-play").click().await?;
+    playing(&first).await?;
+    wait(1500).await;
+    first.locator("#vreader-play").click().await?;
+    let progressed = checkpoint(&first).await?;
+    assert!(
+        num(&progressed["current"]["offset"]) > num(&bookmark["offset"]),
+        "automatic progress did not move beyond the pinned bookmark: {progressed}"
+    );
+    assert_eq!(
+        progressed["bookmark"], bookmark,
+        "playback changed the manual bookmark"
+    );
+
+    expect(&save).to_have_text("Save place").await?;
+    // Resume explicitly uses the pinned place, even though automatic progress is newer.
+    first.locator("#vreader-resume").click().await?;
+    playing(&first).await?;
+    first.locator("#vreader-play").click().await?;
+    let resumed = checkpoint(&first).await?;
+    assert!(
+        (num(&resumed["current"]["offset"]) - num(&bookmark["offset"])).abs() < 0.65,
+        "Resume missed the bookmark: {resumed}"
+    );
+    expect(&save).to_have_text("Clear saved place").await?;
+    save.click().await?;
+    expect(&save).to_have_text("Save place").await?;
+    assert!(
+        !checkpoint(&first).await?["current"].is_null(),
+        "clearing a bookmark removed automatic progress"
+    );
+    save.click().await?;
+    expect(&save).to_have_text("Clear saved place").await?;
+    poll_place(
+        &fixture,
+        &id,
+        |value| value["pages"][""]["place"]["bookmark"].is_object(),
+        "manual save did not reach server",
+    )
+    .await?;
     assert_eq!(errors(&first), Vec::<String>::new());
     first.close().await;
 
     // Second browser: empty localStorage, another default speed. Play continues the first
     // browser's place.
-    let second = open(&t, &fixture, &published.url, "1").await?;
+    let second = new_browser(&t, &fixture, "1").await?;
+    // Closing the first browser can flush a later settled checkpoint. Verify the
+    // exact place the second browser received, including the final media offset.
+    let response = second.wait_for_response(|r| {
+        r.request.method == "GET" && r.url.ends_with("/state/listen-place?scope=viewer")
+    });
+    second.goto(&published.url).await?;
+    crate::common::open_reader(&second).await?;
+    let response = response.await?;
+    assert_eq!(response.status, 200, "second browser state read failed");
+    let body: Value = serde_json::from_str(&second.response_text(&response).await?)
+        .map_err(|error| Error::Protocol(format!("listen-place response: {error}")))?;
+    let received = &body["value"]["pages"][""];
+    assert!(
+        num(&received["savedAt"]) >= num(&saved_at),
+        "stale place: {received}"
+    );
     expect(&second.locator("#vreader-resume"))
         .timeout(Duration::from_secs(8))
         .to_be_visible()
         .await?;
+    // Play continues from the synced place, so the page says so before anything is loaded.
+    expect(&second.locator("#vreader-continue"))
+        .to_have_text("Resume listening")
+        .await?;
+    expect(&second.locator("#vreader-continue-title"))
+        .to_have_text("Continue listening")
+        .await?;
+    expect(&second.locator("#vreader-saved-at"))
+        .to_be_visible()
+        .await?;
     let cached = checkpoint(&second).await?;
+    check_saved(&cached);
     assert!(
-        same(&cached["savedAt"], &saved_at),
-        "server place not cached locally: {cached}"
+        same(&cached["savedAt"], &received["savedAt"])
+            && same(&cached["current"], &received["place"]["current"]),
+        "server place {received} not cached locally: {cached}"
+    );
+    assert!(
+        num(&cached["current"]["offset"]) >= num(&saved["current"]["offset"]) - 0.05,
+        "progress lost between browsers: {saved} -> {cached}"
     );
     fixture.worker().reset();
     second.locator("#vreader-play").click().await?;
@@ -218,14 +353,14 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
     assert!(same(&restored["current"]["ordinal"], &json!(1)));
     let (restored_offset, saved_offset) = (
         num(&restored["current"]["offset"]),
-        num(&saved["current"]["offset"]),
+        num(&cached["current"]["offset"]),
     );
     assert!(
         restored_offset >= saved_offset - 0.05,
         "restored offset {restored_offset} < {saved_offset}"
     );
 
-    // Finishing clears both copies.
+    // Finishing clears automatic progress but retains the independent manual bookmark.
     fixture.worker().set_duration(0.3);
     second.locator("#vreader-next").click().await?;
     second
@@ -235,22 +370,30 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
             Duration::from_secs(10),
         )
         .await?;
-    assert_eq!(
-        checkpoint(&second).await?,
-        Value::Null,
-        "local place kept after Finished"
+    let after_finish = checkpoint(&second).await?;
+    assert!(
+        after_finish["current"].is_null(),
+        "automatic checkpoint kept after Finished: {after_finish}"
+    );
+    assert!(
+        after_finish["bookmark"].is_object(),
+        "manual bookmark was lost after Finished: {after_finish}"
     );
     poll_place(
         &fixture,
         &id,
-        |value| value.is_null() || value["pages"][""].is_null(),
-        "server place kept after Finished",
+        |value| {
+            value["pages"][""]["place"]["current"].is_null()
+                && value["pages"][""]["place"]["bookmark"].is_object()
+        },
+        "server automatic checkpoint or manual bookmark is incorrect after Finished",
     )
     .await?;
     assert_eq!(errors(&second), Vec::<String>::new());
     Ok(ordered(&[
+        ("mountedPlaybackAcrossViewsAndKeyboardSeek", json!(true)),
         ("crossDeviceResume", json!(true)),
         ("newRatesInCheckpoint", json!(true)),
-        ("finishedClearsServer", json!(true)),
+        ("manualBookmarkSurvivesAutoProgressAndFinish", json!(true)),
     ]))
 }

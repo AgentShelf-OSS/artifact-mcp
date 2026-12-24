@@ -3,13 +3,16 @@
 //! An Askama page extending `workspace-shell.html` supplies a `workspace: WorkspaceShell<'_>`
 //! field. Override the layout's blocks with page-owned content and authorized navigation rows.
 
-use crate::model::Viewer;
+use crate::{
+    model::Viewer, ports::collections::WorkspaceTheme, render::view_models::WorkspaceAccountView,
+};
 
-use super::portal::{FAVICON, THEME_BOOT, TrustedStatic, org_color};
+use super::portal::{FAVICON, TrustedStatic, org_color};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum WorkspaceSection {
     Artifacts,
+    Review,
     Starters,
     Settings,
 }
@@ -23,6 +26,7 @@ pub struct WorkspaceShell<'a> {
     pub(super) identity_color: String,
     organization: &'a str,
     section: WorkspaceSection,
+    account: WorkspaceAccountView,
 }
 
 impl<'a> WorkspaceShell<'a> {
@@ -34,6 +38,7 @@ impl<'a> WorkspaceShell<'a> {
         viewer: &'a Viewer,
         section: WorkspaceSection,
         organization_color: Option<&str>,
+        account: WorkspaceAccountView,
     ) -> Self {
         let organization = viewer.org.as_ref().map_or("", |org| org.0.as_str());
         let identity_org = if viewer.is_admin {
@@ -50,7 +55,33 @@ impl<'a> WorkspaceShell<'a> {
             identity_color: org_color(identity_org, organization_color),
             organization,
             section,
+            account,
         }
+    }
+
+    /// Lists use the Library layout. An open artifact uses the Studio layout.
+    pub(super) fn layout(&self) -> &'static str {
+        if self.section == WorkspaceSection::Review {
+            "studio"
+        } else {
+            "library"
+        }
+    }
+
+    /// The account's theme, or empty to follow the browser.
+    pub(super) fn theme(&self) -> &'static str {
+        self.account
+            .appearance
+            .theme()
+            .map_or("", WorkspaceTheme::as_str)
+    }
+
+    pub(super) fn unread_notifications(&self) -> u64 {
+        self.account.unread_notifications.unwrap_or(0)
+    }
+
+    pub(super) fn connected_apps(&self) -> bool {
+        self.account.connected_apps
     }
 
     pub(super) fn organization_label(&self) -> &str {
@@ -86,6 +117,7 @@ impl<'a> WorkspaceShell<'a> {
     pub(super) fn main_id(&self) -> &'static str {
         match self.section {
             WorkspaceSection::Artifacts => "stage",
+            WorkspaceSection::Review => "vstage",
             WorkspaceSection::Starters => "starters-content",
             WorkspaceSection::Settings => "settings-content",
         }
@@ -94,6 +126,7 @@ impl<'a> WorkspaceShell<'a> {
     pub(super) fn skip_label(&self) -> &'static str {
         match self.section {
             WorkspaceSection::Artifacts => "Skip to artifacts",
+            WorkspaceSection::Review => "Skip to artifact",
             WorkspaceSection::Starters => "Skip to starters",
             WorkspaceSection::Settings => "Skip to administration",
         }
@@ -101,4 +134,5 @@ impl<'a> WorkspaceShell<'a> {
 }
 
 pub(super) const WORKSPACE_FAVICON: TrustedStatic = FAVICON;
-pub(super) const WORKSPACE_THEME_BOOT: TrustedStatic = THEME_BOOT;
+pub(super) const WORKSPACE_THEME_BOOT: TrustedStatic =
+    TrustedStatic::new(include_str!("../../assets/theme-boot.js"));

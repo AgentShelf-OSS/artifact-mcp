@@ -20,10 +20,17 @@ pub const DOCUMENT_SANDBOX: &str = "sandbox allow-scripts allow-popups allow-for
 /// Stable marker used to prove that anchor mode adds exactly one server-owned bridge.
 pub const ANCHOR_BRIDGE_MARKER: &str = "artifact-anchor-bridge";
 pub const READER_BRIDGE_MARKER: &str = "artifact-reader-bridge";
+/// Viewer-only guest helpers: the e-reader, the reader bridge and the view helper that keeps an
+/// ordinary document's place across Expand and Present and reports an unhandled Escape. Raw,
+/// history and public delivery never receive it.
 pub const READER_BRIDGE: &str = concat!(
     include_str!("../../assets/reader-ereader.js"),
     "\n",
-    include_str!("../../assets/reader-bridge.js")
+    include_str!("../../assets/reader-bridge.js"),
+    "\n",
+    include_str!("../../assets/viewer-frame-view.js"),
+    "\n",
+    include_str!("../../assets/viewer-frame-escape.js")
 );
 pub const DATA_CLIENT: &str = include_str!("../../assets/artifact-data-client.js");
 
@@ -55,6 +62,8 @@ pub struct ArtifactResponseOptions<'a> {
     pub anchor: bool,
     /// Add the native reader bridge to the explicit viewer representation.
     pub reader: bool,
+    /// Add only Escape forwarding to the signed-in comparison representation.
+    pub comparison: bool,
     /// Strip script blocks from HTML preview representations.
     pub preview: bool,
     /// Sanitized bundle page path supplied by the raw route.
@@ -123,8 +132,12 @@ pub fn inject_anchor_bridge(content: &[u8], page_path: Option<&str>) -> Vec<u8> 
 
 #[must_use]
 pub fn inject_reader_bridge(content: &[u8], _page_path: Option<&str>) -> Vec<u8> {
+    inject_viewer_script(content, READER_BRIDGE_MARKER, READER_BRIDGE)
+}
+
+fn inject_viewer_script(content: &[u8], marker: &str, script: &str) -> Vec<u8> {
     let html = String::from_utf8_lossy(content);
-    let bridge = format!("<script id=\"{READER_BRIDGE_MARKER}\">{READER_BRIDGE}</script>");
+    let bridge = format!("<script id=\"{marker}\">{script}</script>");
     let insertion = last_closing_tag(&html, "body").unwrap_or(html.len());
     let mut output = String::with_capacity(html.len() + bridge.len());
     output.push_str(&html[..insertion]);
@@ -219,6 +232,16 @@ pub fn artifact_response(
     }
     if options.reader && attachment_name.is_none() && html {
         content = inject_reader_bridge(&content, options.page_path);
+    } else if options.comparison
+        && attachment_name.is_none()
+        && html
+        && options.cache == RawCachePolicy::Private
+    {
+        content = inject_viewer_script(
+            &content,
+            "artifact-compare-escape",
+            include_str!("../../assets/viewer-frame-escape.js"),
+        );
     }
     if options.preview && html {
         content = strip_scripts(&content);

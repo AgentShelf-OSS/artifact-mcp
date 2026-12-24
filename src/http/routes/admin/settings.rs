@@ -1,8 +1,8 @@
 use axum::{
     Json,
     extract::State,
-    http::{HeaderMap, header},
-    response::{Html, IntoResponse, Response},
+    http::HeaderMap,
+    response::{IntoResponse, Response},
 };
 
 use crate::{
@@ -65,7 +65,9 @@ pub(super) async fn settings(State(deps): State<AppDeps>, headers: HeaderMap) ->
         });
     }
 
+    let account = crate::http::routes::appearance::workspace_with_inbox(&deps, &viewer).await;
     let html = match deps.pages.settings(&SettingsView {
+        account,
         viewer,
         keys,
         organizations,
@@ -73,5 +75,5 @@ pub(super) async fn settings(State(deps): State<AppDeps>, headers: HeaderMap) ->
         Ok(html) => html,
         Err(error) => return error.into_response(),
     };
-    ([(header::CACHE_CONTROL, "no-store")], Html(html)).into_response()
+    crate::http::routes::workspace::page_html(&headers, html).await
 }

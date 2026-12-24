@@ -41,6 +41,8 @@ mod portal_characterization_tests {
         let renderer = AskamaPageRenderer::with_fixed_clock(&AppConfig::default(), 1_767_232_800);
         let artifact = meta("artifact1234", "acme", "Reports");
         let member = GalleryView {
+            cards: GalleryCards::All,
+            account: Default::default(),
             viewer: Viewer {
                 email: Some(EmailAddress::from("viewer@example.test")),
                 org: Some(OrgId::from("acme")),
@@ -58,6 +60,7 @@ mod portal_characterization_tests {
                 },
             )]),
             sentiment: BTreeMap::new(),
+            tidy: BTreeMap::new(),
             view_counts: BTreeMap::from([(
                 artifact.id.clone(),
                 crate::model::ViewCounts {
@@ -95,7 +98,7 @@ mod portal_characterization_tests {
             for hook in [
                 "data-ui=\"app-frame\"",
                 "data-ui=\"nav-artifacts\" aria-current=\"page\"",
-                "href=\"/starters?catalog=1\"",
+                "href=\"/starters?catalog=1\" data-ui=\"nav-starters\"",
                 "id=\"stage\"",
                 "id=\"workspace-status\"",
                 "id=\"workspace-folders\"",
@@ -103,12 +106,15 @@ mod portal_characterization_tests {
                 "id=\"collection-title-edit\"",
                 "data-filter-view=\"uncollected\"",
                 "id=\"notif-toggle\"",
-                "id=\"notif-panel\"",
+                "id=\"feedback-inbox\"",
                 "id=\"notif-seen\"",
                 "id=\"theme\"",
                 "data-views=\"12\"",
                 "href=\"/artifact1234?panel=feedback\"",
                 "v3 version history for Title artifact1234",
+                "href=\"/starters?catalog=1\" data-ui=\"use-starter\"",
+                "class=\"card-footer\"",
+                "class=\"card-byline\"",
             ] {
                 assert_eq!(html.matches(hook).count(), 1, "{hook}");
             }
@@ -125,8 +131,8 @@ mod portal_characterization_tests {
                 digest(admin_html.as_bytes())
             ],
             [
-                "c89e74b9d5063feb535d5f89e3d13669a44d08abedefe523f6d1db7f43ed4211",
-                "b2f8c42b54f3965350ece81d82367228abe86e648db5c2cbca14decbbdde4ba8",
+                "3abad1a87ed351490544d9eb487d67beb769f1a3bed06a356a0e35b0aa79ffd0",
+                "df11ec2a87a3d3c99cde761985f36a1adac53466c679ee70be52a48b42b3c04b",
             ]
         );
     }
@@ -173,6 +179,9 @@ mod portal_characterization_tests {
             external_deleted_at: None,
         };
         let view = ShellView {
+            inspector_only: false,
+            categories: vec!["Guides".into()],
+            account: Default::default(),
             artifact: authorized,
             navigation: crate::render::view_models::ArtifactNavigation {
                 previous_id: Some(ArtifactId::from("previous")),
@@ -198,7 +207,7 @@ mod portal_characterization_tests {
         };
         assert_eq!(
             digest(renderer.shell(&view).expect("bundle shell").as_bytes()),
-            "a10ce6e8b27f53404658cf93506281595c4575a5c59c24b801275e6cf9cadc69"
+            include_str!("shell.sha256").trim()
         );
     }
 }
@@ -207,21 +216,28 @@ mod portal_characterization_tests {
 mod shell_script_parts_tests {
     use std::{collections::BTreeSet, fs, path::Path};
 
-    use super::templates::SHELL_SCRIPT;
+    use super::templates::{READER_SCRIPT, SHELL_SCRIPT};
 
-    /// `SHELL_SCRIPT` must be `dialogs.js`, a newline, and every `assets/shell/` part in the order
-    /// `parts.txt` lists. The browser tests rebuild the script from `parts.txt`, so a part missing
-    /// from the `concat!` list, or listed in another order, would make them test another script.
+    /// `SHELL_SCRIPT` must be `dialogs.js`, a newline, and the `assets/shell/` parts in the order
+    /// `parts.txt` lists. `READER_SCRIPT` must be the parts in `reader-parts.txt`. The browser tests
+    /// rebuild both scripts from those lists, so a part missing from a `concat!` list, or listed in
+    /// another order, would make them test another script.
     #[test]
-    fn shell_script_is_dialogs_then_the_listed_parts_in_order() {
+    fn shell_and_reader_scripts_are_the_listed_parts_in_order() {
         let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
         let listing = fs::read_to_string(assets.join("shell/parts.txt")).unwrap();
-        let listed: Vec<&str> = listing.lines().collect();
+        let reader_listing = fs::read_to_string(assets.join("shell/reader-parts.txt")).unwrap();
+        let join = |names: &str| -> String {
+            names
+                .lines()
+                .map(|name| fs::read_to_string(assets.join("shell").join(name)).unwrap())
+                .collect()
+        };
+        assert_eq!(READER_SCRIPT.to_string(), join(&reader_listing));
+        let listed: Vec<&str> = listing.lines().chain(reader_listing.lines()).collect();
         let mut expected = fs::read_to_string(assets.join("dialogs.js")).unwrap();
         expected.push('\n');
-        for name in &listed {
-            expected.push_str(&fs::read_to_string(assets.join("shell").join(name)).unwrap());
-        }
+        expected.push_str(&join(&listing));
         assert_eq!(SHELL_SCRIPT.to_string(), expected);
 
         let on_disk: BTreeSet<String> = fs::read_dir(assets.join("shell"))
@@ -237,7 +253,7 @@ mod shell_script_parts_tests {
         assert_eq!(
             listed.len(),
             listed_set.len(),
-            "parts.txt lists no part twice"
+            "the two lists name no part twice"
         );
     }
 }
