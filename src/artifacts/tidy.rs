@@ -82,6 +82,13 @@ pub fn suggestions(conn: &Connection) -> Result<BTreeMap<ArtifactId, String>, Ap
     Ok(suggest(&facts))
 }
 
+impl Facts {
+    /// Days for which the lack of use is certain.
+    fn unused(&self) -> i64 {
+        self.idle.min(self.recorded)
+    }
+}
+
 fn suggest(facts: &[Facts]) -> BTreeMap<ArtifactId, String> {
     // Protected artifacts still count here: one that is in use keeps its whole batch current.
     let mut batches: HashMap<(&str, &str, String), Vec<i64>> = HashMap::new();
@@ -90,7 +97,7 @@ fn suggest(facts: &[Facts]) -> BTreeMap<ArtifactId, String> {
             batches
                 .entry((&item.org, &item.client_id, name))
                 .or_default()
-                .push(item.idle);
+                .push(item.unused());
         }
     }
     facts
@@ -103,18 +110,17 @@ fn suggest(facts: &[Facts]) -> BTreeMap<ArtifactId, String> {
                 .and_then(|idle| Some((idle.len(), *idle.iter().min()?)))
                 .filter(|(_, idle)| *idle >= BATCH_DAYS);
             let category = item.category.trim();
-            let unvisited = item.idle.min(item.recorded);
             let reason = if ["archive", "archived"]
                 .iter()
                 .any(|name| category.eq_ignore_ascii_case(name))
             {
                 format!("Someone put it in the {category} category.")
-            } else if !item.opened && unvisited >= NEVER_OPENED_DAYS {
+            } else if !item.opened && item.unused() >= NEVER_OPENED_DAYS {
                 format!("Nobody has opened it. Last changed {} days ago.", item.idle)
             } else if let Some((size, idle)) = batch {
-                format!("One of {size} with similar names. No recorded use for {idle} days.")
-            } else if unvisited >= UNUSED_DAYS {
-                format!("Unused for {} days.", item.idle)
+                format!("One of {size} with similar names, all unused for {idle} days.")
+            } else if item.unused() >= UNUSED_DAYS {
+                format!("Unused for {} days.", item.unused())
             } else {
                 return None;
             };
@@ -226,6 +232,11 @@ mod tests {
             ]
         };
         assert_eq!(suggested(&batch([20, 14, 90])), ["one", "two", "three"]);
+        let recent = batch([20, 14, 90]).map(|item| Facts {
+            recorded: 13,
+            ..item
+        });
+        assert!(suggested(&recent).is_empty(), "visits recorded for 13 days");
         assert!(suggested(&batch([20, 13, 90])).is_empty());
         assert!(suggested(&batch([20, 14, 90])[..2]).is_empty());
 
