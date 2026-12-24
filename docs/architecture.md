@@ -50,6 +50,7 @@ The server separates three access paths:
 | `POST /:id/category` | Assign a category for an authorized artifact. |
 | `POST /:id/share`, `GET /:id/shares`, `DELETE /:id/shares/:token` | Create, list, or revoke public shares. |
 | `POST /:id/visibility` | Hide or show an artifact as its verified uploader or an administrator. |
+| `POST /api/archive` | Archive or restore up to 100 artifacts together, under the same rule as visibility ([ADR-0028](adr/0028-artifact-archive.md)). |
 | `POST /:id/move` | Change category or organization. Organization moves require an administrator. |
 | `DELETE /:id` | Delete an artifact as its verified uploader or an administrator. |
 | `GET /push/config`, `PUT`/`DELETE /push/subscriptions` | Web Push status and the viewer's device subscriptions ([reminders](web-push-reminders.md)). |

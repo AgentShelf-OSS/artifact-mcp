@@ -1,7 +1,7 @@
   // The rail and drawer share one navigation tree. Load its gallery data only
   // when the tree is shown, so switching artifacts does not wait for it.
   function viewerScopeTotals(orgs, scope) {
-    const totals = {all:0, favorites:0, review:0, hidden:0};
+    const totals = {all:0, favorites:0, review:0, hidden:0, archived:0};
     for (const row of orgs) {
       if (scope !== 'all' && row.org !== scope) continue;
       for (const key of Object.keys(totals)) totals[key] += row[key];

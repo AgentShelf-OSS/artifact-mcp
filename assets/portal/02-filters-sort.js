@@ -14,6 +14,8 @@
   // Phones show the same destinations as page links because their navigation stays in the menu.
   var scopeLinks = Array.from(document.querySelectorAll("[data-scope-view]"));
   var studioOrg = document.querySelector("[data-studio-org]");
+  // A search that leaves matches in the archive says so and links to them.
+  var archiveMatches = document.getElementById("archive-matches");
   var emptyReset = document.querySelector('[data-empty-action="reset"]');
   var emptyStarters = document.querySelector('[data-empty-action="starters"]');
   var emptyAll = document.querySelector('[data-empty-action="all-artifacts"]');
@@ -240,7 +242,8 @@
   function searchTerm() { return (search && search.value || "").trim().toLowerCase(); }
   function inDestination(card) {
     return (activeOrg === "all" || card.dataset.org === activeOrg) &&
-      (activeView === "all" ||
+      (card.dataset.archived === "1") === (activeView === "archived") &&
+      (activeView === "all" || activeView === "archived" ||
         (activeView === "favorites" && card.dataset.fav === "1") ||
         (activeView === "review" && card.dataset.needsReview === "1") ||
         (activeView === "hidden" && card.dataset.hidden === "1")) &&
@@ -254,7 +257,8 @@
   function applyFilters() {
     performanceStats.filterRuns += 1;
     var term = searchTerm();
-    var totals = { all: 0, favorites: 0, review: 0, hidden: 0 };
+    var totals = { all: 0, favorites: 0, review: 0, hidden: 0, archived: 0 };
+    var archivedMatches = 0;
     var shown = 0;
     var inScope = 0;
     applySort();
@@ -263,7 +267,10 @@
       var review = card.dataset.needsReview === "1";
       var hidden = card.dataset.hidden === "1";
       var orgMatch = activeOrg === "all" || card.dataset.org === activeOrg;
-      if (orgMatch) {
+      if (orgMatch && card.dataset.archived === "1") {
+        totals.archived += 1;
+        if (term && matchesResultFilters(card, term)) archivedMatches += 1;
+      } else if (orgMatch) {
         totals.all += 1;
         if (favorite) totals.favorites += 1;
         if (review) totals.review += 1;
@@ -342,6 +349,10 @@
       setText(document.getElementById("results-unit"), shown === 1 && inScope === 1 ? " artifact" : " artifacts");
       setText(count?.lastElementChild, shown + " of " + inScope + " shown");
     }
+    if (archiveMatches) {
+      archiveMatches.hidden = !archivedMatches || activeView === "archived";
+      setText(archiveMatches, archivedMatches + " more in Archive");
+    }
     if (empty) empty.hidden = shown !== 0 || cardsPending;
     var filtered = !!term || activeCategory !== "all";
     var emptyMessage = "No artifacts in this organization";
@@ -355,7 +366,8 @@
       setText(emptyCopy, "Published artifacts appear here. Start from a starter, or publish from a connected agent.");
     } else {
       setText(emptyCopy, filtered && !emptyFolder ? "Try a different search or remove a filter." :
-        destination === "favorites" ? "Use the heart on an artifact to save it here." : "");
+        destination === "favorites" ? "Use the heart on an artifact to save it here." :
+        destination === "archived" ? "Archive an artifact from its menu to keep it out of the library. Its links still work." : "");
     }
     if (emptyReset) emptyReset.hidden = !(filtered && !emptyFolder);
     if (emptyAll) emptyAll.hidden = !(shown === 0 && !filtered && destination !== "all");

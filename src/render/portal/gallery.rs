@@ -73,6 +73,7 @@ pub(super) fn gallery_template<'a>(
         favorite_total: collection.totals.favorites,
         needs_review_total: collection.totals.review,
         hidden_total: collection.totals.hidden,
+        archived_total: collection.totals.archived,
         has_delete_actions,
         more_cards,
         cards,
@@ -98,10 +99,16 @@ pub(super) fn gallery_collection(view: &GalleryView) -> GalleryCollection<'_> {
         .iter()
         .flat_map(|section| section.items.iter())
         .collect();
+    // Archived work comes last, so the first batch of cards is all library.
     artifacts.sort_by(|left, right| {
-        modified(right)
-            .encode_utf16()
-            .cmp(modified(left).encode_utf16())
+        left.archived_at
+            .is_some()
+            .cmp(&right.archived_at.is_some())
+            .then_with(|| {
+                modified(right)
+                    .encode_utf16()
+                    .cmp(modified(left).encode_utf16())
+            })
             .then_with(|| left.id.0.cmp(&right.id.0))
     });
     let totals = GalleryTotals::count(
@@ -134,7 +141,11 @@ pub(super) fn gallery_categories(
     let mut index = BTreeMap::<String, Vec<OrgCategoryTemplate>>::new();
     for section in &view.sections {
         let mut counts = BTreeMap::new();
-        for artifact in &section.items {
+        for artifact in section
+            .items
+            .iter()
+            .filter(|item| item.archived_at.is_none())
+        {
             *counts
                 .entry(js_trim(&artifact.category).to_owned())
                 .or_default() += 1;
@@ -278,6 +289,7 @@ pub(super) fn card_template(
         who,
         is_bundle: artifact.is_bundle,
         hidden: artifact.hidden,
+        archived: artifact.archived_at.is_some(),
         favorite: reaction.favorite != 0,
         vote: reaction.vote,
         needs_review: if is_admin {

@@ -393,6 +393,7 @@ fn safe_name(method: &str, name: Option<&str>) -> &'static str {
         Some("delete_artifact") => "delete_artifact",
         Some("update_artifact") => "update_artifact",
         Some("set_visibility") => "set_visibility",
+        Some("archive_artifacts") => "archive_artifacts",
         Some("list_categories") => "list_categories",
         Some("set_category") => "set_category",
         Some("create_category") => "create_category",

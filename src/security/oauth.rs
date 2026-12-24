@@ -416,9 +416,10 @@ pub fn required_scope(method: &str, name: Option<&str>) -> Option<&'static str> 
             }
             // Listing returns raw share tokens, which are reusable read credentials, so it needs
             // the share-management scope rather than read access (ADR-0027).
-            Some("set_visibility" | "create_share" | "revoke_share" | "list_shares") => {
-                Some(SCOPE_VISIBILITY)
-            }
+            Some(
+                "set_visibility" | "archive_artifacts" | "create_share" | "revoke_share"
+                | "list_shares",
+            ) => Some(SCOPE_VISIBILITY),
             Some("delete_artifact") => Some(SCOPE_DELETE),
             _ => None,
         },

@@ -310,7 +310,7 @@ async fn modern_and_legacy_mcp_share_one_endpoint_without_contract_leakage() {
             assert_eq!(status, StatusCode::OK);
             assert_eq!(listed["result"]["resultType"], "complete");
             assert_eq!(listed["result"]["cacheScope"], "private");
-            assert_eq!(listed["result"]["tools"].as_array().map(Vec::len), Some(37));
+            assert_eq!(listed["result"]["tools"].as_array().map(Vec::len), Some(38));
             let tools = listed["result"]["tools"].as_array().expect("modern tools");
             for tool in tools {
                 let input = &tool["inputSchema"];
@@ -320,6 +320,15 @@ async fn modern_and_legacy_mcp_share_one_endpoint_without_contract_leakage() {
                     assert!(!input["required"].as_array().expect("required fields").contains(&json!("starter")));
                 } else {
                     assert!(input["properties"].get("starter").is_none());
+                }
+                // ADR-0028: modern clients can archive and ask for the archived rows.
+                assert_eq!(
+                    input["properties"].get("include_archived").is_some(),
+                    tool["name"] == "list_artifacts"
+                );
+                if tool["name"] == "archive_artifacts" {
+                    assert_eq!(input["properties"]["artifact_ids"]["maxItems"], 100);
+                    assert_eq!(input["required"], json!(["artifact_ids"]));
                 }
             }
             assert!(
@@ -354,7 +363,7 @@ async fn modern_and_legacy_mcp_share_one_endpoint_without_contract_leakage() {
             assert_eq!(status, StatusCode::OK);
             assert_eq!(
                 app_tools["result"]["tools"].as_array().map(Vec::len),
-                Some(38)
+                Some(39)
             );
             let linked_tools = app_tools["result"]["tools"]
                 .as_array()

@@ -10,6 +10,7 @@ use crate::{
             nonempty_protocol_string, positive_integer, publisher_delete, publisher_read,
             publisher_write, required_string, safe_positive_integer,
         },
+        collections::array_ids,
         protocol::OrderedJson,
         shape::{
             artifact_url, object, optional_timestamp, revision_json, tool_result, viewer_json,
@@ -67,6 +68,7 @@ fn parse_read_artifact_input(arguments: &OrderedJson) -> Result<ReadArtifactInpu
 }
 
 pub(crate) async fn list_artifacts(
+    arguments: &OrderedJson,
     auth: &PublisherIdentity,
     deps: &AppDeps,
 ) -> Result<Value, McpError> {
@@ -85,13 +87,24 @@ pub(crate) async fn list_artifacts(
             .collect(),
         ListScope::All | ListScope::Own => deps.artifacts.list_for_publisher(auth).await?,
     };
+    let include_archived = arguments
+        .get("include_archived")
+        .and_then(OrderedJson::as_bool)
+        .unwrap_or(false);
+    let (archived, mut rows): (Vec<_>, Vec<_>) =
+        rows.into_iter().partition(|row| row.archived_at.is_some());
+    let archived_count = u64::try_from(archived.len()).unwrap_or(u64::MAX);
+    if include_archived {
+        rows.extend(archived);
+    }
     let count = u64::try_from(rows.len()).unwrap_or(u64::MAX);
     let artifacts = rows
         .into_iter()
         .map(|row| {
             let row = ArtifactPublicView::from(row);
             let artifact_key = row.details.artifact_key.clone();
-            let entry = object! {
+            let archived_at = row.details.archived_at.clone();
+            let mut entry = object! {
                 "id" => OrderedJson::string(row.id.0.clone()),
                 "url" => OrderedJson::string(artifact_url(deps, &row.id)),
                 "title" => OrderedJson::string(row.title),
@@ -107,13 +120,26 @@ pub(crate) async fn list_artifacts(
                 "hidden" => OrderedJson::number_i64(i64::from(row.details.hidden)),
                 "uploader_label" => OrderedJson::string(row.details.uploader_label),
             };
+            if let (Some(at), OrderedJson::Object(fields)) = (archived_at, &mut entry) {
+                fields.push(("archived_at".to_owned(), OrderedJson::string(at.0)));
+            }
             with_artifact_key(entry, artifact_key.as_deref())
         })
         .collect();
-    tool_result(object! {
+    let mut result = object! {
         "count" => OrderedJson::number_u64(count),
         "artifacts" => OrderedJson::Array(artifacts),
-    })
+    };
+    if archived_count > 0
+        && let OrderedJson::Object(fields) = &mut result
+    {
+        // An agent that looks for its earlier work can see that this list leaves some out.
+        fields.push((
+            "archived_count".to_owned(),
+            OrderedJson::number_u64(archived_count),
+        ));
+    }
+    tool_result(result)
 }
 
 pub(crate) async fn read_artifact(
@@ -377,6 +403,49 @@ pub(crate) async fn set_visibility(
     tool_result(object! {
         "id" => OrderedJson::string(result.id.0),
         "hidden" => OrderedJson::Bool(result.details.hidden),
+    })
+}
+
+/// Archive or restore artifacts together (ADR-0028), under the delete and visibility policy.
+pub(crate) async fn archive_artifacts(
+    arguments: &OrderedJson,
+    auth: &PublisherIdentity,
+    deps: &AppDeps,
+) -> Result<Value, McpError> {
+    let ids = array_ids(arguments.get("artifact_ids"))?;
+    let archived = arguments
+        .get("archived")
+        .and_then(OrderedJson::as_bool)
+        .unwrap_or(true);
+    let mut owned = Vec::new();
+    let mut refused = Vec::new();
+    let mut refusal = AppError::Validation("artifact_ids must not be empty".to_owned()).into();
+    for id in ids {
+        match publisher_delete(&id, auth, deps).await {
+            Ok(artifact) => owned.push(artifact.into_authorized()),
+            Err(error @ McpError::Tool(AppError::NotFound(_) | AppError::Forbidden(_))) => {
+                refusal = error;
+                refused.push(id);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    if owned.is_empty() {
+        return Err(refusal);
+    }
+    let mut unchanged: Vec<_> = owned.iter().map(|item| item.meta().id.clone()).collect();
+    let changed = deps
+        .artifacts
+        .set_archived(owned, archived, MutationAudit::publisher(auth)?)
+        .await?;
+    unchanged.retain(|id| !changed.contains(id));
+    let list =
+        |ids: Vec<String>| OrderedJson::Array(ids.into_iter().map(OrderedJson::string).collect());
+    tool_result(object! {
+        "archived" => OrderedJson::Bool(archived),
+        "changed" => list(changed.into_iter().map(|id| id.0).collect()),
+        "unchanged" => list(unchanged.into_iter().map(|id| id.0).collect()),
+        "refused" => list(refused),
     })
 }
 

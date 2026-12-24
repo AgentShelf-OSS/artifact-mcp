@@ -352,12 +352,12 @@ test("viewer navigation totals track the selected organization including zero-co
   const source = await readText("assets/shell/19-viewer-library.js");
   const totals = runInNewContext(source.slice(0, source.indexOf("  function setupViewerLibrary")) + "\nviewerScopeTotals");
   const rows = [
-    {org:"alpha", all:202, favorites:3, review:4, hidden:1},
-    {org:"beta", all:6, favorites:1, review:0, hidden:2},
+    {org:"alpha", all:202, favorites:3, review:4, hidden:1, archived:5},
+    {org:"beta", all:6, favorites:1, review:0, hidden:2, archived:0},
   ];
-  assert.deepEqual(plain(totals(rows, "all")), {all:208, favorites:4, review:4, hidden:3});
-  assert.deepEqual(plain(totals(rows, "beta")), {all:6, favorites:1, review:0, hidden:2});
-  assert.deepEqual(plain(totals([], "all")), {all:0, favorites:0, review:0, hidden:0});
+  assert.deepEqual(plain(totals(rows, "all")), {all:208, favorites:4, review:4, hidden:3, archived:5});
+  assert.deepEqual(plain(totals(rows, "beta")), {all:6, favorites:1, review:0, hidden:2, archived:0});
+  assert.deepEqual(plain(totals([], "all")), {all:0, favorites:0, review:0, hidden:0, archived:0});
 });
 
 test("viewer All artifacts clears a saved search and carries only the chosen organization", async () => {

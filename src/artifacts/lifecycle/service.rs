@@ -152,6 +152,7 @@ impl ArtifactService for ArtifactStore {
         &'a self,
         org: &'a OrgId,
         include_hidden: bool,
+        archived: bool,
     ) -> BoxFuture<'a, Result<Vec<ArtifactId>, AppError>> {
         let org = org.0.clone();
         Box::pin(async move {
@@ -165,13 +166,16 @@ impl ArtifactService for ArtifactStore {
                 let mut statement = conn
                     .prepare(&format!(
                         "SELECT id FROM artifacts WHERE org = ?1{filter} \
+                         AND (archived_at IS NOT NULL) = ?2 \
                          AND NOT EXISTS (SELECT 1 FROM artifact_durability_intents i \
                                          WHERE i.artifact_id = artifacts.id) \
                          ORDER BY created_at DESC, id DESC"
                     ))
                     .map_err(|error| sql_error("prepare org id list", &error))?;
                 statement
-                    .query_map(params![org], |row| row.get::<_, String>(0).map(ArtifactId))
+                    .query_map(params![org, archived], |row| {
+                        row.get::<_, String>(0).map(ArtifactId)
+                    })
                     .map_err(|error| sql_error("query org id list", &error))?
                     .collect::<rusqlite::Result<Vec<_>>>()
                     .map_err(|error| sql_error("read org id list", &error))
@@ -321,6 +325,25 @@ impl ArtifactService for ArtifactStore {
         audit: MutationAudit,
     ) -> BoxFuture<'_, Result<ArtifactMeta, AppError>> {
         Box::pin(async move { self.set_hidden_for(artifact.meta(), hidden, audit).await })
+    }
+
+    fn set_archived(
+        &self,
+        artifacts: Vec<AuthorizedArtifact>,
+        archived: bool,
+        audit: MutationAudit,
+    ) -> BoxFuture<'_, Result<Vec<ArtifactId>, AppError>> {
+        let context = self.context();
+        Box::pin(async move {
+            let ids: Vec<_> = artifacts
+                .iter()
+                .map(|artifact| artifact.meta().id.clone())
+                .collect();
+            db::interact(&self.pool, move |conn| {
+                context.set_archived_sync(conn, &ids, archived, &audit)
+            })
+            .await
+        })
     }
 
     fn move_to_org(

@@ -30,6 +30,7 @@
             <a class="workspace-nav-item" href="/?browse=1&amp;view=favorites" data-filter-view="favorites">{{ icons.heart }}<span>Favorites</span><small data-library-total="favorites"></small></a>
             <a class="workspace-nav-item" href="/?browse=1&amp;view=review" data-filter-view="review">{{ icons.comment }}<span>{% if viewer_is_admin %}Needs review{% else %}My needs-work votes{% endif %}</span><small data-library-total="review"></small></a>
             {% if viewer_is_admin %}<a class="workspace-nav-item" href="/?browse=1&amp;view=hidden" data-filter-view="hidden">{{ icons.eye_off }}<span>Hidden</span><small data-library-total="hidden"></small></a>{% endif %}
+            <a class="workspace-nav-item" href="/?browse=1&amp;view=archived" data-filter-view="archived">{{ icons.archive }}<span>Archive</span><small data-library-total="archived"></small></a>
             <div id="workspace-folders">{% include "workspace-folder-nav.html" %}</div>
           </div>
           <div class="viewer-nav-secondary">
@@ -52,6 +53,7 @@
     <button type="button" class="vsettings" data-open-personal aria-controls="account-appearance"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"></path><circle cx="15" cy="7" r="2"></circle><circle cx="9" cy="17" r="2"></circle></svg><span>Your settings</span></button>
   </header>
   {% include "artifact-viewer-review.html" %}
+  <div class="varchived" id="varchived" role="status"{% if !archived %} hidden{% endif %}>{{ icons.archive }}<p>Archived. It is out of the library, but its links still work.</p>{% if can_delete %}<button class="vtool" type="button" data-review-action="archive">Restore</button>{% endif %}</div>
   <div class="reaction-status" id="reaction-status" role="status" aria-live="polite"></div>
   {% include "artifact-viewer-devices.html" %}
   <div data-workspace-slot="player"></div>

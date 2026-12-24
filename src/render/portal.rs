@@ -83,6 +83,7 @@ const PORTAL_SCRIPT: TrustedStatic = TrustedStatic::new(concat!(
     include_str!("../../assets/portal/05-menus.js"),
     include_str!("../../assets/portal/06-share-delete.js"),
     include_str!("../../assets/portal/07-card-actions.js"),
+    include_str!("../../assets/portal/08-archive.js"),
     include_str!("../../assets/portal/08-initialization.js"),
 ));
 const COLLECTION_TOOLBAR_CSS: TrustedStatic =

@@ -564,5 +564,7 @@ html[data-workspace-layout="studio"] .workspace-shell .workspace-header-actions 
 }
 @media (max-width: 760px) { .results-heading .folder-views { min-height: 44px; } }
 .results-heading .folder-views:hover { background: var(--workspace-hover); }
+.results-heading .archive-matches { margin-right: auto; padding: 4px 2px; font: 550 13px var(--font-ui); color: var(--workspace-ink); }
+.results-heading .archive-matches[hidden] { display: none; }
 .folder-views svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; }
 .gallery-folders-route .results-heading { display: none; }

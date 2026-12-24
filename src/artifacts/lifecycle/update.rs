@@ -102,6 +102,7 @@ impl StoreContext {
             revision: meta.revision,
             updated_at: meta.updated_at.0.clone(),
             starter_slug: meta.starter_slug.clone(),
+            archived_at: meta.archived_at.as_ref().map(|at| at.0.clone()),
         };
 
         if let Err(fault) = self.faults.check(FaultPoint::UpdateCommit) {
@@ -417,7 +418,7 @@ impl StoreContext {
                 "UPDATE artifacts \
                  SET title = ?1, description = ?2, bytes = ?3, entry = ?4, category = ?5, \
                      body_sha256 = ?6, revision = revision + 1, updated_at = datetime('now'), \
-                     starter_slug = COALESCE(?11, starter_slug) \
+                     starter_slug = COALESCE(?11, starter_slug), archived_at = NULL \
                  WHERE id = ?7 AND client_id = ?8 AND org = ?9 AND revision = ?10
                    AND (?11 IS NULL OR artifact_key = ?12)",
                 params![
@@ -459,6 +460,7 @@ impl StoreContext {
         if let Some(starter) = starter_slug {
             produced.starter_slug = Some(starter.to_owned());
         }
+        produced.archived_at = None;
         produced.revision = meta.revision.saturating_add(1);
         record_revision_row(&transaction, &produced, acting_client_id)?;
         self.fanout_delivery(

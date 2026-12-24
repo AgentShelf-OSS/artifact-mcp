@@ -418,7 +418,7 @@ covered**, **🔸 partial**, **⬜ not covered**.
 | Sharing | Create (`never`, `24h`, date), list, revoke; public page without auth (`/s/:token`) | ✅ | |
 | Sharing | Revoked or invalid token gives an indistinguishable 404 | ✅ | |
 | Categories | Assign, appears in Settings, create and delete in Settings | ✅ | regression guard for the registration bug |
-| Tenancy | Hide and unhide (`POST /:id/visibility`); move between orgs (admin) | ✅ | |
+| Tenancy | Hide and unhide (`POST /:id/visibility`); archive and restore (`POST /api/archive`); move between orgs (admin) | ✅ | |
 | Tenancy | Cross-org artifact concealed as 404; signed-out sign-in page; non-admin cannot reach Settings | ✅ | invariant 3 |
 | Settings | Organizations, domains, explicit email members, org colour | ✅ | 17 covers the deletion confirmation |
 | Settings | Publisher keys (secret shown once, revoke with in-app confirmation and CSRF header) | ✅ | |

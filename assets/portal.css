@@ -785,3 +785,8 @@ dialog.card-menu .move-question{flex:1 1 100%}
 @media (max-width: 365px) {
   .workspace-shell .workspace-content.library-main { --workspace-gutter: 10px; }
 }
+.toast:has(button){display:flex;align-items:center;gap:12px}
+.toast.show:has(button){pointer-events:auto}
+.toast button{min-height:32px;padding:0 10px;border:1px solid currentColor;border-radius:6px;background:none;color:inherit;font:650 13px var(--font-ui);cursor:pointer}
+.toast button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+@media(max-width:760px){.toast button{min-height:44px}}

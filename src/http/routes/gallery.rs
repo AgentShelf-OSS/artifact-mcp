@@ -242,7 +242,7 @@ fn gallery_cards(query: Option<&str>) -> GalleryCards {
 }
 
 /// ADR-0019: the artifacts this viewer may open, grouped by organization, for native media
-/// libraries such as Android Auto. Visibility matches the gallery, without hidden uploads.
+/// libraries such as Android Auto. Visibility matches the gallery, without hidden or archived work.
 async fn library(
     State(deps): State<AppDeps>,
     OriginalUri(uri): OriginalUri,
@@ -270,7 +270,7 @@ async fn library(
     let view = super::raw::QueryValues::parse(uri.query()).single("view");
     let result = async {
         let sections = gallery_sections(&deps, &viewer).await?;
-        // Navigation uses the full gallery scope. The media list is capped and excludes hidden uploads.
+        // Navigation uses the full gallery scope. The media list is capped and excludes hidden and archived work.
         if view.as_deref() == Some("navigation") {
             let reactions = deps.engagement.reactions_for_viewer(&viewer).await?;
             let sentiment = if viewer.is_admin {
@@ -336,7 +336,7 @@ pub(crate) fn library_body(
             let mut items: Vec<_> = section
                 .items
                 .into_iter()
-                .filter(|item| !item.hidden)
+                .filter(|item| !item.hidden && item.archived_at.is_none())
                 .collect();
             items.sort_by(|a, b| {
                 b.updated_at
@@ -625,9 +625,11 @@ async fn shell_navigation(
     artifact: &AuthorizedArtifact,
     viewer: &Viewer,
 ) -> Result<ArtifactNavigation, AppError> {
+    // An archived artifact steps through the archive, everything else through the library.
+    let archived = artifact.meta().archived_at.is_some();
     let ids = if viewer.is_admin {
         deps.artifacts
-            .list_org_ids(&artifact.meta().org, true)
+            .list_org_ids(&artifact.meta().org, true, archived)
             .await?
     } else {
         let owner = viewer.email.as_ref().map(|email| email.0.to_lowercase());
@@ -636,7 +638,9 @@ async fn shell_navigation(
             .await?
             .into_iter()
             .filter(|item| {
-                !item.hidden || item.owner_email.as_ref().map(|email| email.to_lowercase()) == owner
+                item.archived_at.is_some() == archived
+                    && (!item.hidden
+                        || item.owner_email.as_ref().map(|email| email.to_lowercase()) == owner)
             })
             .map(|item| item.id)
             .collect()

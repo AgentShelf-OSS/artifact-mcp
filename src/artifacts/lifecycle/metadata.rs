@@ -1,4 +1,4 @@
-//! Metadata-only mutations (category, visibility) and the revision listing.
+//! Metadata-only mutations (category, visibility, archive) and the revision listing.
 
 use super::*;
 
@@ -92,6 +92,62 @@ impl StoreContext {
             .commit()
             .map_err(|error| sql_error("commit visibility audit transaction", &error))?;
         load_meta(conn, id)?.ok_or(AppError::Internal)
+    }
+
+    /// Move artifacts to or from the archive (ADR-0028) in one transaction.
+    ///
+    /// Only the library lists change: `updated_at`, links, history and folder rows stay. Returns
+    /// the artifacts that changed; one already in the wanted state, or since deleted, is left out.
+    pub(super) fn set_archived_sync(
+        &self,
+        conn: &mut Connection,
+        ids: &[ArtifactId],
+        archived: bool,
+        audit: &MutationAudit,
+    ) -> Result<Vec<ArtifactId>, AppError> {
+        let _gate = self.lifecycle_gate.write().map_err(|error| {
+            crate::error::internal("lock artifact lifecycle for metadata", error)
+        })?;
+        self.bare_fault(FaultPoint::MetadataWrite)?;
+        let update = if archived {
+            "UPDATE artifacts SET archived_at = datetime('now') \
+             WHERE id = ?1 AND archived_at IS NULL RETURNING org, revision"
+        } else {
+            "UPDATE artifacts SET archived_at = NULL \
+             WHERE id = ?1 AND archived_at IS NOT NULL RETURNING org, revision"
+        };
+        let operation = if archived {
+            "artifact.archive"
+        } else {
+            "artifact.unarchive"
+        };
+        let transaction = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|error| sql_error("open archive audit transaction", &error))?;
+        let mut changed = Vec::new();
+        for id in ids {
+            let row = transaction
+                .query_row(update, params![id.0], |row| {
+                    Ok((OrgId(row.get(0)?), row.get::<_, i64>(1)?))
+                })
+                .optional()
+                .map_err(|error| sql_error("set artifact archive state", &error))?;
+            let Some((org, revision)) = row else {
+                continue;
+            };
+            append_in_transaction(
+                &transaction,
+                &self.audit_key,
+                &audit.event_id()?,
+                audit.for_affected_tenant(&org).context(),
+                &Self::audit_event(operation, &id.0, u64::try_from(revision).ok()),
+            )?;
+            changed.push(id.clone());
+        }
+        transaction
+            .commit()
+            .map_err(|error| sql_error("commit archive audit transaction", &error))?;
+        Ok(changed)
     }
 
     /// `listRevisions(id)`
