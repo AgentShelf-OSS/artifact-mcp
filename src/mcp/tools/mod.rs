@@ -11,8 +11,8 @@ mod starters;
 mod update;
 
 pub(crate) use artifacts::{
-    artifact_stats, delete_artifact, list_artifacts, list_revisions, read_artifact,
-    restore_artifact, set_visibility,
+    archive_artifacts, artifact_stats, delete_artifact, list_artifacts, list_revisions,
+    read_artifact, restore_artifact, set_visibility,
 };
 pub(crate) use categories::{create_category, delete_category, list_categories, set_category};
 pub(crate) use data::{

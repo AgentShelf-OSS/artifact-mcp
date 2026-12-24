@@ -30,6 +30,9 @@ pub struct ArtifactMeta {
     /// Private analytics attribution from the most recent publish that supplied a starter.
     #[serde(skip)]
     pub starter_slug: Option<String>,
+    /// When it left the library lists (ADR-0028). Links, history and folders are unaffected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<Timestamp>,
 }
 
 #[cfg(any(test, feature = "test-util"))]
@@ -57,6 +60,7 @@ impl ArtifactMeta {
             body_sha256: String::new(),
             artifact_key: None,
             starter_slug: None,
+            archived_at: None,
         }
     }
 }

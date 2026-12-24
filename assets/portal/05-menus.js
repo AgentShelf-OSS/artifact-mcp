@@ -41,8 +41,10 @@
     });
     if (manage) {
       setVisibilityAction(content.querySelector(".visibility"), card.dataset.hidden === "1", title);
+      setArchiveAction(content.querySelector(".archive"), card.dataset.archived === "1", title);
     } else {
       content.querySelector(".visibility")?.remove();
+      content.querySelector(".archive")?.remove();
       content.querySelector(".del")?.remove();
     }
     var download = content.querySelector(".card-download");

@@ -1783,9 +1783,9 @@ async fn library_navigation_counts_follow_gallery_scope_and_viewer_permissions()
     assert_eq!(
         body,
         json!({"orgs": [
-            {"org":"acme", "all":2, "favorites":1, "review":1, "hidden":1},
-            {"org":"empty", "all":0, "favorites":0, "review":0, "hidden":0},
-            {"org":"beta", "all":2, "favorites":1, "review":2, "hidden":1}
+            {"org":"acme", "all":2, "favorites":1, "review":1, "hidden":1, "archived":0},
+            {"org":"empty", "all":0, "favorites":0, "review":0, "hidden":0, "archived":0},
+            {"org":"beta", "all":2, "favorites":1, "review":2, "hidden":1, "archived":0}
         ]})
     );
 
@@ -1822,7 +1822,7 @@ async fn library_navigation_counts_follow_gallery_scope_and_viewer_permissions()
     assert_eq!(
         body,
         json!({"orgs": [
-            {"org":"acme", "all":2, "favorites":2, "review":1, "hidden":1}
+            {"org":"acme", "all":2, "favorites":2, "review":1, "hidden":1, "archived":0}
         ]})
     );
     assert!(!body.to_string().contains("beta"));
@@ -2294,7 +2294,7 @@ impl Fake {
         }
         {
             let fixture = self.clone();
-            fake.scripts.list_org_ids = Some(Box::new(move |_org, _include_hidden| {
+            fake.scripts.list_org_ids = Some(Box::new(move |_org, _include_hidden, _archived| {
                 let ids = fixture.lock().org_ids.clone();
                 fixture.operation("artifacts.list_org_ids", ids)
             }));

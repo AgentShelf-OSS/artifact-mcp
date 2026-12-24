@@ -40,6 +40,7 @@
         {% if viewer_is_admin %}<button type="button" role="menuitem" data-review-action="move">{{ icons.move_org }}Move to org</button>{% endif %}
         {% if revision > 1 %}<button type="button" role="menuitem" data-review-action="compare"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 3v18"/></svg>Compare versions</button>{% endif %}
         {% if can_delete %}
+        <button type="button" role="menuitem" data-review-action="archive">{{ icons.archive }}<span id="varchive-label">{% if archived %}Restore from archive{% else %}Archive{% endif %}</span></button>
         <button type="button" role="menuitem" data-review-action="visibility" data-hidden="{% if hidden %}1{% else %}0{% endif %}">{{ icons.eye_off }}<span>{% if hidden %}Unhide{% else %}Hide{% endif %}</span></button>
         <button id="vdelete-trigger" type="button" role="menuitem">{{ icons.trash }}Delete artifact</button>
         {% endif %}

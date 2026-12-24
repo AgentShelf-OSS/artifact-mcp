@@ -429,12 +429,34 @@
       }
     });
   }
+  // The selected artifacts this viewer may archive. Once all of them are archived, the action
+  // is to restore them.
+  function archivableSelection() {
+    var cards = Array.from(selectedArtifacts, function (id) { return canonicalCards().byId.get(id); }).filter(function (card) {
+      return card?.querySelector(".card-menu[data-can-manage]");
+    });
+    var current = cards.filter(function (card) { return card.dataset.archived !== "1"; });
+    var ids = (current.length ? current : cards).map(function (card) { return card.dataset.id; });
+    return { ids: ids, archived: current.length > 0 };
+  }
+  function archiveSelection(event) {
+    var button = event.currentTarget, selection = archivableSelection();
+    button.disabled = true;
+    window.ArtifactPortal.setArchived(selection.ids, selection.archived).then(function (done) {
+      button.disabled = false;
+      if (done) selectedArtifacts.clear();
+      updateSelection();
+    });
+  }
   function updateSelection() {
     var node=document.getElementById("collection-selection");
-    if(!node){node=document.createElement("div");node.id="collection-selection";node.className="collection-selection";node.setAttribute("aria-label","Selected artifacts");node.innerHTML='<span role="status"></span><button type="button" data-bulk-collect>Add to folders</button><button type="button" data-bulk-clear>Clear selection</button>';node.querySelector("[data-bulk-collect]").addEventListener("click",function(){folderPicker("collection:selection");});node.querySelector("[data-bulk-clear]").addEventListener("click",function(){selectedArtifacts.clear();updateSelection();});}
+    if(!node){node=document.createElement("div");node.id="collection-selection";node.className="collection-selection";node.setAttribute("aria-label","Selected artifacts");node.innerHTML='<span role="status"></span><button type="button" data-bulk-collect>Add to folders</button><button type="button" data-bulk-archive></button><button type="button" data-bulk-clear>Clear selection</button>';node.querySelector("[data-bulk-archive]").addEventListener("click",archiveSelection);node.querySelector("[data-bulk-collect]").addEventListener("click",function(){folderPicker("collection:selection");});node.querySelector("[data-bulk-clear]").addEventListener("click",function(){selectedArtifacts.clear();updateSelection();});}
     var inFolders = document.documentElement.classList.contains("gallery-folders-route");
     var anchor = inFolders ? document.querySelector(".folders-page-heading") : document.getElementById("library-controls");
     if (anchor && node.previousElementSibling !== anchor) anchor.after(node);
+    var archive = archivableSelection(), archiveButton = node.querySelector("[data-bulk-archive]");
+    archiveButton.hidden = !archive.ids.length;
+    archiveButton.textContent = archive.archived ? "Archive" : "Restore from archive";
     node.hidden=selectedArtifacts.size===0;node.querySelector("span").textContent=selectedArtifacts.size+" selected";
     document.querySelectorAll("[data-collection-select]").forEach(function(input){var checked=selectedArtifacts.has(input.dataset.collectionSelect);if(input.checked!==checked){input.checked=checked;collectionPerformance.selectionWrites+=1;}});
   }

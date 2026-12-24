@@ -50,3 +50,11 @@ pub(super) fn m045_webhook_pause(
 ) -> rusqlite::Result<()> {
     tx.execute_batch(include_str!("../../../migrations/045-webhook-pause.sql"))
 }
+
+/// Migration 46 (ADR-0028) records when an artifact was archived. Purely additive.
+pub(super) fn m046_artifact_archive(
+    tx: &Transaction<'_>,
+    _ctx: &MigrationContext,
+) -> rusqlite::Result<()> {
+    tx.execute_batch(include_str!("../../../migrations/046-artifact-archive.sql"))
+}

@@ -1,6 +1,6 @@
-<article class="card{% if card.hidden %} is-hidden{% endif %}" data-ui="artifact-card" data-id="{{ card.id }}" data-org="{{ card.org }}" data-category="{{ card.category }}" data-hidden="{% if card.hidden %}1{% else %}0{% endif %}" data-fav="{% if card.favorite %}1{% else %}0{% endif %}" data-vote="{{ card.vote }}" data-needs-review="{% if card.needs_review %}1{% else %}0{% endif %}" data-owned="{% if card.is_owned_by_viewer %}1{% else %}0{% endif %}"
+<article class="card{% if card.hidden %} is-hidden{% endif %}" data-ui="artifact-card" data-id="{{ card.id }}" data-org="{{ card.org }}" data-category="{{ card.category }}" data-hidden="{% if card.hidden %}1{% else %}0{% endif %}" data-archived="{% if card.archived %}1{% else %}0{% endif %}" data-fav="{% if card.favorite %}1{% else %}0{% endif %}" data-vote="{{ card.vote }}" data-needs-review="{% if card.needs_review %}1{% else %}0{% endif %}" data-owned="{% if card.is_owned_by_viewer %}1{% else %}0{% endif %}"
              data-q="{{ card.search_text }}" data-updated="{{ card.updated_datetime }}" data-views="{{ card.views }}"
-             style="--org-k:{{ card.color }};--k:color-mix(in oklab,var(--org-k) 72%,var(--ink))">
+             style="--org-k:{{ card.color }};--k:color-mix(in oklab,var(--org-k) 72%,var(--ink))"{% if card.archived %} hidden{% endif %}>
             <div class="preview">
               <img class="pv" src="{{ card.thumbnail_src }}" loading="lazy" decoding="async" width="720" height="384" alt="" aria-hidden="true">
               <div class="preview-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>

@@ -52,6 +52,7 @@ pub(crate) struct GalleryTotals {
     pub favorites: usize,
     pub review: usize,
     pub hidden: usize,
+    pub archived: usize,
 }
 
 impl GalleryTotals {
@@ -63,6 +64,10 @@ impl GalleryTotals {
     ) -> Self {
         let mut totals = Self::default();
         for item in items {
+            if item.archived_at.is_some() {
+                totals.archived += 1;
+                continue;
+            }
             let reaction = reactions.get(&item.id).copied().unwrap_or_default();
             let needs_review = if is_admin {
                 sentiment.get(&item.id).is_some_and(|votes| votes.down > 0)

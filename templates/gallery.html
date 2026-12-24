@@ -37,6 +37,7 @@
   <a class="workspace-nav-item" href="/?view=favorites" data-filter-view="favorites">{{ icons.heart }}<span>Favorites</span><small data-library-total="favorites">{{ favorite_total }}</small></a>
   <a class="workspace-nav-item" href="/?view=review" data-filter-view="review">{{ icons.comment }}<span>{% if viewer_is_admin %}Needs review{% else %}My needs-work votes{% endif %}</span><small data-library-total="review">{{ needs_review_total }}</small></a>
   {% if viewer_is_admin %}<a class="workspace-nav-item" href="/?view=hidden" data-filter-view="hidden">{{ icons.eye_off }}<span>Hidden</span><small data-library-total="hidden">{{ hidden_total }}</small></a>{% endif %}
+  <a class="workspace-nav-item" href="/?view=archived" data-filter-view="archived">{{ icons.archive }}<span>Archive</span><small data-library-total="archived">{{ archived_total }}</small></a>
 {% endblock %}
 {% block nav_folders %}
 {% include "workspace-folder-nav.html" %}
@@ -78,6 +79,7 @@
         <a class="studio-scope" href="/?browse=1&amp;view=review" data-scope-view="review">{% if viewer_is_admin %}Needs review{% else %}My needs-work votes{% endif %}</a>
         {% if viewer_is_admin %}<a class="studio-scope" href="/?browse=1&amp;view=hidden" data-scope-view="hidden">Hidden</a>{% endif %}
         <a class="studio-scope" href="/?browse=1&amp;collectionStatus=uncollected" data-scope-view="uncollected">Unfiled</a>
+        <a class="studio-scope" href="/?browse=1&amp;view=archived" data-scope-view="archived">Archive</a>
       </div>
       <section class="collection-tools" aria-label="Artifact library controls">
         <label class="select-control category-control">
@@ -110,6 +112,7 @@
     <section class="collection-results" aria-label="Artifact results">
       <div class="results-heading">
         <span class="results-count" id="count" role="status" aria-live="polite" aria-atomic="true"><span aria-hidden="true">{{ total }}</span><span aria-hidden="true" id="results-unit"> artifacts</span><span class="sr-only">{{ total }} of {{ total }} shown</span></span>
+        <a class="archive-matches" id="archive-matches" href="/?browse=1&amp;view=archived" data-scope-view="archived" hidden></a>
         <a class="folder-views" href="/?browse=1&amp;folders=1&amp;libraryView=reel" data-gallery-folders>{{ icons.folder }}Folder views</a>
       </div>
       <span id="org-category-data" hidden data-json="{{ org_category_json }}" data-can-create="{% if viewer_is_admin %}1{% else %}0{% endif %}"></span>
@@ -148,6 +151,7 @@
         <button class="menu-action menu-item menu-settings" type="button" data-open-personal>{{ icons.settings }}<span>Your settings</span></button>
         <a class="menu-action menu-item card-download dl" download>{{ icons.download }}<span>Download HTML</span></a>
         {% if viewer_is_admin && chips.len() > 1 %}<button class="menu-action menu-item menu-move" type="button">{{ icons.move_org }}<span>Move to org</span></button>{% endif %}
+        {% if has_delete_actions %}<button class="menu-action menu-item archive" data-action="archive" type="button">{{ icons.archive }}<span>Archive</span></button>{% endif %}
         {% if has_delete_actions %}<button class="menu-action menu-item visibility" data-action="visibility" type="button"></button>{% endif %}
         {% if has_delete_actions %}<button class="menu-action menu-item del" data-action="delete" type="button">{{ icons.trash }}<span>Delete artifact</span></button>{% endif %}
         <p class="menu-note">{{ icons.download }}<span>Bundles open in the viewer and have no single-file download.</span></p>

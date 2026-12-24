@@ -69,6 +69,32 @@ pub fn modern_tool_definitions_for_client(
         annotations: None,
     });
     definitions.push(ToolDefinition {
+        name: "archive_artifacts".to_owned(),
+        description: "Move artifacts you own out of the library lists, or bring them back. Links, revisions, feedback and folder places are kept, and nothing is deleted. Publishing an update to an archived artifact brings it back."
+            .to_owned(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "artifact_ids": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "description": "Artifact ids. Ids you cannot manage are returned as refused."
+                },
+                "archived": {
+                    "type": "boolean",
+                    "description": "True archives and is the default. False brings the artifacts back."
+                }
+            },
+            "required": ["artifact_ids"],
+            "additionalProperties": false
+        }),
+        output_schema: None,
+        meta: None,
+        annotations: None,
+    });
+    definitions.push(ToolDefinition {
         name: "list_starters".to_owned(),
         description: "List built-in starter manifests for documents and internal tools. Each manifest describes the starter and the capabilities it uses.".to_owned(),
         input_schema: json!({
@@ -114,6 +140,12 @@ pub fn modern_tool_definitions_for_client(
                 "type": "string",
                 "maxLength": crate::starters::MAX_SLUG_BYTES,
                 "description": "Optional private starter attribution. Use lowercase ASCII letters and digits separated by single hyphens. An optional org: or community: prefix counts toward the 64-byte limit. Omit to preserve existing attribution."
+            });
+        }
+        if definition.name == "list_artifacts" {
+            definition.input_schema["properties"]["include_archived"] = json!({
+                "type": "boolean",
+                "description": "Also list archived artifacts, after the others. They are left out by default, and archived_count tells how many there are."
             });
         }
         definition.output_schema = schemas.get(&definition.name).cloned();
@@ -253,7 +285,8 @@ pub fn validation_property_order(tool_name: &str) -> &'static [&'static str] {
             "discard_newer",
             "starter",
         ],
-        "list_artifacts" => &[],
+        "list_artifacts" => &["include_archived"],
+        "archive_artifacts" => &["artifact_ids", "archived"],
         "list_starters" => &["kind", "uses"],
         "read_starter" => &["slug", "path", "offset", "limit"],
         "read_artifact" => &["id", "path", "revision", "offset", "limit"],
@@ -342,12 +375,12 @@ mod tests {
                         .iter()
                         .copied()
                         .filter(|property| {
-                            !(surface == "frozen"
-                                && *property == "starter"
-                                && matches!(
-                                    definition.name.as_str(),
-                                    "publish_artifact" | "publish_bundle"
-                                ))
+                            surface != "frozen"
+                                || !matches!(
+                                    (definition.name.as_str(), *property),
+                                    ("publish_artifact" | "publish_bundle", "starter")
+                                        | ("list_artifacts", "include_archived")
+                                )
                         })
                         .collect();
                 assert_eq!(
@@ -377,7 +410,7 @@ mod tests {
     #[test]
     fn every_modern_tool_has_one_typed_output_schema() {
         let tools = modern_tool_definitions().expect("modern definitions");
-        assert_eq!(tools.len(), 37);
+        assert_eq!(tools.len(), 38);
         assert!(tools.iter().all(|tool| {
             tool.output_schema
                 .as_ref()
@@ -410,7 +443,7 @@ mod tests {
                 "read_artifact"
             ]
         );
-        assert_eq!(apps.len(), 38);
+        assert_eq!(apps.len(), 39);
         assert_eq!(
             apps.last()
                 .and_then(|tool| tool.meta.as_ref())

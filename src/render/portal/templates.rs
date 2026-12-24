@@ -22,6 +22,7 @@ pub(super) struct Icons {
     pub(super) move_org: TrustedStatic,
     pub(super) trash: TrustedStatic,
     pub(super) eye_off: TrustedStatic,
+    pub(super) archive: TrustedStatic,
     pub(super) comment: TrustedStatic,
     pub(super) share: TrustedStatic,
     pub(super) more: TrustedStatic,
@@ -85,6 +86,9 @@ pub(super) const ICONS: Icons = Icons {
     eye_off: TrustedStatic::new(
         r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M9 5Q17 3 22 12l-3 4M6 7l-4 5q6 10 14 6M10 10q-2 4 4 4"/></svg>"#,
     ),
+    archive: TrustedStatic::new(
+        r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v5H3ZM5 9v11h14V9M10 13h4"/></svg>"#,
+    ),
     comment: TrustedStatic::new(
         r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13a5 5 0 0 1-5 5H9l-6 4V8a5 5 0 0 1 5-5h8a5 5 0 0 1 5 5ZM8 9h8M8 13h5"/></svg>"#,
     ),
@@ -115,6 +119,7 @@ pub(super) struct GalleryTemplate<'a> {
     pub(super) favorite_total: usize,
     pub(super) needs_review_total: usize,
     pub(super) hidden_total: usize,
+    pub(super) archived_total: usize,
     pub(super) has_delete_actions: bool,
     pub(super) more_cards: bool,
     pub(super) cards: Vec<CardTemplate>,
@@ -162,6 +167,7 @@ pub(super) struct CardTemplate {
     pub(super) who: String,
     pub(super) is_bundle: bool,
     pub(super) hidden: bool,
+    pub(super) archived: bool,
     pub(super) favorite: bool,
     pub(super) vote: i8,
     pub(super) needs_review: bool,
@@ -267,6 +273,7 @@ pub(super) struct ShellTemplate<'a> {
     pub(super) description: String,
     pub(super) has_description: bool,
     pub(super) hidden: bool,
+    pub(super) archived: bool,
     pub(super) org: String,
     pub(super) color: String,
     pub(super) who: String,

@@ -497,6 +497,7 @@ pub(super) fn mcp_cost(method: &str, name: Option<&str>) -> McpCost {
                 "patch_artifact"
                 | "delete_artifact"
                 | "set_visibility"
+                | "archive_artifacts"
                 | "set_category"
                 | "create_category"
                 | "delete_category"

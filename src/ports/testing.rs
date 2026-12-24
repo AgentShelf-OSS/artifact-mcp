@@ -34,7 +34,7 @@ pub struct ArtifactScripts {
     pub list_all_grouped_by_org:
         Script<dyn Fn(bool) -> Result<Vec<OrgArtifacts>, AppError> + Send + Sync>,
     pub list_org_ids:
-        Script<dyn Fn(&OrgId, bool) -> Result<Vec<ArtifactId>, AppError> + Send + Sync>,
+        Script<dyn Fn(&OrgId, bool, bool) -> Result<Vec<ArtifactId>, AppError> + Send + Sync>,
     pub read_body:
         Script<dyn Fn(&AuthorizedArtifact) -> Result<Option<ArtifactFile>, AppError> + Send + Sync>,
     pub read_bundle_file: Script<
@@ -80,6 +80,11 @@ pub struct ArtifactScripts {
     >,
     pub set_hidden: Script<
         dyn Fn(AuthorizedArtifact, bool, MutationAudit) -> Result<ArtifactMeta, AppError>
+            + Send
+            + Sync,
+    >,
+    pub set_archived: Script<
+        dyn Fn(Vec<AuthorizedArtifact>, bool, MutationAudit) -> Result<Vec<ArtifactId>, AppError>
             + Send
             + Sync,
     >,
@@ -279,11 +284,12 @@ impl ArtifactService for FakeArtifacts {
         &'a self,
         org: &'a OrgId,
         include_hidden: bool,
+        archived: bool,
     ) -> BoxFuture<'a, Result<Vec<ArtifactId>, AppError>> {
         self.record("list_org_ids");
         Box::pin(async move {
             if let Some(script) = &self.scripts.list_org_ids {
-                script(org, include_hidden)
+                script(org, include_hidden, archived)
             } else {
                 Err((self.error)())
             }
@@ -442,6 +448,22 @@ impl ArtifactService for FakeArtifacts {
         Box::pin(async move {
             if let Some(script) = &self.scripts.set_hidden {
                 script(artifact, hidden, audit)
+            } else {
+                Err((self.error)())
+            }
+        })
+    }
+
+    fn set_archived(
+        &self,
+        artifacts: Vec<AuthorizedArtifact>,
+        archived: bool,
+        audit: MutationAudit,
+    ) -> BoxFuture<'_, Result<Vec<ArtifactId>, AppError>> {
+        self.record("set_archived");
+        Box::pin(async move {
+            if let Some(script) = &self.scripts.set_archived {
+                script(artifacts, archived, audit)
             } else {
                 Err((self.error)())
             }

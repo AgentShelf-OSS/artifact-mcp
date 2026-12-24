@@ -125,16 +125,22 @@
     return document.querySelectorAll('.card[data-id="' + CSS.escape(id) + '"]');
   }
 
+  function countCategory(org, category, change) {
+    const row = (orgCategoryIndex[org] || []).find(row => row.name === category);
+    if (row) row.count = Math.max(0, row.count + change);
+    if (categoryDataNode) categoryDataNode.dataset.json = JSON.stringify(orgCategoryIndex);
+  }
+
   function updateCardCategory(card, category) {
     const previous = card.dataset.category;
     if (previous === category) return;
     const org = card.dataset.org;
     registerCategoryLocally(org, category);
-    for (const row of orgCategoryIndex[org]) {
-      if (row.name === previous) row.count = Math.max(0, row.count - 1);
-      if (row.name === category) row.count += 1;
+    // Category counts leave archived artifacts out.
+    if (card.dataset.archived !== "1") {
+      countCategory(org, previous, -1);
+      countCategory(org, category, 1);
     }
-    if (categoryDataNode) categoryDataNode.dataset.json = JSON.stringify(orgCategoryIndex);
     matchingCards(card.dataset.id).forEach(function (instance) {
       const label = instance.querySelector(".card-category");
       const prefix = (instance.querySelector(".card-title").textContent + " " + instance.dataset.org + " ").toLowerCase();

@@ -113,6 +113,7 @@
     },
     clearCollectionScope: function () { collectionScope = null; applyFilters(); },
     toast: toast,
+    setArchived: setArchived,
     openActions: function (trigger) {
       if (trigger && trigger.matches && trigger.matches('[data-action="more"]')) openMenu(trigger);
     },

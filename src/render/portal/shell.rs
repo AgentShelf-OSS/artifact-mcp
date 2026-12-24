@@ -104,6 +104,7 @@ pub(super) fn shell_template<'a>(
         description: meta.description.clone(),
         has_description: !meta.description.trim().is_empty(),
         hidden: meta.hidden,
+        archived: meta.archived_at.is_some(),
         org: meta.org.0.clone(),
         color: org_color(&meta.org.0, view.org_accent.as_deref()),
         who,

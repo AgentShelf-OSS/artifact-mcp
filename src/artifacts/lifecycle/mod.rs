@@ -339,6 +339,7 @@ struct MetaBefore {
     revision: u64,
     updated_at: String,
     starter_slug: Option<String>,
+    archived_at: Option<String>,
 }
 
 /// Everything `publish_attempt` needs about the body it is installing.

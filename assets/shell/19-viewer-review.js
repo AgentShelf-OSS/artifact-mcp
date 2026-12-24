@@ -536,6 +536,18 @@
     cancel.type='button';cancel.className='vtool';cancel.textContent='Cancel';confirm.type='button';confirm.className='vtool vguide-primary';confirm.textContent='Hide artifact';
     cancel.addEventListener('click',function(){reviewDialog.close('cancel');});confirm.addEventListener('click',function(){reviewDialog.close('confirm');save();});actions.appendChild(cancel);actions.appendChild(confirm);reviewDialogBody.appendChild(actions);cancel.focus();
   }
+  function reviewArchive(button){
+    var notice=document.getElementById('varchived'),archived=notice.hidden;
+    // Restore removes the notice that holds its button, so keyboard focus needs another place.
+    var refocus=notice.contains(button)&&document.activeElement===button;
+    button.disabled=true;
+    reviewJson('/api/archive',{method:'POST',body:JSON.stringify({artifactIds:[artifactId],archived:archived})}).then(function(){
+      notice.hidden=!archived;
+      document.getElementById('varchive-label').textContent=archived?'Restore from archive':'Archive';
+      if(refocus)moreToggle.focus();else closeShellMenus();
+      refreshViewerLibrary();announce(archived?'Artifact archived':'Artifact back in the library',false);
+    }).catch(function(error){announce(error.message||'Could not change the archive',true);}).finally(function(){button.disabled=false;});
+  }
   function reviewMove(trigger){
     if(!reviewDialogOpen('Move to organization',trigger))return;
     var warning=document.createElement('p');warning.className='vreview-dialog-note';warning.textContent='Moving clears the publishing key, removes folder memberships and revokes active public links.';reviewDialogBody.appendChild(warning);
@@ -554,6 +566,7 @@
       if(action==='compare'){closeShellMenus();reviewCompareOpen(moreToggle);}
       else if(action==='folders')reviewFolders(button);
       else if(action==='visibility')reviewVisibility(button);
+      else if(action==='archive')reviewArchive(button);
       else if(action==='move')reviewMove(button);
     });
   });

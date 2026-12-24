@@ -16,6 +16,11 @@ pub fn cases() -> Vec<Case> {
         e2e_case!(SPEC, "hide and unhide an artifact", hide_and_unhide),
         e2e_case!(
             SPEC,
+            "archive artifacts, find them again and restore them",
+            archive_and_restore
+        ),
+        e2e_case!(
+            SPEC,
             "a nonexistent artifact and a concealed one answer identically",
             nonexistent_and_concealed
         ),
@@ -77,6 +82,103 @@ async fn hide_and_unhide(t: Ctx) -> Result<(), Error> {
         page.keyboard().press("Escape").await?;
     }
     Ok(())
+}
+
+async fn archive_and_restore(t: Ctx) -> Result<(), Error> {
+    let key = t.publisher_key().await?;
+    let word = format!("zephyr{}", unique_suffix());
+    let mut ids = Vec::new();
+    for name in ["one", "two", "three"] {
+        let artifact = t
+            .publish(&key, &format!("{word} {name}"), "<h1>Archive me</h1>", None)
+            .await?;
+        ids.push(artifact["id"].as_str().expect("artifact ID").to_owned());
+    }
+    let folder = t
+        .api(
+            "POST",
+            "/collections",
+            Some(json!({"org": t.org, "name": word, "artifactIds": ids})),
+        )
+        .await?;
+    assert_eq!(folder.status, 201, "{}", folder.text());
+
+    let page = t.page().await?;
+    page.goto(&format!("/?org={}&q={word}", encode_component(&t.org)))
+        .await?;
+    let archived = page.locator(r#"#workspace-nav [data-library-total="archived"]"#);
+    let toast = page.locator("#toast");
+    let rail = page.locator("#workspace-nav");
+    let folder_count = rail.locator_has_text("[data-rail-folder]", word.as_str());
+    expect(&folder_count.locator("small"))
+        .to_have_text("3")
+        .await?;
+
+    // One artifact from its menu, and straight back with Undo.
+    let one = card(&page, &ids[0]);
+    one.locator("[data-action=more]").click().await?;
+    one.locator("[data-action=archive]").click().await?;
+    expect(&one).to_be_hidden().await?;
+    expect(&archived).to_have_text("1").await?;
+    expect(&folder_count.locator("small"))
+        .to_have_text("2")
+        .await?;
+    toast.locator("button").click().await?;
+    expect(&one).to_be_visible().await?;
+    expect(&toast).to_have_text("Artifact restored").await?;
+    expect(&folder_count.locator("small"))
+        .to_have_text("3")
+        .await?;
+
+    // Two together from the selection bar. The search then points to the archive.
+    for id in &ids[..2] {
+        let row = card(&page, id);
+        row.hover().await?;
+        row.locator("[data-collection-select]").click().await?;
+    }
+    page.locator("[data-bulk-archive]").click().await?;
+    expect(&toast.locator("button")).to_be_visible().await?;
+    expect(&page.locator("#collection-selection"))
+        .to_be_hidden()
+        .await?;
+    expect(&card(&page, &ids[2])).to_be_visible().await?;
+    let matches = page.locator("#archive-matches");
+    expect(&matches).to_have_text("2 more in Archive").await?;
+    matches.click().await?;
+    expect(&page.locator("#page-title"))
+        .to_have_text("Archive")
+        .await?;
+    for (id, shown) in [(&ids[0], true), (&ids[1], true), (&ids[2], false)] {
+        let row = card(&page, id);
+        if shown {
+            expect(&row).to_be_visible().await?;
+        } else {
+            expect(&row).to_be_hidden().await?;
+        }
+    }
+
+    // The link still opens it, and Restore there returns it to the library and its folder.
+    one.locator(".card-title a").click().await?;
+    let notice = page.locator("#varchived");
+    expect(&notice).to_be_visible().await?;
+    notice.locator("button").click().await?;
+    expect(&notice).to_be_hidden().await?;
+    expect(&page.locator("#vmore-toggle"))
+        .to_be_focused()
+        .await?;
+    page.goto(&format!("/?org={}&q={word}", encode_component(&t.org)))
+        .await?;
+    expect(&card(&page, &ids[0])).to_be_visible().await?;
+    expect(&card(&page, &ids[1])).to_be_hidden().await?;
+    expect(&archived).to_have_text("1").await?;
+    expect(
+        &page
+            .locator("#workspace-nav")
+            .locator_has_text("[data-rail-folder]", word.as_str())
+            .locator("small"),
+    )
+    .to_have_text("2")
+    .await
 }
 
 async fn nonexistent_and_concealed(t: Ctx) -> Result<(), Error> {

@@ -195,6 +195,24 @@ html[data-workspace-layout="studio"] #studio-organization {
 .artifact-workspace .vpresent:hover { filter: brightness(1.08); }
 .artifact-workspace .vpush-toggle { min-width: 36px; min-height: 36px; }
 
+.artifact-workspace .varchived {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  margin: 0 var(--workspace-gutter) 8px;
+  padding: 6px 8px 6px 14px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 10px;
+  background: var(--workspace-selected);
+  color: var(--workspace-ink);
+  font: 500 13px/1.4 var(--font-ui);
+}
+.artifact-workspace .varchived[hidden],
+html[data-viewer-view="present"] .artifact-workspace .varchived { display: none; }
+.artifact-workspace .varchived p { flex: 1; min-width: 0; margin: 0; }
+.artifact-workspace .varchived > svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+
 /* Stage: a large artifact beside contextual guidance. */
 .artifact-workspace .vdesk {
   flex: 1;
@@ -668,6 +686,7 @@ html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius
   .artifact-workspace .vreview-tools .vfb-count { position: absolute; top: 3px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; }
   .artifact-workspace .vseparator { margin-inline: 2px; }
   .artifact-workspace .vdesk { padding: 2px 8px 8px; }
+  .artifact-workspace .varchived { margin-inline: 8px; }
   .artifact-workspace .vstage, html[data-workspace-layout="studio"] .artifact-workspace .vstage { border-radius: 10px; }
   .artifact-workspace .vcompare-reveal input { width: 120px; }
   html[data-workspace-layout="library"] .artifact-workspace-header { margin-inline: 8px; }

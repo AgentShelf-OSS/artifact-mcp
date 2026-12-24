@@ -56,10 +56,12 @@ pub trait ArtifactService: Send + Sync {
         include_hidden: bool,
     ) -> BoxFuture<'_, Result<Vec<OrgArtifacts>, AppError>>;
 
+    /// Either the library or, with `archived`, the archive. The two never mix.
     fn list_org_ids<'a>(
         &'a self,
         org: &'a OrgId,
         include_hidden: bool,
+        archived: bool,
     ) -> BoxFuture<'a, Result<Vec<ArtifactId>, AppError>>;
 
     fn read_body<'a>(
@@ -171,6 +173,14 @@ pub trait ArtifactService: Send + Sync {
         hidden: bool,
         audit: MutationAudit,
     ) -> BoxFuture<'_, Result<ArtifactMeta, AppError>>;
+
+    /// Archive or restore artifacts together (ADR-0028). Returns the ones that changed.
+    fn set_archived(
+        &self,
+        artifacts: Vec<AuthorizedArtifact>,
+        archived: bool,
+        audit: MutationAudit,
+    ) -> BoxFuture<'_, Result<Vec<ArtifactId>, AppError>>;
 
     fn move_to_org(
         &self,

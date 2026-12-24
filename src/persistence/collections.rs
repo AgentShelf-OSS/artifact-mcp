@@ -28,8 +28,8 @@ const GET_COLLECTION_SQL: &str = "SELECT c.id,c.org,c.name,c.description,c.color
 const LIST_MEMBERS_SQL: &str = "SELECT artifact_id FROM collection_artifacts WHERE collection_id=?1 AND org=?2 ORDER BY created_at ASC,artifact_id ASC LIMIT 1000";
 const LIST_ORG_MEMBERS_SQL: &str = "SELECT collection_id,artifact_id FROM (SELECT m.collection_id,m.artifact_id,ROW_NUMBER() OVER (PARTITION BY m.collection_id ORDER BY m.created_at ASC,m.artifact_id ASC) AS position FROM collection_artifacts m INNER JOIN collections c ON c.id=m.collection_id AND c.org=m.org WHERE m.org=?1) WHERE position<=1000 ORDER BY collection_id ASC,position ASC";
 const LIST_VISIBLE_ARTIFACT_PREVIEWS_SQL: &str =
-    "SELECT id,hidden,owner_email,body_sha256 FROM artifacts WHERE org=?1";
-const LIST_MEMBER_CANDIDATES_SQL: &str = "SELECT m.artifact_id FROM collection_artifacts m JOIN artifacts a ON a.id=m.artifact_id AND a.org=m.org WHERE m.collection_id=?1 AND m.org=?2 ORDER BY m.artifact_id ASC LIMIT 1000";
+    "SELECT id,hidden,owner_email,body_sha256 FROM artifacts WHERE org=?1 AND archived_at IS NULL";
+const LIST_MEMBER_CANDIDATES_SQL: &str = "SELECT m.artifact_id FROM collection_artifacts m JOIN artifacts a ON a.id=m.artifact_id AND a.org=m.org WHERE m.collection_id=?1 AND m.org=?2 AND a.archived_at IS NULL ORDER BY m.artifact_id ASC LIMIT 1000";
 const UPDATE_COLLECTION_SQL: &str = "UPDATE collections SET name=?1,name_key=?2,description=?3,color=?4,cover_artifact_id=?5,cover_artifact_org=?6,updated_at=datetime('now') WHERE id=?7";
 const UPSERT_PREFERENCES_SQL: &str = "INSERT INTO gallery_preferences(viewer_email,view,preview_size,artifact_layout,state_json,updated_at) VALUES (?1,?2,?3,?4,?5,datetime('now')) ON CONFLICT(viewer_email) DO UPDATE SET view=excluded.view,preview_size=excluded.preview_size,artifact_layout=excluded.artifact_layout,state_json=excluded.state_json,updated_at=datetime('now')";
 
