@@ -1,6 +1,6 @@
-import { test, assert, readShell, runInNewContext } from "./harness.js";
+import { test, assert, readReader, runInNewContext } from "./harness.js";
 
-const shell = await readShell();
+const shell = await readReader();
 const start = shell.indexOf("    const placeSync = (() => {");
 const end = shell.indexOf("\n    function validCheckpoint", start);
 assert.ok(start >= 0 && end > start, "reader place synchronizer is present in the trusted shell");
@@ -375,4 +375,28 @@ test("a save after a known clear wins even when this clock runs behind", async (
   assert.equal(body.pages[""].savedAt, 9801);
   assert.equal(body.pages[""].place.current.offset, 6);
   assert.equal(body.cleared, undefined, "the superseded clear is dropped");
+});
+
+test("a place stored before anything was heard does not count as progress", () => {
+  const source = shell.slice(shell.indexOf("    function placeSeconds"), shell.indexOf("    function refreshSaved"));
+  let saved = null;
+  const context = { recordingRevision: 4, chapterOrder: [], mode: "page", savedPlace: () => saved };
+  const run = (values = {}) => runInNewContext(source + "\n({ placeHasProgress, playContinues })", { ...context, ...values });
+  const live = (values) => ({ mode: "page", ordinal: 0, chunk: 0, offset: 0, ...values });
+  const { placeHasProgress } = run();
+  assert.equal(placeHasProgress(null), false);
+  assert.equal(placeHasProgress(live({ offset: 0.4 })), false);
+  assert.equal(placeHasProgress(live({ offset: 3 })), true);
+  assert.equal(placeHasProgress(live({ ordinal: 2 })), true);
+  assert.equal(placeHasProgress(live({ chunk: 1 })), true);
+  assert.equal(placeHasProgress(live({ chapterIndex: 0 })), false);
+  assert.equal(placeHasProgress(live({ chapterIndex: 3 })), true, "the start of a later chapter is progress");
+  assert.equal(run({ chapterOrder: [3, 4] }).placeHasProgress(live({ chapterIndex: 3 })), false, "a book can start at any chapter number");
+  assert.equal(placeHasProgress(live({ recorded: true, recordingRevision: 4, chapterTime: 0 })), false);
+  assert.equal(placeHasProgress(live({ recorded: true, recordingRevision: 4, chapterTime: 95 })), true);
+  saved = live({ offset: 8 });
+  assert.equal(run().playContinues(), true);
+  assert.equal(run({ mode: "selection" }).playContinues(), false, "Play reads the selection instead");
+  saved = live({ offset: 8, mode: "section" });
+  assert.equal(run().playContinues(), false, "Play does not continue another kind of reading");
 });

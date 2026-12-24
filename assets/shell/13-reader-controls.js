@@ -73,7 +73,7 @@
       status(saved ? 'Place saved' : 'Could not save this place.');
     };
     function jumpFromValue(value) {
-      if (get('outline').disabled || extraction || commentMode) return;
+      if (get('outline').disabled || extraction || shell.commentMode) return;
       const detailMatch = /^detail:(\d+)$/.exec(value || ''), match = /^(section|chapter|detail):(\d+)$/.exec(value || '');
       if (detailMatch) { readDetails(detailTargets[Number(detailMatch[1])]); return; }
       if (!match) return;
@@ -311,7 +311,7 @@
         targetGeometry = {rect,viewport}; placeTargetAction(); return;
       }
       if (data.type === 'reader:target') {
-        if (!readerVisible() || commentMode || !Number.isInteger(data.ordinal) || data.ordinal < 0 || data.ordinal >= 5000 || typeof data.fingerprint !== 'string' || data.fingerprint.length > 100 || typeof data.label !== 'string' || typeof data.scopeKey !== 'string' || data.scopeKey.length > 500) return;
+        if (!readerVisible() || shell.commentMode || !Number.isInteger(data.ordinal) || data.ordinal < 0 || data.ordinal >= 5000 || typeof data.fingerprint !== 'string' || data.fingerprint.length > 100 || typeof data.label !== 'string' || typeof data.scopeKey !== 'string' || data.scopeKey.length > 500) return;
         targetGeometry = null; clickedTarget = {ordinal:data.ordinal,fingerprint:data.fingerprint,scopeKey:data.scopeKey,detailAvailable:data.detailAvailable === true};
         get('target-label').textContent = get('mini-target-label').textContent = data.label.slice(0,160);
         get('target').hidden = get('mini-target').hidden = false; get('target-details').hidden = !clickedTarget.detailAvailable || !availableVoices.length; paint(); return;

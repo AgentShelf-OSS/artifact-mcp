@@ -312,6 +312,22 @@
         current.chapterIndex === pinned.chapterIndex && current.ordinal === pinned.ordinal &&
         current.chunk === pinned.chunk && Math.floor(current.offset) === Math.floor(pinned.offset);
     }
+    // Seconds from the start of the saved chapter or page, or null when only the block is known.
+    function placeSeconds(place) {
+      if (place.recorded && place.recordingRevision === recordingRevision && Number.isFinite(place.chapterTime)) return place.chapterTime;
+      return place.ordinal === 0 && place.chunk === 0 ? place.offset : null;
+    }
+    // Opening the player can store a place before anything has been heard.
+    function placeHasProgress(place) {
+      if (!place) return false;
+      const seconds = placeSeconds(place), first = chapterOrder.length ? chapterOrder[0] : 0;
+      return seconds === null || seconds >= 1 || Number.isInteger(place.chapterIndex) && place.chapterIndex !== first;
+    }
+    // Play continues an automatic place only for the same kind of reading; see startFromSaved().
+    function playContinues() {
+      const place = ['page','section'].includes(mode) ? savedPlace() : null;
+      return place?.mode === mode && placeHasProgress(place);
+    }
     function refreshSaved() {
       const pinned = bookmarkPlace(), place = pinned || savedPlace(), saved = !!place;
       get('resume').hidden = false;
@@ -322,10 +338,11 @@
         mode === 'selection' || previewEnd !== null || previewRequested || !!restoring;
       get('save').textContent = atBookmark(pinned) ? 'Clear saved place' : 'Save place';
       const stamp = get('saved-at');
-      stamp.hidden = !saved;
-      if (!place) { stamp.textContent = ''; return; }
+      stamp.hidden = !pinned && !placeHasProgress(place);
+      if (stamp.hidden) { stamp.textContent = ''; return; }
       const chapterTime = place.recorded && place.recordingRevision === recordingRevision && Number.isFinite(place.chapterTime);
-      stamp.textContent = chapterTime ? 'Saved at ' + timeLabel(place.chapterTime) :
+      const seconds = placeSeconds(place);
+      stamp.textContent = seconds !== null && seconds < 1 ? 'Saved at the start' : chapterTime ? 'Saved at ' + timeLabel(place.chapterTime) :
         'Saved at block ' + (place.ordinal + 1) + ' · ' + timeLabel(place.offset);
     }
     function mediaOffset() {

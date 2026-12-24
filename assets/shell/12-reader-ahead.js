@@ -441,7 +441,7 @@
     }
     get('target-details').onclick = () => { if (clickedTarget?.detailAvailable) readDetails(clickedTarget); };
     get('target-dismiss').onclick = get('mini-target-dismiss').onclick = clearTarget;
-    if (commentToggle) new MutationObserver(() => { pickMode(); if (commentMode) clearTarget(); paint(); }).observe(commentToggle, {attributes:true,attributeFilter:['aria-pressed']});
+    if (commentToggle) new MutationObserver(() => { pickMode(); if (shell.commentMode) clearTarget(); paint(); }).observe(commentToggle, {attributes:true,attributeFilter:['aria-pressed']});
     new ResizeObserver(placeTargetAction).observe(document.querySelector('.vbar'));
     window.addEventListener('resize', placeTargetAction);
     document.addEventListener('keydown', event => { if (event.key === 'Escape' && !get('panel').hidden && !document.querySelector('#viewer-devices:not([hidden])') && !event.defaultPrevented && !document.querySelector('dialog[open]')) closeSettings(); });

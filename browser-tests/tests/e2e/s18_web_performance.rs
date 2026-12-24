@@ -19,7 +19,7 @@ pub fn cases() -> Vec<Case> {
     vec![
         e2e_case!(
             SPEC,
-            "gallery assets are reused while the viewer starts inline",
+            "gallery and viewer assets are reused between pages",
             workspace_asset_cache
         ),
         e2e_case!(
@@ -126,15 +126,42 @@ async fn workspace_asset_cache(t: Ctx) -> Result<(), Error> {
     expect(&page.frame_locator("#vframe").locator("main"))
         .to_have_text("Inline fixture.")
         .await?;
-    // The viewer and its frames still need no application asset requests.
-    let asset_requests: Vec<String> = page
-        .requests()
-        .into_iter()
-        .skip(previous_requests)
-        .filter(|request| path_of(&request.url).starts_with("/assets/"))
-        .map(|request| request.url)
-        .collect();
-    assert_eq!(asset_requests, Vec::<String>::new());
+    // The frame brokers stay inline. The viewer's styles and the Listen player are shared files,
+    // so the next artifact downloads neither of them again.
+    expect(&page.locator(".vreader")).to_have_count(1).await?;
+    let viewer_assets = |requests: Vec<browser_tests::NetworkRequest>| -> Vec<String> {
+        let mut names: Vec<String> = requests
+            .iter()
+            .map(|request| path_of(&request.url))
+            .filter(|path| path.starts_with("/assets/"))
+            .filter_map(|path| path.rsplit('/').next().map(str::to_owned))
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(
+        viewer_assets(
+            page.requests()
+                .into_iter()
+                .skip(previous_requests)
+                .collect()
+        ),
+        ["reader.js", "viewer.css", "workspace.css", "workspace.js"]
+    );
+    page.reload().await?;
+    expect(&page.locator(".vreader")).to_have_count(1).await?;
+    let transferred = page
+        .evaluate(
+            r#"performance.getEntriesByType('resource')
+        .filter(entry => new URL(entry.name).pathname.startsWith('/assets/') && entry.transferSize > 0)
+        .map(entry => entry.name)"#,
+        )
+        .await?;
+    assert_eq!(
+        transferred,
+        json!([]),
+        "the viewer downloaded cached files again"
+    );
     Ok(())
 }
 

@@ -158,6 +158,12 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
     let first = new_browser(&t, &fixture, "2.5").await?;
     first.goto(&published.url).await?;
     crate::common::open_reader(&first).await?;
+    expect(&first.locator("#vreader-continue"))
+        .to_have_text("Start listening")
+        .await?;
+    expect(&first.locator("#vreader-saved-at"))
+        .to_be_hidden()
+        .await?;
     let rates = first
         .locator("#vreader-rate")
         .evaluate(
@@ -305,6 +311,16 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
     );
     expect(&second.locator("#vreader-resume"))
         .timeout(Duration::from_secs(8))
+        .to_be_visible()
+        .await?;
+    // Play continues from the synced place, so the page says so before anything is loaded.
+    expect(&second.locator("#vreader-continue"))
+        .to_have_text("Resume listening")
+        .await?;
+    expect(&second.locator("#vreader-continue-title"))
+        .to_have_text("Continue listening")
+        .await?;
+    expect(&second.locator("#vreader-saved-at"))
         .to_be_visible()
         .await?;
     let cached = checkpoint(&second).await?;

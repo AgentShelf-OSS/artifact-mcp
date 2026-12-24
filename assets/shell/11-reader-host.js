@@ -51,8 +51,12 @@
       get('mini-play').textContent = wants ? 'Pause' : 'Play';
       get('source').textContent = recordedMode() ? 'Read aloud · Audiobook' : 'Read aloud · Live';
       get('part').textContent = chapter?.label || queue[position]?.sectionLabel || '';
+      get('part').hidden = !get('part').textContent;
       get('preferences-title').textContent = recordedMode() ? 'Audio source' : 'Reading voice';
-      get('continue').textContent = wants ? 'Pause listening' : loaded >= 0 || loading ? 'Resume listening' : 'Start listening';
+      const continues = loaded >= 0 || loading || playContinues();
+      get('continue').textContent = wants ? 'Pause listening' : continues ? 'Resume listening' : 'Start listening';
+      get('continue-title').textContent = wants ? 'Now listening' : continues ? 'Continue listening' : 'Listen to this artifact';
+      get('lead').textContent = wants ? 'Now reading' : continues ? 'Pick up where you left off' : 'Start from the beginning';
       get('continue').disabled = get('play').disabled;
       const chapterAt = chapter && Number.isInteger(chapter.index) ? chapterOrder.indexOf(chapter.index) : -1;
       const chapterBaseDisabled = !queue.length || !!extraction;
@@ -81,7 +85,7 @@
       get('mini-forward').disabled = get('forward').disabled;
       paintSeek();
       get('mini-next').disabled = !queue.length || !!extraction;
-      const canJump = enabled && ready && !commentMode && !extraction && !(supportsStyle() && get('style').value === 'custom' && !instructions());
+      const canJump = enabled && ready && !shell.commentMode && !extraction && !(supportsStyle() && get('style').value === 'custom' && !instructions());
       get('jump').disabled = !canJump || !get('outline').value || get('outline').disabled;
       const chapters = get('chapters');
       chapters.inert = get('mini-chapters').inert = !canJump || get('outline').disabled;

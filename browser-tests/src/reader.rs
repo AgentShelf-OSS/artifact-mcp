@@ -947,8 +947,16 @@ impl ReaderFixture {
             }
         }
         let shell = client.get(&format!("/{id}")).await?;
-        if !shell.ok() || !shell.text().contains("vreader-toggle") {
-            return Err(Error::Assertion("reader shell injection is missing".into()));
+        let html = shell.text();
+        let script = html
+            .split_once("data-reader-src=\"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(path, _)| path)
+            .filter(|_| shell.ok())
+            .ok_or_else(|| Error::Assertion("the viewer names no reader script".into()))?;
+        let script = client.get(script).await?;
+        if !script.ok() || !script.text().contains("vreader-toggle") {
+            return Err(Error::Assertion("the reader script is missing".into()));
         }
         let raw = client.get(&format!("/raw/{id}?reader=1")).await?;
         if !raw.ok() || !raw.text().contains("artifact-reader-bridge") {

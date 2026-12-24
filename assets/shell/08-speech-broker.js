@@ -6,5 +6,3 @@
   function ttsCancel(data){var id=typeof data.requestId==='string'?data.requestId:'',controller=id.length<=80?ttsActive.get(id):null;if(controller){ttsActive.delete(id);controller.abort();}}
   function ttsReset(){ttsActive.forEach(function(controller){controller.abort();});ttsActive.clear();ttsVoices=[];if(ttsRequested)ttsHello();}
   if(frame)frame.addEventListener('load',ttsReset);
-
-  // The trusted shell owns audio; the sandbox supplies bounded text snapshots.

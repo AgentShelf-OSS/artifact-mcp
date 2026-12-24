@@ -762,7 +762,7 @@ pub async fn view_continuity_and_fallback(t: ReaderCtx) -> Result<String, Error>
         const bounds = selector => document.querySelector(selector).getBoundingClientRect();
         const preview = bounds('#vframe'), action = bounds('#vreader-continue');
         return preview.width > 0 && action.width > 0 && preview.right <= action.left
-            && preview.bottom <= bounds('.vreader-playback').top
+            && bounds('.vreader-playback').bottom <= preview.top
             && document.querySelectorAll('#vreader-chapters button').length === 2;
     }"#,
     )
