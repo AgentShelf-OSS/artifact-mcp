@@ -53,8 +53,8 @@ archived automatically.
 
 "Use" is a content change or a visit. Category and visibility edits do not count, because they
 also change `updated_at`. Administrator visits are recorded in `last_opened_at` at most once a day.
-They stay out of audience analytics. Older administrator visits are unknown, so the two rules about
-visits count only the days since migration 46 ran. They stay silent for the first 60 and 180 days.
+They stay out of audience analytics. Older administrator visits are unknown, so the three rules about
+use count only the days since migration 46 ran. They stay silent for the first 14, 60 and 180 days.
 
 An artifact is never suggested when it is hidden, is a favorite, has a public link, feedback, live
 data, saved state or an armed reminder, or was kept in the last 180 days. A viewer sees only
@@ -63,8 +63,8 @@ week in each browser.
 
 The rules were compared with a hand-made list of 326 artifacts in one organization that its
 administrator accepted, with 112 selected for the archive. The category and batch rules suggested
-35, and 34 of them were selected. Without the limit on recorded days, "nobody has opened it"
-suggested 36, and only 14 were selected: the others were reference documents that administrators may
+47, and 44 of them were selected. Without the limit on recorded days, "nobody has opened it" added
+24, and only 4 were selected: the others were mostly reference documents that administrators may
 have read.
 
 ## Alternatives
