@@ -247,7 +247,8 @@ dialog.vinspector :is(button,textarea,input,select) { font-family: var(--font-ui
   }
   #vinspector.is-sheet .inspector-head { padding: 12px 14px 0; }
   #vinspector .vdetails { padding-inline: 14px; }
-  #vinspector :is(.vdetails button, .vdiscussion summary, .vh-actions > *, .vshare-done) { min-height: 44px; }
+  #vinspector :is(.vdetails button, .vdiscussion summary, .vh-actions > *, .vshare-done, .inspector-tab) { min-height: 44px; }
+  #vinspector-close { width: 44px; height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   #vinspector.is-sheet { transition: none; }

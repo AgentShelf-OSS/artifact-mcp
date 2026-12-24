@@ -105,8 +105,8 @@
 .workspace-shell .collection-rail-heading .workspace-icon { width: 32px; height: 32px; }
 .workspace-shell .collection-rail-heading [hidden] { display: none; }
 .workspace-shell #workspace-folders .collection-rail-folder svg {
-  color: color-mix(in srgb, var(--collection-color) 46%, var(--workspace-ink));
-  fill: color-mix(in srgb, var(--collection-color) 45%, transparent);
+  color: color-mix(in srgb, var(--collection-color, #e4d3b4) 46%, var(--workspace-ink));
+  fill: color-mix(in srgb, var(--collection-color, #e4d3b4) 45%, transparent);
 }
 .collection-rail-org { display: block; font-size: 12px; font-weight: 400; }
 

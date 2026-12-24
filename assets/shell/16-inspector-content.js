@@ -1,6 +1,8 @@
   // Shared by the viewer and the Library's native dialog. Capture this instance's
   // controls before any async work so late responses cannot update a different card.
   function mountInspectorContent(shellConfig,options){
+  // The server stores UTC without a zone, which Date.parse would read as local time.
+  function serverTime(value){var text=String(value||'').replace(' ','T');return Date.parse(/(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(text)?text:text+'Z');}
   const {announce,composer,composerBody,composerStatus}=options;
   const configLiteral=name=>JSON.parse(shellConfig[name]);
   const artifactId=configLiteral('artifactId'),isBundle=shellConfig.isBundle==='1';

@@ -33,7 +33,7 @@ The server separates three access paths:
 | `/.well-known/oauth-authorization-server`, `/oauth/*` | Optional built-in OAuth authorization server (ADR-0027): metadata, consent, token, registration, revocation, JWKS and userinfo. |
 | `GET /settings/oauth` | A signed-in person's connected OAuth apps, with revocation. |
 | `GET /metrics` | Prometheus request, outcome, latency, cancellation, and bounded result-size metrics. |
-| `GET /` | Organization-scoped gallery. Administrators can see all organizations. HTML uses `no-store` and negotiates gzip. |
+| `GET /` | Organization-scoped gallery. Administrators can see all organizations. This page, the viewer, Starters and `/settings` use `no-store` and negotiate gzip, because `no-transform` stops the edge compressing them. Artifact bodies are sent as stored. |
 | `GET /assets/:sha256/:name` | Exact content-addressed paths for the workspace and gallery CSS and JavaScript embedded in the binary. These public assets contain no viewer data and can be cached for one year. |
 | `GET /:id` | Trusted viewer shell around a sandboxed artifact iframe. |
 | `GET /:id/data`, `POST /:id/data/query` | Authorized live-data bindings and named JSON queries. |

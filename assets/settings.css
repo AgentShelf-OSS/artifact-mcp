@@ -671,7 +671,7 @@ html[data-workspace-layout="studio"] .settings-main .admin-tab[aria-selected="tr
   padding-block: 12px;
   border-block: 1px solid var(--workspace-line);
 }
-.org-profile-counts > div { display: flex; flex-direction: column-reverse; padding-inline: 12px; }
+.org-profile-counts > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding-inline: 12px; }
 .org-profile-counts > div + div { border-inline-start: 1px solid var(--workspace-line); }
 .org-profile-counts dt { color: var(--workspace-muted); font-size: 12px; }
 .org-profile-counts dd { color: var(--workspace-ink); font: 600 24px/1.2 var(--workspace-display); }

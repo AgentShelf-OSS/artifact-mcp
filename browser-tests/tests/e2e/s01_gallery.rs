@@ -153,6 +153,23 @@ async fn phone_dark_gallery(t: Ctx) -> Result<(), Error> {
     let scroll_width = dimensions["scrollWidth"].as_f64().unwrap_or(f64::MAX);
     assert!(scroll_width <= client_width + 1.0, "{dimensions}");
     assert!(min_height(&dimensions) >= 44.0, "{dimensions}");
+    page.goto("/?browse=1&collectionStatus=uncollected").await?;
+    expect(&page.locator(".studio-scope[data-scope-view=uncollected]"))
+        .to_have_attribute("aria-current", "page")
+        .await?;
+    let scopes = page
+        .evaluate(
+            r#"(() => {
+              const row = document.querySelector(".studio-scopes"), current = row.querySelector("[aria-current]").getBoundingClientRect();
+              return { height: row.getBoundingClientRect().height, scrolls: row.scrollWidth > row.clientWidth,
+                inView: current.left >= 0 && current.right <= innerWidth, page: document.documentElement.scrollWidth <= innerWidth };
+            })()"#,
+        )
+        .await?;
+    assert!(scopes["height"].as_f64().unwrap_or(99.0) < 60.0, "{scopes}");
+    for check in ["scrolls", "inView", "page"] {
+        assert_eq!(scopes[check], json!(true), "{check} {scopes}");
+    }
     let bell = page.locator("#notif-toggle");
     expect(&bell)
         .to_have_attribute("href", "/?browse=1&inbox=1")

@@ -20,7 +20,9 @@ test("optional loads wait a bounded time after a rate limit", () => {
 test("a requested reader waits through one retry and respects subsequent navigation", async () => {
   const catalog = reader.slice(reader.indexOf("    async function voiceCatalog"), reader.indexOf("    function loadVoices"));
   const entry = shell.slice(shell.indexOf("  const initialPanel ="), shell.indexOf("  });", shell.indexOf("  const initialPanel =")) + 5);
+  // "tap" is a control that leaves the reader on its way, such as a reaction.
   for (const [panel, statuses, leave, expected] of [
+    ["listen",[429,200],"tap","compact"],
     ["reader",[429,200],false,"full"], ["listen",[429,200],false,"compact"],
     ["reader",[429,200],true,""], ["listen",[429,429],false,"unavailable"],
     ["reader",[403],false,"unavailable"],
@@ -43,7 +45,7 @@ test("a requested reader waits through one retry and respects subsequent navigat
     await settle();
     if (retry) {
       assert.equal(result,"");
-      if (leave) cancel({isTrusted:true,target:{closest:()=>true}});
+      if (leave) cancel({isTrusted:true,target:{closest:()=>({matches:selector => leave === "tap" && selector.includes(".vreact")})}});
       retry();
       await settle();
     }

@@ -39,8 +39,12 @@
   // already been closed by the time the optional voice request finishes.
   const initialPanel = new URLSearchParams(window.location.search).get('panel');
   let pendingReader = initialPanel === 'listen' || initialPanel === 'reader';
+  // Reacting, changing the theme or dismissing a tip leaves the reader on its way.
+  const keepsReaderEntry = '.vreact,#vtheme,#vguide-dismiss,#vpush-dismiss,[data-dismiss-studio]';
   function cancelReaderEntry(event) {
-    if (event.isTrusted && event.target.closest?.('a[href],button,select,input,[role="menuitem"]')) pendingReader = false;
+    if (!event.isTrusted) return;
+    const control = event.target.closest?.('a[href],button,select,input,[role="menuitem"]');
+    if (control && !control.matches(keepsReaderEntry)) pendingReader = false;
   }
   if (pendingReader) document.addEventListener('click', cancelReaderEntry, true);
   readerReady.then(function(){

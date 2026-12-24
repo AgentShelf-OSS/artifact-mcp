@@ -225,7 +225,7 @@ async fn gallery_result(
         notifications,
         unread_notifications,
     })?;
-    Ok(super::workspace::gallery_html(headers, body).await)
+    Ok(super::workspace::page_html(headers, body).await)
 }
 
 /// ADR-0019: the artifacts this viewer may open, grouped by organization, for native media
@@ -552,7 +552,7 @@ pub(crate) async fn authorized_shell(
         org_accent,
         cast_enabled,
     })?;
-    let mut response = html_response(StatusCode::OK, body, true);
+    let mut response = super::workspace::page_html(headers, body).await;
     if inspector_only {
         response
             .headers_mut()

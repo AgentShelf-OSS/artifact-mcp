@@ -332,7 +332,12 @@
     });
     scopeLinks.forEach(function (link) {
       var value = link.dataset.scopeView;
-      if (!folderRow && value === destination) link.setAttribute("aria-current", "page");
+      if (!folderRow && value === destination) {
+        link.setAttribute("aria-current", "page");
+        // Phones show the scopes in one scrolling row; keep the current one in view.
+        var row = link.parentElement, left = link.offsetLeft - row.offsetLeft, right = left + link.offsetWidth;
+        if (left < row.scrollLeft || right > row.scrollLeft + row.clientWidth) row.scrollLeft = left - 64;
+      }
       else link.removeAttribute("aria-current");
       link.setAttribute("href", destinationHref(value));
     });

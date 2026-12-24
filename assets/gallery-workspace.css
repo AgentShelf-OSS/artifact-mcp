@@ -236,7 +236,10 @@ html[data-workspace-layout="studio"] .library-main .studio-search-slot .library-
 @media (max-width: 760px) {
   .library-main .library-discovery button { min-height: 44px; }
   .library-main .library-discovery [data-dismiss-studio] { min-width: 44px; }
-  .library-main .studio-scope { min-height: 44px; }
+  /* One scrolling row, so the first artifacts stay in view. The padding keeps focus rings whole. */
+  .library-main .studio-scopes { flex-wrap: nowrap; overflow-x: auto; padding: 4px; margin: -4px; scrollbar-width: none; }
+  .library-main .studio-scope { flex: none; min-height: 44px; }
+  .library-main .studio-scope-org { max-width: 10rem; }
   .library-main .studio-return { min-height: 44px; }
   .library-main .empty-action { min-height: 44px; }
   html[data-workspace-layout="studio"] .library-main .library-heading { padding-block-start: 18px; }
@@ -499,7 +502,7 @@ html[data-workspace-layout="studio"] .workspace-shell .workspace-header-actions 
   .library-main .artifact-grid[data-layout] > .card .card-overline > .act.save { width: 44px; height: 44px; min-height: 44px; margin-inline: auto -10px; }
   .library-main .artifact-grid[data-layout] > .card .label > .card-overline { flex-wrap: nowrap; }
   .library-main .artifact-grid[data-layout] > .card .card-footer > .actions > .act { width: 44px; height: 44px; min-height: 44px; }
-  .library-main .card-footer .card-history { min-height: 32px; }
+  .library-main .card-footer .card-history { justify-content: center; min-width: 44px; min-height: 44px; }
   .library-main .card-footer .card-review { min-height: 44px; }
   .library-main .artifact-grid[data-layout] > .card .label > .card-title { font-size: 21px; }
 }
@@ -566,6 +569,7 @@ html[data-workspace-layout="studio"] .workspace-shell .workspace-header-actions 
   text-decoration: none;
   border-radius: 8px;
 }
+@media (max-width: 760px) { .results-heading .folder-views { min-height: 44px; } }
 .results-heading .folder-views:hover { background: var(--workspace-hover); }
 .folder-views svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; }
 .gallery-folders-route .results-heading { display: none; }

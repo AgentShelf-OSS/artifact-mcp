@@ -1,4 +1,4 @@
-import { test, assert, readReader, runInNewContext } from "./harness.js";
+import { test, assert, readReader, readShell, runInNewContext, setImmediate } from "./harness.js";
 
 const shell = await readReader();
 const start = shell.indexOf("    const placeSync = (() => {");
@@ -399,4 +399,39 @@ test("a place stored before anything was heard does not count as progress", () =
   assert.equal(run({ mode: "selection" }).playContinues(), false, "Play reads the selection instead");
   saved = live({ offset: 8, mode: "section" });
   assert.equal(run().playContinues(), false, "Play does not continue another kind of reading");
+});
+
+test("Resume waits for the first server read and then uses the newest place", async () => {
+  const from = shell.indexOf("    get('resume').onclick = () => {"), source = shell.slice(from, shell.indexOf("    function skip(direction)", from));
+  assert.ok(from >= 0 && source.length > 0);
+  async function press({ settled, cancel = false, place = "newer" }) {
+    const button = {}, calls = [];
+    let arrive;
+    const player = {
+      get: () => button, wants:false, queue:[], extraction:"", loading:false,
+      placeSync: {settled: () => settled, ready:new Promise(resolve => { arrive = resolve; })},
+      resumePlace: () => place, resumeSaved: () => calls.push("resume"), startFromSaved: () => calls.push("start"),
+      status() {}, paint() {}, streamingVoice: () => false, ensureAudioContext() {},
+    };
+    runInNewContext(source, player);
+    button.onclick();
+    const early = [...calls];
+    if (cancel) player.wants = false;
+    arrive();
+    await new Promise(resolve => setImmediate(resolve));
+    return [early.join(), calls.join()];
+  }
+  assert.deepEqual(await press({settled:true}), ["resume","resume"]);
+  assert.deepEqual(await press({settled:false}), ["","resume"]);
+  assert.deepEqual(await press({settled:false, cancel:true}), ["",""], "pausing while it waits cancels it");
+  assert.deepEqual(await press({settled:false, place:null}), ["","start"], "finished elsewhere: start over, as Play does");
+});
+
+test("server times without a zone are read as UTC", async () => {
+  const viewer = await readShell(), line = viewer.match(/function serverTime\(value\)\{.*\}/)[0];
+  const serverTime = runInNewContext(line + "\nserverTime", {});
+  const utc = Date.UTC(2026, 11, 24, 4, 45, 58);
+  for (const value of ["2026-12-24 04:45:58", "2026-12-24T04:45:58", "2026-12-24T04:45:58Z", "2026-12-23T21:45:58-07:00"]) assert.equal(serverTime(value), utc, value);
+  for (const value of ["", null, "soon"]) assert.ok(Number.isNaN(serverTime(value)));
+  assert.match(viewer, /function relativeAge\(value\)\{var when=serverTime\(value\)/);
 });

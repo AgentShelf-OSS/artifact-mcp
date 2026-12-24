@@ -1,4 +1,5 @@
-//! Delivery for the private gallery and its public, content-addressed workspace assets.
+//! Delivery for private portal pages and their public, content-addressed workspace assets.
+//! The listener's `no-transform` stops the edge compressing these pages, so the origin does it.
 //! This is deliberately opt-in. Never transform artifact bodies, downloads or streams.
 
 use std::{io::Write, sync::LazyLock};
@@ -14,8 +15,8 @@ use flate2::{Compression, write::GzEncoder};
 
 use crate::render::portal::assets;
 
-fn gzip(bytes: &[u8]) -> Option<Bytes> {
-    let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+fn gzip(bytes: &[u8], level: Compression) -> Option<Bytes> {
+    let mut encoder = GzEncoder::new(Vec::new(), level);
     encoder.write_all(bytes).ok()?;
     let compressed = encoder.finish().ok()?;
     (compressed.len() < bytes.len()).then(|| compressed.into())
@@ -69,11 +70,11 @@ fn encoded(body: Bytes, compressed: Option<Bytes>) -> Response {
     response
 }
 
-pub(super) async fn gallery_html(headers: &HeaderMap, html: String) -> Response {
+pub(super) async fn page_html(headers: &HeaderMap, html: String) -> Response {
     let body = Bytes::from(html);
     let compressed = if body.len() >= 1024 && wants_gzip(headers) {
         let input = body.clone();
-        tokio::task::spawn_blocking(move || gzip(&input))
+        tokio::task::spawn_blocking(move || gzip(&input, Compression::default()))
             .await
             .unwrap_or_default()
     } else {
@@ -94,7 +95,7 @@ pub(super) async fn gallery_html(headers: &HeaderMap, html: String) -> Response 
 static FILES: LazyLock<Vec<(&'static assets::Asset, Option<Bytes>)>> = LazyLock::new(|| {
     assets::all()
         .into_iter()
-        .map(|asset| (asset, gzip(asset.content.as_bytes())))
+        .map(|asset| (asset, gzip(asset.content.as_bytes(), Compression::best())))
         .collect()
 });
 
@@ -185,12 +186,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn private_gallery_round_trips_with_or_without_gzip() {
+    async fn private_pages_round_trip_with_or_without_gzip() {
         let html = "<p>private gallery</p>".repeat(1024);
-        let compressed = gallery_html(&accepts("gzip"), html.clone()).await;
+        let compressed = page_html(&accepts("gzip"), html.clone()).await;
         assert_eq!(compressed.headers()[header::CACHE_CONTROL], "no-store");
         assert_eq!(decode(compressed).await, html);
-        let plain = gallery_html(&accepts("gzip;q=0"), html.clone()).await;
+        let plain = page_html(&accepts("gzip;q=0"), html.clone()).await;
         assert_eq!(plain.headers()[header::CACHE_CONTROL], "no-store");
         assert_eq!(plain.headers()[header::VARY], "Accept-Encoding");
         assert!(!plain.headers().contains_key(header::CONTENT_ENCODING));

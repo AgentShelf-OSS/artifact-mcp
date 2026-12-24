@@ -4,7 +4,7 @@
   var histLoaded=false,curTitle=configLiteral('title'),curBytes=Number(shellConfig.bytes)||0;
   function kb(b){return (Math.round((b||0)/102.4)/10)+' KB';}
   function histRow(r,isCurrent){
-    var when=(r.created_at||'').replace('T',' ').slice(0,16);
+    var saved=serverTime(r.created_at),when=Number.isFinite(saved)?new Date(saved).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'';
     var view='/raw/'+artifactId+'/rev/'+r.revision+(isBundle?'/':'');
     return '<div class="vhist-item'+(isCurrent?' current':'')+'">'+
       '<div class="vh-m"><strong>v'+r.revision+'</strong>'+(isCurrent?'<span class="vh-cur">current</span>':'<span class="vh-when">'+fesc(when)+'</span>')+'</div>'+
@@ -73,7 +73,7 @@
       if(mode==='details'){loadDiscussion();loadDetailFolders();}
       if(mode==='feedback')resetFeedbackView();
     },
-    feedbackRows,feedbackThreads,feedbackItems,fbCounts,fbHint,openFeedbackThread,authorLabel,
+    serverTime,feedbackRows,feedbackThreads,feedbackItems,fbCounts,fbHint,openFeedbackThread,authorLabel,
     sendFeedback,appendFeedback,copyAnchorPrompt,buildAnchorPrompt,feedbackPayload,loadDiscussion,
     reviewJson,reviewFolderRows,filedHere,
   };
