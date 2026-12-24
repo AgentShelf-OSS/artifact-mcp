@@ -2362,8 +2362,13 @@ async fn audit_routes_require_scoped_oauth_and_preserve_tenant_boundaries() {
     let _ = std::fs::remove_dir_all(data_dir);
 }
 
+/// Ingress counts throttled audit reads for the whole process, not for one router. Tests that
+/// compare exact `rate_limit` values take turns, so one cannot move the other's count.
+static RATE_LIMIT_SIGNAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[tokio::test]
 async fn scope_denial_is_not_rate_limit_but_single_operation_throttle_is() {
+    let _turn = RATE_LIMIT_SIGNAL.lock().await;
     let harness = Harness::admin();
     let mut config = AppConfig::defaults();
     config.ingress.reads_per_window = 1;
@@ -2423,6 +2428,7 @@ async fn scope_denial_is_not_rate_limit_but_single_operation_throttle_is() {
 #[tokio::test]
 async fn audit_route_throttle_emits_the_sustained_rate_limit_signal_without_counting_scope_denials()
 {
+    let _turn = RATE_LIMIT_SIGNAL.lock().await;
     let (mut scope_config, scope_dir) = audit_route_config("scope-denial");
     scope_config.ingress.reads_per_window = 10;
     let scope_harness = Harness::admin();
