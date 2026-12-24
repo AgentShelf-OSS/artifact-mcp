@@ -32,6 +32,12 @@ keys and shares use the same source-scoped denial path, so a limit response cann
 a key or share exists. `CF-Connecting-IP` is accepted only when the socket peer belongs to
 `TRUSTED_PROXY_CIDRS`; `X-Forwarded-For` is never position-guessed and is ignored.
 
+Gallery thumbnails use separate source and verified-viewer buckets so scrolling cannot spend
+the capacity needed to open an artifact. Each allows three image requests per configured read
+or verified-viewer unit, respectively, matching a three-card desktop row. At the defaults this
+allows 360 images per minute in each bucket. All thumbnail variants share those limits. Access
+checks and the global concurrency ceiling still apply.
+
 `/metrics` exposes only fixed rejection reasons, alongside existing MCP telemetry. It contains no
 token, tenant, URI, artifact, user, or source label. Tune defaults only from bounded-load evidence;
 raising a global capacity must be paired with database, storage, and renderer capacity review.

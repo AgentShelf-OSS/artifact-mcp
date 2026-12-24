@@ -196,7 +196,8 @@ async fn mounted_review(t: Ctx) -> Result<(), Error> {
         .to_be_hidden()
         .await?;
     set_theme(&page, "light").await?;
-    page.locator("[data-personal-back]").press("Enter").await?;
+    // Launch the chosen layout from the current artifact, preserving this frame and draft.
+    page.locator("[data-open-workspace]").press("Enter").await?;
     expect(&page.locator(".artifact-workspace-header .viewer-studio-appearance"))
         .to_be_focused()
         .await?;

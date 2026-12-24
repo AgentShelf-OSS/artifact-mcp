@@ -739,20 +739,19 @@
       function renderPager() {
         elements.pager.hidden = artifacts.length < 2;
         elements.position.textContent = `${selected + 1} / ${artifacts.length}`;
-        elements.previous.disabled = selected === 0;
-        elements.next.disabled = selected >= artifacts.length - 1;
+        elements.previous.disabled = artifacts.length < 2;
+        elements.next.disabled = artifacts.length < 2;
       }
 
-      function pageResults(offset, trigger, other) {
-        const destination = selected + offset;
-        if (destination < 0 || destination >= artifacts.length) return;
+      function pageResults(offset) {
+        if (artifacts.length < 2) return;
+        const destination = (selected + offset + artifacts.length) % artifacts.length;
         selected = destination;
         render();
-        if (elements[trigger].disabled) elements[other].focus();
       }
 
-      elements.previous.addEventListener("click", () => pageResults(-1, "previous", "next"));
-      elements.next.addEventListener("click", () => pageResults(1, "next", "previous"));
+      elements.previous.addEventListener("click", () => pageResults(-1));
+      elements.next.addEventListener("click", () => pageResults(1));
       document.addEventListener("keydown", (event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         if (confirmation) closePanelAndFocus(confirmation.trigger);

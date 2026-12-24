@@ -34,3 +34,19 @@ pub(super) fn m043_viewer_appearance(
         "../../../migrations/043-viewer-appearance.sql"
     ))
 }
+
+pub(super) fn m044_notification_read_boundary(
+    tx: &Transaction<'_>,
+    _ctx: &MigrationContext,
+) -> rusqlite::Result<()> {
+    tx.execute_batch(include_str!(
+        "../../../migrations/044-notification-read-boundary.sql"
+    ))
+}
+
+pub(super) fn m045_webhook_pause(
+    tx: &Transaction<'_>,
+    _ctx: &MigrationContext,
+) -> rusqlite::Result<()> {
+    tx.execute_batch(include_str!("../../../migrations/045-webhook-pause.sql"))
+}

@@ -132,6 +132,7 @@ struct WebhookTemplate {
     has_label: bool,
     discussion_eligible: bool,
     has_events: bool,
+    paused: bool,
     artifact_events: Vec<WebhookEventTemplate>,
     feedback_events: Vec<WebhookEventTemplate>,
 }
@@ -252,7 +253,8 @@ fn settings_organizations(view: &SettingsView) -> Vec<OrganizationTemplate> {
                     .webhooks
                     .iter()
                     .map(|webhook| {
-                        let discussion_eligible = webhook.events.contains(&WebhookEvent::Published);
+                        let discussion_eligible =
+                            !webhook.paused && webhook.events.contains(&WebhookEvent::Published);
                         let mut events = webhook_events(&webhook.events);
                         let feedback_events = events.split_off(4);
                         WebhookTemplate {
@@ -262,6 +264,7 @@ fn settings_organizations(view: &SettingsView) -> Vec<OrganizationTemplate> {
                             has_label: !webhook.label.is_empty(),
                             discussion_eligible,
                             has_events: !webhook.events.is_empty(),
+                            paused: webhook.paused,
                             artifact_events: events,
                             feedback_events,
                         }

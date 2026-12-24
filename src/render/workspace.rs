@@ -90,6 +90,10 @@ impl<'a> WorkspaceShell<'a> {
         }
     }
 
+    pub(super) fn unread_notifications(&self) -> u64 {
+        self.account.unread_notifications.unwrap_or(0)
+    }
+
     pub(super) fn connected_apps(&self) -> bool {
         self.account.connected_apps
     }

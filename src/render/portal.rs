@@ -37,6 +37,7 @@ mod templates;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use gallery::gallery_unavailable;
 use gallery::*;
 use helpers::*;
 use shell::*;

@@ -16,13 +16,13 @@
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ hidden: nextHidden }),
     }).then(function (body) {
-      document.querySelectorAll('.card[data-id="' + CSS.escape(card.dataset.id) + '"]').forEach(function (instance) {
+      matchingCards(card.dataset.id).forEach(function (instance) {
         instance.dataset.hidden = body.hidden ? "1" : "0";
         instance.classList.toggle("is-hidden", !!body.hidden);
         var button = instance.querySelector('[data-action="visibility"]');
         if (button) setVisibilityAction(button, body.hidden, instance.querySelector(".card-title").textContent.trim());
       });
-      closeMenu(card.querySelector(".card-menu"), true);
+      closeMenu(card.querySelector(".card-menu[open]"), true);
       applyFilters();
       toast(body.hidden ? "Artifact hidden from Gallery" : "Artifact shown in Gallery");
       document.dispatchEvent(new CustomEvent("artifact:updated", { detail: { id: card.dataset.id, body: body } }));
@@ -42,13 +42,14 @@
     if (!visibilityDialog) return;
     visibilityCard = card;
     visibilityTrigger = trigger;
+    closeMenu(trigger.closest(".card-menu"), true);
     var title = card.querySelector(".card-title").textContent.trim();
     visibilityTitle.textContent = "Hide " + title + "?";
     visibilityDialog.showModal();
     visibilityDialog.querySelector(".visibility-cancel").focus();
   }
   if (visibilityDialog) visibilityDialog.addEventListener("close", function () {
-    if (visibilityTrigger && visibilityTrigger.isConnected) visibilityTrigger.focus();
+    if (visibilityDialog.open) return;
     visibilityCard = null;
     visibilityTrigger = null;
     if (visibilityConfirm) { visibilityConfirm.disabled = false; visibilityConfirm.textContent = "Hide artifact"; }
@@ -98,7 +99,7 @@
       body: JSON.stringify({ favorite: nextFavorite, vote: Number(card.dataset.vote || 0) }),
     }).then(function (body) {
       var favorite = !!body.favorite;
-      document.querySelectorAll('.card[data-id="' + CSS.escape(card.dataset.id) + '"]').forEach(function (instance) {
+      matchingCards(card.dataset.id).forEach(function (instance) {
         instance.dataset.fav = favorite ? "1" : "0";
         var button = instance.querySelector('[data-action="favorite"]');
         if (!button) return;
@@ -118,6 +119,77 @@
     }).finally(function () {
       control.disabled = false;
     });
+  }
+
+  function matchingCards(id) {
+    return document.querySelectorAll('.card[data-id="' + CSS.escape(id) + '"]');
+  }
+
+  function updateCardCategory(card, category) {
+    const previous = card.dataset.category;
+    if (previous === category) return;
+    const org = card.dataset.org;
+    registerCategoryLocally(org, category);
+    for (const row of orgCategoryIndex[org]) {
+      if (row.name === previous) row.count = Math.max(0, row.count - 1);
+      if (row.name === category) row.count += 1;
+    }
+    if (categoryDataNode) categoryDataNode.dataset.json = JSON.stringify(orgCategoryIndex);
+    matchingCards(card.dataset.id).forEach(function (instance) {
+      const label = instance.querySelector(".card-category");
+      const prefix = (instance.querySelector(".card-title").textContent + " " + instance.dataset.org + " ").toLowerCase();
+      instance.dataset.q = prefix + category.toLowerCase() + instance.dataset.q.slice(prefix.length + instance.dataset.category.toLowerCase().length);
+      instance.dataset.category = category;
+      label.textContent = category || "Uncategorized";
+      rebuildCardCategory(instance, instance.dataset.org, category);
+    });
+    rebuildCategoryFilter(activeCategory);
+    applyFilters();
+    document.dispatchEvent(new CustomEvent("artifact:updated", { detail: { id: card.dataset.id } }));
+  }
+
+  function updateCardVote(id, vote, admin) {
+    matchingCards(id).forEach(function (card) {
+      const previous = Number(card.dataset.vote);
+      card.dataset.vote = vote;
+      let sentiment = card.querySelector(".sentiment");
+      if (admin && !sentiment && vote) {
+        sentiment = document.getElementById("first-reaction").content.firstElementChild.cloneNode(true);
+        card.querySelector(".facts").prepend(sentiment);
+      }
+      let needsReview = vote < 0;
+      if (sentiment) {
+        const counts = Array.from(sentiment.children, item => Number(item.textContent.trim()));
+        counts[1] += Number(vote > 0) - Number(previous > 0);
+        counts[2] += Number(vote < 0) - Number(previous < 0);
+        counts.forEach((count, index) => sentiment.children[index].lastChild.textContent = String(count));
+        sentiment.setAttribute("aria-label", "Aggregate reactions: " + counts[0] + " favorites, " + counts[1] + " positive, " + counts[2] + " negative");
+        needsReview = counts[2] > 0;
+        if (!counts.some(Boolean)) sentiment.remove();
+      } else {
+        card.querySelector(".your-vote")?.remove();
+        if (vote) {
+          const badge = document.createElement("span");
+          badge.className = "your-vote " + (vote > 0 ? "positive" : "negative");
+          badge.textContent = vote > 0 ? "Approved" : "Needs work";
+          card.querySelector(".facts").prepend(badge);
+        }
+      }
+      card.dataset.needsReview = needsReview ? "1" : "0";
+      const slot = card.querySelector(".card-review-slot");
+      if (!needsReview) slot.replaceChildren();
+      else if (!slot.firstElementChild) {
+        const link = document.createElement("a");
+        link.className = "card-review";
+        link.href = "/" + encodeURIComponent(id) + "?panel=feedback";
+        const label = admin ? "Needs review" : "Needs work";
+        link.setAttribute("aria-label", label + " for " + card.querySelector(".card-title").textContent + ". Open feedback.");
+        link.appendChild(document.createElement("span")).textContent = label;
+        slot.appendChild(link);
+      }
+    });
+    applyFilters();
+    document.dispatchEvent(new CustomEvent("artifact:updated", { detail: { id } }));
   }
 
   function requestCategory(card, category) {

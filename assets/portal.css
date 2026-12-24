@@ -492,7 +492,6 @@ kbd,code,.pid,.mono{font-family:var(--font-mono)}
 .share-form{grid-template-columns:minmax(0,260px) auto;justify-content:start}
 /* Pass G: one page gutter for every page; publisher named as such; List timestamps sit right. */
 .wrap{max-width:1480px;padding-right:clamp(16px,2.4vw,32px);padding-left:clamp(16px,2.4vw,32px)}
-.facts>span:first-child::before{content:"by\00a0" / "";color:var(--ink-3)}
 @media(min-width:761px){.artifact-grid[data-layout="list"] .card-overline{grid-column:1/-1}.artifact-grid[data-layout="list"] .actions{grid-row:2/-1}}
 /* Pass H: header actions reach the content edge; brass marks the active place in the app. */
 .masthead>.header-actions{grid-column:3/-1;justify-self:end}
@@ -690,17 +689,6 @@ dialog.card-menu .move-question{flex:1 1 100%}
   letter-spacing: -.035em;
 }
 .library-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; }
-.library-title .count {
-  width: auto;
-  margin: 0;
-  padding: 4px 7px;
-  border: 1px solid var(--workspace-line);
-  border-radius: 7px;
-  background: var(--workspace-side);
-  color: var(--workspace-muted);
-  font: 500 12px var(--font-ui);
-  white-space: nowrap;
-}
 .library-main .empty { margin: 24px 0; padding: 24px; border: 1px solid var(--workspace-line); border-radius: 12px; text-align: start; }
 .library-main .empty p:empty { display: none; }
 

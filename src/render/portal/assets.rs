@@ -60,6 +60,7 @@ pub(crate) static GALLERY_STYLE: LazyLock<Asset> = LazyLock::new(|| {
             TrustedStatic::new(include_str!("../../../assets/dialogs.css")),
             SHARE_PANEL_CSS,
             TrustedStatic::new(include_str!("../../../assets/gallery-workspace.css")),
+            TrustedStatic::new(include_str!("../../../assets/artifact-inspector.css")),
         ],
     )
 });
@@ -69,6 +70,12 @@ pub(crate) static GALLERY_JS: LazyLock<Asset> = LazyLock::new(|| {
         &[
             TrustedStatic::new(include_str!("../../../assets/dialogs.js")),
             SHARE_PANEL_SCRIPT,
+            TrustedStatic::new(concat!(
+                "window.ArtifactInspector = ",
+                include_str!("../../../assets/shell/16-inspector-content.js"),
+                include_str!("../../../assets/shell/17-discussion-category.js"),
+                include_str!("../../../assets/shell/18-history-audience.js"),
+            )),
             PORTAL_SCRIPT,
             COLLECTION_TOOLBAR_SCRIPT,
             COLLECTION_SCRIPT,

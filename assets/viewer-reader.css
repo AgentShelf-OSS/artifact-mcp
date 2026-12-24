@@ -71,6 +71,21 @@
 .vreader-block-actions button { min-height: 36px; }
 .vreader-place-actions { display: grid; justify-items: end; gap: 4px; }
 .vreader-saved-at { color: var(--dim); font-size: 11px; }
+.vreader-panel .vreader-preview-row {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr);
+  align-items: center;
+  gap: 7px 10px;
+  margin-top: 12px;
+  color: var(--dim);
+  font: 12px/1.4 var(--font-ui);
+}
+.vreader-preview-row #vreader-voice-preview { color: var(--brass); background: var(--workspace-selected); border-radius: 10px; padding-inline: 10px; }
+#vreader-voice-preview::before { content: "▶" / ""; margin-right: 6px; }
+#vreader-voice-preview[aria-pressed=true]::before { content: "■" / ""; }
+.vreader-preview-row #vreader-preview { grid-column: 1; }
+#vreader-voice-preview-status { grid-column: 2; }
+#vreader-voice-preview-status:empty { display: none; }
 .vreader-voice-dialog { width: min(520px, calc(100vw - 32px)); max-height: min(680px, calc(100dvh - 32px)); overflow: auto; padding: 20px; border: 1px solid var(--workspace-line); border-radius: 16px; color: var(--txt); background: var(--workspace-panel); box-shadow: 0 24px 80px #0008; }
 .vreader-voice-dialog::backdrop { background: #10130f99; backdrop-filter: blur(3px); }
 .vreader-voice-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -223,6 +238,12 @@ html[data-workspace-layout="studio"] .artifact-workspace-main:has(.vreader-panel
   border-radius: 9px;
 }
 .vreader-wave i { flex: 1; max-width: 8px; border-radius: 5px; background: linear-gradient(to right, var(--workspace-solid) calc(46 * var(--progress,0%) - var(--index) * 100%), var(--line) 0); }
+.vreader.is-playing .vreader-wave i:nth-child(3n) { animation: vreader-pulse .84s ease-in-out infinite alternate; animation-delay: calc(var(--index) * -17ms); }
+.vreader.is-playing .vreader-wave i:nth-child(3n + 1) { animation: vreader-pulse 1.04s ease-in-out infinite alternate-reverse; animation-delay: calc(var(--index) * -23ms); }
+@keyframes vreader-pulse { from { transform: scaleY(.5); } to { transform: scaleY(1.18); background-color: var(--brass); } }
+@media (prefers-reduced-motion: reduce) {
+  .vreader.is-playing .vreader-wave i { animation: none !important; }
+}
 .vreader-panel .vreader-actions { flex-wrap: wrap; gap: 8px; margin: 10px 0 12px; }
 .vreader-panel .vreader-actions button { border-radius: 50%; width: 40px; min-height: 40px; padding: 0; background: var(--panel); color: var(--txt); }
 .vreader-panel .vreader-actions .vreader-skip { font-size: 22px; }
@@ -253,6 +274,7 @@ html[data-workspace-layout="studio"] .vreader-continue {
 }
 #vreader-continue::after { content: '→'; }
 .vreader-settings { grid-template-columns: minmax(0,1fr) minmax(98px, auto); padding: 0; border: 0; margin: 0; }
+.vreader-settings #vreader-voice-save { align-self: end; margin-bottom: 2px; }
 .vreader-settings label:has(#vreader-narration) { grid-column: 1 / -1; }
 .vreader-panel .vreader-options { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(132px,100%),1fr)); gap: 12px; margin-top: 15px; padding-top: 14px; border-top: 1px solid var(--line); }
 .vreader-options :is(.vreader-scope,.vreader-sleep) { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; margin: 0 !important; font: 600 12px var(--font-ui); color: var(--dim); }
@@ -285,18 +307,20 @@ html[data-workspace-layout="studio"] .artifact-workspace-main:has(.vreader-panel
 html[data-workspace-layout="studio"] .vreader-panel { grid-template-columns: minmax(0,1fr) minmax(0,.42fr); column-gap: 20px; }
 html[data-workspace-layout="studio"] .vreader-panel .vreader-side { grid-area: 2 / 2 / 5; margin-top: 0; }
 html[data-workspace-layout="studio"] .vreader-panel .vreader-settings { grid-template-columns: minmax(0,1fr); }
+html[data-workspace-layout="studio"] .vreader-panel .vreader-options { grid-template-columns: minmax(0,1fr); }
 html[data-workspace-layout="studio"] .vreader-panel .vreader-navigator { grid-area: 4 / 1; margin-top: 17px; }
 html[data-workspace-layout="studio"] .vreader-panel .vreader-playback { border: 0; background: transparent; box-shadow: none; padding: 0; }
 @container viewer (max-width: 930px) {
-  .artifact-workspace .artifact-workspace-main .vreader .vreader-panel { grid-template-columns: minmax(0,1fr); grid-row-end: 8; }
-  .artifact-workspace .artifact-workspace-main .vreader-panel .vreader-side { grid-area: 4 / 1; margin-top: 15px; }
-  .artifact-workspace .artifact-workspace-main .vreader-panel .vreader-navigator { grid-area: 5 / 1; margin-top: 15px; }
-  html[data-workspace-layout="studio"] .artifact-workspace .artifact-workspace-main .vreader-panel .vreader-navigator { grid-row: 4; }
-  html[data-workspace-layout="studio"] .artifact-workspace .artifact-workspace-main .vreader-panel .vreader-side { grid-row: 5; }
-  .artifact-workspace .artifact-workspace-main:has(.vreader-panel:not([hidden])) .vdesk { grid-row: 8; }
-  html[data-workspace-layout="studio"] .artifact-workspace .artifact-workspace-main:has(.vreader-panel:not([hidden])) .vdesk { width: var(--listen-width); grid-row: 4; }
+  html[data-workspace-layout="library"] .artifact-workspace .artifact-workspace-main .vreader .vreader-panel { grid-template-columns: minmax(0,1fr); grid-row-end: 8; }
+  html[data-workspace-layout="library"] .artifact-workspace .artifact-workspace-main .vreader-panel .vreader-side { grid-area: 4 / 1; margin-top: 15px; }
+  html[data-workspace-layout="library"] .artifact-workspace .artifact-workspace-main .vreader-panel .vreader-navigator { grid-area: 5 / 1; margin-top: 15px; }
+  html[data-workspace-layout="library"] .artifact-workspace .artifact-workspace-main:has(.vreader-panel:not([hidden])) .vdesk { grid-row: 8; }
 }
 @media (max-width: 900px) {
+  html[data-workspace-layout="studio"] .artifact-workspace .artifact-workspace-main .vreader .vreader-panel { grid-template-columns: minmax(0,1fr); grid-row-end: 8; }
+  html[data-workspace-layout="studio"] .artifact-workspace .artifact-workspace-main .vreader-panel .vreader-side { grid-area: 5 / 1; margin-top: 15px; }
+  html[data-workspace-layout="studio"] .artifact-workspace .artifact-workspace-main .vreader-panel .vreader-navigator { grid-area: 4 / 1; margin-top: 15px; }
+  html[data-workspace-layout="studio"] .artifact-workspace .artifact-workspace-main:has(.vreader-panel:not([hidden])) .vdesk { width: var(--listen-width); }
   .artifact-workspace [data-workspace-slot="review-listen"] { display: none; }
 }
 @media (max-width: 760px) {
@@ -328,11 +352,13 @@ html[data-workspace-layout="studio"] .vreader-panel .vreader-playback { border: 
   .vreader-panel .vreader-actions #vreader-stop { order: 1; }
 }
 
-/* On wide Library screens the existing navigation becomes the Listen and Devices rail. */
+/* On wide Library screens the existing navigation becomes the Listen, Devices and Personal settings rail. */
 @media (min-width: 911px) {
+  html[data-workspace-layout="library"] body.artifact-workspace:has(.workspace-appearance:not([hidden])) .artifact-workspace-main,
   html[data-workspace-layout="library"][data-viewer-view="review"] .artifact-workspace-main:has(:is(.vreader-panel,#viewer-devices):not([hidden])) {
     padding-inline-start: var(--workspace-rail-width);
   }
+  html[data-workspace-layout="library"] body.artifact-workspace:has(.workspace-appearance:not([hidden])) .viewer-nav-popover,
   html[data-workspace-layout="library"][data-viewer-view="review"] .artifact-workspace-main:has(:is(.vreader-panel,#viewer-devices):not([hidden])) .viewer-nav-popover {
     display: block;
     position: fixed;
@@ -346,7 +372,9 @@ html[data-workspace-layout="studio"] .vreader-panel .vreader-playback { border: 
     box-shadow: none;
     background: var(--workspace-side);
   }
+  html[data-workspace-layout="library"] body.artifact-workspace:has(.workspace-appearance:not([hidden])) #viewer-nav-toggle,
   .artifact-workspace-main:has(:is(.vreader-panel,#viewer-devices):not([hidden])) #viewer-nav-toggle { display: none; }
+  html[data-workspace-layout="library"] body.artifact-workspace:has(.workspace-appearance:not([hidden])) .viewer-nav-brand,
   .artifact-workspace-main:has(:is(.vreader-panel,#viewer-devices):not([hidden])) .viewer-nav-brand { padding-block: 14px; }
 }
 /* Device permissions shares the workspace and tab strip with Listen. The frame

@@ -173,7 +173,27 @@ pub(super) fn gallery_notifications(view: &GalleryView, now: i64) -> Vec<Notific
                     ..
                 } => format!("{external_author_display} · Discord"),
             };
+            let thumbnail = view
+                .sections
+                .iter()
+                .find(|section| section.org == notification.org)
+                .and_then(|section| {
+                    section
+                        .items
+                        .iter()
+                        .find(|item| item.id == notification.artifact_id)
+                })
+                .map(gallery_thumbnail_src);
             NotificationTemplate {
+                thumbnail,
+                revision: notification.artifact_revision,
+                status: if notification.resolved {
+                    "Resolved"
+                } else if notification.has_replies || notification.parent_id.is_some() {
+                    "Replied"
+                } else {
+                    "Open"
+                },
                 href: format!(
                     "/{}?feedback={}",
                     encode_uri_component(&notification.artifact_id.0),
@@ -261,4 +281,28 @@ pub(super) fn card_template(
         unique_viewers: views.map_or(0, |counts| counts.unique_viewers),
         unique_viewers_plural: views.is_none_or(|counts| counts.unique_viewers != 1),
     }
+}
+
+/// Keep authenticated navigation available without relying on the failed gallery projection.
+pub(crate) fn gallery_unavailable(
+    config: &AppConfig,
+    viewer: &crate::model::Viewer,
+    account: crate::render::view_models::WorkspaceAccountView,
+) -> Result<String, AppError> {
+    #[derive(Template)]
+    #[template(path = "gallery-unavailable.html")]
+    struct Unavailable<'a> {
+        workspace: WorkspaceShell<'a>,
+    }
+    renderer::render(&Unavailable {
+        workspace: WorkspaceShell::new(
+            &renderer::site_host(&config.public_base_url),
+            &config.app_name,
+            &config.app_brand,
+            viewer,
+            WorkspaceSection::Artifacts,
+            None,
+            account,
+        ),
+    })
 }

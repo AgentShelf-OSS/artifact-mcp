@@ -12,8 +12,11 @@
     const encoder = new TextEncoder();
     let allowance = 1024 * 1024;
     const lines = [];
+    const previewRows = [];
+    let rowNumber = 0;
     for (const row of rows) {
       if (!Array.isArray(row) || row.length !== columns) return null;
+      const previewRow = rowNumber < 5 ? [] : null;
       allowance -= columns - 1 + 2; // Delimiters and CRLF.
       const cells = [];
       for (const value of row) {
@@ -25,13 +28,16 @@
         allowance -= encoder.encode(field).length;
         if (allowance < 0) return null;
         cells.push(field);
+        if (previewRow) previewRow.push(guarded.slice(0, 160));
       }
       lines.push(cells.join(','));
+      if (previewRow) previewRows.push(previewRow);
+      rowNumber++;
     }
-    return { filename, rowCount: rows.length - 1, content: lines.join('\r\n') + '\r\n' };
+    return { filename, rowCount: rows.length - 1, content: lines.join('\r\n') + '\r\n', previewRows };
   }
 
-  function createViewerCsvBroker(frame) {
+  function createViewerCsvBroker(frame, onStatus) {
     let pending = null;
     const frameId = frame.id;
     const activeFrame = source => frame.isConnected && document.getElementById(frameId) === frame &&
@@ -43,6 +49,7 @@
       pending = null;
       request.changes.disconnect();
       if (request.dialog.open) request.dialog.close('cancel');
+      onStatus?.();
     }
 
     frame.addEventListener('load', discard);
@@ -62,6 +69,34 @@
       // The shared confirmation opens synchronously. The handler admits no overlapping dialog.
       const dialog = document.querySelector('dialog.artifact-confirm-dialog[open]');
       if (!dialog) return;
+      const preview = document.createElement('div');
+      preview.className = 'viewer-csv-preview';
+      preview.tabIndex = 0;
+      preview.setAttribute('role', 'region');
+      preview.setAttribute('aria-label', 'CSV data preview');
+      const caption = document.createElement('p');
+      const shownRows = Math.max(0, csv.previewRows.length - 1);
+      caption.textContent = 'Previewing ' + shownRows + ' of ' + csv.rowCount + ' data ' + (csv.rowCount === 1 ? 'row' : 'rows');
+      preview.append(caption);
+      const table = document.createElement('table');
+      const [headers, ...dataRows] = csv.previewRows;
+      const head = table.createTHead().insertRow();
+      headers.forEach(value => {
+        const cell = document.createElement('th');
+        cell.scope = 'col';
+        cell.textContent = value;
+        head.append(cell);
+      });
+      const body = table.createTBody();
+      dataRows.forEach(values => {
+        const row = body.insertRow();
+        values.forEach(value => {
+          const cell = row.insertCell();
+          cell.textContent = value;
+        });
+      });
+      preview.append(table);
+      dialog.querySelector('.artifact-confirm-body').append(preview);
       const submit = dialog.querySelector('button[type="submit"]');
       let approved = false;
       submit.addEventListener('click', event => {
@@ -75,6 +110,7 @@
       changes.observe(document.body, { childList: true, subtree: true });
       const request = { dialog, changes };
       pending = request;
+      onStatus?.();
 
       try {
         const confirmed = await choice;
@@ -93,6 +129,7 @@
           setTimeout(() => URL.revokeObjectURL(url), 0);
         }
       } finally {
+        preview.remove();
         if (pending === request) discard();
       }
     }

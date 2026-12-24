@@ -148,7 +148,7 @@ async fn restore_revision(t: Ctx) -> Result<(), Error> {
     )
     .await?;
     page.goto(&format!("/{id}")).await?;
-    page.locator("#vtitle-toggle").click().await?;
+    page.locator("#vmore-toggle").click().await?;
     page.get_by_role(Role::new("menuitem").exact_name("Version history"))
         .click()
         .await?;

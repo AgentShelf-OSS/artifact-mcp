@@ -1,7 +1,6 @@
 // Viewer view helper. The server adds it only to the signed-in viewer representation
 // (`?reader=1`), never to raw, history or public delivery. It keeps an ordinary document's
-// reading place while the trusted viewer resizes the frame, and reports an Escape key that the
-// document itself left unhandled. It never moves slides: decks opt in through their own
+// reading place while the trusted viewer resizes the frame. Decks opt in through their own
 // `artifact-deck:*` handshake (docs/viewer-deck.md).
 //
 // A sandboxed frame can run in its own process, so its new size may arrive after the viewer's
@@ -95,6 +94,5 @@
   });
   window.addEventListener('keydown', function (event) {
     if (event.key !== 'Escape') kept = null;
-    if (event.key === 'Escape' && !event.defaultPrevented) post({ type: 'view:escape' });
   });
 })();

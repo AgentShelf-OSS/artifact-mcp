@@ -24,7 +24,7 @@ pub fn cases() -> Vec<Case> {
         ),
         e2e_case!(
             "library-panel-integration",
-            "vote-only Feedback and History links open the viewer panels and return to the bookmarked scope",
+            "vote-only Feedback and History open over the bookmarked scope",
             panel_navigation
         ),
         e2e_case!(
@@ -225,6 +225,42 @@ async fn phone_dark_gallery(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#page-title"))
         .to_have_text("Browse artifacts")
         .await?;
+
+    // Each detour returns to Folders first, then to the filtered Library.
+    page.goto(&format!(
+        "/?browse=1&view=favorites&org={}&q=Juniper&sort=title",
+        encode_component(&t.org)
+    ))
+    .await?;
+    for (via, back) in [
+        ("#notif-toggle", ".feedback-inbox .inbox-back"),
+        ("[data-ui=nav-administration]", ".settings-back"),
+    ] {
+        page.locator("#workspace-nav-toggle").click().await?;
+        page.locator("#workspace-nav [data-gallery-folders]")
+            .click()
+            .await?;
+        page.locator("[data-folder-view=sheets]").click().await?;
+        if back == ".settings-back" {
+            page.locator("#workspace-nav-toggle").click().await?;
+        }
+        page.locator(via).click().await?;
+        page.locator(back).click().await?;
+        expect(&page.locator("[data-folder-view=sheets]"))
+            .to_have_attribute("aria-pressed", "true")
+            .await?;
+        page.locator("#folders-page .inbox-back").click().await?;
+        expect(&page.locator("#page-title"))
+            .to_have_text("Favorites")
+            .await?;
+        expect(&page.locator("#q")).to_have_value("Juniper").await?;
+        expect(&page.locator("#sort"))
+            .to_have_value("title")
+            .await?;
+        expect(&page.locator("#org-filter"))
+            .to_have_value(&t.org)
+            .await?;
+    }
     Ok(())
 }
 
@@ -245,15 +281,16 @@ async fn toolbar_filters(t: Ctx) -> Result<(), Error> {
     expect(&scope.get_by_label("Filter by organization"))
         .to_be_visible()
         .await?;
-    let filters = toolbar.get_by_role(Role::new("button").exact_name("Filters"));
     let category = toolbar.get_by_label("Filter by category");
-    expect(&category).to_be_hidden().await?;
-    filters.press("Enter").await?;
+    expect(&category).to_be_visible().await?;
+    expect(&page.locator(".folder-views"))
+        .to_be_visible()
+        .await?;
+    category.focus().await?;
     page.keyboard().press("Tab").await?;
-    expect(&category).to_be_focused().await?;
-    page.keyboard().press("Escape").await?;
-    expect(&category).to_be_hidden().await?;
-    expect(&filters).to_be_focused().await?;
+    expect(&toolbar.get_by_label("Sort artifacts"))
+        .to_be_focused()
+        .await?;
     expect(&toolbar.get_by_label("Sort artifacts"))
         .to_be_visible()
         .await?;
@@ -278,9 +315,40 @@ async fn toolbar_filters(t: Ctx) -> Result<(), Error> {
         .to_be_focused()
         .await?;
 
+    // Force the fast Escape → / ordering within one task, before the queued close event.
+    page.evaluate(
+        r#"new Promise(resolve => {
+            const menu = document.getElementById('library-view-menu');
+            const toggle = document.getElementById('library-view-toggle');
+            toggle.focus();
+            toggle.click();
+            menu.addEventListener('close', () => resolve(true), { once: true });
+            menu.close();
+            document.getElementById('q').focus();
+        })"#,
+    )
+    .await?;
+    expect(&page.get_by_role("searchbox"))
+        .to_be_focused()
+        .await?;
+
     page.locator("[data-gallery-browse]").click().await?;
     expect(&page.locator("#page-title"))
         .to_have_text("Browse artifacts")
+        .await?;
+    page.locator("#q").fill("Juniper").await?;
+    let favorites_href = page
+        .locator(r#"[data-filter-view="favorites"]"#)
+        .get_attribute("href")
+        .await?
+        .unwrap_or_default();
+    assert!(!favorites_href.contains("q="), "{favorites_href}");
+    assert!(!favorites_href.contains("category="), "{favorites_href}");
+    page.locator("[data-ui=nav-personal-settings]")
+        .click()
+        .await?;
+    expect(&page.locator("#account-appearance"))
+        .to_be_visible()
         .await?;
     page.locator(r#"[data-filter-view="favorites"]"#)
         .click()
@@ -288,12 +356,78 @@ async fn toolbar_filters(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#page-title"))
         .to_have_text("Favorites")
         .await?;
-    page.locator("[data-gallery-folders]").click().await?;
+    expect(&page.locator("#account-appearance"))
+        .to_be_hidden()
+        .await?;
+    expect(&page.locator("#page-title")).to_be_visible().await?;
+    expect(&page.locator("#q")).to_have_value("").await?;
+    page.locator("[data-ui=nav-personal-settings]")
+        .click()
+        .await?;
+    expect(&page.locator("#account-appearance"))
+        .to_be_visible()
+        .await?;
+    page.go_back().await?;
+    expect(&page.locator("#account-appearance"))
+        .to_be_hidden()
+        .await?;
+    page.locator("#library-view-toggle").click().await?;
+    page.locator(r#"[data-library-view="ribbons"]"#)
+        .click()
+        .await?;
+    expect(&page.locator("#folders-page"))
+        .to_be_visible()
+        .await?;
+    expect(&page.locator("#folders-page [data-folder-view='ribbons']"))
+        .to_have_attribute("aria-pressed", "true")
+        .await?;
+    let folder_url = page.url();
+    assert!(folder_url.contains("folders=1"), "{folder_url}");
+    assert!(folder_url.contains("libraryView=ribbons"), "{folder_url}");
+    page.locator("#folders-page .inbox-back").click().await?;
+    expect(&page.locator("#folders-page"))
+        .to_be_hidden()
+        .await?;
+    expect(&page.locator("#page-title"))
+        .to_have_text("Browse artifacts")
+        .await?;
+    page.locator("#library-view-toggle").click().await?;
+    page.locator(r#"[data-library-view="sheets"]"#)
+        .click()
+        .await?;
+    expect(&page.locator("#folders-page"))
+        .to_be_visible()
+        .await?;
+    expect(&page.locator("#folders-page [data-folder-view='sheets']"))
+        .to_have_attribute("aria-pressed", "true")
+        .await?;
+    page.locator("[data-filter-view=favorites]").click().await?;
+    expect(&page.locator("#page-title"))
+        .to_have_text("Favorites")
+        .await?;
+    assert!(!page.url().contains("libraryView="));
+    assert!(!page.url().contains("folders="));
+    expect(&page.locator("#collection-surface"))
+        .to_be_hidden()
+        .await?;
+    page.locator("#q").fill("Juniper").await?;
+    page.locator(".folder-views").click().await?;
     expect(&page.locator("#folders-page"))
         .to_be_visible()
         .await?;
     expect(&page.locator("[data-folder-view=reel]"))
         .to_have_attribute("aria-pressed", "true")
+        .await?;
+    let return_url = page
+        .locator("#folders-page .inbox-back")
+        .get_attribute("href")
+        .await?
+        .expect("folder return link");
+    assert!(return_url.contains("view=favorites"), "{return_url}");
+    page.locator("#folders-page .inbox-back").click().await?;
+    expect(&page.locator("#q")).to_have_value("Juniper").await?;
+    expect(&page.locator("#page-title"))
+        .to_have_text("Favorites")
         .await?;
     Ok(())
 }
@@ -343,7 +477,6 @@ async fn reset_clears_filters(t: Ctx) -> Result<(), Error> {
     page.get_by_label("Filter by organization")
         .select_option(&[&t.org])
         .await?;
-    page.locator("#library-filters-toggle").click().await?;
     controls
         .get_by_label("Filter by category")
         .select_option(&["Reports"])
@@ -429,7 +562,6 @@ async fn tablet_toolbar(t: Ctx) -> Result<(), Error> {
     organization.select_option(&[&t.org]).await?;
     expect(&organization).to_have_value(&t.org).await?;
     page.locator("#workspace-nav-close").click().await?;
-    page.locator("#library-filters-toggle").click().await?;
     expect(&category).to_be_visible().await?;
     category.select_option(&["Reports"]).await?;
     expect(&organization).to_have_value(t.org.as_str()).await?;
@@ -476,9 +608,8 @@ async fn organization_scopes_categories(t: Ctx) -> Result<(), Error> {
         .locator("#library-controls")
         .get_by_label("Filter by category");
     organization.select_option(&[&destination]).await?;
-    page.locator("#library-filters-toggle").click().await?;
     expect(&filter_category.locator("option"))
-        .to_have_texts(&["All categories", "Destination only (0)", "+ Category"])
+        .to_have_texts(&["Category", "Destination only (0)", "+ Category"])
         .await?;
     filter_category
         .select_option(&["__create_category__"])
@@ -752,7 +883,7 @@ async fn scoped_results(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#count .sr-only"))
         .to_have_text("1 of 1 shown")
         .await?;
-    expect(&page.locator("#count [aria-hidden='true']"))
+    expect(&page.locator("#count > :first-child"))
         .to_have_text("1")
         .await?;
     page.get_by_role(Role::new("button").name("Remove Search:"))
@@ -855,11 +986,22 @@ async fn panel_navigation(t: Ctx) -> Result<(), Error> {
     ))
     .await?;
     let card = page.locator(&format!(r#"#artifact-grid > [data-id="{id}"]"#));
-    card.locator(".card-review").press("Enter").await?;
+    let original_url = page.url().to_owned();
+    let review = card.locator(".card-review");
+    review.press("Enter").await?;
     expect(&page.locator("#inspector-feedback"))
         .to_be_visible()
         .await?;
+    assert_eq!(page.url(), original_url);
+    expect(&page.locator("#vframe")).to_have_count(0).await?;
+    page.locator("#vfb-compose-open").click().await?;
+    page.locator("#vfb-body").fill("A gallery note").await?;
+    page.locator(".vfb-send").click().await?;
+    expect(&page.locator(".vfb-item"))
+        .to_contain_text("A gallery note")
+        .await?;
     page.keyboard().press("Escape").await?;
+    expect(&review).to_be_focused().await?;
     expect(&card).to_be_visible().await?;
     expect(&page.get_by_role("searchbox"))
         .to_have_value("Panel link fixture")
@@ -1040,7 +1182,6 @@ async fn library_evidence(t: Ctx) -> Result<(), Error> {
                 expect(&drawer).to_be_hidden().await?;
                 expect(&org).to_have_value("all").await?;
                 expect(&nav).to_be_focused().await?;
-                page.locator("#library-filters-toggle").click().await?;
                 expect(&page.get_by_label("Filter by category"))
                     .to_be_visible()
                     .await?;
@@ -1060,6 +1201,37 @@ async fn library_evidence(t: Ctx) -> Result<(), Error> {
                     .await?;
                 expect(&create).to_be_focused().await?;
             }
+        }
+    }
+    // A short viewport forces the same overflow as a long folder list.
+    for width in [1280, 390] {
+        page.set_viewport(width, 360, 1.0).await?;
+        page.goto(&library).await?;
+        if width == 390 {
+            page.locator("#workspace-nav-toggle").click().await?;
+        }
+        expect(&page.locator("#workspace-nav .workspace-account"))
+            .to_be_visible()
+            .await?;
+        let pinned = page
+            .evaluate(
+                r#"(() => {
+                    const account = document.querySelector('#workspace-nav .workspace-account');
+                    const last = document.querySelector('#workspace-nav [data-open-personal]');
+                    const nav = document.querySelector('#workspace-nav nav');
+                    nav.scrollTop = 0;
+                    const before = account.getBoundingClientRect();
+                    const overflow = last.getBoundingClientRect().bottom > before.top;
+                    nav.scrollTop = nav.scrollHeight;
+                    const after = account.getBoundingClientRect();
+                    return overflow && Math.abs(before.bottom - innerHeight) <= 1
+                        && before.top === after.top && last.getBoundingClientRect().bottom <= after.top;
+                })()"#,
+            )
+            .await?;
+        assert_eq!(pinned, json!(true), "account moved at {width}px");
+        if width == 390 {
+            page.keyboard().press("Escape").await?;
         }
     }
     page.set_viewport(320, 844, 1.0).await?;
@@ -1089,7 +1261,7 @@ async fn check_toolbar_row(page: &Page) -> Result<(), Error> {
     let toolbar = page.locator(".collection-tools");
     let bounds = toolbar.bounding_box().await?.expect("visible toolbar");
     for selector in [
-        "#library-filters-toggle",
+        "#category-filter",
         "#sort",
         "[data-layout=grid]",
         "[data-layout=list]",
@@ -1673,7 +1845,21 @@ async fn large_previews_and_history(
         !size_row_hidden(&page).await?,
         "{layout} ribbons keeps preview size"
     );
-    choose_presentation(&page, "all").await?;
+    expect(&page.locator("#folders-page"))
+        .to_be_visible()
+        .await?;
+    expect(&page.locator("[data-folder-view=ribbons]"))
+        .to_have_attribute("aria-pressed", "true")
+        .await?;
+    page.go_back().await?;
+    expect(&page.locator("#folders-page"))
+        .to_be_hidden()
+        .await?;
+    assert_eq!(
+        grid_columns(&page).await?,
+        2,
+        "{layout} large after Folders"
+    );
     set_preview_size(&page, "compact").await?;
     assert_eq!(
         grid_columns(&page).await?,
@@ -1688,9 +1874,7 @@ async fn large_previews_and_history(
     let history = juniper.locator(".card-history");
     expect(&history).to_be_focused().await?;
     page.keyboard().press("Enter").await?;
-    wait_for_path(&page, &format!("/{}", fixture.ids[0])).await?;
-    assert!(page.url().contains("panel=history"), "{}", page.url());
-    expect(&page.locator("#vinspector.is-sheet[aria-modal=true]"))
+    expect(&page.locator("#vinspector:modal .vhist-item.current"))
         .to_be_visible()
         .await?;
     page.keyboard().press("Escape").await?;
@@ -2113,6 +2297,16 @@ async fn studio_start(t: Ctx) -> Result<(), Error> {
     page.keyboard().press("Enter").await?;
     wait_for_path(&page, &format!("/{older}")).await?;
 
+    page.locator(".artifact-workspace-header .workspace-browse")
+        .click()
+        .await?;
+    page.locator("#library-view-toggle").click().await?;
+    page.locator("[data-library-view=sheets]").click().await?;
+    let folders_back = page.locator("#folders-page .inbox-back");
+    expect(&folders_back).to_have_text("← Studio").await?;
+    folders_back.click().await?;
+    wait_for_path(&page, &format!("/{older}")).await?;
+
     // Dismissal is an account choice that survives reload.
     set_appearance(&t, &member, json!({"workspaceLayout": "library"})).await?;
     page.goto("/").await?;
@@ -2159,13 +2353,24 @@ async fn studio_admin_browse(t: Ctx) -> Result<(), Error> {
         )
         .await?;
     let home = home["id"].as_str().expect("home id").to_owned();
-    t.publish(
-        &second_key,
-        "Admin scope away",
-        &simple_cover("Away", "Reports"),
-        None,
-    )
-    .await?;
+    let away = t
+        .publish(
+            &second_key,
+            "Admin scope away",
+            &simple_cover("Away", "Reports"),
+            None,
+        )
+        .await?;
+    let away = away["id"].as_str().expect("away id");
+    let hidden = t
+        .publish(
+            &second_key,
+            "Hidden update",
+            &simple_cover("Hidden", "Reports"),
+            None,
+        )
+        .await?;
+    hide(&t, hidden["id"].as_str().expect("hidden id")).await?;
     let folder = t
         .api(
             "POST",
@@ -2190,9 +2395,8 @@ async fn studio_admin_browse(t: Ctx) -> Result<(), Error> {
         page.set_viewport(1440, 920, 1.0).await?;
         page.goto(&format!("/?browse=1&org={}", encode_component(&first)))
             .await?;
-        expect(&page.locator("#studio-org-label"))
-            .to_have_text(&first)
-            .await?;
+        let scope = page.locator("[data-studio-org]");
+        expect(&scope).to_have_value(&first).await?;
         expect(&page.locator("#studio-kicker"))
             .to_have_text(&first)
             .await?;
@@ -2207,25 +2411,25 @@ async fn studio_admin_browse(t: Ctx) -> Result<(), Error> {
             .await?;
         capture_evidence(&page, "workspace-gallery-studio-admin-dark-1440.png").await?;
 
-        // The organization control opens the one workspace menu and returns focus.
-        let scope = page.locator("[data-studio-org]");
-        scope.click().await?;
-        expect(&page.locator("#workspace-drawer"))
-            .to_be_visible()
-            .await?;
-        expect(&page.locator("#workspace-drawer #org-filter"))
-            .to_be_focused()
-            .await?;
-        page.locator("#org-filter").select_option(&["all"]).await?;
-        expect(&page.locator("#studio-org-label"))
-            .to_have_text("All organizations")
-            .await?;
-        page.keyboard().press("Escape").await?;
+        // Inline scope changes share the drawer's filter without opening it.
+        scope.select_option(&[&second]).await?;
         expect(&page.locator("#workspace-drawer"))
             .to_be_hidden()
             .await?;
-        expect(&scope).to_be_focused().await?;
+        expect(&page.locator("#org-filter"))
+            .to_have_value(&second)
+            .await?;
+        expect(&page.locator(".card-title").get_by_text("Admin scope home"))
+            .to_be_hidden()
+            .await?;
         expect(&page.locator(".card-title").get_by_text("Admin scope away"))
+            .to_be_visible()
+            .await?;
+        page.locator("#workspace-nav-toggle").click().await?;
+        page.locator("#org-filter").select_option(&["all"]).await?;
+        expect(&scope).to_have_value("all").await?;
+        page.keyboard().press("Escape").await?;
+        expect(&page.locator(".card-title").get_by_text("Admin scope home"))
             .to_be_visible()
             .await?;
 
@@ -2313,9 +2517,38 @@ async fn studio_admin_browse(t: Ctx) -> Result<(), Error> {
             json!(false)
         );
 
-        // An administrator sees hidden work. Studio explains a scope where all of it is hidden.
+        viewer.goto(&format!("/{home}")).await?;
+        expect(&viewer.locator("#studio-organization"))
+            .to_have_count(0)
+            .await?;
+
+        // A switch opens the newest visible work, even after a different Browse scope.
+        page.goto(&format!("/{home}")).await?;
+        let picker = page.locator("#studio-organization");
+        expect(&picker).to_be_enabled().await?;
+        expect(&picker).to_have_value(&first).await?;
+        picker.select_option(&[&second]).await?;
+        wait_for_path(&page, &format!("/{away}")).await?;
+        expect(&picker).to_have_value(&second).await?;
+        expect(&page.locator("#vrecent-list a"))
+            .to_have_count(1)
+            .await?;
+        page.locator(".artifact-workspace-header .workspace-browse")
+            .click()
+            .await?;
+        expect(&scope).to_have_value(&second).await?;
+
+        // An organization with only hidden work stays on its own Browse page.
+        page.goto(&format!("/{away}")).await?;
+        expect(&picker).to_be_enabled().await?;
+        // Simulate a change made after the Studio page loaded.
         hide(&t, &home).await?;
-        page.reload().await?;
+        page.locator("#workspace-nav-toggle").click().await?;
+        let filter = page.locator("#org-filter");
+        expect(&filter).to_be_enabled().await?;
+        expect(&filter).to_have_value(&second).await?;
+        filter.select_option(&[&first]).await?;
+        expect(&scope).to_have_value(&first).await?;
         expect(&page.locator(".studio-start-note"))
             .to_contain_text("Every artifact here is hidden")
             .await?;

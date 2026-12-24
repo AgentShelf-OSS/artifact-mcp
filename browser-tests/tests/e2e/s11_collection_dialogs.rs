@@ -304,7 +304,7 @@ async fn drawer_launcher_keyboard(t: Ctx) -> Result<(), Error> {
     let launcher = drawer.get_by_role(Role::new("button").exact_name("New folder"));
     expect(&launcher).to_be_visible().await?;
     launcher.press("Enter").await?;
-    let dialog = page.get_by_role(Role::new("dialog").exact_name("Create a folder"));
+    let dialog = page.get_by_role(Role::new("dialog").exact_name("New folder"));
     expect(&dialog.get_by_label("Folder name"))
         .to_be_focused()
         .await?;
@@ -328,6 +328,11 @@ async fn escape_closes_new_folder(t: Ctx) -> Result<(), Error> {
         expect_no_mutation(&page, page.keyboard().press("Escape")),
     )
     .await?;
+    expect(&dialog).to_have_count(0).await?;
+    expect(&launcher).to_be_focused().await?;
+    launcher.click().await?;
+    expect(&dialog).to_be_visible().await?;
+    expect_no_mutation(&page, page.mouse().click(3.0, 3.0)).await?;
     expect(&dialog).to_have_count(0).await?;
     expect(&launcher).to_be_focused().await
 }
@@ -484,7 +489,7 @@ async fn enter_submits_once(t: Ctx) -> Result<(), Error> {
     // The `request` listener starts here.
     let seen = page.requests().len();
     page.locator("#collection-rail-create").click().await?;
-    let dialog = page.get_by_role(Role::new("dialog").exact_name("Create a folder"));
+    let dialog = page.get_by_role(Role::new("dialog").exact_name("New folder"));
     let name = format!("Keyboard create {}", now_millis());
     dialog.get_by_label("Folder name").fill(&name).await?;
     dialog.get_by_label("Folder name").press("Enter").await?;
@@ -505,7 +510,7 @@ async fn enter_submits_once(t: Ctx) -> Result<(), Error> {
 async fn failed_creation_keeps_draft(t: Ctx) -> Result<(), Error> {
     let page = before_each(&t).await?;
     page.locator("#collection-rail-create").click().await?;
-    let dialog = page.get_by_role(Role::new("dialog").exact_name("Create a folder"));
+    let dialog = page.get_by_role(Role::new("dialog").exact_name("New folder"));
     dialog
         .get_by_label("Folder name")
         .fill("Keep this draft")

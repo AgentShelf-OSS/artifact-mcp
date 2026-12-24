@@ -128,6 +128,9 @@ pub(super) struct NotificationTemplate {
     pub(super) relative_time: String,
     pub(super) artifact_title: String,
     pub(super) snippet: String,
+    pub(super) revision: u64,
+    pub(super) status: &'static str,
+    pub(super) thumbnail: Option<String>,
 }
 
 pub(super) struct CategoryFilterTemplate {
@@ -180,6 +183,8 @@ pub(super) const SHELL_CSS: TrustedStatic = TrustedStatic::new(concat!(
     "\n",
     include_str!("../../../assets/shell.css"),
     "\n",
+    include_str!("../../../assets/artifact-inspector.css"),
+    "\n",
     include_str!("../../../assets/viewer-review.css"),
     "\n",
     include_str!("../../../assets/viewer-reader.css")
@@ -217,8 +222,10 @@ pub(super) const SHELL_SCRIPT: TrustedStatic = TrustedStatic::new(concat!(
     include_str!("../../../assets/shell/19-viewer-review.js"),
     include_str!("../../../assets/shell/19-viewer-library.js"),
     include_str!("../../../assets/shell/16-frame-wiring.js"),
+    include_str!("../../../assets/shell/16-inspector-content.js"),
     include_str!("../../../assets/shell/17-discussion-category.js"),
     include_str!("../../../assets/shell/18-history-audience.js"),
+    include_str!("../../../assets/shell/20-end.js"),
 ));
 pub(super) const ACTION_SCRIPT: TrustedStatic =
     TrustedStatic::new(include_str!("../../../assets/actions.js"));
@@ -228,6 +235,8 @@ pub(super) const CAST_SCRIPT: TrustedStatic =
 #[derive(Template)]
 #[template(path = "artifact-shell.html")]
 pub(super) struct ShellTemplate<'a> {
+    pub inspector_only: bool,
+    pub(super) owner: Option<&'a str>,
     pub(super) workspace: WorkspaceShell<'a>,
     pub(super) show_discovery: bool,
     pub(super) workspace_css: TrustedStatic,

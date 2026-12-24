@@ -86,7 +86,7 @@ pub(super) async fn catalog_or_legacy_shell(
             return sign_in(deps);
         }
         if let Some(artifact) = legacy_artifact(deps.artifacts.as_ref(), &viewer, query).await? {
-            return authorized_shell(deps, viewer, artifact, query).await;
+            return authorized_shell(deps, headers, viewer, artifact, query).await;
         }
         let navigation = navigation(deps, viewer).await?;
         Ok(html_response(
@@ -252,7 +252,7 @@ async fn navigation(deps: &AppDeps, viewer: Viewer) -> Result<StarterNavigation,
     } else {
         None
     };
-    let account = super::appearance::workspace_account(deps, &viewer).await;
+    let account = super::appearance::workspace_with_inbox(deps, &viewer).await;
     Ok(StarterNavigation {
         account,
         viewer,

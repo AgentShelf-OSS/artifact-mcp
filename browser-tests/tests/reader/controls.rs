@@ -126,6 +126,38 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
         Duration::from_secs(25),
     )
     .await?;
+    page.locator("#vreader-voice-preview").click().await?;
+    page.wait_for_function_with_timeout(
+        "() => document.querySelector('#vreader-voice-preview-status').textContent.includes('Playing short sample')",
+        &[],
+        Duration::from_secs(5),
+    )
+    .await?;
+    assert_eq!(
+        page.locator("#vreader-play")
+            .text_content()
+            .await?
+            .as_deref(),
+        Some("Pause"),
+        "voice sample changed the active narration state"
+    );
+    assert_eq!(
+        page.locator(".vreader")
+            .get_attribute("data-stream-state")
+            .await?
+            .as_deref(),
+        Some("playing"),
+        "voice sample interrupted the narration stream"
+    );
+    page.locator("#vreader-voice-preview").click().await?;
+    assert_eq!(
+        page.locator("#vreader-voice-preview-status")
+            .text_content()
+            .await?
+            .as_deref(),
+        Some(""),
+        "stopping the voice sample left its status active"
+    );
     page.locator("#vreader-play").click().await?;
     let before_rewind = parse(&checkpoint(&page).await?);
     let request_count = page.evaluate("__pocket.requests.length").await?;

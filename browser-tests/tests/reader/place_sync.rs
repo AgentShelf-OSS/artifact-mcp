@@ -196,11 +196,8 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
         .await?;
     let paused = checkpoint(&first).await?;
     check_saved(&paused);
-    // The upload is the paused place, or the same place as it settles: Pause saves at once, but
-    // the audio clock runs on until `AudioContext.suspend()` resolves, so the shell's 2 s save
-    // tick can store a slightly later offset (with a new `savedAt`), and a pause within 2 s of
-    // the previous upload sends that settled copy instead. Either way the server must hold
-    // exactly a place this browser saved after the pause.
+    // Pause saves the current position. A recent upload can defer its flush for up to
+    // two seconds. The paused timer must not stamp the same position again.
     let mut last = Value::Null;
     let mut matched = None;
     for _ in 0..12 {

@@ -2,9 +2,30 @@
   // the sandboxed iframe document. The bridge owns its document and reports pixels.
   var frame=document.getElementById('vframe'),overlay=document.getElementById('vanchor-overlay'),commentToggle=document.getElementById('vcomment-toggle'),commentMode=false,bridgeReady=false,currentPage=null,draftAnchor=null,bridgeTimer,fallbackDrag=null,isBundle=shellConfig.isBundle==='1';
   var composer=document.getElementById('vanchor-composer'),composerBody=document.getElementById('vanchor-body'),composerSave=document.getElementById('vanchor-save'),composerCopy=document.getElementById('vanchor-copy'),composerDismiss=document.getElementById('vanchor-dismiss'),composerReselect=document.getElementById('vanchor-reselect'),composerSummary=document.getElementById('vanchor-summary'),composerStatus=document.getElementById('vanchor-status'),composerSavedRow=null;
-  var feedbackRows=JSON.parse(configLiteral('feedback')),pins=[],pinById={},feedbackItems={},feedbackThreads={};
-  [].slice.call(fbList.querySelectorAll('.vfb-item[data-id]')).forEach(function(item){feedbackItems[item.getAttribute('data-id')]=item;});
-  [].slice.call(fbList.querySelectorAll('.vfb-thread[data-thread-id]')).forEach(function(thread){feedbackThreads[thread.getAttribute('data-thread-id')]=thread;});
+  var pins=[],pinById={};
+  const inspectorContent=mountInspectorContent(shellConfig,{
+    announce,
+    onReaction:()=>refreshViewerLibrary(),
+    onCategory:category=>{document.getElementById('vstory-category').textContent=category||(isBundle?'Bundle':'HTML');},
+    onPin:()=>{
+      if(inspector&&inspector.classList.contains('open'))inspectorClosePanel({temporary:true});
+      commentToggle?.click();
+    },
+    onCompare:(button,revision)=>reviewCompareOpen(button,revision),
+    onAppend:row=>{
+      const pin=pinFromRow(row);
+      if(pin){pins.push(pin);pinById[pin.id]=pin;invalidateAnchorPayload();requestRepaint();}
+    },
+    onRemove:forgetPin,
+    onRepaint:requestRepaint,
+    composer,
+    draft:()=>draftAnchor,
+    composerStatus,
+    composerBody,
+  });
+  const {feedbackRows,feedbackThreads,feedbackItems,fbCounts,fbHint,openFeedbackThread,authorLabel,
+    sendFeedback,appendFeedback,copyAnchorPrompt,buildAnchorPrompt,feedbackPayload,loadDiscussion,
+    reviewJson,reviewFolderRows,filedHere}=inspectorContent;
   function finiteFraction(value){return typeof value==='number'&&Number.isFinite(value)?Math.max(0,Math.min(1,value)):null;}
   function positiveFraction(value){var n=finiteFraction(value);return n!==null&&n>0?n:null;}
   function markerInitial(value){var text=String(value||'');try{var match=text.match(/[\p{L}\p{N}]/u);return match?match[0].toUpperCase():'?';}catch(_){var fallback=text.match(/[A-Za-z0-9]/);return fallback?fallback[0].toUpperCase():'?';}}

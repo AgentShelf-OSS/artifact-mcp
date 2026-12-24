@@ -13,9 +13,13 @@
   function safeWorkspaceReturn(value, origin) {
     try {
       const candidate = new URL(value, origin);
-      if (candidate.origin !== origin ||
-          !(candidate.pathname === '/' || /^\/[A-Za-z0-9_-]+$/.test(candidate.pathname)) ||
-          /^\/(settings|starters|api|cdn-cgi)(\/|$)/.test(candidate.pathname)) return null;
+      if (candidate.origin !== origin) return null;
+      // The explicit catalog flag disambiguates a legacy artifact named "starters".
+      const starter = (candidate.pathname === '/starters' && candidate.searchParams.get('catalog') === '1') ||
+        /^\/starters\/[a-z0-9-]+$/.test(candidate.pathname);
+      if (!starter && candidate.pathname !== '/' &&
+          (!/^\/[A-Za-z0-9_-]+$/.test(candidate.pathname) ||
+           /^\/(settings|starters|api|cdn-cgi)$/.test(candidate.pathname))) return null;
       return candidate.pathname + candidate.search + candidate.hash;
     } catch (_error) {
       return null;
@@ -82,12 +86,18 @@
     const sync = detail(active.org)?.querySelector('[data-org-access-sync]');
     if (sync && accessSyncStatus) sync.append(accessSyncStatus);
   }
-  function setOrgDisclosures(card, open) {
-    card?.querySelectorAll('.disclosure-action[aria-expanded]').forEach(button => {
-      button.setAttribute('aria-expanded', String(open));
-    });
-    card?.querySelectorAll('details[open]').forEach(disclosure => { disclosure.open = open; });
+  function showSavedValues(dialog) {
+    const summary = dialog.previousElementSibling.querySelector('[data-values-summary]');
+    const labels = [...dialog.querySelectorAll('.chip-value')];
+    summary.replaceChildren(...labels.map(label => {
+      const chip = document.createElement('span');
+      chip.className = 'chip';
+      chip.textContent = label.textContent;
+      return chip;
+    }));
+    summary.hidden = !labels.length;
   }
+  all('.org-values-dialog').forEach(showSavedValues);
   function showTab(tab, requestedOrg, updateHash = true) {
     const selectedTab = tabs.find(button => button.dataset.adminTab === tab) || tabs[0];
     const selectedOrg = orgButton(requestedOrg) || orgList.querySelector('[data-org-select]');
@@ -100,7 +110,8 @@
       all('.artifact-confirm-dialog[open]').forEach(dialog => dialog.close('cancel'));
       const oldDetail = detail(active.org);
       oldDetail?.querySelectorAll('form').forEach(form => form.reset());
-      setOrgDisclosures(oldDetail, false);
+      oldDetail?.querySelectorAll('details[open]').forEach(item => { item.open = false; });
+      oldDetail?.querySelectorAll('dialog[open]').forEach(item => item.close());
       oldDetail?.querySelectorAll('.inline-status').forEach(status => message(status, ''));
       orgNew.reset();
       message(byId('o-err'), '');
@@ -251,22 +262,43 @@
     }
   });
   function currentDetail(target){return target.closest('[data-org-detail]');}
-  if(details)details.addEventListener('submit',function(e){var add=e.target.closest('.chip-add');if(add){e.preventDefault();var card=currentDetail(add),kind=add.dataset.kind,input=add.querySelector('input'),value=input.value.trim(),status=card.querySelector('.org-settings-forms > .inline-status');if(!value)return;var suffix=kind==='domain'?'/domains':kind==='email'?'/emails':'/categories',body=kind==='domain'?{domain:value}:kind==='email'?{email:value}:{name:value},button=add.querySelector('button');button.disabled=true;request('/settings/orgs/'+encodeURIComponent(card.dataset.orgDetail)+suffix,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}).then(function(r){button.disabled=false;if(!r.ok){message(status,r.data.error||'Could not add value',true);return;}var value2=kind==='domain'?r.data.domain:kind==='email'?r.data.email:r.data.name;add.insertAdjacentHTML('beforebegin',chip(kind,value2));input.value='';if(!card.hidden&&active.tab==='organizations')input.focus();if(kind==='email')accessSyncAfterEmailMutation(r.data,status);else message(status,'Saved.');}).catch(function(){button.disabled=false;message(status,'Network error.',true);});return;}var colorForm=e.target.closest('.org-color');if(colorForm){e.preventDefault();saveColor(currentDetail(colorForm),colorForm.querySelector('.oc-hex').value.trim());}});
-  if(details)details.addEventListener('click',async function(e){const action = e.target.closest('button.disclosure-action');
-    if (action) {
-      const open = action.getAttribute('aria-expanded') === 'false';
-      const form = action.closest('.org-disclosure,.category-sheet')?.querySelector('.chip-add');
-      action.setAttribute('aria-expanded', String(open));
-      if (open) form?.querySelector('input')?.focus();
-      else form?.reset();
-      return;
-    }
+  if(details)details.addEventListener('click',function(e){
+    var editLabel=e.target.closest('.org-label-edit');
+    if(editLabel){var card=currentDetail(editLabel),dialog=card.querySelector('.org-label-dialog');dialog.querySelector('form').reset();message(dialog.querySelector('[role=status]'),'');dialog.showModal();dialog.querySelector('[name="label"]').focus();return;}
+    var openValues=e.target.closest('.org-values-open');
+    if(openValues){var values=currentDetail(openValues).querySelector('#'+CSS.escape(openValues.getAttribute('aria-controls')));values.showModal();values.querySelector('.chip-add input')?.focus();return;}
+    var closeValues=e.target.closest('.org-values-close');
+    if(closeValues){closeValues.closest('dialog').close();return;}
+    var closeLabel=e.target.closest('.org-label-close,.org-label-cancel');
+    if(closeLabel){closeLabel.closest('dialog').close();return;}
+  });
+  if(details)details.addEventListener('submit',async function(e){
+    var form=e.target.closest('.org-label-form');if(!form)return;e.preventDefault();
+    var card=currentDetail(form),dialog=form.closest('dialog'),input=form.elements.label,status=form.querySelector('[role="status"]'),button=form.querySelector('[type="submit"]'),org=card.dataset.orgDetail;
+    button.disabled=true;message(status,'Saving…');
+    try{
+      var result=await request('/settings/orgs/'+encodeURIComponent(org),{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({label:input.value.trim()})});
+      if(!result.ok){message(status,result.data.error||'Could not save organization details.',true);return;}
+      var label=result.data.label||org;
+      card.querySelector('[data-org-display-label]').textContent=label;
+      var entry=orgButton(org);entry.dataset.orgLabel=label;entry.querySelector('.directory-name strong').textContent=label;
+      input.defaultValue = input.value = result.data.label;
+      card.querySelectorAll('.org-values-dialog .detail-kicker').forEach(node => { node.textContent = label; });
+      if (active.org === org) all('[data-settings-org-name]').forEach(node => { node.textContent = label; });
+      filterOrganizations();
+      dialog.close();
+      message(card.querySelector('.org-settings-forms > .inline-status'),'Organization details saved.');
+    }catch(_error){message(status,'Network error. Organization details were not saved.',true);}
+    finally{button.disabled=false;}
+  });
+  if(details)details.addEventListener('submit',function(e){var add=e.target.closest('.chip-add');if(add){e.preventDefault();var card=currentDetail(add),kind=add.dataset.kind,input=add.querySelector('input'),value=input.value.trim(),status=add.closest('dialog').querySelector('[role=status]');if(!value)return;var suffix=kind==='domain'?'/domains':kind==='email'?'/emails':'/categories',body=kind==='domain'?{domain:value}:kind==='email'?{email:value}:{name:value},button=add.querySelector('button');button.disabled=true;request('/settings/orgs/'+encodeURIComponent(card.dataset.orgDetail)+suffix,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}).then(function(r){button.disabled=false;if(!r.ok){message(status,r.data.error||'Could not add value',true);return;}var value2=kind==='domain'?r.data.domain:kind==='email'?r.data.email:r.data.name;add.insertAdjacentHTML('beforebegin',chip(kind,value2));showSavedValues(add.closest('dialog'));input.value='';if(!card.hidden&&active.tab==='organizations')input.focus();if(kind==='email')accessSyncAfterEmailMutation(r.data,status);else message(status,'Saved.');}).catch(function(){button.disabled=false;message(status,'Network error.',true);});return;}var colorForm=e.target.closest('.org-color');if(colorForm){e.preventDefault();saveColor(currentDetail(colorForm),colorForm.querySelector('.oc-hex').value.trim());}});
+  if(details)details.addEventListener('click',async function(e){
     const preset = e.target.closest('.org-preset');
     if (preset) {
       saveColor(currentDetail(preset), preset.dataset.orgColor);
       return;
     }
-    var reset=e.target.closest('.oc-reset');if(reset){var card=currentDetail(reset);saveColor(card,'');return;}var x=e.target.closest('.chip-x');if(x){var ch=x.closest('.chip'),card=currentDetail(x),kind=ch.dataset.kind,value=ch.dataset.val,url='/settings/orgs/'+encodeURIComponent(card.dataset.orgDetail),options={method:'DELETE'};if(kind==='domain')url+='/domains/'+encodeURIComponent(value);else if(kind==='email')url+='/emails/'+encodeURIComponent(value);else{url+='/categories';options.headers={'content-type':'application/json'};options.body=JSON.stringify({name:value});}x.disabled=true;request(url,options).then(function(r){if(r.ok&&(kind==='email'||r.data.removed!==false)){ch.remove();if(kind==='email')accessSyncAfterEmailMutation(r.data,card.querySelector('.org-settings-forms > .inline-status'));else message(card.querySelector('.org-settings-forms > .inline-status'),'Saved.');}else{x.disabled=false;message(card.querySelector('.org-settings-forms > .inline-status'),r.data.error||'Could not remove value',true);}}).catch(function(){x.disabled=false;message(card.querySelector('.org-settings-forms > .inline-status'),'Network error.',true);});return;}var del=e.target.closest('.org-del');if(del){
+    var reset=e.target.closest('.oc-reset');if(reset){var card=currentDetail(reset);saveColor(card,'');return;}var x=e.target.closest('.chip-x');if(x){var dialog=x.closest('dialog'),ch=x.closest('.chip'),card=currentDetail(x),kind=ch.dataset.kind,value=ch.dataset.val,url='/settings/orgs/'+encodeURIComponent(card.dataset.orgDetail),options={method:'DELETE'};if(kind==='domain')url+='/domains/'+encodeURIComponent(value);else if(kind==='email')url+='/emails/'+encodeURIComponent(value);else{url+='/categories';options.headers={'content-type':'application/json'};options.body=JSON.stringify({name:value});}x.disabled=true;request(url,options).then(function(r){if(r.ok&&(kind==='email'||r.data.removed!==false)){ch.remove();showSavedValues(dialog);if(kind==='email')accessSyncAfterEmailMutation(r.data,dialog.querySelector('[role=status]'));else message(dialog.querySelector('[role=status]'),'Saved.');}else{x.disabled=false;message(dialog.querySelector('[role=status]'),r.data.error||'Could not remove value',true);}}).catch(function(){x.disabled=false;message(dialog.querySelector('[role=status]'),'Network error.',true);});return;}var del=e.target.closest('.org-del');if(del){
     const card = currentDetail(del), name = card.dataset.orgDetail, version = contextVersion;
     if (!await window.ArtifactDialogs.confirm({title:'Delete organization',subject:name,message:'Organizations with artifacts cannot be deleted. Otherwise, deletion removes its mappings and categories and revokes active API keys.',action:'Delete organization',danger:true}) || version !== contextVersion) return;
     del.disabled = true;
@@ -401,7 +433,8 @@
     control.addEventListener(control === keySearch ? 'input' : 'change', filterKeys);
   });
   keyForm.addEventListener('submit',function(e){e.preventDefault();var gen=document.getElementById('gen'),err=document.getElementById('err'),name=document.getElementById('name'),org=document.getElementById('org'),label=document.getElementById('label'),role=document.getElementById('role');clearSecret();const version=revealVersion;message(err,'');gen.disabled=true;request('/settings/keys',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({clientId:name.value,org:org.value,label:label.value,role:role.value,ownerEmail:(document.getElementById('owner-email')||{}).value||''})}).then(function(r){gen.disabled=false;if(!r.ok){if(version===revealVersion)message(err,r.data.error||'Could not create key',true);return;}var d=r.data,secret=document.getElementById('secret'),reveal=document.getElementById('reveal');if(version===revealVersion){secret.textContent=d.secret;reveal.classList.add('show');reveal.focus();}var tr=document.createElement('tr'),owner=d.ownerEmail||'';tr.dataset.id=d.clientId;tr.dataset.org=d.org;tr.dataset.owner=owner;tr.dataset.status='active';tr.dataset.search=[d.clientId,d.label,d.org,d.role,owner].join(' ').toLowerCase();tr.dataset.created=(d.created_at||'').slice(0,10);tr.innerHTML=
-      '<td><div class="registry-identity"><span class="settings-stamp">'+icon('key')+'</span><div><strong class="key-label">'+(d.label?esc(d.label):'<span class="dim">Not labeled</span>')+'</strong><small><span class="key-role">'+esc(d.role)+'</span> · <code>'+esc(d.clientId)+'</code></small><small class="org-tag registry-org" data-org="'+esc(d.org)+'" style="--org-k:'+(detail(d.org)?.querySelector('.org-profile-mark').style.getPropertyValue('--profile-color')||color(d.org))+'"><span class="org-keyline"></span>'+esc(d.org)+'</small></div></div></td>'+
+      '<td><div class="registry-identity"><span class="settings-stamp">'+icon('key')+'</span><div><strong class="key-label">'+(d.label?esc(d.label):'<span class="dim">Not labeled</span>')+'</strong><small><span class="key-role">'+esc(d.role)+'</span> · <code>'+esc(d.clientId)+'</code></small></div></div></td>'+
+      '<td data-label="Organization" class="key-org"><span class="org-tag registry-org" data-org="'+esc(d.org)+'" style="--org-k:'+(detail(d.org)?.querySelector('.org-profile-mark').style.getPropertyValue('--profile-color')||color(d.org))+'"><span class="org-keyline"></span>'+esc(d.org)+'</span></td>'+
       '<td data-label="Owner" class="key-owner"><span class="key-owner-value">'+(owner?esc(owner):'<span class="dim">Not assigned</span>')+'</span><small>Artifact owner</small></td>'+
       '<td data-label="Status" class="status"><span class="pill on"><span></span>Active</span></td><td class="right"><button class="key-edit" type="button" aria-expanded="false">Manage</button><button class="revoke" type="button">Revoke</button></td>';keys.insertBefore(tr,keys.firstChild);
     ownerRecords.insertAdjacentHTML('beforeend', ownerRecord(d));
@@ -852,7 +885,7 @@
       button.disabled = false;
     }
   });
-  function syncDiscussionWebhookOption(org,w){var select=discussionPanel(org)&&discussionPanel(org).querySelector('[name="webhookId"]');if(!select||!w)return;var option=[].slice.call(select.options).filter(function(item){return item.value===w.id;})[0],eligible=(w.events||[]).indexOf('published')>=0;if(!eligible){if(option)option.remove();return;}if(!option){option=document.createElement('option');option.value=w.id;select.appendChild(option);}option.textContent=(w.label?w.label+' — ':'')+w.url;}
+  function syncDiscussionWebhookOption(org,w){var select=discussionPanel(org)&&discussionPanel(org).querySelector('[name="webhookId"]');if(!select||!w)return;var option=[].slice.call(select.options).filter(function(item){return item.value===w.id;})[0],eligible=!w.paused&&(w.events||[]).indexOf('published')>=0;if(!eligible){if(option)option.remove();return;}if(!option){option=document.createElement('option');option.value=w.id;select.appendChild(option);}option.textContent=(w.label?w.label+' — ':'')+w.url;}
   function removeDiscussionWebhookOption(org,id){var select=discussionPanel(org)&&discussionPanel(org).querySelector('[name="webhookId"]');if(!select)return;var option=[].slice.call(select.options).filter(function(item){return item.value===id;})[0];if(option)option.remove();}
   function webhookElement(webhook) {
     const row = document.createElement('details');
@@ -863,15 +896,18 @@
     };
     row.className = 'webhook';
     row.dataset.id = webhook.id;
+    row.dataset.paused = String(Boolean(webhook.paused));
     row.innerHTML = '<summary><span class="registry-identity"><span class="settings-stamp">'+icon('bell')+'</span><span><strong>'+esc(webhook.label||'Discord webhook')+'</strong><small><code>'+esc(webhook.url)+'</code></small><span class="webhook-event-summary" data-webhook-events></span></span></span>'+
       '<span class="pill" data-webhook-state></span><span class="secondary-button disclosure-action">Manage</span></summary>'+
       '<dialog class="settings-editor-dialog webhook-manage-dialog" aria-label="Manage webhook"><header class="settings-editor-header"><div><p class="detail-kicker">Delivery rule</p><h2>Manage webhook</h2></div><button class="secondary-button webhook-close" type="button" aria-label="Close webhook settings">×</button></header><div class="webhook-controls"><div class="wh-group"><small>Artifacts</small>'+events.slice(0,4).map(eventButton).join('')+'</div>'+
       '<div class="wh-group"><small>Feedback</small>'+events.slice(4).map(eventButton).join('')+'</div>'+
-      '<div class="webhook-actions"><button class="wh-test secondary-button" type="button">Test</button><button class="wh-remove secondary-button" type="button" aria-label="Remove webhook">Remove</button></div></div></dialog>';
-    renderWebhookEvents(row, webhook.events);
+      '<div class="webhook-actions"><button class="wh-pause secondary-button" type="button">'+(webhook.paused?'Resume':'Pause')+'</button><button class="wh-test secondary-button" type="button">Test</button><button class="wh-remove secondary-button" type="button" aria-label="Remove webhook">Remove</button></div></div></dialog>';
+    renderWebhookEvents(row, webhook.events, webhook.paused);
     return row;
   }
-  function renderWebhookEvents(row, events) {
+  function renderWebhookEvents(row, events, paused) {
+    if (paused !== undefined) row.dataset.paused = String(Boolean(paused));
+    const isPaused = row.dataset.paused === 'true';
     const subscribed = [];
     for (const button of row.querySelectorAll('.wh-event')) {
       const enabled = events.includes(button.dataset.event);
@@ -885,8 +921,10 @@
     }
     row.querySelector('[data-webhook-events]').replaceChildren(...subscribed);
     const state = row.querySelector('[data-webhook-state]');
-    state.className = 'pill '+(subscribed.length ? 'on' : 'off');
-    state.replaceChildren(document.createElement('span'), subscribed.length ? 'Enabled' : 'Paused');
+    state.className = 'pill '+(isPaused || !subscribed.length ? 'off' : 'on');
+    state.replaceChildren(document.createElement('span'), isPaused ? 'Paused' : subscribed.length ? 'Enabled' : 'No events');
+    const pause = row.querySelector('.wh-pause');
+    if (pause) pause.textContent = isPaused ? 'Resume' : 'Pause';
   }
   discussionPanels?.addEventListener('submit', async event => {
     const form = event.target.closest('.webhook-add');
@@ -937,12 +975,12 @@
     }
     const closeDialog = event.target.closest('.webhook-close');
     if (closeDialog) { closeDialog.closest('dialog').close(); return; }
-    const button = event.target.closest('.wh-event,.wh-test,.wh-remove');
+    const button = event.target.closest('.wh-event,.wh-test,.wh-remove,.wh-pause');
     if (!button) return;
     const panel = button.closest('[data-notification-org]'), org = panel.dataset.notificationOrg;
     const webhook = button.closest('.webhook'), status = panel.querySelector('.webhook-status');
     const version = contextVersion;
-    const remove = button.matches('.wh-remove'), test = button.matches('.wh-test');
+    const remove = button.matches('.wh-remove'), test = button.matches('.wh-test'), pause = button.matches('.wh-pause');
     if (remove && !await window.ArtifactDialogs.confirm({
       title:'Remove delivery rule',subject:org,message:'This webhook will stop receiving artifact events.',
       action:'Remove rule',danger:true
@@ -951,7 +989,10 @@
     const path = '/settings/orgs/'+encodeURIComponent(org)+'/webhooks/'+encodeURIComponent(webhook.dataset.id);
     const events = [...webhook.querySelectorAll('.wh-event')];
     const next = events.filter(eventButton => eventButton.classList.contains('on') !== (button === eventButton));
-    const options = remove?{method:'DELETE'}:test?{method:'POST'}:{
+    const options = remove?{method:'DELETE'}:test?{method:'POST'}:pause?{
+      method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({paused:webhook.dataset.paused!=='true'})
+    }:{
       method:'PATCH',headers:{'content-type':'application/json'},
       body:JSON.stringify({events:next.map(eventButton => eventButton.dataset.event)})
     };
@@ -960,7 +1001,7 @@
     controls.forEach(control => { control.disabled = true; });
     const say = (text,bad) => { if (version === contextVersion) message(status,text,bad); };
     try {
-      const result = await request(path+(test?'/test':''),options);
+      const result = await request(path+(test?'/test':pause?'/pause':''),options);
       if (!result.ok || (remove && !result.data.removed)) {
         say(result.data.error||'Could not complete the webhook action.',true);
       } else if (remove) {
@@ -974,7 +1015,7 @@
       } else if (test) {
         say('Test sent to this webhook.');
       } else {
-        renderWebhookEvents(webhook, result.data.events);
+        renderWebhookEvents(webhook, result.data.events, Boolean(result.data.paused));
         syncDiscussionWebhookOption(org,result.data);
         say('Delivery events saved.');
       }

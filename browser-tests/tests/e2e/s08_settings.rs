@@ -551,14 +551,33 @@ async fn webhook_add_delete(t: Ctx) -> Result<(), Error> {
             .to_have_attribute("aria-pressed", "false")
             .await?;
     }
-    expect(&row.locator("[data-webhook-state]"))
-        .to_have_text("Paused")
-        .await?;
+    let state = row.locator("[data-webhook-state]");
+    expect(&state).to_have_text("No events").await?;
     page.reload().await?;
-    expect(&row.locator("[data-webhook-state]"))
-        .to_have_text("Paused")
-        .await?;
+    expect(&state).to_have_text("No events").await?;
     row.locator("summary").press("Enter").await?;
+
+    // Pausing keeps the selection, unlike deselecting every event.
+    let published = row.locator("[data-event=published]");
+    published.press("Space").await?;
+    expect(&state).to_have_text("Enabled").await?;
+    row.get_by_role(Role::new("button").exact_name("Pause"))
+        .click()
+        .await?;
+    expect(&state).to_have_text("Paused").await?;
+    page.reload().await?;
+    expect(&state).to_have_text("Paused").await?;
+    row.locator("summary").press("Enter").await?;
+    expect(&published)
+        .to_have_attribute("aria-pressed", "true")
+        .await?;
+    row.get_by_role(Role::new("button").exact_name("Resume"))
+        .click()
+        .await?;
+    expect(&state).to_have_text("Enabled").await?;
+    expect(&published)
+        .to_have_attribute("aria-pressed", "true")
+        .await?;
     row.get_by_role(Role::new("button").name("Remove webhook"))
         .click()
         .await?;
@@ -958,11 +977,12 @@ async fn check_organization_scope(t: &Fixture) -> Result<(), Error> {
                 expect(&forest)
                     .to_have_attribute("aria-pressed", "true")
                     .await?;
-                let manage_categories =
-                    visible.get_by_role(Role::new("button").exact_name("Manage categories"));
-                manage_categories.click().await?;
-                expect(&manage_categories)
-                    .to_have_attribute("aria-expanded", "true")
+                visible
+                    .locator(".org-values-open[data-kind=category]")
+                    .click()
+                    .await?;
+                expect(&visible.locator(".org-values-dialog[open]"))
+                    .to_be_visible()
                     .await?;
                 let category = panel
                     .locator(r#"[data-org-detail]:not([hidden]) .chip-add[data-kind="category"]"#);
@@ -971,6 +991,7 @@ async fn check_organization_scope(t: &Fixture) -> Result<(), Error> {
                 expect(&panel.locator("[data-org-detail]:not([hidden])"))
                     .to_contain_text("Studio handbook")
                     .await?;
+                page.keyboard().press("Escape").await?;
             }
             "keys" => {
                 let row = panel.locator(&format!(r#"#keys [data-id="{secondary}-publisher"]"#));

@@ -19,6 +19,11 @@ pub fn cases() -> Vec<Case> {
     vec![
         e2e_case!(
             SPEC,
+            "starter and administration headers return to the current workspace",
+            starter_returns
+        ),
+        e2e_case!(
+            SPEC,
             "navigation shows authorized destinations and verifies identity",
             destinations
         ),
@@ -43,6 +48,50 @@ pub fn cases() -> Vec<Case> {
             phone_width_and_evidence
         ),
     ]
+}
+
+async fn starter_returns(t: Ctx) -> Result<(), Error> {
+    let page = t.page().await?;
+    page.set_viewport(1440, 900, 1.0).await?;
+    page.goto("/starters?catalog=1&q=decision").await?;
+    page.locator(SETTINGS).click().await?;
+    page.locator(".settings-back").click().await?;
+    expect(&page.locator("#starter-search"))
+        .to_be_visible()
+        .await?;
+    assert!(page.url().contains("q=decision"));
+
+    page.set_viewport(320, 780, 1.0).await?;
+    page.goto("/starters/kanban-tracker").await?;
+    for surface in ["sample", "administration"] {
+        expect(&page.locator(".workspace-header .workspace-browse"))
+            .to_be_visible()
+            .await?;
+        let inbox = page.locator("#notif-toggle");
+        expect(&inbox).to_be_visible().await?;
+        no_horizontal_overflow(&page, surface).await?;
+        inbox.click().await?;
+        page.locator("#feedback-inbox .inbox-back").click().await?;
+        if surface == "sample" {
+            expect(&page.locator("[data-use-starter]"))
+                .to_be_visible()
+                .await?;
+            page.locator(TRIGGER).click().await?;
+            page.locator(SETTINGS).click().await?;
+            page.locator("#settings-tab-notifications").click().await?;
+        }
+    }
+    let picker = page.locator("#notifications-workspace [data-settings-org-picker]");
+    picker.click().await?;
+    let dialog = page.locator("#settings-org-dialog");
+    expect(&dialog).to_be_visible().await?;
+    page.mouse().click(3.0, 3.0).await?;
+    expect(&dialog).to_be_hidden().await?;
+    expect(&picker).to_be_focused().await?;
+    page.locator(".settings-back").click().await?;
+    expect(&page.locator("[data-use-starter]"))
+        .to_be_visible()
+        .await
 }
 
 async fn destinations(t: Ctx) -> Result<(), Error> {
@@ -223,6 +272,21 @@ async fn phone_drawer(t: Ctx) -> Result<(), Error> {
     expect(&trigger).to_be_focused().await?;
     page.keyboard().press("/").await?;
     expect(&page.locator("#q")).to_be_focused().await?;
+
+    // A delayed native dialog close event must not steal focus after the user
+    // has already moved to Search.
+    trigger.click().await?;
+    let focus_after_close = page
+        .evaluate(
+            r#"new Promise(resolve => {
+                const drawer = document.querySelector('#workspace-drawer');
+                drawer.close();
+                document.querySelector('#q').focus();
+                setTimeout(() => resolve(document.activeElement.id), 30);
+            })"#,
+        )
+        .await?;
+    assert_eq!(focus_after_close, json!("q"));
 
     trigger.press("Enter").await?;
     close.press("Enter").await?;

@@ -61,7 +61,24 @@ pub(crate) async fn workspace_account(deps: &AppDeps, viewer: &Viewer) -> Worksp
     WorkspaceAccountView {
         appearance,
         connected_apps: deps.oauth_server.is_some(),
+        unread_notifications: None,
     }
+}
+
+/// A failed badge lookup must not make an otherwise usable artifact unavailable.
+/// The gallery itself requires a complete inbox and fetches the count there.
+pub(crate) async fn workspace_with_inbox(deps: &AppDeps, viewer: &Viewer) -> WorkspaceAccountView {
+    let mut account = workspace_account(deps, viewer).await;
+    if AccessPolicy::is_signed_in(viewer) {
+        account.unread_notifications = match deps.engagement.unread_notifications(viewer).await {
+            Ok(count) => Some(count),
+            Err(error) => {
+                tracing::warn!(%error, "workspace unread count unavailable");
+                None
+            }
+        };
+    }
+    account
 }
 
 async fn account(

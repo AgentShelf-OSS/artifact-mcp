@@ -129,8 +129,8 @@ mod portal_characterization_tests {
                 digest(admin_html.as_bytes())
             ],
             [
-                "cbdaa1790d920680fbdc8b1e0e16ae4e880cbba07aca8e820cfe2f53e94a0818",
-                "8fb9d08231581150074918f811ee973b9dea68b006ce506064fcf450877dae63",
+                "53f17889068cecc98637e11f0b0a53de7371ca7e959844d573fe167fdcf1d542",
+                "45c75838a4bfc8a4513e56773a2c999ecaef79f10e9b4e722b92cfa8c63513cb",
             ]
         );
     }
@@ -177,6 +177,7 @@ mod portal_characterization_tests {
             external_deleted_at: None,
         };
         let view = ShellView {
+            inspector_only: false,
             categories: vec!["Guides".into()],
             account: Default::default(),
             artifact: authorized,

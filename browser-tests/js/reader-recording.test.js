@@ -13,6 +13,17 @@ const queue = readingQueue([
 const cues = [0, 1700, 2400].map((startMs,ordinal) => ({ordinal,chunk:0,startMs}));
 const track = {durationMs:3100, fingerprint:'chapter-one', cues};
 
+test('compact reader uses slide language and exposes voice saving beside the selected voice', async () => {
+  const ui = await readText('assets/shell/09-reader-ui.js');
+  const host = await readText('assets/shell/11-reader-host.js');
+  const styles = await readText('assets/viewer-reader.css');
+  assert.ok(ui.indexOf('id="vreader-voice-save"') < ui.indexOf('id="vreader-voice-dialog"'));
+  assert.match(host, /dataset\.viewerDeck === '1'[\s\S]*?'Read from a slide'/);
+  assert.match(host, /attributeFilter: \['data-viewer-deck'\]/);
+  assert.match(styles, /\.vreader\.is-playing \.vreader-wave i:nth-child/);
+  assert.match(styles, /prefers-reduced-motion: reduce[\s\S]*?animation: none !important/);
+});
+
 test('recording matches only the chapter and exact sequence that was synthesized', () => {
   assert.equal(matchRecording(track, 'chapter-one', queue).length, 3);
   assert.equal(matchRecording(track, 'stale', queue), null);

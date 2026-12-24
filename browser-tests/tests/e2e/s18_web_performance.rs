@@ -120,7 +120,7 @@ async fn workspace_asset_cache(t: Ctx) -> Result<(), Error> {
     }
     let previous_requests = page.requests().len();
     page.goto(&format!("/{}", id_of(&row))).await?;
-    expect(&page.locator("#vtitle-toggle"))
+    expect(&page.locator("#vmore-toggle"))
         .to_be_visible()
         .await?;
     expect(&page.frame_locator("#vframe").locator("main"))
@@ -243,6 +243,11 @@ async fn search_preserves_sort(t: Ctx) -> Result<(), Error> {
         .await?;
     page.locator("#library-view-toggle").click().await?;
     page.locator("[data-library-view=\"reel\"]").click().await?;
+    expect(&page.locator("#folders-page"))
+        .to_be_visible()
+        .await?;
+    expect(&search).to_be_hidden().await?;
+    assert!(page.url().contains("folders=1"));
     expect(&page.locator(".collection-grid"))
         .to_be_visible()
         .await?;
@@ -293,8 +298,8 @@ async fn discussion_fetched_once(t: Ctx) -> Result<(), Error> {
         .wait_for(WaitState::Visible)
         .await?;
     assert_eq!(requests(), 0);
-    page.locator("#vtitle-toggle").click().await?;
-    page.locator("#vtitle-menu [data-inspector-open=\"details\"]")
+    page.locator("#vmore-toggle").click().await?;
+    page.locator("#vmore-menu [data-inspector-open=\"details\"]")
         .click()
         .await?;
     poll(
@@ -308,8 +313,8 @@ async fn discussion_fetched_once(t: Ctx) -> Result<(), Error> {
         .to_have_text("Checking status…")
         .await?;
     page.locator("#vinspector-close").click().await?;
-    page.locator("#vtitle-toggle").click().await?;
-    page.locator("#vtitle-menu [data-inspector-open=\"details\"]")
+    page.locator("#vmore-toggle").click().await?;
+    page.locator("#vmore-menu [data-inspector-open=\"details\"]")
         .click()
         .await?;
     assert_eq!(requests(), 1);

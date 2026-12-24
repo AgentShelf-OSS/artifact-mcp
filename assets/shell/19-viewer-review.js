@@ -21,6 +21,9 @@
     if(typeof data.y!=='number'||!Number.isFinite(data.y)||typeof data.section!=='string'||data.section.length>128)return null;
     return {requestId:data.requestId,y:data.y,section:data.section,restored:data.restored===true};
   }
+  function reviewCompareEscape(event,source,open,view,trustedDialogOpen){
+    return !!(open&&view!=='present'&&!trustedDialogOpen&&event&&event.source===source&&event.data&&typeof event.data==='object'&&!Array.isArray(event.data)&&event.data.type==='view:escape');
+  }
   // One keyboard decision for the shell's arrow listener. A deck that completed the handshake
   // owns arrows, Home and End; Present never leaves the artifact; otherwise arrows browse.
   function reviewArrowDecision(state,key){
@@ -211,7 +214,9 @@
     var type=data&&data.type;
     if(typeof type!=='string')return false;
     if(type==='view:escape'){
-      if(reviewView==='present'&&!reviewTrustedDialogOpen())reviewEndPresent();
+      if(reviewTrustedDialogOpen())return true;
+      if(reviewView==='present')reviewEndPresent();
+      else if(compareOpen){reviewCompareClose();reviewCompareReturnFocus();}
       else if(reviewCanCollapse())reviewToggleExpand();
       return true;
     }
@@ -223,9 +228,12 @@
     deckMain.ready=true;deckMain.index=parsed.index;deckMain.count=parsed.count;
     paintDeck();syncCompareDeck();paintGuide();return true;
   }
-  // The comparison frame may speak only the deck handshake, under its own instance value.
+  // The comparison frame may send only Escape and its own deck handshake.
   window.addEventListener('message',function(event){
     if(!compareFrame||!compareOpen||event.source!==compareFrame.contentWindow)return;
+    if(reviewCompareEscape(event,compareFrame.contentWindow,compareOpen,reviewView,reviewTrustedDialogOpen())){
+      reviewCompareClose();reviewCompareReturnFocus();return;
+    }
     var parsed=parseDeckMessage(event.data,deckCompare.instance);
     if(!parsed)return;
     if(parsed.kind==='ready'){deckResend(deckCompare,compareFrame.contentWindow);return;}
@@ -233,7 +241,7 @@
   });
 
   // Compare an earlier revision in a separate sandboxed frame from the authorized history route.
-  function compareSource(revision){return '/raw/'+encodeURIComponent(artifactId)+'/rev/'+revision+(isBundle?'/':'');}
+  function compareSource(revision){return '/raw/'+encodeURIComponent(artifactId)+'/rev/'+revision+(isBundle?'/':'')+'?compare=1';}
   function compareLoadRevisions(){
     if(compareRevisions)return Promise.resolve(compareRevisions);
     return fetch('/'+artifactId+'/history',{headers:{accept:'application/json'}}).then(function(response){return response.json().then(function(body){if(!response.ok)throw new Error(body&&body.error||'Could not load versions.');return body;});}).then(function(body){
@@ -244,26 +252,29 @@
   function compareShow(revision){
     var source=compareSource(revision);
     if(compareFrame.getAttribute('src')!==source){deckCompare.ready=false;deckCompare.instance='';compareFrame.src=source;}
-    compareStatus.textContent='v'+revision+' is left of the divider. The current version stays on the right.';
+    compareStatus.textContent='v'+revision+' is on the left. Drag the divider to compare with the current version.';
     paintGuide();
   }
   function compareSetReveal(value){
-    var cut=Math.max(0,Math.min(100,Number(value)||0));
-    if(compareLayer)compareLayer.style.setProperty('--vcut',cut+'%');
-    if(compareReveal)compareReveal.setAttribute('aria-valuetext','Earlier version covers '+cut+'%');
+    compareReveal.value=value;
+    var cut=compareReveal.value;
+    compareLayer.style.setProperty('--vcut',cut+'%');
+    compareReveal.setAttribute('aria-valuetext','Earlier version covers '+cut+'%');
   }
-  var compareReturnFocus=null,compareReturnInspector=false,compareReturnInspectorSource=null,compareReturnDocked=false;
+  var compareReturnFocus=null,compareReturnInspector=false,compareReturnInspectorMode=null,compareReturnInspectorThread=null,compareReturnInspectorSource=null,compareReturnDocked=false;
   function reviewCompareOpen(source,initialRevision){
     if(!compareFrame)return;
     compareReturnFocus=source||document.activeElement;
-    compareReturnInspector=!!(inspector&&inspector.classList.contains('open')&&activeInspector==='history');
+    compareReturnInspector=!!(inspector&&inspector.classList.contains('open')&&(activeInspector==='history'||activeInspector==='feedback'));
+    compareReturnInspectorMode=compareReturnInspector?activeInspector:null;
+    compareReturnInspectorThread=compareReturnInspectorMode==='feedback'?source?.closest?.('.vfb-thread')?.dataset.threadId:null;
     compareReturnInspectorSource=compareReturnInspector?lastInspectorFocus:null;
     compareReturnDocked=compareReturnInspector&&!inspector.classList.contains('is-sheet');
     closeShellMenus();
     compareLoadRevisions().then(function(rows){
-      if(!rows.length){announce('No earlier versions yet. Each update adds one.',false);compareReturnFocus=null;compareReturnInspector=false;compareReturnInspectorSource=null;return;}
+      if(!rows.length){announce('No earlier versions yet. Each update adds one.',false);compareReturnFocus=null;compareReturnInspector=false;compareReturnInspectorMode=null;compareReturnInspectorThread=null;compareReturnInspectorSource=null;return;}
       if(compareReturnInspector){
-        if(activeInspector!=='history'||!inspector.classList.contains('open'))return;
+        if(activeInspector!==compareReturnInspectorMode||!inspector.classList.contains('open'))return;
         inspectorClosePanel({temporary:true});
       }
       compareSelect.textContent='';
@@ -272,25 +283,46 @@
       compareOpen=true;reviewRoot.dataset.viewerCompare='1';compareBar.hidden=false;compareLayer.hidden=false;
       compareSetReveal(compareReveal.value);compareShow(Number(compareSelect.value));
       compareReveal.focus({preventScroll:true});
-    }).catch(function(error){announce(error.message||'Could not load versions.',true);if(compareReturnFocus&&compareReturnFocus.focus)compareReturnFocus.focus();});
+    }).catch(function(error){announce(error.message||'Could not load versions.',true);if(compareReturnFocus&&compareReturnFocus.focus)compareReturnFocus.focus();compareReturnInspector=false;compareReturnInspectorMode=null;compareReturnInspectorThread=null;});
   }
   function reviewCompareClose(){
     if(!compareOpen)return;
     compareOpen=false;delete reviewRoot.dataset.viewerCompare;compareBar.hidden=true;compareLayer.hidden=true;
     deckCompare.ready=false;deckCompare.instance='';compareFrame.removeAttribute('src');compareFrame.src='about:blank';
+    var current=new URL(location.href);if(current.searchParams.has('compare')){current.searchParams.delete('compare');history.replaceState(history.state,'',current);}
     paintGuide();
   }
   if(compareFrame)compareFrame.addEventListener('load',function(){if(!compareOpen||compareFrame.getAttribute('src')==='about:blank')return;deckHello(deckCompare,compareFrame.contentWindow);});
   if(compareSelect)compareSelect.addEventListener('change',function(){compareShow(Number(compareSelect.value));});
   if(compareReveal)compareReveal.addEventListener('input',function(){compareSetReveal(compareReveal.value);});
+  compareBar?.querySelectorAll('[data-compare-snap]').forEach(function(button){
+    button.addEventListener('click',function(){
+      compareSetReveal(button.dataset.compareSnap);
+      compareReveal.focus({preventScroll:true});
+    });
+  });
+  // Capture keeps the drag in the shell even when the pointer crosses either iframe.
+  var compareDivider=compareLayer?.querySelector('.vcompare-divider');
+  compareDivider?.addEventListener('pointerdown',function(event){
+    if(!event.isPrimary||event.button!==0)return;
+    event.preventDefault();
+    compareDivider.setPointerCapture(event.pointerId);
+    compareReveal.focus({preventScroll:true});
+  });
+  compareDivider?.addEventListener('pointermove',function(event){
+    if(!compareOpen||!event.isPrimary||!compareDivider.hasPointerCapture(event.pointerId))return;
+    var bounds=compareLayer.getBoundingClientRect();
+    if(bounds.width)compareSetReveal(100*(event.clientX-bounds.left)/bounds.width);
+  });
   function reviewCompareReturnFocus(){
-    var target=compareReturnFocus;
+    var target=compareReturnFocus,returnMode=compareReturnInspectorMode,returnThread=compareReturnInspectorThread;
     if(compareReturnInspector){
-      inspectorOpen('history',compareReturnInspectorSource,compareReturnDocked);
-      setTimeout(function(){if(activeInspector==='history'&&reviewVisible(target))target.focus({preventScroll:true});},0);
+      inspectorOpen(returnMode||'history',compareReturnInspectorSource,compareReturnDocked);
+      if(returnMode==='feedback'&&returnThread)inspectorContent.openFeedbackThread(returnThread);
+      setTimeout(function(){if(activeInspector===returnMode&&reviewVisible(target))target.focus({preventScroll:true});},0);
     }else if(reviewVisible(target))target.focus({preventScroll:true});
     else if(reviewVisible(reviewPresentButton))reviewPresentButton.focus({preventScroll:true});
-    compareReturnFocus=null;compareReturnInspector=false;compareReturnInspectorSource=null;
+    compareReturnFocus=null;compareReturnInspector=false;compareReturnInspectorMode=null;compareReturnInspectorThread=null;compareReturnInspectorSource=null;
   }
   if(compareClose)compareClose.addEventListener('click',function(){reviewCompareClose();reviewCompareReturnFocus();});
   document.addEventListener('keydown',function(event){if(event.key==='Escape'&&compareOpen&&!event.defaultPrevented&&event.target&&event.target.closest&&event.target.closest('#vcompare-bar')){event.preventDefault();reviewCompareClose();reviewCompareReturnFocus();}});
@@ -298,11 +330,16 @@
   // Contextual guidance follows the review state. Dismissing it is a per-browser convenience.
   var REVIEW_GUIDE_KEY='artifact-mcp:review-guidance';
   function reviewOpenCount(){return parseInt((fbCounts[0]||{}).textContent,10)||0;}
+  function guideNote(){
+    return inspectorContent?.feedbackRows?.find(row =>
+      !row.resolved_at && inspectorContent.feedbackItems[row.id] &&
+      inspectorContent.feedbackThreads[row.parent_id || row.id]);
+  }
   function reviewGuideState(){
     if(commentMode)return {title:'Point to the detail',copy:'Select a passage or an area in the artifact. Your note stays with that spot, and you can read it before posting.',actions:[['cancel-pin','Cancel']]};
     if(compareOpen)return {title:'What changed?',copy:'Move the reveal control to compare '+(compareSelect&&compareSelect.value?'v'+compareSelect.value:'an earlier version')+' with v'+reviewRevision+'. Nothing is restored.',actions:[['compare-close','Back to current'],['history','History']]};
     var open=reviewOpenCount();
-    if(open>0)return {title:open+(open===1?' open note':' open notes'),copy:'Read the notes, reply in each thread, and resolve a note when its change is made.',actions:[['feedback','Open feedback'],['pin','Pin a note']]};
+    if(open>0){var note=guideNote();if(note)return {title:inspectorContent.authorLabel(note)+' left a note',copy:String(note.body||'').slice(0,240),actions:[['reply','Reply'],['feedback','All feedback']]};return {title:open+(open===1?' open note':' open notes'),copy:'Read the notes, reply in each thread, and resolve a note when its change is made.',actions:[['feedback','Open feedback'],['pin','Pin a note']]};}
     if(deckMain.ready)return {title:'Slide '+(deckMain.index+1)+' of '+deckMain.count,copy:'Notes pin to the slide you are on. Present shows the slides and slide controls only.',actions:[['present','Present'],['pin','Pin a note']]};
     return {title:'Review this artifact',copy:'Pin a note to any passage, leave general feedback, or share it when you are ready.',actions:[['pin','Pin a note'],reviewRevision>1?['compare','Compare versions']:['share','Review access']]};
   }
@@ -317,15 +354,28 @@
     state.actions.forEach(function(action,index){var button=document.createElement('button');button.type='button';button.className=index?'vtool':'vtool vguide-primary';button.setAttribute('data-guide-action',action[0]);button.textContent=action[1];reviewGuideActions.appendChild(button);});
   }
   try{if(localStorage.getItem(REVIEW_GUIDE_KEY)==='dismissed'&&reviewGuide)reviewGuide.hidden=true;}catch(_){}
-  if(reviewGuideDismiss)reviewGuideDismiss.addEventListener('click',function(){reviewGuide.hidden=true;try{localStorage.setItem(REVIEW_GUIDE_KEY,'dismissed');}catch(_){}var next=document.querySelector('.vstory-actions button');if(reviewVisible(next))next.focus({preventScroll:true});});
+  if(reviewGuideDismiss)reviewGuideDismiss.addEventListener('click',function(){
+    reviewGuide.hidden=true;
+    try{localStorage.setItem(REVIEW_GUIDE_KEY,'dismissed');}catch(_){}
+    // Favorite moves to the toolbar outside mobile Studio.
+    Array.from(document.querySelectorAll('.vstory-actions button:enabled')).find(reviewVisible)?.focus();
+  });
   if(reviewGuideActions)reviewGuideActions.addEventListener('click',function(event){
     var button=event.target.closest('[data-guide-action]');if(!button)return;
     var action=button.getAttribute('data-guide-action');
     if(action==='pin'){if(commentToggle)commentToggle.click();}
     else if(action==='cancel-pin'){setCommentMode(false);}
     else if(action==='feedback'||action==='history'||action==='share'){inspectorOpen(action,button);}
+    else if(action==='reply'){
+      const note = guideNote();
+      if (note) {
+        const threadId = note.parent_id || note.id;
+        inspectorOpen('feedback',button);
+        inspectorContent.openFeedbackThread(threadId,true);
+      }
+    }
     else if(action==='compare'){reviewCompareOpen(button);}
-    else if(action==='compare-close'){reviewCompareClose();}
+    else if(action==='compare-close'){reviewCompareClose();reviewCompareReturnFocus();}
     else if(action==='present'){reviewPresent();}
     paintGuide();
   });
@@ -336,13 +386,25 @@
   }
 
   // Studio lists the organization's recent artifacts from the same authorized library API.
-  function reviewLoadRecent(){
+  var recentError=document.getElementById('vrecent-error'),recentRetryTimer;
+  recentError?.querySelector('button').addEventListener('click',function(){reviewLoadRecent();});
+  function reviewLoadRecent(retry=true){
     if(reviewRecentLoaded||!reviewRecent||reviewRoot.dataset.workspaceLayout!=='studio')return;
+    clearTimeout(recentRetryTimer);
     reviewRecentLoaded=true;
+    var delay=0;
+    if(recentError)recentError.hidden=true;
     reviewRecent.setAttribute('data-loading','');
     reviewRecent.hidden=false;
-    fetch('/api/library?view=gallery720',{headers:{accept:'application/json'}}).then(function(response){if(!response.ok)throw new Error('library');return response.json();}).then(function(body){
-      var section=(Array.isArray(body&&body.orgs)?body.orgs:[]).find(function(row){return row&&row.org===reviewOrg;}),rows=section&&Array.isArray(section.artifacts)?section.artifacts.slice(0,6):[];
+    fetch('/api/library?view=gallery720',{headers:{accept:'application/json'}}).then(function(response){
+      if(!response.ok){
+        if(retry)delay=viewerRetryDelay(response);
+        throw new Error('library');
+      }
+      return response.json();
+    }).then(function(body){
+      var orgs=Array.isArray(body&&body.orgs)?body.orgs:[];
+      var section=orgs.find(function(row){return row&&row.org===reviewOrg;}),rows=section&&Array.isArray(section.artifacts)?section.artifacts.slice(0,6):[];
       reviewRecentList.textContent='';
       rows.forEach(function(row){
         if(!row||typeof row.id!=='string'||!row.id)return;
@@ -359,7 +421,20 @@
         link.appendChild(image);link.appendChild(label);if(row.category)label.appendChild(kind);item.appendChild(link);reviewRecentList.appendChild(item);
       });
       reviewRecent.hidden=!reviewRecentList.children.length;
-    }).catch(function(){reviewRecent.hidden=true;reviewRecentLoaded=false;}).finally(function(){
+      var picker=document.getElementById('studio-organization');
+      if(picker){
+        picker.replaceChildren(new Option('All organizations','all'),...orgs.map(row=>new Option(row.org,row.org)));
+        picker.value=reviewOrg;
+        picker.disabled=false;
+      }
+    }).catch(function(){
+      reviewRecentLoaded=false;
+      recentError.querySelector('[role=status]').textContent=delay
+        ? 'Recent artifacts are temporarily unavailable. Retrying shortly.'
+        : 'Could not load recent artifacts.';
+      recentError.hidden=false;
+      if(delay)recentRetryTimer=setTimeout(function(){reviewLoadRecent(false);},delay);
+    }).finally(function(){
       reviewRecent.removeAttribute('data-loading');
     });
   }
@@ -374,25 +449,7 @@
     if(!reviewDialog.open)reviewDialog.showModal();return true;
   }
   function reviewDialogMessage(text,bad){reviewDialogStatus.textContent=text||'';reviewDialogStatus.classList.toggle('error',!!bad);}
-  function reviewJson(url,init){
-    var options=Object.assign({},init||{}),headers=Object.assign({accept:'application/json'},options.headers||{});
-    if(options.body)headers['content-type']='application/json';options.headers=headers;
-    return fetch(url,options).then(function(response){return response.json().catch(function(){return {};}).then(function(body){if(!response.ok)throw new Error(body.message||body.error||'Request failed.');return body;});});
-  }
   if(reviewDialog)reviewDialog.addEventListener('close',function(){var target=reviewDialogReturn;reviewDialogReturn=null;if(reviewVisible(target))target.focus({preventScroll:true});});
-  function reviewFolderRows(){
-    return reviewJson('/collections?org='+encodeURIComponent(reviewOrg)+'&include=projection').then(function(body){
-      return body.collections.filter(row=>row&&typeof row.id==='string'&&(!row.org||row.org===reviewOrg));
-    });
-  }
-  function filedHere(row){return Array.isArray(row.artifactIds)&&row.artifactIds.includes(artifactId);}
-  function loadDetailFolders(){
-    const label=document.getElementById('vdetails-folders');
-    label.textContent='Loading folders…';
-    reviewFolderRows().then(rows=>{
-      label.textContent=rows.filter(filedHere).map(row=>row.name).join(', ')||'Unfiled';
-    }).catch(()=>{label.textContent='Folder information unavailable.';});
-  }
   function reviewFolders(trigger){
     if(!reviewDialogOpen('Organize',trigger))return;
     var note=document.createElement('p');note.className='vreview-dialog-note';note.textContent='Loading folders in '+reviewOrg+'…';reviewDialogBody.appendChild(note);

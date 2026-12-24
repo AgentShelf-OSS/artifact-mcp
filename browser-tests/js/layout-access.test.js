@@ -48,10 +48,12 @@ test("layout-access consent posts to this origin and lets Deny skip organization
 
 test("layout-access revoke confirms inside the viewer's own same-origin form", () => {
   const grants = template("oauth-grants.html");
-  const revoke = grants.slice(grants.indexOf('<details class="access-revoke">'), grants.indexOf("</details>"));
-  assert.match(revoke, /<summary class="btn">Revoke<span class="sr-only"> \{\{ grant.client_name \}\}<\/span><\/summary>/);
+  const revoke = grants.slice(grants.indexOf('<button class="btn" type="button" data-open-revoke'), grants.indexOf("</dialog>"));
+  assert.ok(revoke.includes('Revoke<span class="sr-only"> {{ grant.client_name }}</span>'));
+  assert.ok(revoke.includes('<dialog class="artifact-confirm-dialog" id="revoke-{{ grant.grant_id }}"'));
   assert.match(revoke, /<form method="post" action="\/settings\/oauth\/grants\/\{\{ grant.grant_id \}\}\/revoke"><input type="hidden" name="token" value="\{\{ grant.revoke_token \}\}">/);
-  assert.match(revoke, /aria-label="Revoke \{\{ grant.client_name \}\}">Disconnect<\/button>/);
+  assert.ok(revoke.includes('data-close-revoke>Cancel</button>'));
+  assert.ok(revoke.includes('type="submit">Disconnect</button>'));
   assert.match(grants, /role="status" data-ui="oauth-revoked"/);
   assert.match(grants, /<a class="btn" href="\/cdn-cgi\/access\/logout">Sign out<\/a>/);
   assert.match(grants, /<span class="access-identity" title="\{\{ email \}\}">/);
@@ -108,7 +110,7 @@ function consentMarkup() {
 function grantsMarkup() {
   return `<header class="access-bar"><a class="brand" href="/"><span class="mark">A</span><span><strong>Artifact MCP</strong></span></a>
     <nav class="access-account"><span class="access-identity" title="x"><strong>a-very-long-member-address@subdomain.organization.example.test</strong><small>Member</small></span><a class="go" href="/">Back to work</a><a class="btn" href="/">Sign out</a></nav></header>
-    <main class="access-main oauth"><h1>Connected apps</h1><ul class="access-grants"><li class="access-grant"><div class="access-grant-head"><h2>Trail Reader</h2><details class="access-revoke" open><summary class="btn">Revoke</summary><div class="access-confirm"><p>Disconnect?</p><button class="go danger">Disconnect</button></div></details></div>
+    <main class="access-main oauth"><h1>Connected apps</h1><nav class="personal-tabs"><a href="/">Appearance</a><a href="/" aria-current="page">Connected apps</a></nav><ul class="access-grants"><li class="access-grant"><div class="access-grant-head"><h2>Trail Reader</h2><button type="button" class="btn" data-open-revoke="revoke-1">Revoke</button></div>
     <dl class="access-kv"><dt>Returns to</dt><dd><code>http://127.0.0.1:47123/an/unusually/long/redirect/path/segment</code></dd></dl></li></ul></main>`;
 }
 

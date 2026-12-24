@@ -446,6 +446,15 @@ async fn csv_confirmation(t: Ctx) -> Result<(), Error> {
     export.click().await?;
     expect(&dialog).to_contain_text("sample.csv").await?;
     expect(&dialog).to_contain_text("2 data rows").await?;
+    expect(&dialog.locator(".viewer-csv-preview"))
+        .to_contain_text("RÉSUMÉ, \"draft\"")
+        .await?;
+    expect(&dialog.locator(".viewer-csv-preview"))
+        .to_contain_text("'  =SUM(1,2)")
+        .await?;
+    expect(&dialog.locator(".viewer-csv-preview table tbody tr"))
+        .to_have_count(2)
+        .await?;
     expect(&cancel).to_be_focused().await?;
     capture_csv_dialog(&page, "viewer-csv-desktop.png").await?;
     send_csv_message(&page, csv_request("second.csv")).await?;
@@ -643,8 +652,7 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
         page.set_viewport(width, height, 1.0).await?;
         page.goto(&format!("/{id}")).await?;
 
-        let title = page.locator("#vtitle-toggle");
-        let title_menu = page.get_by_role(Role::new("menu").name("Artifact overview"));
+        let title = page.locator("#vheading");
         let more = page.get_by_role(Role::new("button").name("More artifact actions"));
         let more_menu = page.get_by_role(Role::new("menu").name("More artifact actions"));
         let comment = page.locator("#vcomment-toggle");
@@ -662,18 +670,13 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
             &inspector.evaluate(contains_focus, Value::Null).await?
         ));
 
-        title.press("Enter").await?;
-        expect(&title_menu).to_be_visible().await?;
-        page.keyboard().press("ArrowDown").await?;
-        expect(&page.get_by_role(Role::new("menuitem").name("Details")))
-            .to_be_focused()
+        expect(&title)
+            .to_contain_text(format!("PW Chrome {}", t.org))
             .await?;
-        page.keyboard().press("End").await?;
-        expect(&page.get_by_role(Role::new("menuitemcheckbox").name("Mark as needing work")))
-            .to_be_focused()
+        expect(&title)
+            .not()
+            .to_have_attribute("role", "button")
             .await?;
-        page.keyboard().press("Escape").await?;
-        expect(&title).to_be_focused().await?;
 
         revision.press("Space").await?;
         expect(&page.locator("#inspector-title"))
@@ -707,9 +710,10 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
         page.keyboard().press("Escape").await?;
         expect(&more).to_be_focused().await?;
 
-        title.press("Enter").await?;
+        more.press("Enter").await?;
         page.keyboard().press("ArrowDown").await?;
-        page.get_by_role(Role::new("menuitem").name("Details"))
+        more_menu
+            .get_by_role(Role::new("menuitem").name("Details"))
             .click()
             .await?;
         expect(&inspector)
@@ -733,7 +737,7 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
             .click()
             .await?;
         expect(&inspector).to_have_attribute("inert", "").await?;
-        expect(&title).to_be_focused().await?;
+        expect(&more).to_be_focused().await?;
         inspector
             .locator("#vinspector-close")
             .evaluate(focus, Value::Null)
@@ -1094,9 +1098,18 @@ async fn history_after_update(t: Ctx) -> Result<(), Error> {
         .to_have_text("v2")
         .await?;
     let retained = format!("/raw/{id}/rev/1");
-    expect(&page.get_by_role(Role::new("link").exact_name("View")))
-        .to_have_attribute("href", retained.as_str())
+    let view = page.locator(".vh-view[data-rev='1']");
+    view.click().await?;
+    expect(&page.locator("#vh-preview")).to_be_visible().await?;
+    expect(&page.locator("#vh-preview-frame"))
+        .to_have_attribute("src", retained.as_str())
         .await?;
+    expect(&page.locator("#vh-preview-frame"))
+        .to_have_attribute("sandbox", "allow-scripts")
+        .await?;
+    page.locator("#vh-preview-back").click().await?;
+    expect(&page.locator("#vh-preview")).to_be_hidden().await?;
+    expect(&view).to_be_focused().await?;
     let compare = page.locator(".vh-compare[data-rev='1']");
     expect(&compare).to_be_visible().await?;
     compare.click().await?;
@@ -1106,8 +1119,37 @@ async fn history_after_update(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#vcompare-revision"))
         .to_have_value("1")
         .await?;
+    page.locator("[data-compare-snap='100']").click().await?;
+    expect(&page.locator("#vcompare-reveal"))
+        .to_have_attribute("aria-valuetext", "Earlier version covers 100%")
+        .await?;
+    page.locator("[data-compare-snap='0']").click().await?;
+    expect(&page.locator("#vcompare-reveal"))
+        .to_have_attribute("aria-valuetext", "Earlier version covers 0%")
+        .await?;
+    // Recover the divider from the edge and drag across both sandboxed frames.
+    let layer = page
+        .locator("#vcompare-layer")
+        .bounding_box()
+        .await?
+        .unwrap();
+    let y = layer.y + layer.height / 2.0;
+    let mouse = page.mouse();
+    mouse.move_to(layer.x + 12.0, y, 1).await?;
+    mouse.down().await?;
+    for percent in [75, 25, 50] {
+        let x = layer.x + layer.width * f64::from(percent) / 100.0;
+        mouse.move_to(x, y, 3).await?;
+        expect(&page.locator("#vcompare-reveal"))
+            .to_have_value(&percent.to_string())
+            .await?;
+    }
+    mouse.up().await?;
+    expect(&page.locator("#vcompare-reveal"))
+        .to_have_attribute("aria-valuetext", "Earlier version covers 50%")
+        .await?;
     expect(&page.locator("#vcompare-frame"))
-        .to_have_attribute("src", retained.as_str())
+        .to_have_attribute("src", format!("{retained}?compare=1").as_str())
         .await?;
     page.locator("#vcompare-close").click().await?;
     expect(&page.locator("#vcompare-bar"))
@@ -1213,7 +1255,7 @@ async fn discussion_details(t: Ctx) -> Result<(), Error> {
         )
         .await?;
     page.goto(&format!("/{}", id_of(&artifact))).await?;
-    page.locator("#vtitle-toggle").click().await?;
+    page.locator("#vmore-toggle").click().await?;
     page.get_by_role(Role::new("menuitem").name("Details"))
         .click()
         .await?;
@@ -1301,7 +1343,7 @@ async fn discussion_owner_only(t: Ctx) -> Result<(), Error> {
     let id = id_of(&artifact);
     let owner_page = t.page_as(Identity::email(&owner)).await?;
     owner_page.goto(&format!("{}/{id}", t.base_url())).await?;
-    owner_page.locator("#vtitle-toggle").click().await?;
+    owner_page.locator("#vmore-toggle").click().await?;
     owner_page
         .get_by_role(Role::new("menuitem").name("Details"))
         .click()
@@ -1313,7 +1355,7 @@ async fn discussion_owner_only(t: Ctx) -> Result<(), Error> {
 
     let page = t.page_as(Identity::email(&member)).await?;
     page.goto(&format!("{}/{id}", t.base_url())).await?;
-    page.locator("#vtitle-toggle").click().await?;
+    page.locator("#vmore-toggle").click().await?;
     page.get_by_role(Role::new("menuitem").name("Details"))
         .click()
         .await?;

@@ -4,7 +4,6 @@
       <a href="{% if workspace.layout() == "studio" %}/?browse=1{% else %}/{% endif %}" data-personal-back class="appearance-back">← Back to work</a>
       <p class="appearance-account">Personal</p>
       <h1 id="appearance-heading">Your settings</h1>
-      <p class="appearance-intro">Choose how your workspace looks and opens.</p>
     </div>
   </header>
   <nav class="personal-tabs" aria-label="Personal settings">
@@ -38,15 +37,15 @@
       </label>
     </fieldset>
   </section>
-  <button type="button" data-open-workspace>Open workspace</button>
-  <fieldset class="appearance-theme" data-appearance-theme>
-    <legend>Color theme</legend>
+  <button type="button" class="appearance-primary" data-open-workspace>Open workspace</button>
+  <section class="appearance-theme" data-appearance-theme aria-labelledby="appearance-theme-heading">
+    <h3 id="appearance-theme-heading">Color theme</h3>
     <p class="appearance-theme-copy">This layout can use either theme.</p>
     <span class="appearance-theme-choices">
       <label><input type="radio" name="workspace-color" value="light"> Light</label>
       <label><input type="radio" name="workspace-color" value="dark"> Dark</label>
     </span>
-  </fieldset>
+  </section>
   <div class="appearance-sync">
     <p data-appearance-status role="status"></p>
     <button type="button" data-retry-appearance hidden>Retry save</button>

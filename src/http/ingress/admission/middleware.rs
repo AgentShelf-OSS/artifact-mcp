@@ -366,6 +366,7 @@ pub(super) enum RequestClass {
     Probe,
     Share,
     Read,
+    Thumbnail,
     Data,
     Mutation,
     Feedback,
@@ -383,6 +384,7 @@ impl RequestClass {
             Self::Probe => "probe",
             Self::Share => "share",
             Self::Read => "read",
+            Self::Thumbnail => "thumbnail",
             Self::Data => "data_read",
             Self::Mutation => "mutation",
             Self::Feedback => "feedback",
@@ -406,6 +408,13 @@ fn classify(method: &Method, path: &str) -> RequestClass {
     }
     if path.starts_with("/s/") {
         return RequestClass::Share;
+    }
+    if matches!(*method, Method::GET | Method::HEAD)
+        && path
+            .strip_prefix("/thumbnails/")
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+    {
+        return RequestClass::Thumbnail;
     }
     if path.starts_with("/settings") || path.starts_with("/admin") {
         return if matches!(
@@ -478,6 +487,7 @@ fn body_limit(config: &BodyLimits, class: RequestClass) -> u64 {
 fn rate_limit(config: &IngressConfig, class: RequestClass) -> u64 {
     match class {
         RequestClass::Probe => config.reads_per_window.min(30),
+        RequestClass::Thumbnail => super::thumbnail_limit(config.reads_per_window),
         RequestClass::Share => config.shares_per_window,
         RequestClass::Mutation => config.mutations_per_window,
         RequestClass::Feedback => config.feedback_per_window,

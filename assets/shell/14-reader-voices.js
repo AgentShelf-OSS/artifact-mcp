@@ -91,6 +91,7 @@
       });
       browse.hidden = availableVoices.length === 0;
       browse.onclick = () => {
+        cancelVoicePreview();
         search.value = gender.value = accent.value = '';
         saved.checked = false;
         renderRows();
@@ -111,7 +112,19 @@
       });
       get('voice-dialog-close').onclick = () => dialog.close();
     }
-    function loadVoices() { return fetch('/' + encodeURIComponent(artifactId) + '/speech/voices').then(r => r.ok ? r.json() : null).then(data => {
+    // Keep the one reader-ready promise pending through a single retry. The
+    // rest of the viewer can be used while the catalog is unavailable.
+    async function voiceCatalog() {
+      const url = '/' + encodeURIComponent(artifactId) + '/speech/voices';
+      let response = await fetch(url);
+      const delay = viewerRetryDelay(response);
+      if (delay) {
+        await new Promise(resolve => setTimeout(resolve, delay));
+        response = await fetch(url);
+      }
+      return response.ok ? response.json() : null;
+    }
+    function loadVoices() { return voiceCatalog().then(data => {
       availableVoices = data?.enabled && Array.isArray(data.voices) ? data.voices.filter(item => item && typeof item.id === 'string' && typeof item.name === 'string') : [];
       offerRecording(data?.audiobookRevision);
       if (!availableVoices.length && !recordingRoot) { box.hidden = true; return; }
@@ -149,11 +162,20 @@
   const readerReady = new Promise(resolve => {
     scheduleOptionalViewerWork(() => resolve(nativeReader?.loadVoices()));
   });
+  // A manual navigation supersedes the URL even if the new panel has
+  // already been closed by the time the optional voice request finishes.
+  const initialPanel = new URLSearchParams(window.location.search).get('panel');
+  let pendingReader = initialPanel === 'listen' || initialPanel === 'reader';
+  function cancelReaderEntry(event) {
+    if (event.isTrusted && event.target.closest?.('a[href],button,select,input,[role="menuitem"]')) pendingReader = false;
+  }
+  if (pendingReader) document.addEventListener('click', cancelReaderEntry, true);
   readerReady.then(function(){
-    if(!nativeReader)return;
+    document.removeEventListener('click', cancelReaderEntry, true);
+    if (!nativeReader) return;
     paintViewerDevices();
-    if(requestedPanel!=='listen'&&requestedPanel!=='reader')return;
-    const action=moreMenu.querySelector(requestedPanel==='listen'?'[data-reader-menu="compact"]':'[data-reader-menu="full"]');
-    if(action.closest('[hidden].vaction-reader'))announce('Listening is unavailable for this artifact.',true);
-    else action.click();
+    if (!pendingReader || new URLSearchParams(window.location.search).get('panel') !== initialPanel) return;
+    if (activeInspector || document.querySelector('#viewer-devices:not([hidden]), [data-ui="personal-settings"]:not([hidden]), dialog[open]')) return;
+    if (!nativeReader.canListen()) { announce('Listening is unavailable for this artifact.', true); return; }
+    moreMenu.querySelector(initialPanel === 'listen' ? '[data-reader-menu="compact"]' : '[data-reader-menu="full"]').click();
   });

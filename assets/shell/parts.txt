@@ -20,5 +20,7 @@
 19-viewer-review.js
 19-viewer-library.js
 16-frame-wiring.js
+16-inspector-content.js
 17-discussion-category.js
 18-history-audience.js
+20-end.js

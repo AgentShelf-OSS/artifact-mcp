@@ -1,0 +1,34 @@
+<form class="folder-editor" method="dialog">
+  <header>
+    <h2 id="new-folder-title">New folder</h2>
+    <button type="button" data-dialog-close aria-label="Close">×</button>
+  </header>
+  <div class="folder-editor-body">
+    {% if viewer_is_admin %}<label>Organization<select name="org" required><option value="">Choose an organization…</option></select></label>{% endif %}
+    <small data-folder-scope hidden></small>
+    <label>Folder name<input name="name" maxlength="80" required autocomplete="off" placeholder="Weekend trips" autofocus></label>
+    <label>Description<textarea name="description" rows="1" maxlength="500" autocomplete="off"></textarea></label>
+    <label>Cover artifact<select name="coverArtifactId"><option value="">Automatic</option></select></label>
+    <small>A chosen cover also belongs to this folder.</small>
+    <fieldset>
+      <legend>Folder color</legend>
+      <div class="folder-palette">
+        <label class="collection-color-option"><input type="radio" name="color" value="#e4d3b4" checked>Sand</label>
+        <label class="collection-color-option"><input type="radio" name="color" value="#c8d8cf">Sage</label>
+        <label class="collection-color-option"><input type="radio" name="color" value="#cbd7e5">Slate</label>
+        <label class="collection-color-option"><input type="radio" name="color" value="#e2c9ce">Rose</label>
+        <input type="color" name="customColor" aria-label="Choose a custom folder color" value="#e4d3b4">
+      </div>
+    </fieldset>
+    <div class="folder-preview" data-folder-live-preview aria-live="polite">
+      <small>Your folder, as it will look</small>
+      <div class="collection-preview-face"><img hidden alt=""><strong></strong><span></span></div>
+    </div>
+    <p class="category-error" role="alert"></p>
+  </div>
+  <footer>
+    <button type="button" class="collection-delete-folder" hidden>Delete folder</button>
+    <button type="button" data-dialog-close>Cancel</button>
+    <button type="submit" value="create">Create folder</button>
+  </footer>
+</form>

@@ -243,7 +243,7 @@ fn viewer_appearance_schema_43_preserves_legacy_bytes_and_checks_each_field() {
          VALUES ('member@example.test', 'sheets', 'large', 'list', ?1, '2026-01-01')",
         [state],
     ).unwrap();
-    let applied = migrations::apply(&mut db, &MigrationContext::empty()).unwrap();
+    let applied = migrations::migrate_through(&mut db, &MigrationContext::empty(), 43).unwrap();
     assert_eq!(applied.len(), 1);
     assert_eq!(migrations::current_version(&db).unwrap(), 43);
     let values = db

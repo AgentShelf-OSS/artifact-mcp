@@ -29,11 +29,23 @@
         <textarea id="starter-prompt-text" rows="13" spellcheck="false"></textarea>
         <p>Review and edit the prompt before copying it into your agent.</p>
         <div class="starter-dialog-actions">
+          <button type="button" class="starter-button" id="starter-rebuild" hidden>Rebuild from inputs</button>
           <button type="button" class="starter-button" id="starter-edit-inputs">Edit inputs</button>
           <button type="button" class="starter-button starter-primary" id="starter-copy-prompt">Copy prompt</button>
         </div>
-        <p id="starter-copy-status" role="status"></p>
       </section>
+      <p id="starter-copy-status" role="status" tabindex="-1"></p>
     </div>
   </div>
 </section>
+<dialog id="starter-handoff-status" class="starter-dialog" aria-labelledby="starter-handoff-title" aria-describedby="starter-handoff-note">
+  <h2 id="starter-handoff-title">Keep your drafts</h2>
+  <p id="starter-handoff-note">This tab could not carry your drafts to the next page. Copy any you want to keep before leaving.</p>
+  <p data-handoff-message role="status"></p>
+  <textarea data-handoff-copy-area aria-label="Draft to copy" rows="6" readonly hidden></textarea>
+  <div class="starter-dialog-actions" data-handoff-actions></div>
+  <form method="dialog" class="starter-dialog-actions">
+    <button class="starter-button starter-primary" autofocus>Stay here</button>
+    <a class="starter-button" data-handoff-leave>Leave without saving</a>
+  </form>
+</dialog>

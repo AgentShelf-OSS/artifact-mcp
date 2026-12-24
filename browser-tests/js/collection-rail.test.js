@@ -21,7 +21,7 @@ async function withRail(run) {
     let org = "alpha";
     let predicate = null;
     const requests = [];
-    win.fetch = url => new Promise(resolve => requests.push({ url, resolve }));
+    win.fetch = (url, options) => new Promise(resolve => requests.push({ url, options, resolve }));
     win.ArtifactPortal = {
       getLibraryState: () => ({ org }),
       setArtifactLayout() {},
@@ -121,5 +121,75 @@ test("hovering another folder between focus and paint leaves keyboard activation
     next.focus();
     frames.splice(0).forEach(callback => callback());
     assert.equal(doc.activeElement, next);
+  });
+});
+
+test("one selection bar follows the selected artifacts between the grid and Folders", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    doc.body.insertAdjacentHTML("beforeend", `
+      <div id="library-controls"></div>
+      <section id="folders-page"><header class="folders-page-heading"></header></section>
+      <input type="checkbox" data-collection-select="one">`);
+    await project(requests[0], []);
+    const checkbox = doc.querySelector("[data-collection-select]");
+    checkbox.click();
+    const bar = doc.querySelector("#library-controls + #collection-selection");
+    assert.ok(bar && !bar.hidden);
+    doc.documentElement.classList.add("gallery-folders-route");
+    win.ArtifactCollections.setView("reel");
+    assert.equal(doc.querySelector(".folders-page-heading + #collection-selection"), bar);
+    assert.equal(bar.querySelector("[role=status]").textContent, "1 selected");
+    bar.querySelector("[data-bulk-clear]").click();
+    assert.ok(bar.hidden && !checkbox.checked);
+    doc.documentElement.classList.remove("gallery-folders-route");
+    win.ArtifactCollections.setView("all");
+    assert.equal(doc.querySelector("#library-controls + #collection-selection"), bar);
+  });
+});
+
+test("Organize lists same-organization cards even outside the current filter and retries only unsaved changes", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    doc.body.insertAdjacentHTML("beforeend", `
+      <div id="artifact-grid">
+        <div class="card" data-id="one" data-org="alpha" data-category="Guide"><img class="pv" src="/thumbnails/one"><span class="card-title">One</span></div>
+        <div class="card" data-id="two" data-org="alpha" data-category="Report" hidden><img class="pv" src="/thumbnails/two"><span class="card-title">Same title</span></div>
+        <div class="card" data-id="three" data-org="alpha" data-category="Plan"><img class="pv" src="/thumbnails/three"><span class="card-title">Same title</span></div>
+        <div class="card" data-id="other" data-org="beta"><span class="card-title">Other</span></div>
+      </div>`);
+    const folder = {id: "notes", org: "alpha", name: "Notes", description: "<b>March</b>", editable: true, artifactIds: ["one"]};
+    await project(requests[0], [folder, {...folder, id: "locked", editable: false}]);
+    win.ArtifactCollections.setScope("locked");
+    assert.equal(doc.querySelector("[data-organize-folder]"), null);
+    win.ArtifactCollections.setScope("notes");
+    assert.equal(doc.querySelector(".folder-description").textContent, "<b>March</b>");
+    doc.querySelector("[data-organize-folder]").click();
+    const dialog = doc.querySelector(".folder-members");
+    const boxes = Array.from(dialog.querySelectorAll("input"));
+    assert.deepEqual(boxes.map(box => [box.value, box.checked]), [["one", true], ["two", false], ["three", false]]);
+    assert.deepEqual(Array.from(dialog.querySelectorAll(".picker-thumbnail"), image => image.getAttribute("src")), [
+      "/thumbnails/one", "/thumbnails/two", "/thumbnails/three",
+    ]);
+    assert.equal(dialog.querySelector('input[aria-label="Same title · Report"]').parentElement.querySelector(".picker-context").textContent, "Report");
+    assert.equal(dialog.querySelector('input[aria-label="Same title · Plan"]').parentElement.querySelector(".picker-context").textContent, "Plan");
+    boxes.forEach(box => box.click());
+    const save = dialog.querySelector("button[type=submit]");
+    save.click();
+    assert.equal(requests[1].url, "/collections/notes/memberships?org=alpha");
+    assert.equal(requests[1].options.method, "DELETE");
+    assert.deepEqual(JSON.parse(requests[1].options.body).artifactIds, ["one"]);
+    await project(requests[1], []);
+    assert.equal(requests[2].options.method, "POST");
+    assert.deepEqual(JSON.parse(requests[2].options.body).artifactIds, ["two", "three"]);
+    requests[2].resolve({ok: false, json: async () => ({message: "Try again"})});
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await project(requests[3], [{...folder, artifactIds: []}]);
+    assert.match(dialog.querySelector("[role=alert]").textContent, /Some changes were saved.*Try again/);
+    save.click();
+    assert.equal(requests[4].options.method, "POST");
+    await project(requests[4], []);
+    await project(requests[5], [{...folder, artifactIds: ["two", "three"]}]);
+    assert.equal(dialog.open, false);
   });
 });

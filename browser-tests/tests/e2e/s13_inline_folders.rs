@@ -335,7 +335,7 @@ async fn new_folder_returns(t: Ctx, close: &str) -> Result<(), Error> {
     let page = t.page().await?;
     let Opened { card, panel, .. } = fixture(&t, &page).await?;
     card.locator("[data-picker-new]").click().await?;
-    let dialog = page.get_by_role(Role::new("dialog").exact_name("Create a folder"));
+    let dialog = page.get_by_role(Role::new("dialog").exact_name("New folder"));
     expect(&dialog).to_be_visible().await?;
     if close == "Escape" {
         page.keyboard().press("Escape").await?;

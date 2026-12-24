@@ -1,6 +1,5 @@
   var shareDialog = document.getElementById("share-dialog");
   var shareTitle = document.getElementById("share-title");
-  var shareTrigger = null;
   var sharePanel = shareDialog && window.ArtifactSharePanel.mount(
     shareDialog.querySelector("[data-artifact-share-panel]"),
     { publicBaseUrl: shareDialog.dataset.publicBaseUrl, fetch: window.fetch }
@@ -8,7 +7,7 @@
 
   function openShare(card, trigger) {
     if (!sharePanel || shareDialog.open) return;
-    shareTrigger = trigger;
+    closeMenu(trigger.closest(".card-menu"), true);
     shareTitle.textContent = "Share " + card.querySelector(".card-title").textContent.trim();
     shareDialog.showModal();
     sharePanel.open(card.dataset.id);
@@ -18,8 +17,6 @@
     shareDialog.addEventListener("close", function () {
       if (shareDialog.open) return;
       sharePanel.close();
-      if (shareTrigger && shareTrigger.isConnected) shareTrigger.focus();
-      shareTrigger = null;
     });
   }
 
@@ -29,13 +26,11 @@
   var deleteError = document.getElementById("delete-error");
   var deleteConfirm = document.getElementById("delete-confirm");
   var deleteCard = null;
-  var deleteTrigger = null;
 
   function openDelete(card, trigger) {
     if (!deleteDialog) return;
     deleteCard = card;
-    deleteTrigger = trigger;
-    closeMenu(card.querySelector(".card-menu"), false);
+    closeMenu(trigger.closest(".card-menu"), true);
     var title = card.querySelector(".card-title").textContent.trim();
     deleteTitle.textContent = 'Delete "' + title + '"?';
     deleteContext.textContent = card.dataset.org + " · /" + card.dataset.id;
@@ -50,9 +45,7 @@
       deleteError.textContent = "";
       deleteConfirm.disabled = false;
       deleteConfirm.textContent = "Delete artifact";
-      if (deleteTrigger && deleteTrigger.isConnected) deleteTrigger.focus();
       deleteCard = null;
-      deleteTrigger = null;
     });
   }
 
