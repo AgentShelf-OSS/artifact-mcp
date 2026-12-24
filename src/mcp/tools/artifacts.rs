@@ -17,7 +17,7 @@ use crate::{
             with_artifact_key,
         },
     },
-    model::{ArtifactPublicView, PublisherIdentity},
+    model::{ArchiveAction, ArtifactPublicView, PublisherIdentity},
     security::{
         access::{AccessPolicy, ListScope},
         audit::MutationAudit,
@@ -417,6 +417,11 @@ pub(crate) async fn archive_artifacts(
         .get("archived")
         .and_then(OrderedJson::as_bool)
         .unwrap_or(true);
+    let action = if archived {
+        ArchiveAction::Archive
+    } else {
+        ArchiveAction::Keep
+    };
     let mut owned = Vec::new();
     let mut refused = Vec::new();
     let mut refusal = AppError::Validation("artifact_ids must not be empty".to_owned()).into();
@@ -436,7 +441,7 @@ pub(crate) async fn archive_artifacts(
     let mut unchanged: Vec<_> = owned.iter().map(|item| item.meta().id.clone()).collect();
     let changed = deps
         .artifacts
-        .set_archived(owned, archived, MutationAudit::publisher(auth)?)
+        .set_archived(owned, action, MutationAudit::publisher(auth)?)
         .await?;
     unchanged.retain(|id| !changed.contains(id));
     let list =

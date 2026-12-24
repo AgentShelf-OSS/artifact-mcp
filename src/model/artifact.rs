@@ -65,6 +65,17 @@ impl ArtifactMeta {
     }
 }
 
+/// What a person decided about an artifact's place in the library (ADR-0028).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArchiveAction {
+    /// Take it out of the library lists.
+    Archive,
+    /// It belongs in the library: restore it if it is archived, and stop suggesting it for a while.
+    Keep,
+    /// Reverse an archive that was a mistake. Tidy up may suggest it again.
+    Undo,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ArtifactContent {
     SingleHtml(String),

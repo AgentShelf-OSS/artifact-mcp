@@ -244,6 +244,7 @@
     return (activeOrg === "all" || card.dataset.org === activeOrg) &&
       (card.dataset.archived === "1") === (activeView === "archived") &&
       (activeView === "all" || activeView === "archived" ||
+        (activeView === "tidy" && card.dataset.tidy === "1") ||
         (activeView === "favorites" && card.dataset.fav === "1") ||
         (activeView === "review" && card.dataset.needsReview === "1") ||
         (activeView === "hidden" && card.dataset.hidden === "1")) &&
@@ -257,7 +258,7 @@
   function applyFilters() {
     performanceStats.filterRuns += 1;
     var term = searchTerm();
-    var totals = { all: 0, favorites: 0, review: 0, hidden: 0, archived: 0 };
+    var totals = { all: 0, favorites: 0, review: 0, hidden: 0, archived: 0, tidy: 0 };
     var archivedMatches = 0;
     var shown = 0;
     var inScope = 0;
@@ -275,6 +276,7 @@
         if (favorite) totals.favorites += 1;
         if (review) totals.review += 1;
         if (hidden) totals.hidden += 1;
+        if (card.dataset.tidy === "1") totals.tidy += 1;
       }
       var destined = inDestination(card);
       if (destined) inScope += 1;
@@ -349,6 +351,7 @@
       setText(document.getElementById("results-unit"), shown === 1 && inScope === 1 ? " artifact" : " artifacts");
       setText(count?.lastElementChild, shown + " of " + inScope + " shown");
     }
+    showTidy(cardsPending ? null : totals.tidy, folderRow || unfiled ? "" : activeView);
     if (archiveMatches) {
       archiveMatches.hidden = !archivedMatches || activeView === "archived";
       setText(archiveMatches, archivedMatches + " more in Archive");
@@ -367,6 +370,7 @@
     } else {
       setText(emptyCopy, filtered && !emptyFolder ? "Try a different search or remove a filter." :
         destination === "favorites" ? "Use the heart on an artifact to save it here." :
+        destination === "tidy" ? "Nothing looks finished right now." :
         destination === "archived" ? "Archive an artifact from its menu to keep it out of the library. Its links still work." : "");
     }
     if (emptyReset) emptyReset.hidden = !(filtered && !emptyFolder);

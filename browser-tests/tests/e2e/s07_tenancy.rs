@@ -21,6 +21,11 @@ pub fn cases() -> Vec<Case> {
         ),
         e2e_case!(
             SPEC,
+            "Tidy up suggests finished work once a week and records the decision",
+            tidy_up
+        ),
+        e2e_case!(
+            SPEC,
             "a nonexistent artifact and a concealed one answer identically",
             nonexistent_and_concealed
         ),
@@ -179,6 +184,60 @@ async fn archive_and_restore(t: Ctx) -> Result<(), Error> {
     )
     .to_have_text("2")
     .await
+}
+
+async fn tidy_up(t: Ctx) -> Result<(), Error> {
+    let key = t.publisher_key().await?;
+    let org = encode_component(&t.org);
+    let mut ids = Vec::new();
+    // This category is suggested at any age, so the journey does not have to wait for weeks.
+    for index in 0..5 {
+        let title = format!("Finished {index} {}", unique_suffix());
+        let artifact = t
+            .publish(&key, &title, "<h1>Done</h1>", Some("Archive"))
+            .await?;
+        ids.push(artifact["id"].as_str().expect("artifact ID").to_owned());
+    }
+
+    let page = t.page().await?;
+    page.goto(&format!("/?org={org}")).await?;
+    let notice = page.locator("#tidy-notice");
+    expect(&notice)
+        .to_contain_text("Arty found 5 artifacts that look finished.")
+        .await?;
+    notice.locator(".tidy-review").click().await?;
+    expect(&page.locator("#page-title"))
+        .to_have_text("Tidy up")
+        .await?;
+    let shown = page.locator("#artifact-grid .card:not([hidden])");
+    expect(&shown).to_have_count(5).await?;
+    expect(&card(&page, &ids[0]).locator(".tidy-reason"))
+        .to_have_text("Someone put it in the Archive category.")
+        .await?;
+
+    // Keep one, archive the rest. Neither is suggested again.
+    let kept = card(&page, &ids[0]);
+    kept.hover().await?;
+    kept.locator("[data-collection-select]").click().await?;
+    page.locator("[data-bulk-keep]").click().await?;
+    expect(&page.locator("#toast"))
+        .to_have_text("Artifact kept in the library")
+        .await?;
+    expect(&shown).to_have_count(4).await?;
+    page.locator("[data-tidy-select]").click().await?;
+    page.locator("[data-bulk-archive]").click().await?;
+    expect(&page.locator("#toast"))
+        .to_contain_text("4 artifacts archived")
+        .await?;
+    expect(&shown).to_have_count(0).await?;
+
+    page.goto(&format!("/?org={org}")).await?;
+    expect(&card(&page, &ids[0])).to_be_visible().await?;
+    expect(&card(&page, &ids[1])).to_be_hidden().await?;
+    expect(&page.locator(r#"#workspace-nav [data-filter-view="tidy"]"#))
+        .to_be_hidden()
+        .await?;
+    expect(&notice).to_be_hidden().await
 }
 
 async fn nonexistent_and_concealed(t: Ctx) -> Result<(), Error> {

@@ -74,6 +74,7 @@ pub(super) fn gallery_template<'a>(
         needs_review_total: collection.totals.review,
         hidden_total: collection.totals.hidden,
         archived_total: collection.totals.archived,
+        tidy_total: view.tidy.len(),
         has_delete_actions,
         more_cards,
         cards,
@@ -290,6 +291,7 @@ pub(super) fn card_template(
         is_bundle: artifact.is_bundle,
         hidden: artifact.hidden,
         archived: artifact.archived_at.is_some(),
+        tidy: view.tidy.get(&artifact.id).cloned(),
         favorite: reaction.favorite != 0,
         vote: reaction.vote,
         needs_review: if is_admin {

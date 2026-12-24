@@ -48,9 +48,9 @@ use crate::integrations::delivery_envelope::{
     DeliveryEnvelopeV1, DeliveryPreviewReferenceV1, stable_delivery_event_id,
 };
 use crate::model::{
-    ArtifactContent, ArtifactFile, ArtifactId, ArtifactMeta, ArtifactRevision, ArtifactUpdate,
-    ClientId, DigestBackfillReport, NotificationPayload, OrgArtifacts, OrgId, PublishArtifact,
-    PublishedArtifact, PublisherIdentity, RestoreArtifactResult, RevisionHistory,
+    ArchiveAction, ArtifactContent, ArtifactFile, ArtifactId, ArtifactMeta, ArtifactRevision,
+    ArtifactUpdate, ClientId, DigestBackfillReport, NotificationPayload, OrgArtifacts, OrgId,
+    PublishArtifact, PublishedArtifact, PublisherIdentity, RestoreArtifactResult, RevisionHistory,
     StorageAuditReport, Timestamp, UpdateArtifactResult, WebhookEvent,
 };
 use crate::persistence::db::{self, DbPool};
@@ -68,6 +68,7 @@ use super::durable;
 use super::paths::{self, SafeArtifactId, TransientKind};
 use super::read;
 use super::reconciliation;
+use super::tidy;
 use super::validation::{
     self, ValidatedBundle, is_reserved_artifact_id, js_trim, sanitize_relative_path,
 };

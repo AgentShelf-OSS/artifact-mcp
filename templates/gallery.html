@@ -38,6 +38,7 @@
   <a class="workspace-nav-item" href="/?view=review" data-filter-view="review">{{ icons.comment }}<span>{% if viewer_is_admin %}Needs review{% else %}My needs-work votes{% endif %}</span><small data-library-total="review">{{ needs_review_total }}</small></a>
   {% if viewer_is_admin %}<a class="workspace-nav-item" href="/?view=hidden" data-filter-view="hidden">{{ icons.eye_off }}<span>Hidden</span><small data-library-total="hidden">{{ hidden_total }}</small></a>{% endif %}
   <a class="workspace-nav-item" href="/?view=archived" data-filter-view="archived">{{ icons.archive }}<span>Archive</span><small data-library-total="archived">{{ archived_total }}</small></a>
+  <a class="workspace-nav-item" href="/?view=tidy" data-filter-view="tidy"{% if tidy_total == 0 %} hidden{% endif %}>{{ icons.tidy }}<span>Tidy up</span><small data-library-total="tidy">{{ tidy_total }}</small></a>
 {% endblock %}
 {% block nav_folders %}
 {% include "workspace-folder-nav.html" %}
@@ -80,6 +81,7 @@
         {% if viewer_is_admin %}<a class="studio-scope" href="/?browse=1&amp;view=hidden" data-scope-view="hidden">Hidden</a>{% endif %}
         <a class="studio-scope" href="/?browse=1&amp;collectionStatus=uncollected" data-scope-view="uncollected">Unfiled</a>
         <a class="studio-scope" href="/?browse=1&amp;view=archived" data-scope-view="archived">Archive</a>
+        <a class="studio-scope" href="/?browse=1&amp;view=tidy" data-scope-view="tidy"{% if tidy_total == 0 %} hidden{% endif %}>Tidy up</a>
       </div>
       <section class="collection-tools" aria-label="Artifact library controls">
         <label class="select-control category-control">
@@ -101,6 +103,15 @@
       </section>
     </div>
 
+    <aside class="tidy-notice" id="tidy-notice" aria-label="Tidy up" hidden>
+      {{ icons.tidy }}<p>Arty found <span data-library-total="tidy">{{ tidy_total }}</span> artifacts that look finished.</p>
+      <a class="tidy-review" href="/?browse=1&amp;view=tidy" data-scope-view="tidy">Review them</a>
+      <button type="button" data-tidy-later>Not this week</button>
+    </aside>
+    <div class="tidy-intro" id="tidy-intro" hidden>
+      <p>Arty suggests work that nobody has opened or changed for a while. It leaves out favorites, shared links, and anything with feedback, live data, saved answers or a reminder. Nothing is archived until you choose.</p>
+      <button type="button" data-tidy-select>Select all</button>
+    </div>
     <section class="folders-page" id="folders-page" aria-labelledby="folders-title" hidden>
       <a class="inbox-back" href="/">← Back to Library</a>
       <header class="folders-page-heading"><div><p class="studio-kicker">Organization folders</p><h2 id="folders-title">Folders</h2></div><button type="button" class="empty-action" id="folders-new" disabled>New folder</button></header>

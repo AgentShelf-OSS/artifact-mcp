@@ -564,6 +564,46 @@ html[data-workspace-layout="studio"] .workspace-shell .workspace-header-actions 
 }
 @media (max-width: 760px) { .results-heading .folder-views { min-height: 44px; } }
 .results-heading .folder-views:hover { background: var(--workspace-hover); }
+.tidy-notice, .tidy-intro {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0;
+  padding: 10px 14px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 10px;
+  background: var(--workspace-panel);
+  color: var(--workspace-ink);
+  font: 500 14px/1.45 var(--font-ui);
+}
+.tidy-notice[hidden], .tidy-intro[hidden] { display: none; }
+.tidy-notice p, .tidy-intro p { flex: 1; min-width: 0; margin: 0; }
+.tidy-intro p { max-width: 75ch; }
+.tidy-intro { justify-content: space-between; }
+.tidy-notice svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.tidy-notice :is(a, button), .tidy-intro button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--workspace-ink);
+  font: 600 13px var(--font-ui);
+  text-decoration: none;
+  cursor: pointer;
+}
+.tidy-notice .tidy-review, .tidy-intro button { border-color: var(--workspace-solid); background: var(--workspace-solid); color: var(--workspace-inverse); }
+.card .tidy-reason { display: none; }
+.artifact-grid[data-tidy-view] .tidy-reason { display: block; margin: 0; color: var(--workspace-ink); font: 600 13px/1.4 var(--font-ui); }
+@media (max-width: 760px) {
+  .tidy-notice, .tidy-intro { flex-wrap: wrap; }
+  .tidy-notice p { flex-basis: 70%; }
+  .tidy-intro p { flex-basis: 100%; }
+  .tidy-notice :is(a, button), .tidy-intro button { min-height: 44px; }
+}
 .results-heading .archive-matches { margin-right: auto; padding: 4px 2px; font: 550 13px var(--font-ui); color: var(--workspace-ink); }
 .results-heading .archive-matches[hidden] { display: none; }
 .folder-views svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; }

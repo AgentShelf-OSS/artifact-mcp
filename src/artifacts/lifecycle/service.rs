@@ -1,5 +1,7 @@
 //! `impl ArtifactService for ArtifactStore`.
 
+use std::collections::BTreeMap;
+
 use super::*;
 
 // ---------------------------------------------------------------------------
@@ -330,7 +332,7 @@ impl ArtifactService for ArtifactStore {
     fn set_archived(
         &self,
         artifacts: Vec<AuthorizedArtifact>,
-        archived: bool,
+        action: ArchiveAction,
         audit: MutationAudit,
     ) -> BoxFuture<'_, Result<Vec<ArtifactId>, AppError>> {
         let context = self.context();
@@ -340,10 +342,14 @@ impl ArtifactService for ArtifactStore {
                 .map(|artifact| artifact.meta().id.clone())
                 .collect();
             db::interact(&self.pool, move |conn| {
-                context.set_archived_sync(conn, &ids, archived, &audit)
+                context.set_archived_sync(conn, &ids, action, &audit)
             })
             .await
         })
+    }
+
+    fn tidy_suggestions(&self) -> BoxFuture<'_, Result<BTreeMap<ArtifactId, String>, AppError>> {
+        Box::pin(db::interact(&self.pool, |conn| tidy::suggestions(conn)))
     }
 
     fn move_to_org(

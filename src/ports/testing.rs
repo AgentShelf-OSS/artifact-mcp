@@ -84,10 +84,16 @@ pub struct ArtifactScripts {
             + Sync,
     >,
     pub set_archived: Script<
-        dyn Fn(Vec<AuthorizedArtifact>, bool, MutationAudit) -> Result<Vec<ArtifactId>, AppError>
+        dyn Fn(
+                Vec<AuthorizedArtifact>,
+                ArchiveAction,
+                MutationAudit,
+            ) -> Result<Vec<ArtifactId>, AppError>
             + Send
             + Sync,
     >,
+    pub tidy_suggestions:
+        Script<dyn Fn() -> Result<BTreeMap<ArtifactId, String>, AppError> + Send + Sync>,
     pub move_to_org: Script<
         dyn Fn(
                 AuthorizedArtifact,
@@ -457,16 +463,26 @@ impl ArtifactService for FakeArtifacts {
     fn set_archived(
         &self,
         artifacts: Vec<AuthorizedArtifact>,
-        archived: bool,
+        action: ArchiveAction,
         audit: MutationAudit,
     ) -> BoxFuture<'_, Result<Vec<ArtifactId>, AppError>> {
         self.record("set_archived");
         Box::pin(async move {
             if let Some(script) = &self.scripts.set_archived {
-                script(artifacts, archived, audit)
+                script(artifacts, action, audit)
             } else {
                 Err((self.error)())
             }
+        })
+    }
+
+    /// Unscripted, nothing looks finished.
+    fn tidy_suggestions(&self) -> BoxFuture<'_, Result<BTreeMap<ArtifactId, String>, AppError>> {
+        Box::pin(async move {
+            self.scripts
+                .tidy_suggestions
+                .as_ref()
+                .map_or_else(|| Ok(BTreeMap::new()), |script| script())
         })
     }
 

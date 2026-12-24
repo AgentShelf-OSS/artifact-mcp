@@ -1,4 +1,4 @@
-# 28. Artifact archive
+# 28. Artifact archive and Tidy up
 
 Date: 2026-12-24
 
@@ -32,9 +32,37 @@ Add a nullable `archived_at` time to an artifact.
 | Permission | The verified uploader or an administrator, as for hide and delete. MCP uses the delete policy and the `artifacts:visibility` scope. |
 | Audit | One `artifact.archive` or `artifact.unarchive` event for each artifact that changes. |
 
-`POST /api/archive` and `archive_artifacts` take up to 100 artifacts in one transaction. They
-report `changed`, `unchanged` and `refused`. `refused` does not tell a missing artifact from one
+`POST /api/archive` and `archive_artifacts` take up to 100 artifacts in one transaction. The HTTP
+action is `archive`, `keep` or `undo`. `keep` says that an artifact belongs in the library: it
+restores an archived one, and Tidy up leaves it alone for 180 days. `undo` only reverses an
+archive. `archive_artifacts` with `archived: false` means `keep`. Both report `changed`, `unchanged` and `refused`. `refused` does not tell a missing artifact from one
 in another organization.
+
+### Tidy up
+
+The library suggests artifacts that look finished. The rules run when the gallery loads. There is
+no job, no model and no stored list. A person archives or keeps the suggestions; nothing is
+archived automatically.
+
+| Rule | Limit |
+|---|---|
+| Its category is Archive or Archived | None |
+| No recorded visit | 60 days since its last content change |
+| Part of a batch: three or more names that share their first words, from one publisher | 14 days without use, for every member |
+| Opened before | 180 days without use |
+
+"Use" is a content change or a visit. Category and visibility edits do not count, because they
+also change `updated_at`. Administrator visits are recorded in `last_opened_at` at most once a day.
+They stay out of audience analytics.
+
+An artifact is never suggested when it is hidden, is a favorite, has a public link, feedback, live
+data, saved state or an armed reminder, or was kept in the last 180 days. A viewer sees only
+suggestions that they may archive. The library mentions five or more suggestions at most once a
+week in each browser.
+
+The limits come from a list of 326 artifacts in one organization that its administrator reviewed.
+The first three rules suggested 68, and 67 of them were on the approved list. "90 days without use"
+matched it for only 47 of 94, so the last limit is 180 days.
 
 ## Alternatives
 
@@ -42,6 +70,8 @@ in another organization.
   list. Two meanings in one flag would make either one unreliable.
 - **An Archive folder.** An artifact can be in several folders, so folder membership cannot take
   it out of the library or out of its other folders.
+- **A weekly job or a model that files artifacts.** The rules need no history beyond the
+  database, and a list that is computed on request is never out of date.
 - **Delete with a recovery period.** Old links in chats and tickets would stop working.
 
 ## Consequences

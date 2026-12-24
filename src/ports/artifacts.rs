@@ -1,13 +1,13 @@
 //! Owned by U01 (sol) — artifact lifecycle and authorized-read contract.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use super::{BoxFuture, PreviewService};
 use crate::{
     error::AppError,
     model::{
-        ArtifactFile, ArtifactFilePage, ArtifactId, ArtifactMeta, ArtifactUpdate, ClientId,
-        DigestBackfillReport, OrgArtifacts, OrgId, PublishArtifact, PublishedArtifact,
+        ArchiveAction, ArtifactFile, ArtifactFilePage, ArtifactId, ArtifactMeta, ArtifactUpdate,
+        ClientId, DigestBackfillReport, OrgArtifacts, OrgId, PublishArtifact, PublishedArtifact,
         PublisherIdentity, RestoreArtifactResult, RevisionHistory, StorageAuditReport,
         UpdateArtifactResult,
     },
@@ -174,13 +174,16 @@ pub trait ArtifactService: Send + Sync {
         audit: MutationAudit,
     ) -> BoxFuture<'_, Result<ArtifactMeta, AppError>>;
 
-    /// Archive or restore artifacts together (ADR-0028). Returns the ones that changed.
+    /// Archive or restore artifacts together (ADR-0028). Returns the ones that moved.
     fn set_archived(
         &self,
         artifacts: Vec<AuthorizedArtifact>,
-        archived: bool,
+        action: ArchiveAction,
         audit: MutationAudit,
     ) -> BoxFuture<'_, Result<Vec<ArtifactId>, AppError>>;
+
+    /// Artifacts that look finished, each with the reason to show (ADR-0028).
+    fn tidy_suggestions(&self) -> BoxFuture<'_, Result<BTreeMap<ArtifactId, String>, AppError>>;
 
     fn move_to_org(
         &self,

@@ -60,6 +60,7 @@ mod portal_characterization_tests {
                 },
             )]),
             sentiment: BTreeMap::new(),
+            tidy: BTreeMap::new(),
             view_counts: BTreeMap::from([(
                 artifact.id.clone(),
                 crate::model::ViewCounts {
@@ -130,8 +131,8 @@ mod portal_characterization_tests {
                 digest(admin_html.as_bytes())
             ],
             [
-                "727c45102ed24bfe4601585877c614d1ab0c483c34622c59bc9cfd28fef31bbb",
-                "6feeac4e617677838cf2707f72872938880e34733fb77f3fbc7ffa7ae056ef4e",
+                "a6f14810abaf32bebacd71efcad1698bf2d1803764633d0028188533b36cce9d",
+                "b4f55313679f0d3bd950c32cc132962667d4f086cc906a8e22214bfee97ce4f5",
             ]
         );
     }
