@@ -850,7 +850,7 @@ async fn responsive_gallery_and_samples_in_both_layouts_and_themes() -> Result<(
                     .to_have_count(13)
                     .await?;
                 expect(&page.locator(".starter-tabs [data-kind=document] small"))
-                    .to_have_text("5")
+                    .to_have_text("6")
                     .await?;
                 expect(&page.locator(".starter-tabs [data-kind=tool] small"))
                     .to_have_text("4")
@@ -865,7 +865,7 @@ async fn responsive_gallery_and_samples_in_both_layouts_and_themes() -> Result<(
                     .await?;
                 }
                 expect(&page.locator(".starter-thumbnail > svg"))
-                    .to_have_count(9)
+                    .to_have_count(10)
                     .await?;
                 if width <= 390 {
                     page.locator("#starter-feature").press("Tab").await?;
@@ -892,6 +892,7 @@ async fn responsive_gallery_and_samples_in_both_layouts_and_themes() -> Result<(
                     "report-audit",
                     "quote-proposal",
                     "guide-runbook",
+                    "story-themed-ereader",
                     "kanban-tracker",
                     "request-queue",
                     "retro-board",
