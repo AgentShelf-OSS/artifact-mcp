@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "slug": "story-themed-ereader",
+  "name": "Story-themed ebook reader",
+  "kind": "document",
+  "summary": "A comfortable reading template with contents, progress, highlights, notes and story-led art direction.",
+  "replaces": [],
+  "uses": [
+    "viewer-state-viewer",
+    "same-document-links",
+    "listen"
+  ],
+  "guidance": "Start from the supplied reader as the functional base. Keep its clear reading column, chapter navigation, stable chapter and paragraph IDs, progress, highlights, private notes, keyboard access and responsive layout. Save progress and annotations under the private viewer key reading. Read the book or brief and identify the real setting, recurring objects, color shifts and changes in place. Use those cues to shape a distinct palette, chapter plates, small page details and type accents for that story. Keep illustration outside the prose measure. Use original or rights-cleared art. Update the sample chapter structure and accessible descriptions while keeping the reader controls useful. Check that text, selection offsets and saved annotations stay unchanged when applying the visual theme.",
+  "source": "builtin",
+  "license": {
+    "spdx": "Apache-2.0",
+    "notice": "Copyright 2026 Neil Blackman. See NOTICE for attribution."
+  },
+  "presentation": {
+    "caption": "Keep the reader controls, then let each book's setting and motifs shape its visual identity.",
+    "cover": "reader",
+    "example": {
+      "topic": "The Bell at Low Tide, an original coastal mystery",
+      "audience": "Readers following a short story in a browser",
+      "sources": "Original three-chapter story, shifting shore scenes, lighthouse and tide motifs"
+    }
+  },
+  "preview": {
+    "state": [
+      {
+        "scope": "viewer",
+        "key": "reading"
+      }
+    ]
+  }
+}

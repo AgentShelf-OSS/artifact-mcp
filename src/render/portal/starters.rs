@@ -147,7 +147,8 @@ impl<'a> Cover<'a> {
             | StarterCover::Report
             | StarterCover::Snapshot
             | StarterCover::Proposal
-            | StarterCover::Runbook => {}
+            | StarterCover::Runbook
+            | StarterCover::Reader => {}
         }
         cover
     }

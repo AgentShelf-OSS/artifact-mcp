@@ -42,6 +42,12 @@
       <li>Take a database snapshot</li>
       <li>Verify the snapshot</li>
     </ul>
+  {% when StarterCover::Reader %}
+    <div class="reader-cover-art" aria-hidden="true">
+      <svg viewBox="0 0 260 100"><path class="reader-cover-sky" d="M0 0h260v100H0z"/><circle class="reader-cover-moon" cx="207" cy="20" r="12"/><path class="reader-cover-hills" d="M-80 44 0 63l43-21 38 19 45-32 48 33 40-16 46 22 80-24v56H-80z"/><path class="reader-cover-water" d="M-80 75q40 12 80 0q28-12 54 0t55 0 55 0 56 0 40 0 80 0v25H-80z"/><path class="reader-cover-light" d="m132 44 6-23h12l6 23h-24zm7-23V9h10v12m-11 13h15m-13 5h11m-24 0h35"/></svg>
+    </div>
+    <strong class="cover-heading">The Bell at Low Tide</strong>
+    <div class="cover-reading">A coastal mystery · 3 chapters</div>
   {% when StarterCover::Kanban | StarterCover::Retro %}
     <strong class="cover-heading">{% if cover.variant == StarterCover::Kanban %}Launch board{% else %}Team retrospective{% endif %}</strong>
     <div class="cover-lanes">

@@ -404,7 +404,7 @@ fn attribution_validates_only_format_and_counts_prefix_bytes() {
 }
 
 #[test]
-fn starters_prompt_snapshots_cover_all_nine_manifests() {
+fn starters_prompt_snapshots_cover_all_ten_manifests() {
     let sample = |slug| BodyRegistration {
         slug,
         body: StarterBody::Single(SINGLE),
@@ -433,6 +433,7 @@ fn starters_prompt_snapshots_cover_all_nine_manifests() {
         snapshot!("dashboard-snapshot"),
         snapshot!("quote-proposal"),
         snapshot!("guide-runbook"),
+        snapshot!("story-themed-ereader"),
         snapshot!("kanban-tracker"),
         snapshot!("request-queue"),
         snapshot!("retro-board"),

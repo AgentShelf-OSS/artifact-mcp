@@ -1,7 +1,7 @@
 use crate::starters::{StarterCapability, StarterKind, StarterRead, StarterSpdx, builtin_catalog};
 
 #[test]
-fn all_five_documents_load_as_exact_standalone_html() {
+fn all_six_documents_load_as_exact_standalone_html() {
     let catalog = builtin_catalog();
     let expected = [
         (
@@ -23,6 +23,10 @@ fn all_five_documents_load_as_exact_standalone_html() {
         (
             "guide-runbook",
             include_str!("../../starters/guide-runbook/index.html"),
+        ),
+        (
+            "story-themed-ereader",
+            include_str!("../../starters/story-themed-ereader/index.html"),
         ),
     ];
     let entries = catalog.entries(Some(StarterKind::Document), None);
