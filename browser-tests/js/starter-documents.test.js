@@ -9,6 +9,7 @@ const documents = [
   ['dashboard-snapshot', 'Service desk, 2026'],
   ['quote-proposal', 'Internal tools rollout for Riverside Facilities'],
   ['guide-runbook', 'Deploy a release'],
+  ['story-themed-ereader', 'The bell'],
 ];
 const htmlFor = slug => readText(`starters/${slug}/index.html`);
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -72,7 +73,8 @@ for (const [slug, heading] of documents) {
       assert.ok(input.labels?.length || input.getAttribute('aria-label'));
     }
     const colors = [];
-    for (const theme of ['light', 'dark']) {
+    const themes = slug === 'story-themed-ereader' ? ['day', 'night'] : ['light', 'dark'];
+    for (const theme of themes) {
       doc.documentElement.dataset.theme = theme;
       colors.push(frame.getComputedStyle(doc.body).backgroundColor);
       assert.ok(doc.documentElement.scrollWidth <= frame.innerWidth, `${slug} overflows in ${theme}`);
@@ -206,12 +208,14 @@ const saved = revision => ({ type: 'state:saved', ...progressKey, revision });
 const set = (ifRevision, value) => ({ type: 'state:set', ...progressKey, ifRevision, value });
 const checkbox = (doc, id) => doc.getElementById(`done-${id}`);
 
-test('runbook inlines the canonical state client byte for byte', async () => {
-  const html = await htmlFor('guide-runbook');
-  const body = html.split('<script data-starter-state-client>\n');
-  assert.equal(body.length, 2);
-  assert.equal(body[1].split('</script>')[0], await readText('starters/state-client.js'));
-});
+for (const slug of ['guide-runbook', 'story-themed-ereader']) {
+  test(`${slug} inlines the canonical state client byte for byte`, async () => {
+    const html = await htmlFor(slug);
+    const body = html.split('<script data-starter-state-client>\n');
+    assert.equal(body.length, 2);
+    assert.equal(body[1].split('</script>')[0], await readText('starters/state-client.js'));
+  });
+}
 
 test('runbook supports temporary progress, a timer and same-document jumps without a bridge', () => withDocument('guide-runbook', async (doc, frame, messages) => {
   const check = checkbox(doc, 'announce');

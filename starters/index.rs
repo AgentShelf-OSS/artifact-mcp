@@ -23,6 +23,10 @@ pub(super) const MANIFESTS: &[EmbeddedManifest<'static>] = &[
     ),
     ("guide-runbook", include_str!("guide-runbook/manifest.json")),
     (
+        "story-themed-ereader",
+        include_str!("story-themed-ereader/manifest.json"),
+    ),
+    (
         "kanban-tracker",
         include_str!("kanban-tracker/manifest.json"),
     ),

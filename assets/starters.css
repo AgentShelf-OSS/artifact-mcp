@@ -56,6 +56,15 @@
 .cover-chart-bars { stroke: #78b4a5; stroke-width: 10; stroke-linecap: round; }
 .cover-chart-line { stroke: #a85520; stroke-width: 2; }
 :is(.starter-cover, .starter-thumbnail)[data-cover="runbook"] { --cover-tint: #e7dece; --cover-accent: #6b4d34; }
+:is(.starter-cover, .starter-thumbnail)[data-cover="reader"] { --cover-tint: #dae2d5; --cover-accent: #a75232; --cover-paper: #f6f1e5; --cover-ink: #233c43; }
+.reader-cover-art { height: 82px; margin: -4px -5px 0; overflow: hidden; background: #e7e9da; }
+.reader-cover-art svg { display: block; width: 100%; height: 100%; }
+.reader-cover-sky { fill: #e7e9da; }
+.reader-cover-moon, .reader-cover-light { fill: #d88d53; }
+.reader-cover-hills { fill: #8a9b88; }
+.reader-cover-water { fill: #66817d; }
+.reader-cover-light { stroke: #a75232; stroke-width: 1.5; stroke-linejoin: round; }
+.cover-reading { color: var(--cover-accent); font-size: .72rem; font-weight: 550; }
 .cover-checklist { gap: 7px; }
 .cover-checklist li { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 6px; align-items: start; }
 .cover-checklist li::before { content: ""; width: 12px; height: 12px; border-radius: 3px; background: var(--cover-rule); }

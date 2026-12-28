@@ -42,4 +42,11 @@ pub(super) const BODIES: &[BodyRegistration] = &[
             content: include_str!("guide-runbook/index.html"),
         }),
     },
+    BodyRegistration {
+        slug: "story-themed-ereader",
+        body: StarterBody::Single(EmbeddedFile {
+            path: "index.html",
+            content: include_str!("story-themed-ereader/index.html"),
+        }),
+    },
 ];

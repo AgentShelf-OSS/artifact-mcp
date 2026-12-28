@@ -1,0 +1,679 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0
+     Copyright 2026 Neil Blackman -->
+<html lang="en" data-theme="day">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>The Bell at Low Tide · A reading copy</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --serif: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+      --sans: system-ui, sans-serif;
+      --paper: #f6f1e5;
+      --surface: #fcf9f1;
+      --ink: #233c43;
+      --muted: #56696b;
+      --line: #d9d0bd;
+      --accent: #a75232;
+      --wash: #e7e9da;
+      --beam: #d88d53;
+      --sea: #66817d;
+      --shadow: 0 16px 45px rgb(37 47 42 / 9%);
+      --measure: 65ch;
+    }
+    :root[data-theme="night"] {
+      color-scheme: dark;
+      --paper: #152528;
+      --surface: #1c3032;
+      --ink: #f2e9d7;
+      --muted: #c5c2ae;
+      --line: #3b5250;
+      --accent: #f4b17e;
+      --wash: #293e3c;
+      --beam: #f2c879;
+      --sea: #9dc4b4;
+      --shadow: 0 16px 45px rgb(0 0 0 / 25%);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.55 var(--sans); }
+    button, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    a { color: inherit; }
+    .reader { max-width: 1220px; margin-inline: auto; padding: 0 clamp(18px, 4vw, 56px) 44px; }
+    :root[data-theme="day"] .reader[data-scene="2"] { --paper: #f0efdf; --surface: #f8f7eb; --ink: #334446; --muted: #5d6963; --line: #d2d6c5; --accent: #485930; --wash: #d7ddd0; --beam: #d1b77c; --sea: #647a78; }
+    :root[data-theme="day"] .reader[data-scene="3"] { --paper: #f5eee0; --surface: #fcf7eb; --ink: #39434a; --muted: #625c53; --line: #ddd0bd; --accent: #914523; --wash: #e7d5bc; --beam: #f0ac69; --sea: #80918a; }
+    :root[data-theme="night"] .reader[data-scene="2"] { --accent: #c2ce91; --beam: #d5c493; --sea: #9db9a4; --wash: #344344; }
+    :root[data-theme="night"] .reader[data-scene="3"] { --accent: #ffc08f; --beam: #ffd28c; --sea: #b2c5b2; --wash: #453f3a; }
+    .masthead { display: flex; align-items: center; gap: 11px; min-height: 68px; border-bottom: 1px solid var(--line); }
+    .mark { width: 34px; height: 38px; color: var(--accent); flex: none; }
+    .wordmark { display: grid; line-height: 1.15; margin-right: auto; }
+    .wordmark b { font: 600 17px/1.25 var(--serif); }
+    .wordmark span { color: var(--muted); font-size: 12px; }
+    .icon-button, .nav-button, .action { min-height: 40px; border: 1px solid var(--line); border-radius: 4px; padding: 7px 12px; background: var(--surface); }
+    .icon-button { min-width: 42px; padding-inline: 9px; }
+    .icon-button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+    .progress-row { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; padding-block: 9px 12px; }
+    progress { width: 100%; height: 3px; border: 0; accent-color: var(--accent); }
+    progress::-webkit-progress-bar { background: var(--line); }
+    progress::-webkit-progress-value { background: var(--accent); }
+    .progress-copy { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .layout { display: grid; grid-template-columns: 208px minmax(0, 1fr); gap: clamp(26px, 6vw, 86px); align-items: start; }
+    .contents { position: sticky; top: 18px; padding-top: 42px; }
+    .contents h2 { margin: 0 0 10px; font: 600 18px/1.3 var(--serif); }
+    .contents ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+    .contents li { border-bottom: 1px solid var(--line); }
+    .contents a { display: block; padding: 10px 8px; text-decoration: none; font-size: 13px; }
+    .contents a[aria-current="page"] { color: var(--accent); box-shadow: inset 2px 0 var(--accent); }
+    .contents a small { display: block; color: var(--muted); margin-top: 2px; }
+    .contents .privacy { margin-top: 18px; color: var(--muted); font-size: 12px; }
+    .page { min-width: 0; max-width: 810px; margin: 25px auto 0; padding: clamp(15px, 2.5vw, 28px); background: var(--surface); box-shadow: var(--shadow); border: 1px solid var(--line); }
+    .plate { width: 100%; aspect-ratio: 3.8; display: block; background: var(--wash); border: 1px solid var(--line); }
+    .plate svg { display: block; width: 100%; height: 100%; }
+    .plate-sky { fill: var(--wash); }
+    .plate-horizon { fill: color-mix(in srgb, var(--sea) 66%, var(--paper)); }
+    .plate-shore { fill: var(--sea); }
+    .plate-water { fill: color-mix(in srgb, var(--sea) 70%, var(--paper)); }
+    .plate-light { fill: var(--beam); }
+    .plate-orb { transition: cx .3s, cy .3s, opacity .3s; }
+    .reader[data-scene="2"] .plate-orb { cx: 490px; cy: 44px; opacity: .48; }
+    .reader[data-scene="2"] .plate-beam { opacity: .12; }
+    .reader[data-scene="2"] .plate-water { opacity: .87; }
+    .reader[data-scene="3"] .plate-orb { cx: 538px; cy: 55px; opacity: .96; }
+    .reader[data-scene="3"] .plate-beam { opacity: .3; }
+    .reader[data-scene="3"] .plate-horizon { opacity: .78; }
+    .plate-line { stroke: var(--ink); stroke-width: 2; fill: none; stroke-linecap: round; }
+    .chapter-head { max-width: var(--measure); margin: 31px auto 26px; text-align: center; }
+    .eyebrow { margin: 0; color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; }
+    h1 { margin: 6px 0 8px; font: 500 clamp(34px, 5vw, 51px)/1.1 var(--serif); letter-spacing: -.035em; }
+    .deck { max-width: 54ch; margin: 0 auto; color: var(--muted); font: italic 16px/1.5 var(--serif); }
+    .prose { max-width: var(--measure); margin-inline: auto; font: 19px/1.78 var(--serif); }
+    .prose p { margin: 0 0 1.2em; }
+    .prose p:first-child::first-letter { float: left; color: var(--accent); font-size: 3.25em; line-height: .85; padding: .08em .12em 0 0; }
+    mark { background: color-mix(in srgb, var(--beam) 25%, var(--surface)); color: inherit; padding-inline: .04em; }
+    .reader-actions { max-width: var(--measure); margin: 28px auto 0; display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
+    .reader-actions .spacer { flex: 1; }
+    .action-primary { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+    .action:hover, .icon-button:hover { border-color: var(--accent); }
+    .selection-help { color: var(--muted); font-size: 12px; }
+    .note-wrap { max-width: var(--measure); margin: 28px auto 0; padding-top: 19px; border-top: 1px solid var(--line); }
+    .note-wrap label { display: block; font: 600 17px/1.3 var(--serif); margin-bottom: 8px; }
+    textarea { display: block; width: 100%; min-height: 84px; border: 1px solid var(--line); border-radius: 3px; padding: 10px; background: var(--paper); resize: vertical; }
+    .note-status { min-height: 1.4em; margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+    .endnote { max-width: var(--measure); margin: 28px auto 0; color: var(--muted); font: italic 14px var(--serif); }
+    @media (max-width: 760px) {
+      .reader { padding-inline: 16px; }
+      .masthead { min-height: 58px; }
+      .layout { display: block; }
+      .contents { position: static; padding-top: 10px; }
+      .contents h2 { display: none; }
+      .contents ol { display: flex; overflow-x: auto; border: 0; gap: 5px; scrollbar-width: thin; }
+      .contents li { flex: 1 0 auto; border: 0; }
+      .contents a { border: 1px solid var(--line); border-radius: 3px; min-width: 100px; padding: 7px 9px; }
+      .contents a[aria-current="page"] { box-shadow: inset 0 -2px var(--accent); }
+      .contents a small { font-size: 10px; }
+      .contents .privacy { display: none; }
+      .page { margin-top: 10px; padding: 12px; }
+      .plate { aspect-ratio: 2.3; }
+      .chapter-head { margin: 22px auto 20px; }
+      .prose { font-size: 18px; line-height: 1.73; }
+      .reader-actions .spacer { flex-basis: 100%; }
+      .selection-help { order: 1; width: 100%; }
+    }
+    @media (max-width: 500px) {
+      .masthead { gap: 5px; padding-block: 8px; }
+      .wordmark span, .masthead .mark { display: none; }
+      .wordmark b { text-wrap: balance; }
+      .contents ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .contents a { min-width: 0; height: 100%; padding: 6px 4px; }
+      .contents a small { overflow-wrap: anywhere; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
+  </style>
+</head>
+<body>
+<div class="reader">
+  <header class="masthead">
+    <svg class="mark" viewBox="0 0 40 44" aria-hidden="true"><path fill="currentColor" d="M20 2 28 13 25 13 25 27 15 27 15 13 12 13zM16 29h8v3h-8zM13 34h14v3H13zM8 40h24v2H8z"/><path d="M16 17H2M24 17h14" stroke="currentColor" stroke-width="1.5" opacity=".65"/><circle cx="20" cy="12" r="2" fill="var(--beam)"/></svg>
+    <div class="wordmark"><b>The Bell at Low Tide</b><span>A reading copy · original sample</span></div>
+    <button class="icon-button" id="type-down" type="button" aria-label="Decrease type size">A−</button>
+    <button class="icon-button" id="type-up" type="button" aria-label="Increase type size">A+</button>
+    <button class="icon-button" id="theme-toggle" type="button" aria-label="Switch to night colors" aria-pressed="false">☾</button>
+  </header>
+  <div class="progress-row"><progress id="book-progress" max="3" value="1" aria-label="Reading progress"></progress><span class="progress-copy" id="progress-copy">Chapter 1 of 3</span></div>
+  <div class="layout">
+    <nav class="contents" aria-label="Contents">
+      <h2>Contents</h2>
+      <ol id="chapter-list">
+        <li><a href="#chapter-1" data-chapter="0" aria-current="page">01 <small>The bell</small></a></li>
+        <li><a href="#chapter-2" data-chapter="1">02 <small>Below the line</small></a></li>
+        <li><a href="#chapter-3" data-chapter="2">03 <small>First light</small></a></li>
+      </ol>
+      <p class="privacy">Your place and notes are private.</p>
+    </nav>
+    <main class="page" id="reading-page">
+      <div class="plate" id="chapter-plate" role="img" aria-label="A lighthouse looking across the tide at dusk">
+        <svg viewBox="0 0 760 200" role="presentation" aria-hidden="true">
+          <path class="plate-sky" d="M0 0h760v200H0z"/>
+          <circle class="plate-light plate-orb" cx="608" cy="48" r="22" opacity=".85"/>
+          <path class="plate-horizon" d="M0 119 96 97 168 117 245 86 320 113 421 75 511 110 608 91 760 116v84H0z"/>
+          <path class="plate-shore" d="M0 138q62-26 125 0t126 0 125 0 126 0 126 0 132 0v62H0z" opacity=".75"/>
+          <path class="plate-water" d="M0 158q49-14 98 0t98 0 98 0 98 0 98 0 98 0 98 0 74 0v42H0z"/>
+          <path class="plate-line" d="m311 125 12-66h25l13 66m-44 0h47m-35-66V40h22v19m-20 19h18m-20 13h22m-22 12h22M320 40h30m-15 0V29"/>
+          <path class="plate-light plate-beam" d="m334 40-168-28 165 37 185-18-180 31z" opacity=".4"/>
+          <path class="plate-line" d="M53 171h72m31 14h85m306-11h82" opacity=".6"/>
+        </svg>
+      </div>
+      <header class="chapter-head"><p class="eyebrow" id="part-label">Part One</p><h1 id="chapter-title">The bell</h1><p class="deck" id="chapter-deck">The sound carried across the inlet after the tide had gone out.</p></header>
+      <article class="prose" id="chapter-text" aria-label="Chapter text">
+        <p data-paragraph="c1-p1">At dusk, Mara heard the harbor bell ring twice. It should have been quiet until the fog came in, and the sky above Gull Point was still clear.</p>
+        <p data-paragraph="c1-p2">She took the lantern from its nail and followed the wet steps down to the sand. The tide had left a bright seam of shells along the shore. Beyond it, the old bell tower stood black against the water.</p>
+        <p data-paragraph="c1-p3">A strip of red cloth was knotted through the bell rope. Mara knew the small, careful stitch at its hem. Her brother Eli had mended her coat that morning, before he went out with the boats.</p>
+        <p data-paragraph="c1-p4">She held the lantern high. Far beyond the point, one answering light moved once across the darkening sea.</p>
+      </article>
+      <div class="reader-actions">
+        <button class="action action-primary" id="previous" type="button" disabled>← Previous</button>
+        <button class="action action-primary" id="next" type="button">Next chapter →</button>
+        <span class="spacer"></span>
+        <button class="action" id="mark-passage" type="button" aria-label="Highlight selected passage">Highlight selection</button>
+        <span class="selection-help" id="selection-status" aria-live="polite">Select a line in the text to mark it.</span>
+      </div>
+      <section class="note-wrap" aria-labelledby="note-label"><label for="chapter-note" id="note-label">A note to yourself</label><textarea id="chapter-note" placeholder="Keep a thought, a question, or a line to return to."></textarea><p class="note-status" id="note-status" role="status">Your note saves as you read.</p></section>
+      <p class="endnote" id="chapter-end">Turn the page when you are ready.</p>
+    </main>
+  </div>
+</div>
+<script data-starter-state-client>
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Neil Blackman
+//
+// Canonical source for standalone starters. Copy this whole file, including its
+// final LF, immediately after an opening <script data-starter-state-client> tag
+// and LF. Put the closing script tag on the next line. Keep sample functions in
+// a separate script. In each body suite, split the raw HTML on the opening tag
+// and LF, require exactly one copy, and compare the text up to the closing tag
+// with readText("starters/state-client.js"). Compare source text before parsing
+// HTML so the parser cannot normalize line endings.
+//
+// const state = StarterState.open({ key, scope, migrate, apply, onValue, onError });
+// await state.ready -> { enabled, viewer: { id, name } | null }
+// await state.load() -> { value, revision }
+// await state.mutate({ type, id, ...fields }) -> { value, revision }
+//
+// scope defaults to "org". Use "viewer" for private progress. Open each scope/key
+// once. Use ready to choose a body-owned temporary mode or a sign-in message.
+// load and mutate reject with error.reason="disabled" when the bridge is absent.
+// onValue receives each usable snapshot, including later fresh reads and saves.
+// onError receives background bridge or migration errors. Handle rejections from
+// explicit load and mutate calls in the sample's UI too. When retries run out,
+// error.reason is "conflict" and error.current holds the latest conflict payload.
+// The broker can acknowledge a recovered draft at the same revision as a new
+// write. The result may be provisional until a late conflict is replayed. Use
+// onValue for the displayed state and onError for a failed background replay.
+//
+// migrate(value) receives a detached stored value (null for an absent key).
+// Return the input reference when current, a new value for an older version, and
+// a usable empty value for absence. Throw on an unsupported newer version. The
+// client stores migrations only for existing keys. apply(value, operation, viewer)
+// finds operation.id in the latest migrated value, checks the current workflow
+// rules, and returns a new value preserving unrelated records and fields. Return
+// value unchanged for a no-op. Both functions are synchronous and deterministic.
+// Keep their inputs immutable.
+// Build stable IDs and other edit inputs once, before calling mutate. An add
+// must return the input unchanged if its ID already exists. A vote must also
+// be idempotent. When a coalesced conflict cannot be distinguished from a
+// teammate reversing a saved edit, onError receives reason "conflict", current,
+// and operations for explicit review. Without onError the pending mutation
+// rejects instead. Never automatically re-submit these operations.
+//
+// Preview parent: only answer the preview iframe. Reply to state:hello with
+// state:ready (enabled, scope:"org", scopes:["org","viewer"], synthetic viewer,
+// keys, viewerKeys). For a scoped state:get, echo scope and key in state:value
+// with {value, revision}; use null and 0 for absence. For state:set, compare
+// ifRevision with that same memory entry. On success store value, advance the
+// revision, and send state:saved with scope, key and revision. On conflict send
+// state:value with the current value, revision and conflict:true, followed by
+// state:error with the same scope and key and reason:"conflict". Reset memory
+// with the preview session. The same inline body works in the published viewer.
+(function (window) {
+  "use strict";
+
+  const parent = window.parent;
+  const lanes = new Map();
+  let handshake;
+  let finishHandshake;
+
+  function ready() {
+    if (!handshake) {
+      handshake = new Promise(resolve => {
+        const timer = window.setTimeout(() => finishHandshake({ enabled: false }), 1000);
+        finishHandshake = message => {
+          window.clearTimeout(timer);
+          finishHandshake = undefined;
+          resolve(message);
+        };
+      });
+      parent.postMessage({ type: "state:hello" }, "*");
+    }
+    return handshake;
+  }
+
+  window.addEventListener("message", event => {
+    if (parent === window || event.source !== parent) return;
+    const message = event.data;
+    if (!message || typeof message !== "object") return;
+    if (message.type === "state:ready") {
+      finishHandshake?.(message);
+      return;
+    }
+    const scope = message.scope === undefined ? "org" : message.scope;
+    if ((scope === "org" || scope === "viewer") && typeof message.key === "string") {
+      lanes.get(`${scope}:${message.key}`)?.(message);
+    }
+  });
+
+  function failure(reason, current) {
+    return Object.assign(new Error(`Starter state: ${reason}`), { reason, current });
+  }
+
+  function validRevision(revision) {
+    return Number.isSafeInteger(revision) && revision >= 0;
+  }
+
+  function open({ key, scope = "org", migrate, apply, onValue, onError }) {
+    const report = onError ?? (() => {});
+    if ((scope !== "org" && scope !== "viewer") || typeof key !== "string" ||
+        !/^[A-Za-z0-9._-]{1,64}(?![\s\S])/.test(key)) {
+      throw new TypeError("Invalid starter state scope or key");
+    }
+    const lane = `${scope}:${key}`;
+    if (lanes.has(lane)) throw new Error(`Starter state already open: ${lane}`);
+
+    let current;
+    let viewer = null;
+    let pending;
+    let conflict;
+    let lastSave;
+    let recovery;
+    let started = false;
+    let tail = Promise.resolve();
+
+    function enqueue(task) {
+      const job = tail.then(task);
+      tail = job.catch(() => {});
+      return job;
+    }
+
+    function remember(snapshot) {
+      current = snapshot;
+      if (!onValue) return;
+      let value;
+      try {
+        value = migrate(structuredClone(snapshot.value));
+      } catch (error) {
+        return { error };
+      }
+      try {
+        onValue({ value, revision: snapshot.revision });
+      } catch (error) {
+        report(error);
+      }
+    }
+
+    function request(type, fields = {}, attempt) {
+      return new Promise((resolve, reject) => {
+        pending = { type, fields, attempt, resolve, reject };
+        try {
+          parent.postMessage({ type, scope, key, ...fields }, "*");
+        } catch (error) {
+          pending = undefined;
+          reject(error);
+        }
+      });
+    }
+
+    function receive(message) {
+      if (!started) return;
+      const job = pending;
+      if (message.type === "state:value" && validRevision(message.revision) &&
+          Object.hasOwn(message, "value")) {
+        const snapshot = { value: message.value, revision: message.revision };
+        if (message.conflict === true) {
+          conflict = snapshot;
+          return;
+        }
+        // A GET may echo a queued draft with the revision of the server
+        // value underneath it. Keep a paired 409 or a fresh read at that
+        // revision as the base. The echo is evidence of pending work only.
+        const rereading = job?.type === "state:get" && job.attempt;
+        const pinned = current?.revision === snapshot.revision &&
+          (rereading || (lastSave && lastSave.revision !== snapshot.revision));
+        const invalid = !pinned && remember(snapshot);
+        if (job?.type === "state:get") {
+          pending = undefined;
+          if (invalid) job.reject(invalid.error);
+          else job.resolve(snapshot);
+        } else if (invalid) {
+          report(invalid.error);
+        } else {
+          // A cached reply can finish a read before a fresher value arrives.
+          // Check that later value for migrations on the same write queue.
+          enqueue(() => write({ operations: [], retries: 0 })).catch(report);
+        }
+      } else if (message.type === "state:saved" && job?.type === "state:set" &&
+                 message.revision === job.fields.ifRevision + 1 && validRevision(message.revision)) {
+        pending = undefined;
+        const saved = { value: job.fields.value, revision: message.revision };
+        lastSave = { attempt: job.attempt, ...saved };
+        remember(saved);
+        job.resolve(structuredClone(saved));
+      } else if (message.type === "state:error" && typeof message.reason === "string") {
+        const snapshot = message.reason === "conflict" ? conflict : undefined;
+        conflict = undefined;
+        if (snapshot) remember(snapshot);
+        const error = failure(message.reason, snapshot && structuredClone(snapshot));
+
+        if (snapshot && job?.type === "state:set" && job.fields.ifRevision === snapshot.revision) {
+          // This 409 belongs to an older PUT. The set at this very revision
+          // already includes it. Keep both intents if that set also conflicts.
+          if (lastSave) combine(job.attempt, lastSave.attempt);
+          lastSave = undefined;
+          return;
+        }
+        if (snapshot && job?.type === "state:get" && job.attempt?.previous) {
+          // Both overlapping PUTs conflicted before the reread completed.
+          job.attempt.overlap = true;
+          return;
+        }
+        if (snapshot && lastSave && job?.type !== "state:set") {
+          recovery = { attempt: lastSave.attempt, error };
+          lastSave = undefined;
+          enqueue(recover);
+          return;
+        }
+        if (!job) {
+          if (!snapshot) lastSave = undefined;
+          report(error);
+          return;
+        }
+        pending = undefined;
+        if (job.type === "state:set") {
+          if (snapshot) job.attempt.previous = lastSave;
+          lastSave = undefined;
+        }
+        job.reject(error);
+      }
+    }
+
+    function combine(attempt, earlier) {
+      attempt.operations.unshift(...earlier.operations);
+      attempt.retries = Math.max(attempt.retries, earlier.retries);
+    }
+
+    function replay(value, operations) {
+      return operations.reduce((base, op) =>
+        apply(base, structuredClone(op), structuredClone(viewer)), value);
+    }
+
+    function same(a, b) {
+      // The broker stores and echoes the JSON representation of the set.
+      return JSON.stringify(a) === JSON.stringify(b);
+    }
+
+    function draftEcho(reply, sent, server) {
+      return reply.revision === server.revision &&
+        same(reply.value, sent) && !same(reply.value, server.value);
+    }
+
+    function reviewUncertain(operations) {
+      // A single 409 without a draft echo could mean a queued edit was
+      // replaced, or a teammate undid a genuine save. Check whether the
+      // previous intent still holds without committing it a second time.
+      const base = migrate(structuredClone(current.value));
+      const error = failure("conflict", structuredClone(current));
+      try {
+        if (same(replay(base, operations), base)) return;
+      } catch (cause) {
+        // The latest workflow rules may now forbid the earlier operation.
+        error.cause = cause;
+      }
+      error.operations = structuredClone(operations);
+      if (!onError) throw error;
+      onError(error);
+    }
+
+    async function reread(attempt, error, sent) {
+      if (attempt.retries >= 3) throw error;
+      const reply = await request("state:get", {}, attempt);
+      const previous = attempt.previous;
+      attempt.previous = undefined;
+      if (previous) {
+        if (attempt.overlap || draftEcho(reply, sent, error.current)) {
+          // The broker still had our newer set queued when the older PUT
+          // conflicted. Rebuild both edits in order on the server snapshot.
+          combine(attempt, previous.attempt);
+        } else {
+          reviewUncertain(previous.attempt.operations);
+        }
+      }
+      if (attempt.retries >= 3) throw error;
+      attempt.retries++;
+    }
+
+    async function recover() {
+      const job = recovery;
+      if (!job) return;
+      recovery = undefined;
+      try {
+        await reread(job.attempt, job.error);
+        await write(job.attempt);
+      } catch (error) {
+        report(error);
+      }
+    }
+
+    async function write(attempt) {
+      if (recovery) await recover();
+      while (true) {
+        const { value, revision } = current;
+        const input = structuredClone(value);
+        const migrated = migrate(input);
+        const needsMigration = revision > 0 && migrated !== input;
+        if (lastSave && revision !== lastSave.revision && (attempt.operations.length || needsMigration)) {
+          // A refresh advanced the broker's cache while our acknowledged set
+          // might still be queued. Only a pending draft shadows that new value
+          // on a second GET. Probe before a new set can replace the queued job.
+          const prior = lastSave;
+          const reply = await request("state:get", {}, attempt);
+          if (recovery) await recover();
+          if (lastSave === prior) {
+            lastSave = undefined;
+            if (draftEcho(reply, prior.value, { revision, value })) {
+              combine(attempt, prior.attempt);
+            }
+          }
+          continue;
+        }
+        const next = replay(migrated, attempt.operations);
+        if (next === migrated && !needsMigration) {
+          return { value: next, revision };
+        }
+        try {
+          return await request("state:set", { value: next, ifRevision: revision }, attempt);
+        } catch (error) {
+          if (recovery) await recover();
+          if (error.reason !== "conflict" || !error.current) throw error;
+          await reread(attempt, error, next);
+        }
+      }
+    }
+
+    lanes.set(lane, receive);
+    const availability = ready().then(message => {
+      const scopes = Array.isArray(message.scopes) ? message.scopes : ["org"];
+      const enabled = message.enabled === true && scopes.includes(scope);
+      if (enabled && typeof message.viewer?.id === "string" && typeof message.viewer.name === "string") {
+        viewer = { id: message.viewer.id, name: message.viewer.name };
+      }
+      return Object.freeze({ enabled, viewer: structuredClone(viewer) });
+    });
+
+    function run(operation) {
+      return enqueue(async () => {
+        const { enabled } = await availability;
+        if (!enabled) throw failure("disabled");
+        started = true;
+        if (!operation || !current) await request("state:get");
+        return write({ operations: operation ? [operation] : [], retries: 0 });
+      });
+    }
+
+    return {
+      ready: availability,
+      load: () => run(),
+      async mutate(operation) {
+        if (typeof operation?.type !== "string" || typeof operation.id !== "string" || !operation.id) {
+          throw new TypeError("A starter mutation needs a type and stable item ID");
+        }
+        return run(structuredClone(operation));
+      },
+    };
+  }
+
+  window.StarterState = { open };
+})(window);
+</script>
+<script>
+(async () => {
+  const chapters = [
+      { id:'chapter-1', title:'The bell', part:'Part One', deck:'The sound carried across the inlet after the tide had gone out.', scene:'A lighthouse looking across the tide at dusk', paragraphs:[
+      'At dusk, Mara heard the harbor bell ring twice. It should have been quiet until the fog came in, and the sky above Gull Point was still clear.',
+      'She took the lantern from its nail and followed the wet steps down to the sand. The tide had left a bright seam of shells along the shore. Beyond it, the old bell tower stood black against the water.',
+      'A strip of red cloth was knotted through the bell rope. Mara knew the small, careful stitch at its hem. Her brother Eli had mended her coat that morning, before he went out with the boats.',
+      'She held the lantern high. Far beyond the point, one answering light moved once across the darkening sea.'
+    ], end:'A light answered from beyond the point.'},
+      { id:'chapter-2', title:'Below the line', part:'Part Two', deck:'The bell tower kept its own map of the water.', scene:'A bell tower on the exposed shore beneath an overcast sky', paragraphs:[
+      'The next morning, Mara returned with a coil of clean rope. The path was easy in the sun, but at the foot of the tower the tide pools made a maze of the rocks.',
+      'Inside, the bell rope ended neatly, as if someone had measured the cut. On the stone floor lay a brass compass, its glass clouded with salt.',
+      'Eli had taught her the shoreline by its sounds: gulls for the outer rocks, a hollow knock for the old pier, and three quick taps where a hidden channel ran under the sand.',
+      'She heard the taps now. The compass needle turned, then settled toward the channel.'
+    ], end:'The compass pointed beneath the waterline.'},
+      { id:'chapter-3', title:'First light', part:'Part Three', deck:'At morning the sea gave back what night had hidden.', scene:'First light reaching the inlet and its lighthouse', paragraphs:[
+      'Mara waited for the tide to turn. At the third tap she stepped into the channel, keeping one hand against the rock and the other around the lantern.',
+      'A low arch opened beneath the point. Behind it was a dry shelf with Eli’s coat folded on top of a wooden box. A note in his square handwriting said only: Keep the light where it can be seen.',
+      'The bell above her rang once. Across the inlet, a small boat changed course toward the shore.',
+      'Mara climbed back into the new day. This time she carried the compass in one hand and the lantern in the other.'
+    ], end:'The signal had brought someone home.'}
+  ];
+  const $ = selector => document.querySelector(selector);
+  const titleNode = $('#chapter-title');
+  const status = message => { $('#note-status').textContent = message; };
+  const key = 'story-reader.bell-at-low-tide.v1';
+  let saved = {}, state, pending = 0;
+
+  function apply(value, edit) {
+    if (edit.type === 'place') return value.chapter === edit.id ? value : {...value, chapter: edit.id};
+    if (edit.type === 'note') return {...value, notes: {...value.notes, [edit.id]: edit.text}};
+    const marks = value.marks?.[edit.id] || [];
+    if (marks.some(m => m.paragraph === edit.paragraph && m.start === edit.start && m.end === edit.end)) return value;
+    return {...value, marks: {...value.marks, [edit.id]: [...marks, edit]}};
+  }
+
+  async function save(edit) {
+    saved = apply(saved, edit);
+    if (!state) {
+      try {
+        localStorage.setItem(key, JSON.stringify(saved));
+        status('Saved in this browser.');
+      } catch { status('Changes will last until this page closes.'); }
+      return;
+    }
+    const version = ++pending;
+    status('Saving…');
+    try {
+      await state.mutate(edit);
+      if (version === pending) status('Saved for you.');
+    } catch { status('Could not save. Keep this page open to retain your changes.'); }
+  }
+
+  if (window.parent !== window) {
+    const bridge = StarterState.open({
+      scope: 'viewer', key: 'reading', migrate: value => value ?? {}, apply,
+      onError: () => status('Could not confirm your changes.')
+    });
+    if ((await bridge.ready).enabled) {
+      try {
+        saved = (await bridge.load()).value ?? {};
+        state = bridge;
+      } catch { status('Private progress could not be loaded.'); }
+    }
+  }
+  if (!state) {
+    try { saved = JSON.parse(localStorage.getItem(key)) || {}; } catch {}
+  }
+  let index = Math.max(0, chapters.findIndex(c => c.id === (location.hash.slice(1) || saved.chapter)));
+
+  function renderText(chapter) {
+    const nodes = chapter.paragraphs.map((text, i) => {
+      const p = document.createElement('p');
+      p.dataset.paragraph = chapter.id + '-p' + (i + 1);
+      const marks = (saved.marks?.[chapter.id] || []).filter(m => m.paragraph === i).sort((a,b) => a.start - b.start);
+      let at = 0;
+      for (const {start, end} of marks) {
+        if (end <= at || end > text.length || start < 0 || start >= end) continue;
+        const mark = document.createElement('mark');
+        mark.textContent = text.slice(Math.max(at, start), end);
+        p.append(text.slice(at, start), mark);
+        at = end;
+      }
+      p.append(text.slice(at));
+      return p;
+    });
+    $('#chapter-text').replaceChildren(...nodes);
+  }
+  function show(next,{updateLink=true}={}){
+    index=Math.max(0,Math.min(chapters.length-1,next));const c=chapters[index];
+    $('#part-label').textContent=c.part;titleNode.textContent=c.title;titleNode.id=c.id;$('#chapter-deck').textContent=c.deck;$('#chapter-end').textContent=c.end;$('#chapter-plate').setAttribute('aria-label',c.scene);$('.reader').dataset.scene=String(index+1);
+    renderText(c);
+    $('#chapter-note').value = saved.notes?.[c.id] || '';
+    $('#selection-status').textContent = 'Select a line in the text to mark it.';
+    $('#book-progress').value=index+1;$('#progress-copy').textContent=`Chapter ${index+1} of ${chapters.length}`;
+    document.querySelectorAll('[data-chapter]').forEach((link,i)=>{if(i===index)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')});
+    $('#previous').disabled=index===0;$('#next').disabled=index===chapters.length-1;
+    if (updateLink) {
+      location.replace('#' + c.id);
+      window.scrollTo(0, 0);
+      save({type: 'place', id: c.id});
+    }
+  }
+  document.querySelectorAll('[data-chapter]').forEach(link=>link.addEventListener('click',event=>{event.preventDefault();show(Number(link.dataset.chapter));}));
+  $('#previous').addEventListener('click',()=>show(index-1));$('#next').addEventListener('click',()=>show(index+1));
+  $('#chapter-note').addEventListener('input',event => save({type:'note', id:chapters[index].id, text:event.target.value}));
+  $('#theme-toggle').addEventListener('click',event=>{const night=document.documentElement.dataset.theme!=='night';document.documentElement.dataset.theme=night?'night':'day';event.currentTarget.setAttribute('aria-pressed',String(night));event.currentTarget.setAttribute('aria-label',night?'Switch to day colors':'Switch to night colors');});
+  let size=19;$('#type-down').addEventListener('click',()=>{size=Math.max(16,size-1);$('.prose').style.fontSize=`${size}px`});$('#type-up').addEventListener('click',()=>{size=Math.min(26,size+1);$('.prose').style.fontSize=`${size}px`});
+  $('#mark-passage').addEventListener('click',()=>{
+    const selection=getSelection(),text=selection?.toString();if(!selection||!text){$('#selection-status').textContent='Select a passage in this chapter first.';return}
+    const p=selection.anchorNode?.parentElement?.closest('p[data-paragraph]'),endP=selection.focusNode?.parentElement?.closest('p[data-paragraph]');
+    if(!p||p!==endP||!$('#chapter-text').contains(p)){ $('#selection-status').textContent='Select a passage within one paragraph.';return }
+    const offset=(node,at)=>{const r=document.createRange();r.selectNodeContents(p);r.setEnd(node,at);return r.toString().length};
+    let start=offset(selection.anchorNode,selection.anchorOffset),end=offset(selection.focusNode,selection.focusOffset);if(start>end)[start,end]=[end,start];
+    const paragraph=Number(p.dataset.paragraph.split('-p').pop())-1;
+    save({type:'mark', id:chapters[index].id, paragraph, start, end});
+    selection.removeAllRanges();
+    renderText(chapters[index]);
+    $('#selection-status').textContent='Passage highlighted.';
+  });
+  window.addEventListener('keydown', event => {
+    if (!event.altKey || !['ArrowRight', 'ArrowLeft'].includes(event.key)) return;
+    event.preventDefault();
+    show(index + (event.key === 'ArrowRight' ? 1 : -1));
+  });
+  show(index,{updateLink:false});
+})();
+</script>
+</body>
+</html>

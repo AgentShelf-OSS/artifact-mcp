@@ -995,7 +995,7 @@ async fn responsive_gallery_and_samples_in_both_layouts_and_themes() -> Result<(
 }
 
 #[tokio::test]
-async fn integrated_nine_catalog_and_runbook() -> Result<(), Error> {
+async fn integrated_ten_catalog_and_runbook() -> Result<(), Error> {
     let Some(t) = fixture().await? else {
         return Ok(());
     };
@@ -1029,6 +1029,10 @@ async fn integrated_nine_catalog_and_runbook() -> Result<(), Error> {
             "[data-cover=runbook] [data-done]",
         ),
         (
+            example!("story-themed-ereader"),
+            "[data-cover=reader] .reader-cover-art",
+        ),
+        (
             example!("kanban-tracker"),
             "[data-cover=kanban] .cover-lane",
         ),
@@ -1045,7 +1049,7 @@ async fn integrated_nine_catalog_and_runbook() -> Result<(), Error> {
     let page = t.page().await?;
     page.goto(CATALOG).await?;
     expect(&page.locator("#starter-count"))
-        .to_have_text("9")
+        .to_have_text("10")
         .await?;
     for ((slug, snapshot), miniature) in expected {
         let card = page.locator(&format!(".starter-card[data-starter='{slug}']"));
@@ -1077,6 +1081,50 @@ async fn integrated_nine_catalog_and_runbook() -> Result<(), Error> {
             200
         );
     }
+    page.goto("/starters/story-themed-ereader").await?;
+    let reader = page.frame_locator(FRAME);
+    expect(&reader.locator(".wordmark b"))
+        .to_have_text("The Bell at Low Tide")
+        .await?;
+    reader.locator("#next").click().await?;
+    expect(&reader.locator(".chapter-head h1"))
+        .to_have_text("Below the line")
+        .await?;
+    assert_eq!(
+        reader
+            .locator("body")
+            .evaluate("() => location.hash", Value::Null)
+            .await?,
+        "#chapter-2"
+    );
+    reader
+        .locator("#chapter-note")
+        .fill("The bell followed the hidden channel.")
+        .await?;
+    reader
+        .locator("#chapter-text p")
+        .first()
+        .evaluate(
+            "el => { const text = el.firstChild; const range = document.createRange(); range.setStart(text, 0); range.setEnd(text, Math.min(34, text.length)); getSelection().removeAllRanges(); getSelection().addRange(range); }",
+            Value::Null,
+        )
+        .await?;
+    reader.locator("#mark-passage").click().await?;
+    expect(&reader.locator("#chapter-text mark"))
+        .to_be_visible()
+        .await?;
+    page.locator("#starter-inspect").click().await?;
+    expect(&page.locator("#starter-activity"))
+        .to_contain_text("Wrote viewer/reading, revision 3")
+        .await?;
+    reader.locator("#previous").click().await?;
+    reader.locator("#next").click().await?;
+    expect(&reader.locator("#chapter-note"))
+        .to_have_value("The bell followed the hidden channel.")
+        .await?;
+    expect(&reader.locator("#chapter-text mark"))
+        .to_be_visible()
+        .await?;
     page.goto("/starters/guide-runbook").await?;
     page.locator("#starter-inspect").click().await?;
     expect(&page.locator("#starter-activity"))
@@ -1096,7 +1144,7 @@ async fn integrated_nine_catalog_and_runbook() -> Result<(), Error> {
 }
 
 #[tokio::test]
-async fn integrated_nine_csv() -> Result<(), Error> {
+async fn integrated_ten_csv() -> Result<(), Error> {
     let Some(t) = fixture().await? else {
         return Ok(());
     };
