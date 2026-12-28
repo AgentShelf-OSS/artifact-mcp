@@ -58,7 +58,7 @@
 :is(.starter-cover, .starter-thumbnail)[data-cover="runbook"] { --cover-tint: #e7dece; --cover-accent: #6b4d34; }
 :is(.starter-cover, .starter-thumbnail)[data-cover="reader"] { --cover-tint: #dae2d5; --cover-accent: #a75232; --cover-paper: #f6f1e5; --cover-ink: #233c43; }
 .reader-cover-art { height: 82px; margin: -4px -5px 0; overflow: hidden; background: #e7e9da; }
-.reader-cover-art svg { display: block; width: 100%; height: 100%; }
+.reader-cover-art svg { display: block; width: 100%; height: 100%; overflow: visible; stroke: none; }
 .reader-cover-sky { fill: #e7e9da; }
 .reader-cover-moon, .reader-cover-light { fill: #d88d53; }
 .reader-cover-hills { fill: #8a9b88; }
