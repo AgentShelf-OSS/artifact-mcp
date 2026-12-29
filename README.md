@@ -6,7 +6,7 @@
 ![CI](https://img.shields.io/badge/CI-Rust-2088FF.svg)
 ![MCP 2026](https://img.shields.io/badge/MCP-2025--06--18%20%2B%202026--07--28-6E56CF.svg)
 
-[![Arty, the Artifact MCP mascot, beside the words Give agent-made pages a home](docs/screenshots/00-arty-hero.png)](https://artifact-mcp.neilblackman.dev)
+[![Arty, a page with a face and a folded corner, and Aster, a teal star, beside the words Give agent-made pages a home](docs/screenshots/00-arty-hero.png)](https://artifact-mcp.neilblackman.dev)
 
 [Website](https://artifact-mcp.neilblackman.dev) | [Documentation](docs/README.md) | [Latest release](https://github.com/AgentShelf-OSS/artifact-mcp/releases/latest) | [AgentShelf.ai](https://agentshelf.ai)
 
@@ -18,10 +18,19 @@ The production server is one Rust and Axum container backed by SQLite and ordina
 publish through MCP. People browse an organization-scoped gallery behind Cloudflare Access, leave
 feedback on exact points or regions, inspect older revisions, and create revocable public links.
 
+| Library | Studio |
+|---|---|
+| [![Library with search, folders in the sidebar, and artifact cards with previews](docs/screenshots/01-gallery-admin-grid.png)](docs/screenshots/01-gallery-admin-grid.png) | [![Studio with one artifact open, its latest note beside it, and recent artifacts below](docs/screenshots/15-studio.png)](docs/screenshots/15-studio.png) |
+| Every page that lists artifacts is Library. Search, filter, and sort them, or open a folder. | An open artifact is Studio. Its arrows and bottom strip follow the folder or search you came from. |
+
 ## What it handles
 
 - Publish a self-contained HTML page or a multi-file bundle through MCP.
-- Update an artifact without changing its URL, with retained revision history and restore.
+- Update an artifact without changing its URL, with retained revision history, comparison, and
+  restore.
+- Present an artifact with the review controls hidden, including [slide decks](docs/viewer-deck.md)
+  that opt in to slide navigation.
+- Start from one of ten built-in [starters](docs/starters.md): six documents and four internal tools.
 - Persist org-shared notes and other JSON through the [viewer state bridge](GETTING_STARTED.md#persisting-state-from-an-artifact).
 - Connect artifacts to several APIs through [named live-data sources](docs/live-data.md), with JSON queries, polling, event streams, and producer updates through MCP. Manage saved sources and artifact bindings in the admin [Connections workspace](docs/live-data.md#manage-connections-in-administration).
 - Schedule [reminders](docs/web-push-reminders.md) from an artifact or through MCP that reach
@@ -29,11 +38,12 @@ feedback on exact points or regions, inspect older revisions, and create revocab
 - Read HTML aloud from the viewer with optional [local narration](ops/tts/README.md), including
   a mini player, saved positions, and automatic chapter continuation for supported ereaders.
 - Search and organize artifacts by organization, category, owner, review state, and visibility.
-- Organize readable artifacts into reusable organization folders through MCP. Reel Shelf, Contact
-  Sheets, and Gallery Ribbons share the same folder memberships, so one folder can be explored in
-  each library presentation without copying artifact content. Create and edit use a live folder
-  preview with named color swatches. In-app confirmations explain destructive actions before
-  you continue.
+- Organize readable artifacts into reusable organization folders in Library or through MCP. Reel
+  Shelf, Contact Sheets, and Gallery Ribbons share the same folder memberships, so one folder can
+  be explored in each view without copying artifact content.
+- Archive finished work. It leaves the library and agent listings but keeps its link, revisions,
+  feedback, and folders. Tidy up suggests what looks finished, and a person decides. Archiving is
+  [not access control](docs/adr/0028-artifact-archive.md).
 - Attach threaded feedback to a point or region and copy the exact revision context back to an
   agent.
 - Keep organizations isolated with scoped publisher keys and verified viewer identity.
@@ -43,11 +53,14 @@ feedback on exact points or regions, inspect older revisions, and create revocab
 ## Listen to artifacts
 
 The authenticated viewer can read visible text from HTML artifacts without requiring each artifact
-to embed a player. **Listen** opens a compact player; **Expand** exposes the selected voice,
-playback speed, and reading scope. The compact player shows the current scope, voice, and speed.
-Natural pauses separate paragraphs, headings, dialogue segments, scene breaks and chapters; Expand also offers Short and Off. Per-voice loudness matching keeps cast changes even, and lock-screen and headset controls work where the browser supports the Media Session API. See [Pacing](docs/readable-artifacts.md#pacing).
-The expanded player groups playback, reading position, and voice settings, with playback controls
-kept visible while scrolling. Speed changes preserve the voice’s pitch. Non-default speeds use a 120 ms audio
+to embed a player. **Listen** opens a compact player with the current scope, voice, and speed. Its
+**Settings** button opens the full Listen workspace, with chapters, bookmarks, voice, speed, and
+reading scope.
+
+[![Listen workspace with playback controls, a voice picker, and the artifact below](docs/screenshots/18-listen-workspace.png)](docs/screenshots/18-listen-workspace.png)
+
+Natural pauses separate paragraphs, headings, dialogue segments, scene breaks and chapters; the workspace also offers Short and Off. Per-voice loudness matching keeps cast changes even, and lock-screen and headset controls work where the browser supports the Media Session API. See [Pacing](docs/readable-artifacts.md#pacing).
+The workspace groups playback, reading position, and voice settings. Speed changes preserve the voice’s pitch. Non-default speeds use a 120 ms audio
 buffer to reduce paragraph handoff delays while keeping word timing aligned. The reader supports the current page, selected text, a clicked
 reading position, and the current semantic section. A clicked paragraph or heading is highlighted
 and gets an inline play action, so reading can begin exactly where attention is focused.
@@ -66,7 +79,7 @@ E-readers with a [recorded audiobook](docs/readable-artifacts.md#recorded-audiob
 can play a complete cast recording without generating speech during playback.
 Operators can [render and install a recording](ops/audiobook/README.md) for a specific revision.
 
-The expanded player also offers Replay sentence when Pocket word timings are available. It reuses
+The player also offers Replay sentence when Pocket word timings are available. It reuses
 the current paragraph audio without another synthesis request or an additional persistent cache.
 The existing streamed-audio limit bounds decoded samples to 8 MiB per chunk; stopping, leaving the
 page, or moving to the next chunk releases those samples.
@@ -84,7 +97,7 @@ cards, and reads figure descriptions once. Simple tables use column headers when
 large or ambiguous tables use a short description instead. Charts and generated row descriptions
 highlight the complete block. Controls, hidden panels, timers, and live logs are excluded.
 See [authoring readable artifacts](docs/readable-artifacts.md) for optional reading regions,
-block grouping, and visual summaries. The expanded player offers Current view and contextual Read details, with scoped saved positions
+block grouping, and visual summaries. The workspace offers Current view and contextual Read details, with scoped saved positions
 and change detection. Further semantic improvements are tracked in [PBI #41](https://github.com/AgentShelf-OSS/artifact-mcp/issues/41).
 
 ## Quick start
@@ -126,27 +139,27 @@ continues through local gallery access, organization setup, and a production Clo
 
 ## Screenshots
 
-| Artifact library | Anchored review |
-|---|---|
-| [![Shelf with a pinned folder preview](docs/screenshots/09-library-reel-shelf.png)](docs/screenshots/09-library-reel-shelf.png) | [![Artifact feedback inspector](docs/screenshots/05-viewer-feedback.png)](docs/screenshots/05-viewer-feedback.png) |
-| Search, filter, sort, and switch layouts without losing the collection context. | Leave threaded feedback, pinned to a point or region if you like, and copy its revision context for an agent. |
+These pages use sample data from an isolated local server.
 
-The three folder views share the same memberships. Switch views without copying artifacts.
-
-| Contact sheets | Ribbons |
+| Feedback | Version history |
 |---|---|
-| [![Contact sheets with artifact previews](docs/screenshots/10-library-contact-sheets.png)](docs/screenshots/10-library-contact-sheets.png) | [![Ribbons with expanded and collapsed folders](docs/screenshots/11-library-gallery-ribbons.png)](docs/screenshots/11-library-gallery-ribbons.png) |
-| Scan several previews on each folder cover, then open a collection. | Collapse a ribbon into a preview fan. Drag ribbons to change their order, or use the arrow controls. |
+| [![Feedback panel beside an artifact, with one note pinned to it](docs/screenshots/05-viewer-feedback.png)](docs/screenshots/05-viewer-feedback.png) | [![Version history panel with View, Compare, and Restore](docs/screenshots/06-viewer-history.png)](docs/screenshots/06-viewer-history.png) |
+| Pin a note to a point or region, or leave a general one, and copy its revision context for an agent. | View an older revision, or restore it as a new one at the same URL. |
 
-| Create a folder | Delete a folder |
+| Compare versions | Present |
 |---|---|
-| [![Create a folder with a live preview and color swatches](docs/screenshots/12-folder-create.png)](docs/screenshots/12-folder-create.png) | [![Delete folder confirmation that preserves artifacts](docs/screenshots/13-folder-delete.png)](docs/screenshots/13-folder-delete.png) |
-| See the name, organization, and color before creating a folder. [Mobile example](docs/screenshots/14-folder-create-mobile.png). | Confirm the specific folder. Its artifacts stay in the library and in their other folders. |
+| [![An earlier version on the left and the current one on the right, split by a divider](docs/screenshots/19-compare-versions.png)](docs/screenshots/19-compare-versions.png) | [![The artifact alone, with one button to exit the presentation](docs/screenshots/16-studio-present.png)](docs/screenshots/16-studio-present.png) |
+| Drag the divider to see what changed. Nothing is restored. | Show the artifact alone. Notes and controls stay hidden until you exit. |
 
-| Version history | Organization settings |
+| Folders | Tidy up |
 |---|---|
-| [![Artifact version history](docs/screenshots/06-viewer-history.png)](docs/screenshots/06-viewer-history.png) | [![Organization administration](docs/screenshots/07-admin-organizations.png)](docs/screenshots/07-admin-organizations.png) |
-| Open retained revisions or restore one as a new revision at the same stable URL. | Manage tenant membership, routing, categories, colors, and delivery settings. |
+| [![Folder shelf with one folder pinned open](docs/screenshots/09-library-reel-shelf.png)](docs/screenshots/09-library-reel-shelf.png) | [![Tidy up suggestions with the reason for each one](docs/screenshots/21-tidy-up.png)](docs/screenshots/21-tidy-up.png) |
+| Hover to preview a folder and click to pin it open. [Contact sheets](docs/screenshots/10-library-contact-sheets.png) and [Ribbons](docs/screenshots/11-library-gallery-ribbons.png) show the same folders. | Each suggestion says why it is there. Nothing is archived until you choose. |
+
+| Starters | Organization settings |
+|---|---|
+| [![Starter catalog with a description of the selected starter](docs/screenshots/22-starters.png)](docs/screenshots/22-starters.png) | [![Organization administration](docs/screenshots/07-admin-organizations.png)](docs/screenshots/07-admin-organizations.png) |
+| Try a sample, then hand its instructions to your agent. | Manage who can sign in, publishing categories, keys, and delivery. |
 
 [View the full screenshot gallery](docs/screenshots/README.md).
 
