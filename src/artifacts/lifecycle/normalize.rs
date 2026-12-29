@@ -1,29 +1,14 @@
 //! JavaScript string semantics and metadata normalization.
 
 use super::*;
+use crate::model::text::is_js_whitespace;
 
 // ---------------------------------------------------------------------------
 // JavaScript string semantics
 // ---------------------------------------------------------------------------
 
-/// ECMAScript `\s` / `WhiteSpace` + `LineTerminator`, matching the private predicate in
-/// `validation.rs`. `String.prototype.trim` and the regex class cover the same set.
-const fn is_js_whitespace(value: char) -> bool {
-    matches!(
-        value,
-        '\u{9}'..='\u{d}'
-            | '\u{20}'
-            | '\u{a0}'
-            | '\u{1680}'
-            | '\u{2000}'..='\u{200a}'
-            | '\u{2028}'
-            | '\u{2029}'
-            | '\u{202f}'
-            | '\u{205f}'
-            | '\u{3000}'
-            | '\u{feff}'
-    )
-}
+// The ECMAScript `\s` / `WhiteSpace` + `LineTerminator` set (`String.prototype.trim` and the
+// regex class cover the same set) lives in `model::text`; `js_trim` comes via `super::*`.
 
 /// `String.prototype.slice(0, max)` — UTF-16 code units, not bytes and not `char`s.
 ///

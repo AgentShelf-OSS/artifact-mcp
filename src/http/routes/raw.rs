@@ -18,6 +18,7 @@ use crate::{
         artifact_response::{ArtifactResponseOptions, artifact_response},
         routes::gallery::{found_redirect, page_error_response, resolve_page_artifact},
     },
+    model::text::js_trim,
 };
 
 pub(crate) fn router() -> Router<AppDeps> {
@@ -382,28 +383,4 @@ impl JsNumber {
         }
         self.0.to_string()
     }
-}
-
-fn js_trim(value: &str) -> &str {
-    value.trim_matches(|character| {
-        matches!(
-            character,
-            '\u{0009}'
-                | '\u{000a}'
-                | '\u{000b}'
-                | '\u{000c}'
-                | '\u{000d}'
-                | '\u{0020}'
-                | '\u{00a0}'
-                | '\u{1680}'
-                | '\u{2000}'
-                ..='\u{200a}'
-                    | '\u{2028}'
-                    | '\u{2029}'
-                    | '\u{202f}'
-                    | '\u{205f}'
-                    | '\u{3000}'
-                    | '\u{feff}'
-        )
-    })
 }

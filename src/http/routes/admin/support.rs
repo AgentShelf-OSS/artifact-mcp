@@ -213,12 +213,9 @@ fn split_exponent(raw: &str) -> Option<(&str, i32)> {
     Some((&raw[..position], exponent))
 }
 
-pub(super) fn js_trim(value: &str) -> &str {
-    value.trim_matches(|character: char| {
-        matches!(character, '\u{feff}')
-            || (character.is_whitespace() && !matches!(character, '\u{85}'))
-    })
-}
+// Compatibility path: the JavaScript whitespace rule lives in `model::text`.
+// New code imports it from there.
+pub(super) use crate::model::text::js_trim;
 
 pub(super) fn iso_timestamp(unix_millis: i64) -> String {
     let seconds = unix_millis.div_euclid(1000);

@@ -54,7 +54,7 @@ use serde_json::{Map, Value};
 use crate::{
     config::{AccessConfig, AccessIdentityMode, AppConfig, Clock, SystemClock},
     error::AppError,
-    model::{EmailAddress, OrgId, Viewer},
+    model::{EmailAddress, OrgId, Viewer, text::js_trim},
     ports::{BoxFuture, ViewerIdentity},
     security::{
         auth::ADMIN_ORG,
@@ -377,22 +377,6 @@ fn js_string_claim(value: Option<&Value>) -> String {
         Some(Value::Number(number)) if number.as_f64() != Some(0.0) => number.to_string(),
         _ => String::new(),
     }
-}
-
-/// `String.prototype.trim`'s character set, which is **not** Rust's `char::is_whitespace`.
-///
-/// ECMA-262 trims WhiteSpace ∪ LineTerminator: TAB, VT, FF, SP, NBSP, ZWNBSP (`U+FEFF`), every
-/// `Zs`, LF, CR, LS, PS. Rust's White_Space property adds `U+0085` (NEL) and omits `U+FEFF`, so
-/// both differences are corrected here.
-#[must_use]
-const fn is_js_whitespace(value: char) -> bool {
-    matches!(value, '\u{feff}') || (value.is_whitespace() && !matches!(value, '\u{85}'))
-}
-
-/// `String.prototype.trim`
-#[must_use]
-fn js_trim(value: &str) -> &str {
-    value.trim_matches(is_js_whitespace)
 }
 
 /// Check the presence and value of the expected audience claim.

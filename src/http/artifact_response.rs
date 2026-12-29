@@ -12,7 +12,7 @@ use axum::{
     response::Response,
 };
 
-use crate::{error::AppError, model::ArtifactFile};
+use crate::{error::AppError, model::ArtifactFile, model::text::is_js_whitespace};
 
 /// Exact document policy fixed by ADR-0003.
 pub const DOCUMENT_SANDBOX: &str = "sandbox allow-scripts allow-popups allow-forms allow-modals; default-src 'none'; connect-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: blob: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:";
@@ -314,28 +314,6 @@ fn skip_js_whitespace(value: &str, mut cursor: usize) -> usize {
         cursor += character.len_utf8();
     }
     cursor
-}
-
-fn is_js_whitespace(character: char) -> bool {
-    matches!(
-        character,
-        '\u{0009}'
-            | '\u{000a}'
-            | '\u{000b}'
-            | '\u{000c}'
-            | '\u{000d}'
-            | '\u{0020}'
-            | '\u{00a0}'
-            | '\u{1680}'
-            | '\u{2000}'
-            ..='\u{200a}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202f}'
-                | '\u{205f}'
-                | '\u{3000}'
-                | '\u{feff}'
-    )
 }
 
 fn find_ascii_case_insensitive(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {

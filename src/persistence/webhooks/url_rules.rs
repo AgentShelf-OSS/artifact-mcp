@@ -2,6 +2,10 @@
 // URL masking and the Discord allowlist
 // ---------------------------------------------------------------------------
 
+// Compatibility path: the UTF-16 length rule lives in `model::text`.
+// New code imports it from there.
+pub use crate::model::text::utf16_len;
+
 /// Port of the exported `maskUrl(value)`.
 ///
 /// `${parsed.protocol}//${parsed.host}…${url.slice(-4)}`, falling back to `…${url.slice(-4)}` when
@@ -46,12 +50,6 @@ fn last_four_utf16(value: &str) -> String {
         }
     }
     value[start..].to_owned()
-}
-
-/// Number of UTF-16 code units in a string, i.e. JavaScript's `String.prototype.length`.
-#[must_use]
-pub fn utf16_len(value: &str) -> usize {
-    value.chars().map(char::len_utf16).sum()
 }
 
 /// Equivalent of JavaScript `value.slice(0, max)` over UTF-16 code units.

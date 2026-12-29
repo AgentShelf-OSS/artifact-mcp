@@ -181,34 +181,9 @@ pub fn number_to_string(value: f64) -> String {
     }
 }
 
-/// The ECMAScript WhiteSpace and LineTerminator code points that `String.prototype.trim` and
-/// `Number(string)` remove.
-pub fn is_js_whitespace(c: char) -> bool {
-    matches!(
-        c,
-        '\u{0009}'
-            | '\u{000A}'
-            | '\u{000B}'
-            | '\u{000C}'
-            | '\u{000D}'
-            | '\u{0020}'
-            | '\u{00A0}'
-            | '\u{1680}'
-            | '\u{2000}'
-            ..='\u{200A}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202F}'
-                | '\u{205F}'
-                | '\u{3000}'
-                | '\u{FEFF}'
-    )
-}
-
-/// `String.prototype.trim`.
-pub fn trim(value: &str) -> &str {
-    value.trim_matches(is_js_whitespace)
-}
+// Compatibility path: the JavaScript whitespace rule lives in
+// `artifact_mcp::model::text`. New code imports it from there.
+pub use artifact_mcp::model::text::js_trim as trim;
 
 /// `Number(string)`: the StringNumericLiteral grammar, or `NaN`.
 pub fn string_to_number(raw: &str) -> f64 {

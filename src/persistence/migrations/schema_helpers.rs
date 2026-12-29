@@ -4,21 +4,9 @@
 
 use rusqlite::{Connection, Transaction};
 
-/// `String.prototype.trim`'s character set, which is **not** Rust's `char::is_whitespace`.
-///
-/// ECMA-262 trims WhiteSpace ∪ LineTerminator: TAB, VT, FF, SP, NBSP, ZWNBSP (`U+FEFF`), every
-/// `Zs`, LF, CR, LS, PS. Rust's White_Space property adds `U+0085` (NEL) and omits `U+FEFF`, so
-/// both differences are corrected here.
-#[must_use]
-pub(super) const fn is_js_whitespace(value: char) -> bool {
-    matches!(value, '\u{feff}') || (value.is_whitespace() && !matches!(value, '\u{85}'))
-}
-
-/// `String.prototype.trim`
-#[must_use]
-pub(super) fn js_trim(value: &str) -> &str {
-    value.trim_matches(is_js_whitespace)
-}
+// Compatibility path: the JavaScript whitespace rule lives in `model::text`.
+// New code imports it from there.
+pub(super) use crate::model::text::js_trim;
 
 pub(super) fn table_exists(conn: &Connection, table: &str) -> rusqlite::Result<bool> {
     let count: i64 = conn.query_row(
