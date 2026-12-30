@@ -26,10 +26,12 @@
   var deleteError = document.getElementById("delete-error");
   var deleteConfirm = document.getElementById("delete-confirm");
   var deleteCard = null;
+  var deleteOpening = null;
 
   function openDelete(card, trigger) {
     if (!deleteDialog) return;
     deleteCard = card;
+    deleteOpening = {};
     closeMenu(trigger.closest(".card-menu"), true);
     var title = card.querySelector(".card-title").textContent.trim();
     deleteTitle.textContent = 'Delete "' + title + '"?';
@@ -53,12 +55,13 @@
     deleteConfirm.addEventListener("click", function () {
       if (!deleteCard) return;
       var card = deleteCard;
+      var opening = deleteOpening;
       deleteConfirm.disabled = true;
       deleteConfirm.textContent = "Deleting…";
       deleteError.textContent = "";
       jsonRequest("/" + card.dataset.id, { method: "DELETE", headers: { accept: "application/json" } })
         .then(function () {
-          deleteDialog.close("deleted");
+          if (opening === deleteOpening && deleteDialog.open) deleteDialog.close("deleted");
           card.style.opacity = "0";
           card.style.transform = "scale(.975)";
           setTimeout(function () {
@@ -70,6 +73,11 @@
           }, 210);
         })
         .catch(function (error) {
+          if (opening !== deleteOpening || !deleteDialog.open) {
+            var titleEl = card.querySelector(".card-title");
+            toast((error.message || "Could not delete artifact") + ' — ' + (titleEl ? titleEl.textContent.trim() : "artifact"));
+            return;
+          }
           deleteConfirm.disabled = false;
           deleteConfirm.textContent = "Delete artifact";
           deleteError.textContent = error.message || "Could not delete artifact";

@@ -151,15 +151,23 @@ struct Start<'a> {
     action: &'a str,
 }
 
+/// Production timeout for worker dispatch. `AppConfig::action_timeout`
+/// defaults to this; tests against a local mock upstream may raise it.
+pub const ACTION_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// The worker returns only bounded public run state. Never relay upstream error text.
-pub async fn dispatch(grant: &ActionGrant, request_id: Option<&str>) -> Result<Value, ActionError> {
+pub async fn dispatch(
+    grant: &ActionGrant,
+    request_id: Option<&str>,
+    timeout: Duration,
+) -> Result<Value, ActionError> {
     static CLIENT: std::sync::OnceLock<Option<reqwest::Client>> = std::sync::OnceLock::new();
     let client = CLIENT
         .get_or_init(|| {
             reqwest::Client::builder()
                 .no_proxy()
                 .redirect(reqwest::redirect::Policy::none())
-                .timeout(Duration::from_secs(5))
+                .timeout(ACTION_TIMEOUT)
                 .build()
                 .map_err(|error| tracing::warn!(%error, "action client initialization failed"))
                 .ok()
@@ -180,6 +188,7 @@ pub async fn dispatch(grant: &ActionGrant, request_id: Option<&str>) -> Result<V
     let request = if let Some(id) = request_id {
         client
             .post(format!("{}{}", grant.worker_url, start_path))
+            .timeout(timeout)
             .json(&Start {
                 request_id: id,
                 artifact_id: &grant.artifact_id,
@@ -187,7 +196,9 @@ pub async fn dispatch(grant: &ActionGrant, request_id: Option<&str>) -> Result<V
                 action: &grant.action,
             })
     } else {
-        client.get(format!("{}{}", grant.worker_url, latest_path))
+        client
+            .get(format!("{}{}", grant.worker_url, latest_path))
+            .timeout(timeout)
     };
     let mut response = request.send().await.map_err(|error| {
         tracing::warn!(%error, "action worker request failed");

@@ -96,7 +96,7 @@ async fn status(
         Ok((g, _)) => g,
         Err(r) => return r,
     };
-    match dispatch(&g, None).await {
+    match dispatch(&g, None, deps.config.action_timeout).await {
         Ok(v) => response(StatusCode::OK, v),
         Err(error) => {
             tracing::warn!(%error, "action dispatch failed");
@@ -160,7 +160,7 @@ async fn start(
             json!({"error":"action_unavailable"}),
         );
     }
-    let result = dispatch(&g, Some(&input.request_id)).await;
+    let result = dispatch(&g, Some(&input.request_id), deps.config.action_timeout).await;
     if let Some(ledger) = &deps.audit_access
         && ledger
             .record_live_action(

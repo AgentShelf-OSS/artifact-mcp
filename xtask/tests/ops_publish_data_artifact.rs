@@ -603,7 +603,7 @@ fn flag_errors_help_and_exit_codes() {
     assert_eq!(code, Some(0));
     assert_eq!(stderr, "");
     assert!(stdout.starts_with("Publish or update HTML and attach its live-data bindings.\n\ncargo xtask publish-data-artifact --mcp"));
-    assert!(stdout.ends_with("--artifact-id updates an existing artifact.\n"));
+    assert!(stdout.ends_with("the update stops before bindings if the server rejects it.\n"));
 
     let (code, stdout, stderr) = run(&["--mcp", "http://x/mcp", "--bogus"]);
     assert_eq!((code, stdout.as_str()), (Some(1), ""));

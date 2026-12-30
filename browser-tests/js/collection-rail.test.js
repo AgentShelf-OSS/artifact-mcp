@@ -193,3 +193,97 @@ test("Organize lists same-organization cards even outside the current filter and
     assert.equal(dialog.open, false);
   });
 });
+
+function addCards(doc, ids) {
+  const cards = ids.map(id => `<div class="card" data-id="${id}" data-org="alpha"><span class="card-title">${id}</span><input type="checkbox" data-collection-select="${id}"></div>`);
+  doc.body.insertAdjacentHTML("beforeend", `<div id="library-controls"></div><div id="artifact-grid">${cards.join("")}</div>`);
+}
+
+function deleteCard(doc, win, id) {
+  // 06-share-delete.js removes every card instance before dispatching.
+  doc.querySelectorAll(`.card[data-id="${id}"]`).forEach(card => card.remove());
+  doc.dispatchEvent(new win.CustomEvent("artifact:updated", { detail: { id, deleted: true } }));
+}
+
+test("deleting one of two selected artifacts leaves one selected and New folder opens the editor", async () => {
+  await withRail(async ({ win, requests, create }) => {
+    const doc = win.document;
+    addCards(doc, ["one", "two"]);
+    await project(requests[0], []);
+    doc.querySelector('[data-collection-select="one"]').click();
+    doc.querySelector('[data-collection-select="two"]').click();
+    const bar = doc.querySelector("#collection-selection");
+    assert.equal(bar.querySelector("[role=status]").textContent, "2 selected");
+    deleteCard(doc, win, "one");
+    assert.equal(bar.querySelector("[role=status]").textContent, "1 selected");
+    assert.equal(doc.querySelector('[data-collection-select="two"]').checked, true);
+    win.ArtifactWorkspace = { setupFolderEditor: () => () => {} };
+    doc.body.insertAdjacentHTML("beforeend", `<template id="folder-editor-template"><form class="folder-editor" method="dialog"><h2>New folder</h2><label>Organization<select name="org" required><option value="">Choose an organization…</option></select></label><label>Folder name<input name="name" required></label><label>Description<textarea name="description"></textarea></label><label>Cover artifact<select name="coverArtifactId"><option value="">Automatic</option></select></label><label><input type="radio" name="color" value="#e4d3b4" checked>Sand</label><p class="category-error" role="alert"></p><button type="button" data-dialog-close>Cancel</button><button type="submit" value="create">Create folder</button></form></template>`);
+    create.click();
+    const dialog = doc.querySelector("dialog.collection-create-dialog");
+    assert.ok(dialog && dialog.open);
+  });
+});
+
+test("deleting the last selected artifact hides the selection bar", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    addCards(doc, ["one"]);
+    await project(requests[0], []);
+    doc.querySelector('[data-collection-select="one"]').click();
+    const bar = doc.querySelector("#collection-selection");
+    assert.ok(!bar.hidden && bar.querySelector("[role=status]").textContent === "1 selected");
+    deleteCard(doc, win, "one");
+    assert.equal(bar.hidden, true);
+  });
+});
+
+test("deleting an unselected artifact leaves the selection unchanged", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    addCards(doc, ["one", "two"]);
+    await project(requests[0], []);
+    doc.querySelector('[data-collection-select="two"]').click();
+    const bar = doc.querySelector("#collection-selection");
+    assert.equal(bar.querySelector("[role=status]").textContent, "1 selected");
+    deleteCard(doc, win, "one");
+    assert.equal(bar.querySelector("[role=status]").textContent, "1 selected");
+    assert.equal(bar.hidden, false);
+    assert.equal(doc.querySelector('[data-collection-select="two"]').checked, true);
+  });
+});
+
+test("non-delete artifact:updated events leave the selection unchanged", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    addCards(doc, ["one", "two"]);
+    await project(requests[0], []);
+    doc.querySelector('[data-collection-select="one"]').click();
+    doc.querySelector('[data-collection-select="two"]').click();
+    const bar = doc.querySelector("#collection-selection");
+    assert.equal(bar.querySelector("[role=status]").textContent, "2 selected");
+    for (const detail of [{ id: "one" }, { id: "one", body: { favorite: true } }, { id: "one", deleted: false }, { ids: ["one"] }]) {
+      doc.dispatchEvent(new win.CustomEvent("artifact:updated", { detail }));
+    }
+    doc.dispatchEvent(new win.CustomEvent("artifact:updated"));
+    assert.equal(bar.querySelector("[role=status]").textContent, "2 selected");
+    assert.equal(doc.querySelector('[data-collection-select="one"]').checked, true);
+    assert.equal(doc.querySelector('[data-collection-select="two"]').checked, true);
+  });
+});
+
+test("deleting an artifact with more than one card removes it once from the selection", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    addCards(doc, ["dup", "dup"]);
+    await project(requests[0], []);
+    const boxes = Array.from(doc.querySelectorAll('[data-collection-select="dup"]'));
+    boxes[0].click();
+    assert.deepEqual(boxes.map(box => box.checked), [true, true]);
+    const bar = doc.querySelector("#collection-selection");
+    assert.equal(bar.querySelector("[role=status]").textContent, "1 selected");
+    deleteCard(doc, win, "dup");
+    assert.equal(doc.querySelectorAll(".card[data-id=\"dup\"]").length, 0);
+    assert.equal(bar.hidden, true);
+  });
+});
