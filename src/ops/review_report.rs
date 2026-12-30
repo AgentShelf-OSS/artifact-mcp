@@ -59,13 +59,8 @@ pub enum ReviewReportError {
     },
 }
 
-impl From<std::io::Error> for ReviewReportError {
-    fn from(source: std::io::Error) -> Self {
-        Self::Io {
-            action: "review report",
-            source,
-        }
-    }
+fn database_error(action: &'static str) -> impl Fn(rusqlite::Error) -> ReviewReportError {
+    move |source| ReviewReportError::Database { action, source }
 }
 
 /// Parses a `--days` value: a whole number from 1 to 3650, nothing else.
@@ -279,20 +274,11 @@ fn open_read_only(data_dir: &Path) -> Result<Connection, ReviewReportError> {
             | OpenFlags::SQLITE_OPEN_URI
             | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
-    .map_err(|source| ReviewReportError::Database {
-        action: "open the database read-only",
-        source,
-    })?;
+    .map_err(database_error("open the database read-only"))?;
     conn.busy_timeout(Duration::from_secs(5))
-        .map_err(|source| ReviewReportError::Database {
-            action: "set the busy timeout",
-            source,
-        })?;
+        .map_err(database_error("set the busy timeout"))?;
     conn.execute_batch("PRAGMA query_only = ON")
-        .map_err(|source| ReviewReportError::Database {
-            action: "enable query-only mode",
-            source,
-        })?;
+        .map_err(database_error("enable query-only mode"))?;
     Ok(conn)
 }
 
@@ -310,12 +296,14 @@ pub fn generate_report(
     let window_start_secs = now_secs - i64::from(days) * 86_400;
     let seven_days_ago_secs = now_secs - SEVEN_DAYS_SECS;
 
-    let conn = open_read_only(data_dir)?;
+    let mut conn = open_read_only(data_dir)?;
+    // One read transaction, so that every number comes from the same snapshot while the server
+    // keeps writing.
+    let conn = conn
+        .transaction()
+        .map_err(database_error("begin the read transaction"))?;
     let version =
-        migrations::current_version(&conn).map_err(|source| ReviewReportError::Database {
-            action: "read the schema version",
-            source,
-        })?;
+        migrations::current_version(&conn).map_err(database_error("read the schema version"))?;
     if version != LATEST_SCHEMA_VERSION {
         return Err(ReviewReportError::UnsupportedSchema(version));
     }
@@ -330,21 +318,12 @@ pub fn generate_report(
              UNION SELECT tenant FROM provider_delivery_outbox \
              ORDER BY 1",
         )
-        .map_err(|source| ReviewReportError::Database {
-            action: "list organizations",
-            source,
-        })?;
+        .map_err(database_error("list organizations"))?;
     let org_rows = org_stmt
         .query_map([], |row| row.get::<_, String>(0))
-        .map_err(|source| ReviewReportError::Database {
-            action: "list organizations",
-            source,
-        })?;
+        .map_err(database_error("list organizations"))?;
     for row in org_rows {
-        let org = row.map_err(|source| ReviewReportError::Database {
-            action: "list organizations",
-            source,
-        })?;
+        let org = row.map_err(database_error("list organizations"))?;
         by_org.entry(org).or_default();
     }
     drop(org_stmt);
@@ -368,10 +347,7 @@ pub fn generate_report(
              WHERE a.created_at >= ?1 AND a.created_at <= ?2 \
              ORDER BY a.org, a.created_at, a.id",
         )
-        .map_err(|source| ReviewReportError::Database {
-            action: "query published artifacts",
-            source,
-        })?;
+        .map_err(database_error("query published artifacts"))?;
     let artifact_rows = artifact_stmt
         .query_map(
             params![
@@ -387,19 +363,11 @@ pub fn generate_report(
                 ))
             },
         )
-        .map_err(|source| ReviewReportError::Database {
-            action: "query published artifacts",
-            source,
-        })?;
+        .map_err(database_error("query published artifacts"))?;
     for row in artifact_rows {
         let (org, published, first_thread, first_resolved) =
-            row.map_err(|source| ReviewReportError::Database {
-                action: "query published artifacts",
-                source,
-            })?;
-        let Some(acc) = by_org.get_mut(&org) else {
-            continue;
-        };
+            row.map_err(database_error("query published artifacts"))?;
+        let acc = by_org.entry(org).or_default();
         acc.published += 1;
         if first_thread.is_some() {
             acc.with_at_least_one_thread += 1;
@@ -426,10 +394,7 @@ pub fn generate_report(
              WHERE parent_id IS NULL AND created_at >= ?1 AND created_at <= ?2 \
              ORDER BY org, created_at, id",
         )
-        .map_err(|source| ReviewReportError::Database {
-            action: "query opened threads",
-            source,
-        })?;
+        .map_err(database_error("query opened threads"))?;
     let thread_rows = thread_stmt
         .query_map(
             params![
@@ -445,19 +410,11 @@ pub fn generate_report(
                 ))
             },
         )
-        .map_err(|source| ReviewReportError::Database {
-            action: "query opened threads",
-            source,
-        })?;
+        .map_err(database_error("query opened threads"))?;
     for row in thread_rows {
         let (org, created, resolved, anchored) =
-            row.map_err(|source| ReviewReportError::Database {
-                action: "query opened threads",
-                source,
-            })?;
-        let Some(acc) = by_org.get_mut(&org) else {
-            continue;
-        };
+            row.map_err(database_error("query opened threads"))?;
+        let acc = by_org.entry(org).or_default();
         acc.threads_opened += 1;
         if anchored {
             acc.threads_anchored += 1;
@@ -486,26 +443,15 @@ pub fn generate_report(
              WHERE created_at >= ?1 AND created_at <= ?2 \
              ORDER BY tenant, created_at, id",
         )
-        .map_err(|source| ReviewReportError::Database {
-            action: "query Discord deliveries",
-            source,
-        })?;
+        .map_err(database_error("query Discord deliveries"))?;
     let delivery_rows = delivery_stmt
         .query_map(params![window_start_secs * 1_000, now_unix_millis], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })
-        .map_err(|source| ReviewReportError::Database {
-            action: "query Discord deliveries",
-            source,
-        })?;
+        .map_err(database_error("query Discord deliveries"))?;
     for row in delivery_rows {
-        let (tenant, state) = row.map_err(|source| ReviewReportError::Database {
-            action: "query Discord deliveries",
-            source,
-        })?;
-        let Some(acc) = by_org.get_mut(&tenant) else {
-            continue;
-        };
+        let (tenant, state) = row.map_err(database_error("query Discord deliveries"))?;
+        let acc = by_org.entry(tenant).or_default();
         acc.deliveries_created += 1;
         match state.as_str() {
             "accepted" => acc.deliveries_accepted += 1,
@@ -1097,6 +1043,33 @@ mod tests {
         let conn = Connection::open(data_dir.join("artifacts.db")).unwrap();
         assert_eq!(migrations::current_version(&conn).unwrap(), 1);
         let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
+    #[test]
+    fn report_works_while_a_writer_holds_an_open_transaction() {
+        let fixture = Fixture::new();
+        fixture.artifact("committed", "alpha", "2026-12-20 12:00:00", false, false);
+        // The server keeps its database in WAL mode.
+        let mut writer = fixture.conn();
+        writer
+            .execute_batch("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=0")
+            .unwrap();
+        let open = writer
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+        open.execute(
+            "INSERT INTO artifacts (id, client_id, org, title, created_at, updated_at) \
+             VALUES ('pending', 'publisher', 'beta', 'Title', '2026-12-21 12:00:00', '2026-12-21 12:00:00')",
+            [],
+        )
+        .unwrap();
+        let during = generate_report(&fixture.data_dir, 30, NOW_MS).unwrap();
+        assert_eq!(during.total.artifacts.published, 1);
+        assert_eq!(during.organizations.len(), 1);
+        open.commit().unwrap();
+        let after = generate_report(&fixture.data_dir, 30, NOW_MS).unwrap();
+        assert_eq!(after.total.artifacts.published, 2);
+        assert_eq!(after.organizations.len(), 2);
     }
 
     #[test]

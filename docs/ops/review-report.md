@@ -16,16 +16,14 @@ printed to stdout and nothing else is; errors go to stderr. Exit codes match
 the other operator commands: 0 success, 1 failure, 2 usage error.
 
 The database is opened read-only (`mode=ro`, with a 5-second busy timeout)
-and never migrated, so the report can run while the server is writing. A
-missing database, or a schema version this binary does not know, is an error
+and never migrated, so the report can run while the server is writing. All
+numbers come from one snapshot of the database. A missing database, or a schema version this binary does not know, is an error
 with exit code 1 and no file is created.
 
-In the container image there is no shell. Run it as an override command
-against the running image, as with the other operator commands:
+In the container, run the binary inside the running container:
 
 ```sh
-docker run --rm -v artifact-mcp-data:/data artifact-mcp \
-  review-report --days 30 /data
+docker exec artifact-mcp /artifact-mcp review-report --days 30 /data
 ```
 
 ## Example
