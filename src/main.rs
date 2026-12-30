@@ -171,9 +171,6 @@ async fn bootstrap(
         audit_access: services.audit_access,
         push: workers.push,
         oauth_server: auth.oauth_server,
-        action_client: artifact_mcp::integrations::actions::action_client(
-            artifact_mcp::integrations::actions::ACTION_TIMEOUT,
-        ),
         config,
     };
     artifact_mcp::mcp::tasks::resume_preview_tasks(deps.clone()).await;

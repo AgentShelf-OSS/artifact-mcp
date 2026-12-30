@@ -368,9 +368,6 @@ mod tests {
             audit_access: services.audit_access,
             push: None,
             oauth_server: None,
-            action_client: crate::integrations::actions::action_client(
-                crate::integrations::actions::ACTION_TIMEOUT,
-            ),
             config,
         });
         let publish = json!({

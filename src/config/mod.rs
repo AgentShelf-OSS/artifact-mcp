@@ -70,7 +70,7 @@ pub use web_push::{
     vapid_public_key,
 };
 
-use std::{collections::BTreeSet, path::PathBuf};
+use std::{collections::BTreeSet, path::PathBuf, time::Duration};
 
 use crate::{error::AppError, model::ArtifactId};
 
@@ -86,6 +86,11 @@ use parse::{disabled_unless_one, invalid, non_empty_string, present, raw_string}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppConfig {
     pub action_grants: Vec<crate::integrations::actions::ActionGrant>,
+    /// Timeout for dispatching to an action-grant worker. The default is
+    /// [`crate::integrations::actions::ACTION_TIMEOUT`]; tests against a local
+    /// mock upstream may raise it so a loaded host cannot turn a slow mock
+    /// into a dispatch failure. Not read from the environment.
+    pub action_timeout: Duration,
     /// `PORT`
     pub port: u16,
     /// `LISTEN_HOST`
@@ -147,6 +152,7 @@ impl AppConfig {
     pub fn defaults() -> Self {
         Self {
             action_grants: vec![],
+            action_timeout: crate::integrations::actions::ACTION_TIMEOUT,
             port: DEFAULT_PORT,
             listen_host: DEFAULT_LISTEN_HOST.to_owned(),
             public_base_url: DEFAULT_PUBLIC_BASE_URL.to_owned(),
@@ -245,6 +251,7 @@ impl AppConfig {
             action_grants: crate::integrations::actions::load_grants(
                 present(env, "ARTIFACT_ACTIONS_FILE").as_deref(),
             )?,
+            action_timeout: crate::integrations::actions::ACTION_TIMEOUT,
             port,
             listen_host: non_empty_string(env, "LISTEN_HOST", DEFAULT_LISTEN_HOST),
             public_base_url,

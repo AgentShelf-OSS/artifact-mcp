@@ -847,7 +847,11 @@ fn deps(fake: &Fake) -> AppDeps {
     deps_with_config(fake, AppConfig::default())
 }
 
-fn deps_with_config(fake: &Fake, config: AppConfig) -> AppDeps {
+fn deps_with_config(fake: &Fake, mut config: AppConfig) -> AppDeps {
+    // Action tests dispatch against a local mock upstream; a generous timeout
+    // keeps a loaded host from turning a slow mock into a 502 (issue #190).
+    // Production keeps the ACTION_TIMEOUT default.
+    config.action_timeout = std::time::Duration::from_secs(60);
     let fake = Arc::new(fake.clone());
     AppDeps {
         data: Arc::new(artifact_mcp::data::DataBroker::empty()),
@@ -877,12 +881,6 @@ fn deps_with_config(fake: &Fake, config: AppConfig) -> AppDeps {
         audit_access: None,
         push: None,
         oauth_server: None,
-        // Action tests dispatch against a local mock upstream; a generous
-        // timeout keeps a loaded host from turning a slow mock into a 502
-        // (issue #190). Production keeps ACTION_TIMEOUT.
-        action_client: artifact_mcp::integrations::actions::action_client(
-            std::time::Duration::from_secs(60),
-        ),
         config: Arc::new(config),
     }
 }

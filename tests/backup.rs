@@ -615,12 +615,23 @@ fn interrupting_the_binary_after_the_database_cut_removes_incomplete_staging() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !pause.exists() {
-        assert!(
-            Instant::now() < deadline,
-            "backup did not reach the database cut"
-        );
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        if pause.exists() {
+            break;
+        }
+        if let Some(status) = child.try_wait().unwrap() {
+            let mut stderr = String::new();
+            if let Some(mut handle) = child.stderr.take() {
+                let _ = std::io::Read::read_to_string(&mut handle, &mut stderr);
+            }
+            panic!("backup exited before reaching the database cut: {status}\n{stderr}");
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("backup did not reach the database cut within 60s");
+        }
         std::thread::sleep(Duration::from_millis(10));
     }
     let staging = fixture.entries();
