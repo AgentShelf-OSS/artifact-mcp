@@ -138,8 +138,7 @@ if (!client) {
 } else if (connection.enabled) {
   await connect();
 } else {
-  // The readiness result may be the no-answer fallback. Recover if the shell
-  // answers late; a rejected query is not replayed, so connect() re-issues it.
+  // The shell may still answer late; connect when its state becomes enabled.
   showDisconnected();
   client.onStatus(({ state }) => {
     if (state === "enabled") void connect().catch(showDisconnected);
