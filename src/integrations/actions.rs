@@ -151,7 +151,7 @@ struct Start<'a> {
     action: &'a str,
 }
 
-/// Production timeout for worker dispatch. [`AppConfig::action_timeout`]
+/// Production timeout for worker dispatch. `AppConfig::action_timeout`
 /// defaults to this; tests against a local mock upstream may raise it.
 pub const ACTION_TIMEOUT: Duration = Duration::from_secs(5);
 

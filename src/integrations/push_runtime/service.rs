@@ -207,7 +207,7 @@ impl HttpPushTransport {
 
     /// Test seam: send every request to `origin` (scheme, host, and port) while keeping the
     /// endpoint path and query. Allowlist checks still run against the real endpoint. Not
-    /// reachable from configuration, and uses [`TEST_TIMEOUT`] instead of [`SEND_TIMEOUT`].
+    /// reachable from configuration, and uses a 60-second timeout instead of [`SEND_TIMEOUT`].
     ///
     /// # Errors
     /// As [`Self::new`], or [`AppError::Validation`] for an unparsable origin.
