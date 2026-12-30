@@ -13,6 +13,7 @@
 mod artifact_archive;
 mod artifact_public_projection;
 mod mcp_collections;
+mod review_report;
 mod u02_config;
 mod u03_bootstrap;
 mod u03_migrations;

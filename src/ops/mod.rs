@@ -5,8 +5,10 @@
 //!
 //! - [`backup`]: `artifact-mcp backup` and `artifact-mcp verify-backup`.
 //! - [`web_push_keys`]: `artifact-mcp web-push-keys`.
+//! - [`review_report`]: `artifact-mcp review-report`.
 //! - [`cli`]: argument parsing and process exit codes for these subcommands.
 
 pub mod backup;
 pub mod cli;
+pub mod review_report;
 pub mod web_push_keys;
