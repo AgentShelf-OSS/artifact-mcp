@@ -1,6 +1,6 @@
 //! Artifact read, list, delete, visibility, revision, stats, and restore tools.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::{
     AppDeps,
@@ -17,7 +17,8 @@ use crate::{
             with_artifact_key,
         },
     },
-    model::{ArchiveAction, ArtifactPublicView, PublisherIdentity},
+    model::{ArchiveAction, ArtifactMeta, ArtifactPublicView, PublisherIdentity},
+    ports::{ArtifactListScope, ArtifactPageCursor},
     security::{
         access::{AccessPolicy, ListScope},
         audit::MutationAudit,
@@ -67,30 +68,166 @@ fn parse_read_artifact_input(arguments: &OrderedJson) -> Result<ReadArtifactInpu
     })
 }
 
+const PAGING_DEFAULT_LIMIT: usize = 25;
+const PAGING_MAX_LIMIT: usize = 100;
+const PAGING_MAX_CURSOR_LEN: usize = 1024;
+
+/// The single place that decides which rows a caller may see. Paged answers
+/// re-derive the scope from the credentials on every page; a cursor never
+/// carries it.
+fn resolve_list_scope(auth: &PublisherIdentity, deps: &AppDeps) -> ArtifactListScope {
+    match AccessPolicy::publisher_list_scope(auth) {
+        ListScope::Org => ArtifactListScope::Org(auth.org.clone()),
+        // ADR-0027: an OAuth token for the `admin` organization acts for an administrator, who
+        // sees every organization in the gallery. Admin API keys keep listing their own rows.
+        // External-issuer admin tokens keep the API-key behaviour; only a built-in
+        // all-organizations grant, re-checked on every request, lists every organization.
+        ListScope::All if auth.is_oauth() && deps.config.oauth.built_in_admin_grants => {
+            ArtifactListScope::All
+        }
+        ListScope::All | ListScope::Own => ArtifactListScope::Publisher {
+            client_id: auth.client_id.clone(),
+            org: (!auth.is_admin()).then(|| auth.org.clone()),
+        },
+    }
+}
+
+struct ListArtifactsPaging {
+    page_size: usize,
+    after: Option<ArtifactPageCursor>,
+}
+
+fn parse_list_artifacts_paging(
+    arguments: &OrderedJson,
+    include_archived: bool,
+) -> Result<Option<ListArtifactsPaging>, McpError> {
+    let limit = match arguments.get("limit") {
+        None => None,
+        Some(value) => {
+            let limit = safe_positive_integer(value, "limit")?;
+            if limit > PAGING_MAX_LIMIT as u64 {
+                return Err(JsonRpcError::InvalidParams(
+                    "limit must be an integer between 1 and 100".to_owned(),
+                )
+                .into());
+            }
+            Some(limit as usize)
+        }
+    };
+    let after = match arguments.get("cursor") {
+        None => None,
+        Some(value) => parse_list_artifacts_cursor(value, include_archived)?,
+    };
+    Ok(match (limit, after) {
+        (None, None) => None,
+        (limit, after) => Some(ListArtifactsPaging {
+            page_size: limit.unwrap_or(PAGING_DEFAULT_LIMIT),
+            after,
+        }),
+    })
+}
+
+fn parse_list_artifacts_cursor(
+    value: &OrderedJson,
+    include_archived: bool,
+) -> Result<Option<ArtifactPageCursor>, McpError> {
+    let Some(text) = value.as_str() else {
+        return Err(JsonRpcError::InvalidParams("cursor must be a string".to_owned()).into());
+    };
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if text.len() > PAGING_MAX_CURSOR_LEN {
+        return Err(JsonRpcError::InvalidParams("Invalid cursor".to_owned()).into());
+    }
+    let invalid = || JsonRpcError::InvalidParams("Invalid cursor".to_owned());
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(text)
+        .map_err(|_| invalid())?;
+    let parsed: Value = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    let Some(fields) = parsed.as_object() else {
+        return Err(invalid().into());
+    };
+    if fields.len() != 6
+        || fields.get("v") != Some(&json!(1))
+        || fields.get("tool") != Some(&json!("list_artifacts"))
+    {
+        return Err(invalid().into());
+    }
+    let Some(archived) = fields.get("archived").and_then(Value::as_bool) else {
+        return Err(invalid().into());
+    };
+    let Some(created_at) = fields.get("ts").and_then(Value::as_str) else {
+        return Err(invalid().into());
+    };
+    if created_at.is_empty() {
+        return Err(invalid().into());
+    }
+    let Some(id) = fields.get("id").and_then(Value::as_str) else {
+        return Err(invalid().into());
+    };
+    if id.is_empty() {
+        return Err(invalid().into());
+    }
+    let Some(cursor_include_archived) = fields.get("include_archived").and_then(Value::as_bool)
+    else {
+        return Err(invalid().into());
+    };
+    if cursor_include_archived != include_archived {
+        return Err(JsonRpcError::InvalidParams(
+            "cursor was created with a different include_archived value".to_owned(),
+        )
+        .into());
+    }
+    Ok(Some(ArtifactPageCursor {
+        archived,
+        created_at: crate::model::Timestamp(created_at.to_owned()),
+        id: id.to_owned(),
+    }))
+}
+
+fn encode_list_artifacts_cursor(row: &ArtifactMeta, include_archived: bool) -> String {
+    let payload = json!({
+        "v": 1,
+        "tool": "list_artifacts",
+        "archived": row.archived_at.is_some(),
+        "ts": row.created_at.0,
+        "id": row.id.0,
+        "include_archived": include_archived,
+    });
+    use base64::Engine;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(payload.to_string())
+}
+
 pub(crate) async fn list_artifacts(
     arguments: &OrderedJson,
     auth: &PublisherIdentity,
     deps: &AppDeps,
 ) -> Result<Value, McpError> {
-    let rows = match AccessPolicy::publisher_list_scope(auth) {
-        ListScope::Org => deps.artifacts.list_org_artifacts(&auth.org, true).await?,
-        // ADR-0027: an OAuth token for the `admin` organization acts for an administrator, who
-        // sees every organization in the gallery. Admin API keys keep listing their own rows.
-        // External-issuer admin tokens keep the API-key behaviour; only a built-in
-        // all-organizations grant, re-checked on every request, lists every organization.
-        ListScope::All if auth.is_oauth() && deps.config.oauth.built_in_admin_grants => deps
+    let include_archived = arguments
+        .get("include_archived")
+        .and_then(OrderedJson::as_bool)
+        .unwrap_or(false);
+    if let Some(paging) = parse_list_artifacts_paging(arguments, include_archived)? {
+        return list_artifacts_paged(auth, deps, include_archived, paging).await;
+    }
+    let rows = match resolve_list_scope(auth, deps) {
+        ArtifactListScope::Org(org) => deps.artifacts.list_org_artifacts(&org, true).await?,
+        ArtifactListScope::All => deps
             .artifacts
             .list_all_grouped_by_org(true)
             .await?
             .into_iter()
             .flat_map(|group| group.items)
             .collect(),
-        ListScope::All | ListScope::Own => deps.artifacts.list_for_publisher(auth).await?,
+        ArtifactListScope::Publisher { client_id, org } => {
+            let mut identity = auth.clone();
+            identity.client_id = client_id;
+            identity.org = org.unwrap_or_else(|| auth.org.clone());
+            deps.artifacts.list_for_publisher(&identity).await?
+        }
     };
-    let include_archived = arguments
-        .get("include_archived")
-        .and_then(OrderedJson::as_bool)
-        .unwrap_or(false);
     let (archived, mut rows): (Vec<_>, Vec<_>) =
         rows.into_iter().partition(|row| row.archived_at.is_some());
     let archived_count = u64::try_from(archived.len()).unwrap_or(u64::MAX);
@@ -98,8 +235,66 @@ pub(crate) async fn list_artifacts(
         rows.extend(archived);
     }
     let count = u64::try_from(rows.len()).unwrap_or(u64::MAX);
-    let artifacts = rows
-        .into_iter()
+    let mut result = object! {
+        "count" => OrderedJson::number_u64(count),
+        "artifacts" => OrderedJson::Array(artifact_entries(rows, deps)),
+    };
+    if archived_count > 0
+        && let OrderedJson::Object(fields) = &mut result
+    {
+        // An agent that looks for its earlier work can see that this list leaves some out.
+        fields.push((
+            "archived_count".to_owned(),
+            OrderedJson::number_u64(archived_count),
+        ));
+    }
+    tool_result(result)
+}
+
+async fn list_artifacts_paged(
+    auth: &PublisherIdentity,
+    deps: &AppDeps,
+    include_archived: bool,
+    paging: ListArtifactsPaging,
+) -> Result<Value, McpError> {
+    let scope = resolve_list_scope(auth, deps);
+    let mut rows = deps
+        .artifacts
+        .list_artifacts_page(
+            &scope,
+            include_archived,
+            paging.after.as_ref(),
+            paging.page_size + 1,
+        )
+        .await?;
+    let has_more = rows.len() > paging.page_size;
+    let next_cursor = if has_more {
+        rows.truncate(paging.page_size);
+        let last = rows.last().expect("a page with more rows is non-empty");
+        encode_list_artifacts_cursor(last, include_archived)
+    } else {
+        String::new()
+    };
+    let archived_count = deps.artifacts.count_archived_artifacts(&scope).await?;
+    let count = u64::try_from(rows.len()).unwrap_or(u64::MAX);
+    let mut result = object! {
+        "count" => OrderedJson::number_u64(count),
+        "artifacts" => OrderedJson::Array(artifact_entries(rows, deps)),
+        "next_cursor" => OrderedJson::string(next_cursor),
+    };
+    if archived_count > 0
+        && let OrderedJson::Object(fields) = &mut result
+    {
+        fields.push((
+            "archived_count".to_owned(),
+            OrderedJson::number_u64(archived_count),
+        ));
+    }
+    tool_result(result)
+}
+
+fn artifact_entries(rows: Vec<ArtifactMeta>, deps: &AppDeps) -> Vec<OrderedJson> {
+    rows.into_iter()
         .map(|row| {
             let row = ArtifactPublicView::from(row);
             let artifact_key = row.details.artifact_key.clone();
@@ -125,21 +320,7 @@ pub(crate) async fn list_artifacts(
             }
             with_artifact_key(entry, artifact_key.as_deref())
         })
-        .collect();
-    let mut result = object! {
-        "count" => OrderedJson::number_u64(count),
-        "artifacts" => OrderedJson::Array(artifacts),
-    };
-    if archived_count > 0
-        && let OrderedJson::Object(fields) = &mut result
-    {
-        // An agent that looks for its earlier work can see that this list leaves some out.
-        fields.push((
-            "archived_count".to_owned(),
-            OrderedJson::number_u64(archived_count),
-        ));
-    }
-    tool_result(result)
+        .collect()
 }
 
 pub(crate) async fn read_artifact(

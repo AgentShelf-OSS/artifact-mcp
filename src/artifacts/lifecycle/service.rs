@@ -2,6 +2,11 @@
 
 use std::collections::BTreeMap;
 
+use rusqlite::types::Value;
+
+use crate::persistence::artifact_rows::meta_from_row;
+use crate::ports::artifacts::{ArtifactListScope, ArtifactPageCursor};
+
 use super::*;
 
 // ---------------------------------------------------------------------------
@@ -109,6 +114,103 @@ impl ArtifactService for ArtifactStore {
                     ),
                     &[&org],
                 )
+            })
+            .await
+        })
+    }
+
+    fn list_artifacts_page<'a>(
+        &'a self,
+        scope: &'a ArtifactListScope,
+        include_archived: bool,
+        after: Option<&'a ArtifactPageCursor>,
+        fetch: usize,
+    ) -> BoxFuture<'a, Result<Vec<ArtifactMeta>, AppError>> {
+        let scope = scope.clone();
+        let after = after.cloned();
+        Box::pin(async move {
+            db::interact(&self.pool, move |conn| {
+                let mut params: Vec<Value> = Vec::new();
+                let mut where_clauses: Vec<String> = vec![
+                    "NOT EXISTS (SELECT 1 FROM artifact_durability_intents i \
+                     WHERE i.artifact_id = artifacts.id)"
+                        .to_owned(),
+                ];
+                if let Some(scope_sql) = scope_predicate(&scope, &mut params) {
+                    where_clauses.push(scope_sql);
+                }
+                if !include_archived {
+                    where_clauses.push("archived_at IS NULL".to_owned());
+                }
+                if let Some(after) = &after {
+                    let ts = after.created_at.0.clone();
+                    let id = after.id.clone();
+                    let keyset = if after.archived {
+                        params.extend([Value::Text(ts.clone()), Value::Text(ts), Value::Text(id)]);
+                        "archived_at IS NOT NULL AND (created_at < ? OR \
+                         (created_at = ? AND id < ?))"
+                            .to_owned()
+                    } else if include_archived {
+                        params.extend([Value::Text(ts.clone()), Value::Text(ts), Value::Text(id)]);
+                        "((archived_at IS NULL AND (created_at < ? OR \
+                         (created_at = ? AND id < ?))) OR archived_at IS NOT NULL)"
+                            .to_owned()
+                    } else {
+                        params.extend([Value::Text(ts.clone()), Value::Text(ts), Value::Text(id)]);
+                        "(created_at < ? OR (created_at = ? AND id < ?))".to_owned()
+                    };
+                    where_clauses.push(keyset);
+                }
+                params.push(Value::Integer(fetch as i64));
+                let sql = format!(
+                    "SELECT {META_COLUMNS} FROM artifacts WHERE {} \
+                     ORDER BY (archived_at IS NOT NULL) ASC, created_at DESC, id DESC \
+                     LIMIT ?",
+                    where_clauses.join(" AND ")
+                );
+                let mut statement = conn
+                    .prepare(&sql)
+                    .map_err(|error| sql_error("prepare artifact page", &error))?;
+                statement
+                    .query_map(rusqlite::params_from_iter(params), meta_from_row)
+                    .map_err(|error| sql_error("query artifact page", &error))?
+                    .collect::<rusqlite::Result<Vec<_>>>()
+                    .map_err(|error| sql_error("read artifact page", &error))
+            })
+            .await
+        })
+    }
+
+    fn count_archived_artifacts<'a>(
+        &'a self,
+        scope: &'a ArtifactListScope,
+    ) -> BoxFuture<'a, Result<u64, AppError>> {
+        let scope = scope.clone();
+        Box::pin(async move {
+            db::interact(&self.pool, move |conn| {
+                let mut params: Vec<Value> = Vec::new();
+                let mut where_clauses: Vec<String> = vec![
+                    "NOT EXISTS (SELECT 1 FROM artifact_durability_intents i \
+                     WHERE i.artifact_id = artifacts.id)"
+                        .to_owned(),
+                    "archived_at IS NOT NULL".to_owned(),
+                ];
+                if let Some(scope_sql) = scope_predicate(&scope, &mut params) {
+                    where_clauses.push(scope_sql);
+                }
+                let sql = format!(
+                    "SELECT COUNT(*) FROM artifacts WHERE {}",
+                    where_clauses.join(" AND ")
+                );
+                let mut statement = conn
+                    .prepare(&sql)
+                    .map_err(|error| sql_error("prepare archived count", &error))?;
+                statement
+                    .query_row(rusqlite::params_from_iter(params), |row| {
+                        row.get::<_, i64>(0)
+                    })
+                    .map_err(|error| sql_error("query archived count", &error))
+                    .map(|count| count.max(0) as u64)
             })
             .await
         })
@@ -402,5 +504,32 @@ impl ArtifactService for ArtifactStore {
             })
             .await
         })
+    }
+}
+
+/// The `WHERE` fragment for a resolved scope, appending its bind values in
+/// order. `None` for the unfiltered administrator grant.
+fn scope_predicate(scope: &ArtifactListScope, params: &mut Vec<Value>) -> Option<String> {
+    match scope {
+        ArtifactListScope::Org(org) => {
+            params.push(Value::Text(org.0.clone()));
+            Some("org = ?".to_owned())
+        }
+        ArtifactListScope::Publisher {
+            client_id,
+            org: Some(org),
+        } => {
+            params.push(Value::Text(client_id.0.clone()));
+            params.push(Value::Text(org.0.clone()));
+            Some("client_id = ? AND org = ?".to_owned())
+        }
+        ArtifactListScope::Publisher {
+            client_id,
+            org: None,
+        } => {
+            params.push(Value::Text(client_id.0.clone()));
+            Some("client_id = ?".to_owned())
+        }
+        ArtifactListScope::All => None,
     }
 }

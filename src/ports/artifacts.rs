@@ -8,13 +8,40 @@ use crate::{
     model::{
         ArchiveAction, ArtifactFile, ArtifactFilePage, ArtifactId, ArtifactMeta, ArtifactUpdate,
         ClientId, DigestBackfillReport, OrgArtifacts, OrgId, PublishArtifact, PublishedArtifact,
-        PublisherIdentity, RestoreArtifactResult, RevisionHistory, StorageAuditReport,
-        UpdateArtifactResult,
+        PublisherIdentity, RestoreArtifactResult, RevisionHistory, Role, StorageAuditReport,
+        Timestamp, UpdateArtifactResult,
     },
     security::{access::AuthorizedArtifact, audit::MutationAudit},
 };
 
 pub type BundleFileListing = Vec<(String, u64)>;
+
+/// One resolved visibility scope for `list_artifacts`, decided once by the caller
+/// from its credentials. Paging re-derives the same scope on every page; a cursor
+/// never carries it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ArtifactListScope {
+    /// Every artifact of one organization, whoever published it.
+    Org(OrgId),
+    /// One publisher's artifacts. `org: None` is an administrator API key, whose
+    /// client-wide rows are not org-filtered.
+    Publisher {
+        client_id: ClientId,
+        org: Option<OrgId>,
+    },
+    /// Every artifact, for a built-in administrator grant.
+    All,
+}
+
+/// The position of the last row of a `list_artifacts` page: its `created_at` and
+/// `id`, plus whether it was archived. Rows are ordered current first, then
+/// archived, each newest first with `id` descending as the tie-break.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArtifactPageCursor {
+    pub archived: bool,
+    pub created_at: Timestamp,
+    pub id: String,
+}
 
 pub trait ArtifactService: Send + Sync {
     /// Load only tenant and display metadata. Body/history/subordinate reads require a grant.
@@ -44,6 +71,85 @@ pub trait ArtifactService: Send + Sync {
         &'a self,
         publisher: &'a PublisherIdentity,
     ) -> BoxFuture<'a, Result<Vec<ArtifactMeta>, AppError>>;
+
+    /// One keyset page of a scope, at most `fetch` rows after `after` (the last
+    /// row of the previous page). Current rows come first, then archived rows
+    /// when `include_archived`, each newest first with `id` descending breaking
+    /// ties. Fetching one row beyond the page size lets the caller tell whether
+    /// another page exists.
+    fn list_artifacts_page<'a>(
+        &'a self,
+        scope: &'a ArtifactListScope,
+        include_archived: bool,
+        after: Option<&'a ArtifactPageCursor>,
+        fetch: usize,
+    ) -> BoxFuture<'a, Result<Vec<ArtifactMeta>, AppError>> {
+        // Default for fakes: reuse the unpaged listings, then apply the same
+        // ordering and keyset predicate in memory. Production stores override
+        // this with a SQL keyset query.
+        let scope = scope.clone();
+        Box::pin(async move {
+            let mut rows = match &scope {
+                ArtifactListScope::Org(org) => self.list_org_artifacts(org, true).await?,
+                ArtifactListScope::All => self
+                    .list_all_grouped_by_org(true)
+                    .await?
+                    .into_iter()
+                    .flat_map(|group| group.items)
+                    .collect(),
+                ArtifactListScope::Publisher { client_id, org } => {
+                    let identity = PublisherIdentity {
+                        client_id: client_id.clone(),
+                        org: org.clone().unwrap_or_else(|| OrgId("admin".to_owned())),
+                        label: String::new(),
+                        role: Role::Author,
+                        scopes: None,
+                    };
+                    self.list_for_publisher(&identity).await?
+                }
+            };
+            rows.retain(|row| include_archived || row.archived_at.is_none());
+            rows.sort_by(|a, b| {
+                a.archived_at
+                    .is_some()
+                    .cmp(&b.archived_at.is_some())
+                    .then_with(|| b.created_at.0.cmp(&a.created_at.0))
+                    .then_with(|| b.id.0.cmp(&a.id.0))
+            });
+            if let Some(after) = after {
+                rows.retain(|row| {
+                    let strictly_after = row.created_at.0 < after.created_at.0
+                        || (row.created_at.0 == after.created_at.0 && row.id.0 < after.id);
+                    if after.archived {
+                        row.archived_at.is_some() && strictly_after
+                    } else if row.archived_at.is_some() {
+                        include_archived
+                    } else {
+                        strictly_after
+                    }
+                });
+            }
+            rows.truncate(fetch);
+            Ok(rows)
+        })
+    }
+
+    /// Archived rows in the whole scope, for a paged answer's `archived_count`.
+    fn count_archived_artifacts<'a>(
+        &'a self,
+        scope: &'a ArtifactListScope,
+    ) -> BoxFuture<'a, Result<u64, AppError>> {
+        let scope = scope.clone();
+        Box::pin(async move {
+            let rows = self
+                .list_artifacts_page(&scope, true, None, usize::MAX)
+                .await?;
+            Ok(rows
+                .into_iter()
+                .filter(|row| row.archived_at.is_some())
+                .count() as u64)
+        })
+    }
 
     fn list_org_artifacts<'a>(
         &'a self,
