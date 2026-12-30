@@ -464,7 +464,6 @@
     node.querySelector("[data-bulk-keep]").hidden = !archive.ids.length || !document.querySelector("#artifact-grid[data-tidy-view]");
     archiveButton.textContent = archive.archived ? "Archive" : "Restore from archive";
     node.hidden=selectedArtifacts.size===0;node.querySelector("span").textContent=selectedArtifacts.size+" selected";
-    if(node.hidden && node.contains(document.activeElement)) document.activeElement.blur();
     document.querySelectorAll("[data-collection-select]").forEach(function(input){var checked=selectedArtifacts.has(input.dataset.collectionSelect);if(input.checked!==checked){input.checked=checked;collectionPerformance.selectionWrites+=1;}});
   }
   function placeReel() {
@@ -940,7 +939,7 @@
   document.addEventListener("gallery:cards-added", function () { if (projectionReady || projectionFailed) enhanceCanonicalCards(); });
   document.addEventListener("artifact:updated", function (event) {
     var detail = event.detail || {};
-    if (detail.deleted && detail.id != null && selectedArtifacts.delete(String(detail.id))) updateSelection();
+    if (detail.deleted && selectedArtifacts.delete(detail.id)) updateSelection();
     refresh();
   });
   window.ArtifactCollections = Object.freeze({

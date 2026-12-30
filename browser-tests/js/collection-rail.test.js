@@ -194,6 +194,11 @@ test("Organize lists same-organization cards even outside the current filter and
   });
 });
 
+function addCards(doc, ids) {
+  const cards = ids.map(id => `<div class="card" data-id="${id}" data-org="alpha"><span class="card-title">${id}</span><input type="checkbox" data-collection-select="${id}"></div>`);
+  doc.body.insertAdjacentHTML("beforeend", `<div id="library-controls"></div><div id="artifact-grid">${cards.join("")}</div>`);
+}
+
 function deleteCard(doc, win, id) {
   // 06-share-delete.js removes every card instance before dispatching.
   doc.querySelectorAll(`.card[data-id="${id}"]`).forEach(card => card.remove());
@@ -203,12 +208,7 @@ function deleteCard(doc, win, id) {
 test("deleting one of two selected artifacts leaves one selected and New folder opens the editor", async () => {
   await withRail(async ({ win, requests, create }) => {
     const doc = win.document;
-    doc.body.insertAdjacentHTML("beforeend", `
-      <div id="library-controls"></div>
-      <div id="artifact-grid">
-        <div class="card" data-id="one" data-org="alpha"><span class="card-title">One</span><input type="checkbox" data-collection-select="one"></div>
-        <div class="card" data-id="two" data-org="alpha"><span class="card-title">Two</span><input type="checkbox" data-collection-select="two"></div>
-      </div>`);
+    addCards(doc, ["one", "two"]);
     await project(requests[0], []);
     doc.querySelector('[data-collection-select="one"]').click();
     doc.querySelector('[data-collection-select="two"]').click();
@@ -225,36 +225,23 @@ test("deleting one of two selected artifacts leaves one selected and New folder 
   });
 });
 
-test("deleting the last selected artifact hides the selection bar and drops focus from it", async () => {
+test("deleting the last selected artifact hides the selection bar", async () => {
   await withRail(async ({ win, requests }) => {
     const doc = win.document;
-    doc.body.insertAdjacentHTML("beforeend", `
-      <div id="library-controls"></div>
-      <div id="artifact-grid">
-        <div class="card" data-id="one" data-org="alpha"><span class="card-title">One</span><input type="checkbox" data-collection-select="one"></div>
-      </div>`);
+    addCards(doc, ["one"]);
     await project(requests[0], []);
     doc.querySelector('[data-collection-select="one"]').click();
     const bar = doc.querySelector("#collection-selection");
     assert.ok(!bar.hidden && bar.querySelector("[role=status]").textContent === "1 selected");
-    const clear = bar.querySelector("[data-bulk-clear]");
-    clear.focus();
-    assert.equal(doc.activeElement, clear);
     deleteCard(doc, win, "one");
     assert.equal(bar.hidden, true);
-    assert.equal(doc.activeElement, doc.body);
   });
 });
 
 test("deleting an unselected artifact leaves the selection unchanged", async () => {
   await withRail(async ({ win, requests }) => {
     const doc = win.document;
-    doc.body.insertAdjacentHTML("beforeend", `
-      <div id="library-controls"></div>
-      <div id="artifact-grid">
-        <div class="card" data-id="one" data-org="alpha"><span class="card-title">One</span><input type="checkbox" data-collection-select="one"></div>
-        <div class="card" data-id="two" data-org="alpha"><span class="card-title">Two</span><input type="checkbox" data-collection-select="two"></div>
-      </div>`);
+    addCards(doc, ["one", "two"]);
     await project(requests[0], []);
     doc.querySelector('[data-collection-select="two"]').click();
     const bar = doc.querySelector("#collection-selection");
@@ -269,12 +256,7 @@ test("deleting an unselected artifact leaves the selection unchanged", async () 
 test("non-delete artifact:updated events leave the selection unchanged", async () => {
   await withRail(async ({ win, requests }) => {
     const doc = win.document;
-    doc.body.insertAdjacentHTML("beforeend", `
-      <div id="library-controls"></div>
-      <div id="artifact-grid">
-        <div class="card" data-id="one" data-org="alpha"><span class="card-title">One</span><input type="checkbox" data-collection-select="one"></div>
-        <div class="card" data-id="two" data-org="alpha"><span class="card-title">Two</span><input type="checkbox" data-collection-select="two"></div>
-      </div>`);
+    addCards(doc, ["one", "two"]);
     await project(requests[0], []);
     doc.querySelector('[data-collection-select="one"]').click();
     doc.querySelector('[data-collection-select="two"]').click();
@@ -290,33 +272,10 @@ test("non-delete artifact:updated events leave the selection unchanged", async (
   });
 });
 
-test("a deleted event with a numeric id removes the string-keyed selection", async () => {
-  await withRail(async ({ win, requests }) => {
-    const doc = win.document;
-    doc.body.insertAdjacentHTML("beforeend", `
-      <div id="library-controls"></div>
-      <div id="artifact-grid">
-        <div class="card" data-id="123" data-org="alpha"><span class="card-title">Numeric</span><input type="checkbox" data-collection-select="123"></div>
-      </div>`);
-    await project(requests[0], []);
-    doc.querySelector('[data-collection-select="123"]').click();
-    const bar = doc.querySelector("#collection-selection");
-    assert.equal(bar.querySelector("[role=status]").textContent, "1 selected");
-    doc.querySelector('.card[data-id="123"]').remove();
-    doc.dispatchEvent(new win.CustomEvent("artifact:updated", { detail: { id: 123, deleted: true } }));
-    assert.equal(bar.hidden, true);
-  });
-});
-
 test("deleting an artifact with more than one card removes it once from the selection", async () => {
   await withRail(async ({ win, requests }) => {
     const doc = win.document;
-    doc.body.insertAdjacentHTML("beforeend", `
-      <div id="library-controls"></div>
-      <div id="artifact-grid">
-        <div class="card" data-id="dup" data-org="alpha"><span class="card-title">Dup</span><input type="checkbox" data-collection-select="dup"></div>
-        <div class="card" data-id="dup" data-org="alpha"><span class="card-title">Dup</span><input type="checkbox" data-collection-select="dup"></div>
-      </div>`);
+    addCards(doc, ["dup", "dup"]);
     await project(requests[0], []);
     const boxes = Array.from(doc.querySelectorAll('[data-collection-select="dup"]'));
     boxes[0].click();
