@@ -39,6 +39,11 @@ pub enum DataError {
     ConfigError,
     #[error("data_unavailable")]
     Internal,
+    /// A live-stream capacity limit was reached. The public reason is
+    /// `capacity_exceeded`; transports that cannot carry it use the
+    /// `data_unavailable` fallback instead.
+    #[error("capacity_exceeded")]
+    CapacityExceeded,
 }
 
 impl DataError {
@@ -62,6 +67,7 @@ impl DataError {
             Self::UnknownOrg => "unknown_org",
             Self::ConfigError => "config_error",
             Self::Internal => "data_unavailable",
+            Self::CapacityExceeded => "capacity_exceeded",
         }
     }
     pub(crate) fn internal(operation: &'static str, error: impl std::fmt::Display) -> Self {
@@ -102,7 +108,8 @@ impl DataError {
             | Self::CredentialReferenceNotAllowed
             | Self::UnknownOrg
             | Self::ConfigError
-            | Self::Internal => "data_unavailable",
+            | Self::Internal
+            | Self::CapacityExceeded => "data_unavailable",
         }
     }
 }
@@ -127,13 +134,14 @@ impl DataError {
             | Self::CredentialReferenceNotAllowed
             | Self::UnknownOrg
             | Self::ConfigError
-            | Self::Internal => "data_unavailable",
+            | Self::Internal
+            | Self::CapacityExceeded => "data_unavailable",
         }
     }
 }
 
 #[cfg(test)]
-pub(crate) fn error_cases() -> [(DataError, &'static str); 18] {
+pub(crate) fn error_cases() -> [(DataError, &'static str); 19] {
     [
         (DataError::NotFound, "not_found"),
         (DataError::StaleVersion, "stale_version"),
@@ -156,6 +164,7 @@ pub(crate) fn error_cases() -> [(DataError, &'static str); 18] {
         (DataError::UnknownOrg, "unknown_org"),
         (DataError::ConfigError, "config_error"),
         (DataError::Internal, "data_unavailable"),
+        (DataError::CapacityExceeded, "capacity_exceeded"),
     ]
 }
 #[cfg(test)]

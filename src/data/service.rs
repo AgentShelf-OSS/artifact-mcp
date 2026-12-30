@@ -175,7 +175,12 @@ impl DataService for DataBroker {
         id: &'a str,
         topics: Vec<RequestedSubscription>,
         cursor: BTreeMap<String, String>,
+        admission: crate::data::StreamAdmission,
     ) -> BoxFuture<'a, Result<DataStream, DataError>> {
-        Box::pin(DataBroker::stream(self, id, topics, cursor))
+        Box::pin(DataBroker::stream_for(self, id, topics, cursor, admission))
+    }
+
+    fn render_prometheus(&self) -> String {
+        DataBroker::render_prometheus(self)
     }
 }

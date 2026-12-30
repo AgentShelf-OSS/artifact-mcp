@@ -176,8 +176,8 @@ independent ID for each subscription. A replay gap tells the client to reload au
 
 A rejected subscription is reported through the same callback, exactly once, as a status
 envelope: `{ binding, subscription, event: "data:status", id: "", data: { state: "unavailable", reason } }`.
-`reason` is always one of `bad_params`, `not_found`, or `data_unavailable`; upstream detail is
-never forwarded. The shell is the authority for the sixteen unique-topic and sixty-four request
+`reason` is always one of `bad_params`, `not_found`, `data_unavailable`, or `capacity_exceeded`;
+upstream detail is never forwarded. The shell is the authority for the sixteen unique-topic and sixty-four request
 limits, and the client also reports a rejection locally for invalid names, its own
 sixty-four-request bound, or when live data is disabled. A failed subscription is removed and
 receives no later events, while other subscriptions are unaffected. A non-function `callback`
@@ -294,8 +294,12 @@ dashboard deployment requiring cookie-based login needs a server-side authentica
 - Query responses and SSE frames are bounded to one MiB. HTTP operations default to a ten-second
   timeout and can specify `max_bytes` and `timeout_ms` within the supported bounds.
 - Poll intervals are between one second and one minute.
-- The Rust server admits at most 64 live viewer streams. Slow viewers use bounded buffers;
-  upstream connections close when the viewer disconnects.
+- The Rust server admits at most `LIVE_DATA_MAX_STREAMS` live viewer streams in total, with
+  per-organization and per-viewer sub-limits (see [configuration](configuration.md)). A request
+  that would exceed a limit is rejected immediately with `capacity_exceeded`; the viewer sees
+  an `unavailable` status and the browser retries on its own after 30 seconds, reporting
+  `connected` when a later attempt is admitted. Slow viewers use bounded buffers; upstream
+  connections close when the viewer disconnects.
 - Producer snapshots are at most 256 KiB each. Event batches contain at most 100 events and one MiB
   of data. Each push subscription retains at most 1,000 events.
 - HTML history does not preserve the current state of a remote API. Historical representations

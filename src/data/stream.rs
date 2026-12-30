@@ -2,7 +2,7 @@
 use super::DataError;
 use super::{
     Binding, DataBroker, DataEnvelope, DataStream, MAX_BYTES, RequestedSubscription, SourceConfig,
-    SubscriptionConfig,
+    StreamAdmission, SubscriptionConfig,
     validate::{valid_event_text, valid_name},
 };
 use reqwest::Url;
@@ -31,6 +31,26 @@ impl DataBroker {
         topics: Vec<RequestedSubscription>,
         cursor: BTreeMap<String, String>,
     ) -> Result<DataStream, DataError> {
+        self.stream_inner(id, topics, cursor, None).await
+    }
+
+    pub async fn stream_for(
+        &self,
+        id: &str,
+        topics: Vec<RequestedSubscription>,
+        cursor: BTreeMap<String, String>,
+        admission: StreamAdmission,
+    ) -> Result<DataStream, DataError> {
+        self.stream_inner(id, topics, cursor, Some(admission)).await
+    }
+
+    async fn stream_inner(
+        &self,
+        id: &str,
+        topics: Vec<RequestedSubscription>,
+        cursor: BTreeMap<String, String>,
+        admission: Option<StreamAdmission>,
+    ) -> Result<DataStream, DataError> {
         if topics.is_empty() || topics.len() > 16 {
             return Err(DataError::BadParams);
         }
@@ -54,11 +74,19 @@ impl DataBroker {
                 .clone();
             selected.push((topic, binding, source, sub));
         }
-        let permit = self
-            .stream_slots
-            .clone()
-            .try_acquire_owned()
-            .map_err(|error| DataError::internal("stream", error))?;
+        // Validation above has passed, so a capacity rejection here takes
+        // no slot. The guard is held by the returned stream and releases the
+        // slots captured at admission when the stream ends, whatever the
+        // reason. A limit rejection is not an error and is not logged.
+        // Callers without an explicit admission (internal tests and tools)
+        // are admitted under the first resolved source's organization, which
+        // `binding_source` has checked against the artifact's organization.
+        let admission =
+            admission.unwrap_or_else(|| StreamAdmission::org_only(selected[0].2.org.clone()));
+        let capacity_guard = self.capacity.acquire(&admission).map_err(|_| {
+            tracing::debug!(org = %admission.org, "live-data stream rejected by capacity");
+            DataError::CapacityExceeded
+        })?;
         let (tx, receiver) = mpsc::channel(32);
         let mut tasks = Vec::new();
         for (topic, binding, source, sub) in selected {
@@ -85,7 +113,7 @@ impl DataBroker {
         Ok(DataStream {
             receiver,
             tasks,
-            _permit: permit,
+            _capacity_guard: capacity_guard,
         })
     }
     pub(super) async fn current_binding(

@@ -1098,3 +1098,429 @@ async fn persisted_events_and_mapped_snapshot_keys_are_tenant_scoped() {
         "Rebinding after a tenant move discards prior tenant data"
     );
 }
+
+// Capacity bounds for live viewer streams (issue #67).
+
+fn two_org_config() -> String {
+    serde_json::to_string(&json!({"sources":[
+        {"id":"push","org":"acme","kind":"push","operations":{"status":{"key":"status"}},"subscriptions":{"events":{"transport":"push"}}},
+        {"id":"push2","org":"other-org","kind":"push","operations":{"status":{"key":"status"}},"subscriptions":{"events":{"transport":"push"}}}
+    ]})).unwrap()
+}
+
+fn limited_broker(raw: &str, total: usize, per_org: usize, per_viewer: usize) -> DataBroker {
+    DataBroker::from_json(raw).unwrap().with_live_data_limits(
+        artifact_mcp::config::LiveDataLimits {
+            max_streams: total,
+            max_streams_per_org: per_org,
+            max_streams_per_viewer: per_viewer,
+        },
+    )
+}
+
+async fn bind_reviews(broker: &DataBroker, id: &str, source: &str, org: &str) {
+    broker
+        .set_bindings(id, manifest(source, "reviews"), org)
+        .await
+        .unwrap();
+}
+
+async fn open_capacity_stream(
+    broker: &DataBroker,
+    id: &str,
+    org: &str,
+    viewer: Option<&str>,
+) -> Result<artifact_mcp::data::DataStream, artifact_mcp::data::DataError> {
+    broker
+        .stream_for(
+            id,
+            vec![RequestedSubscription {
+                binding: "reviews".into(),
+                subscription: "events".into(),
+            }],
+            BTreeMap::new(),
+            artifact_mcp::data::StreamAdmission::new(org, viewer.map(str::to_owned)),
+        )
+        .await
+}
+
+fn capacity_rejected(
+    result: &Result<artifact_mcp::data::DataStream, artifact_mcp::data::DataError>,
+) -> bool {
+    matches!(result, Err(error) if error.reason() == "capacity_exceeded")
+}
+
+#[tokio::test]
+async fn viewer_limit_reached_and_other_viewer_unaffected() {
+    let broker = limited_broker(&config(), 10, 10, 1);
+    bind_reviews(&broker, "artifact", "push", "acme").await;
+    let ada = open_capacity_stream(&broker, "artifact", "acme", Some("ada@example.com"))
+        .await
+        .unwrap();
+    assert!(capacity_rejected(
+        &open_capacity_stream(&broker, "artifact", "acme", Some("ada@example.com")).await
+    ));
+    let ben = open_capacity_stream(&broker, "artifact", "acme", Some("ben@example.com"))
+        .await
+        .unwrap();
+    drop(ben);
+    assert!(
+        capacity_rejected(
+            &open_capacity_stream(&broker, "artifact", "acme", Some("ada@example.com")).await
+        ),
+        "ada still holds the only viewer slot"
+    );
+    drop(ada);
+    assert!(
+        open_capacity_stream(&broker, "artifact", "acme", Some("ada@example.com"))
+            .await
+            .is_ok(),
+        "dropping releases the viewer slot"
+    );
+    let metrics = broker.render_prometheus();
+    assert!(
+        metrics.contains("artifact_mcp_live_data_streams_rejected_total{limit=\"viewer\"} 2"),
+        "{metrics}"
+    );
+    assert!(
+        metrics.contains("artifact_mcp_live_data_streams_admitted_total 3"),
+        "{metrics}"
+    );
+}
+
+#[tokio::test]
+async fn org_limit_reached_and_other_org_unaffected() {
+    let broker = limited_broker(&two_org_config(), 10, 1, 10);
+    bind_reviews(&broker, "a1", "push", "acme").await;
+    bind_reviews(&broker, "a2", "push2", "other-org").await;
+    let first = open_capacity_stream(&broker, "a1", "acme", Some("ada@example.com"))
+        .await
+        .unwrap();
+    assert!(
+        capacity_rejected(
+            &open_capacity_stream(&broker, "a1", "acme", Some("ben@example.com")).await
+        ),
+        "same organization, different viewer"
+    );
+    let other = open_capacity_stream(&broker, "a2", "other-org", Some("ben@example.com"))
+        .await
+        .unwrap();
+    drop(first);
+    drop(other);
+}
+
+#[tokio::test]
+async fn total_limit_reached() {
+    let broker = limited_broker(&two_org_config(), 1, 10, 10);
+    bind_reviews(&broker, "a1", "push", "acme").await;
+    bind_reviews(&broker, "a2", "push2", "other-org").await;
+    let first = open_capacity_stream(&broker, "a1", "acme", Some("ada@example.com"))
+        .await
+        .unwrap();
+    assert!(
+        capacity_rejected(
+            &open_capacity_stream(&broker, "a2", "other-org", Some("ben@example.com")).await
+        ),
+        "neither per-org nor per-viewer limit is reached"
+    );
+    drop(first);
+}
+
+#[tokio::test]
+async fn concurrent_attempts_for_last_slot_admit_exactly_the_limit() {
+    let broker = limited_broker(&config(), 4, 10, 10);
+    bind_reviews(&broker, "artifact", "push", "acme").await;
+    let mut set = tokio::task::JoinSet::new();
+    for index in 0..16 {
+        let broker = broker.clone();
+        set.spawn(async move {
+            open_capacity_stream(
+                &broker,
+                "artifact",
+                "acme",
+                Some(&format!("user{index}@example.com")),
+            )
+            .await
+        });
+    }
+    let mut admitted = Vec::new();
+    let mut rejected = 0;
+    while let Some(result) = set.join_next().await {
+        let stream = result.unwrap();
+        if capacity_rejected(&stream) {
+            rejected += 1;
+        } else {
+            admitted.push(stream.unwrap());
+        }
+    }
+    assert_eq!(admitted.len(), 4, "exactly the total limit is admitted");
+    assert_eq!(rejected, 12);
+    drop(admitted);
+    assert!(
+        open_capacity_stream(&broker, "artifact", "acme", Some("later@example.com"))
+            .await
+            .is_ok(),
+        "all slots are released after the concurrent burst"
+    );
+}
+
+#[tokio::test]
+async fn rejected_attempt_takes_no_slots() {
+    let broker = limited_broker(&config(), 10, 2, 1);
+    bind_reviews(&broker, "artifact", "push", "acme").await;
+    let ada = open_capacity_stream(&broker, "artifact", "acme", Some("ada@example.com"))
+        .await
+        .unwrap();
+    assert!(
+        capacity_rejected(
+            &open_capacity_stream(&broker, "artifact", "acme", Some("ada@example.com")).await
+        ),
+        "ada is at the per-viewer limit"
+    );
+    // ben would fit in org and total, so admission proves the rejection above
+    // did not consume either.
+    let ben = open_capacity_stream(&broker, "artifact", "acme", Some("ben@example.com"))
+        .await
+        .unwrap();
+    assert!(
+        capacity_rejected(
+            &open_capacity_stream(&broker, "artifact", "acme", Some("carol@example.com")).await
+        ),
+        "organization is now at its limit"
+    );
+    drop(ada);
+    assert!(
+        open_capacity_stream(&broker, "artifact", "acme", Some("carol@example.com"))
+            .await
+            .is_ok(),
+        "dropping releases the organization slot"
+    );
+    drop(ben);
+}
+
+#[tokio::test]
+async fn org_move_while_stream_open_releases_where_taken() {
+    let broker = limited_broker(&two_org_config(), 10, 1, 10);
+    bind_reviews(&broker, "artifact", "push", "acme").await;
+    let stream = open_capacity_stream(&broker, "artifact", "acme", Some("ada@example.com"))
+        .await
+        .unwrap();
+    assert!(
+        capacity_rejected(
+            &open_capacity_stream(&broker, "artifact", "acme", Some("ben@example.com")).await
+        ),
+        "acme is full while the stream is open"
+    );
+    bind_reviews(&broker, "artifact", "push2", "other-org").await;
+    drop(stream);
+    // The slot was taken under acme, so dropping frees acme (not other-org).
+    let acme = open_capacity_stream(&broker, "artifact", "acme", Some("ben@example.com"))
+        .await
+        .unwrap();
+    drop(acme);
+    let other = open_capacity_stream(&broker, "artifact", "other-org", Some("ben@example.com"))
+        .await
+        .unwrap();
+    drop(other);
+}
+
+#[tokio::test]
+async fn dropped_before_first_event_releases_slot() {
+    let broker = limited_broker(&config(), 1, 10, 10);
+    bind_reviews(&broker, "artifact", "push", "acme").await;
+    let stream = open_capacity_stream(&broker, "artifact", "acme", Some("ada@example.com"))
+        .await
+        .unwrap();
+    drop(stream);
+    assert!(
+        open_capacity_stream(&broker, "artifact", "acme", Some("ada@example.com"))
+            .await
+            .is_ok()
+    );
+}
+
+#[tokio::test]
+async fn viewer_email_matching_is_case_insensitive() {
+    let broker = limited_broker(&config(), 10, 10, 1);
+    bind_reviews(&broker, "artifact", "push", "acme").await;
+    let first = open_capacity_stream(&broker, "artifact", "acme", Some("Ada@Example.com"))
+        .await
+        .unwrap();
+    assert!(capacity_rejected(
+        &open_capacity_stream(&broker, "artifact", "acme", Some("ada@example.COM")).await
+    ));
+    drop(first);
+}
+
+#[tokio::test]
+async fn viewer_limit_spans_organizations() {
+    let broker = limited_broker(&two_org_config(), 10, 10, 2);
+    bind_reviews(&broker, "a1", "push", "acme").await;
+    bind_reviews(&broker, "a2", "push2", "other-org").await;
+    let first = open_capacity_stream(&broker, "a1", "acme", Some("ada@example.com"))
+        .await
+        .unwrap();
+    let second = open_capacity_stream(&broker, "a2", "other-org", Some("ada@example.com"))
+        .await
+        .unwrap();
+    assert!(
+        capacity_rejected(
+            &open_capacity_stream(&broker, "a1", "acme", Some("ada@example.com")).await
+        ),
+        "the viewer limit counts across organizations"
+    );
+    let ben = open_capacity_stream(&broker, "a1", "acme", Some("ben@example.com"))
+        .await
+        .unwrap();
+    drop(first);
+    drop(second);
+    drop(ben);
+}
+
+#[tokio::test]
+async fn viewer_without_email_counts_only_against_org_and_total() {
+    let broker = limited_broker(&config(), 10, 2, 1);
+    bind_reviews(&broker, "artifact", "push", "acme").await;
+    let first = open_capacity_stream(&broker, "artifact", "acme", None)
+        .await
+        .unwrap();
+    let second = open_capacity_stream(&broker, "artifact", "acme", None)
+        .await
+        .unwrap();
+    assert!(
+        capacity_rejected(&open_capacity_stream(&broker, "artifact", "acme", None).await),
+        "the organization limit applies without an email"
+    );
+    drop(first);
+    drop(second);
+}
+
+#[tokio::test]
+async fn no_valid_binding_takes_no_slot() {
+    let broker = limited_broker(&config(), 1, 10, 10);
+    bind_reviews(&broker, "artifact", "push", "acme").await;
+    let error = broker
+        .stream_for(
+            "artifact",
+            vec![RequestedSubscription {
+                binding: "missing".into(),
+                subscription: "events".into(),
+            }],
+            BTreeMap::new(),
+            artifact_mcp::data::StreamAdmission::new("acme", None),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.reason(), "not_found");
+    assert!(
+        open_capacity_stream(&broker, "artifact", "acme", Some("ada@example.com"))
+            .await
+            .is_ok(),
+        "the rejected request used no slot"
+    );
+}
+
+#[tokio::test]
+async fn capacity_metrics_report_admitted_rejected_released_and_active() {
+    let broker = limited_broker(&config(), 10, 1, 10);
+    bind_reviews(&broker, "artifact", "push", "acme").await;
+    let first = open_capacity_stream(&broker, "artifact", "acme", Some("ada@example.com"))
+        .await
+        .unwrap();
+    assert!(capacity_rejected(
+        &open_capacity_stream(&broker, "artifact", "acme", Some("ben@example.com")).await
+    ));
+    let metrics = broker.render_prometheus();
+    assert!(
+        metrics.contains("artifact_mcp_live_data_streams_active 1"),
+        "{metrics}"
+    );
+    assert!(
+        metrics.contains("artifact_mcp_live_data_streams_admitted_total 1"),
+        "{metrics}"
+    );
+    assert!(
+        metrics.contains("artifact_mcp_live_data_streams_rejected_total{limit=\"org\"} 1"),
+        "{metrics}"
+    );
+    assert!(
+        metrics.contains("artifact_mcp_live_data_streams_rejected_total{limit=\"total\"} 0"),
+        "{metrics}"
+    );
+    drop(first);
+    let metrics = broker.render_prometheus();
+    assert!(
+        metrics.contains("artifact_mcp_live_data_streams_active 0"),
+        "{metrics}"
+    );
+    assert!(
+        metrics.contains("artifact_mcp_live_data_streams_released_total 1"),
+        "{metrics}"
+    );
+    assert!(
+        !metrics.contains("ada@example.com"),
+        "metrics must not carry emails"
+    );
+}
+
+#[tokio::test]
+async fn ten_thousand_streams_under_contention_release_every_slot() {
+    let started = std::time::Instant::now();
+    let broker = limited_broker(&config(), 1024, 1024, 1024);
+    bind_reviews(&broker, "artifact", "push", "acme").await;
+    for index in 0..10_000 {
+        let stream = open_capacity_stream(
+            &broker,
+            "artifact",
+            "acme",
+            Some(&format!("user{index}@example.com")),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("sequential stream {index}: {error}"));
+        drop(stream);
+    }
+    let mut set = tokio::task::JoinSet::new();
+    for worker in 0..8 {
+        let broker = broker.clone();
+        set.spawn(async move {
+            for index in 0..250 {
+                let stream = open_capacity_stream(
+                    &broker,
+                    "artifact",
+                    "acme",
+                    Some(&format!("worker{worker}-{index}@example.com")),
+                )
+                .await
+                .unwrap_or_else(|error| panic!("contended stream {worker}/{index}: {error}"));
+                drop(stream);
+            }
+        });
+    }
+    while let Some(result) = set.join_next().await {
+        result.unwrap();
+    }
+    assert!(
+        started.elapsed() < Duration::from_secs(60),
+        "churn took {:?}",
+        started.elapsed()
+    );
+    let metrics = broker.render_prometheus();
+    assert!(
+        metrics.contains("artifact_mcp_live_data_streams_active 0"),
+        "{metrics}"
+    );
+    assert!(
+        metrics.contains("artifact_mcp_live_data_streams_admitted_total 12000"),
+        "{metrics}"
+    );
+    assert!(
+        metrics.contains("artifact_mcp_live_data_streams_released_total 12000"),
+        "{metrics}"
+    );
+    assert!(
+        open_capacity_stream(&broker, "artifact", "acme", Some("after@example.com"))
+            .await
+            .is_ok(),
+        "no slot remains in use after the churn"
+    );
+}

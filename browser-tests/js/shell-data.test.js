@@ -999,6 +999,29 @@ test("CONNECTING and OPEN errors leave retry to the browser and schedule no time
   assert.equal(ctx.events.length, 1);
 });
 
+test("capacity rejection forwards only the known reason and leaves retry to the browser", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.current().emit("data:status", { state: "unavailable", reason: "capacity_exceeded" });
+  assert.deepEqual(ctx.messages, [{ type: "data:event", requestId: "one", binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "unavailable", reason: "capacity_exceeded" } }]);
+  fatal(ctx);
+  assert.deepEqual(ctx.messages, [{ type: "data:event", requestId: "one", binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "unavailable", reason: "capacity_exceeded" } }], "the close that follows must not replace the status with reconnecting");
+  assert.deepEqual(ctx.pendingDelays(), [], "no second retry timer");
+  assert.equal(ctx.events.length, 1, "no second EventSource");
+  ctx.current().fireOpen();
+  ctx.current().emit("data:status", { state: "connected" });
+  assert.deepEqual(ctx.messages.at(-1), { type: "data:event", requestId: "one", binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "connected" } });
+});
+
+test("status reasons other than capacity_exceeded are not forwarded", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.current().emit("data:status", { state: "unavailable", reason: "some_other_detail" });
+  assert.deepEqual(ctx.messages, [{ type: "data:event", requestId: "one", binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "unavailable" } }]);
+});
+
 test("unsubscribe of one subscription cancels the retry timer and rebuilds for the rest", async () => {
   const ctx = reconnectClient();
   await reconnectHandshake(ctx);

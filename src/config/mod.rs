@@ -16,6 +16,7 @@ mod id_source;
 mod ids;
 mod ingress;
 mod limits;
+mod live_data;
 mod oauth;
 mod oauth_server;
 mod parse;
@@ -43,6 +44,7 @@ pub use ids::{
 };
 pub use ingress::IngressConfig;
 pub use limits::{BodyLimits, StorageLimits};
+pub use live_data::{LiveDataLimits, MAX_LIVE_DATA_STREAMS};
 pub use oauth::OAuthConfig;
 pub use oauth_server::{
     DEFAULT_OAUTH_AS_ACCESS_TOKEN_TTL_SECONDS, DEFAULT_OAUTH_AS_GRANT_TTL_SECONDS,
@@ -109,6 +111,8 @@ pub struct AppConfig {
     pub body: BodyLimits,
     /// Request admission, complexity, and trusted-proxy controls.
     pub ingress: IngressConfig,
+    /// Capacity bounds for live-data viewer streams.
+    pub live_data: LiveDataLimits,
     /// Optional preview renderer configuration.
     pub preview: PreviewConfig,
     /// Cloudflare Access identity configuration.
@@ -162,6 +166,7 @@ impl AppConfig {
             storage: StorageLimits::default(),
             body: BodyLimits::default(),
             ingress: IngressConfig::default(),
+            live_data: LiveDataLimits::default(),
             preview: PreviewConfig::default(),
             access: AccessConfig {
                 clock_tolerance_seconds: DEFAULT_ACCESS_CLOCK_TOLERANCE_SECONDS,
@@ -261,6 +266,7 @@ impl AppConfig {
             storage,
             body,
             ingress: IngressConfig::from_source(env)?,
+            live_data: LiveDataLimits::from_source(env)?,
             preview: PreviewConfig::from_source(env)?,
             access: AccessConfig::from_source(env)?,
             access_sync: parse_access_sync(env)?,

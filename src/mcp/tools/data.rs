@@ -218,7 +218,8 @@ fn data_error(error: DataError) -> AppError {
         | DataError::MissingReference
         | DataError::CredentialReferenceNotAllowed
         | DataError::UnknownOrg
-        | DataError::ConfigError => AppError::Validation(error.reason().into()),
+        | DataError::ConfigError
+        | DataError::CapacityExceeded => AppError::Validation(error.reason().into()),
     }
 }
 
