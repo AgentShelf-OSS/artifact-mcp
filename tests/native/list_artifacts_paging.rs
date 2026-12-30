@@ -84,6 +84,27 @@ fn seed(
     ));
 }
 
+/// Seed rows for the usual client and organization: `(id, created_at, archived_at)`.
+fn seed_rows(fixture: &Fixture, rows: &[(&str, &str, Option<&str>)]) {
+    for (id, created_at, archived_at) in rows {
+        seed(fixture, id, TEST_CLIENT, TEST_ORG, created_at, *archived_at);
+    }
+}
+
+/// `row-0`, `row-1`, … with `created_at` at second `index`, for the usual client and org.
+fn seed_numbered(fixture: &Fixture, count: usize) {
+    for index in 0..count {
+        seed(
+            fixture,
+            &format!("row-{index}"),
+            TEST_CLIENT,
+            TEST_ORG,
+            &format!("2026-01-01 00:00:0{index}"),
+            None,
+        );
+    }
+}
+
 fn modern_meta() -> Value {
     json!({
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -175,57 +196,38 @@ fn flatten(pages: &[Vec<String>]) -> Vec<String> {
 async fn paged_listing_orders_newest_first_with_id_tiebreak_across_boundary() {
     let fixture = Fixture::new("paging-order");
     let deps = deps_for(&fixture);
-    // Two rows share the newest timestamp; the boundary falls inside the tie.
-    seed(
+    // Two current rows and two archived rows share a timestamp. With limit 3 the
+    // first page ends between b-tie and a-tie, and the second between arc-b and
+    // arc-a: both page ends fall inside a tie, so only the `id` comparison can
+    // put the next row first on the following page.
+    seed_rows(
         &fixture,
-        "a-old",
-        "client-1",
-        TEST_ORG,
-        "2026-01-01 00:00:01",
-        None,
-    );
-    seed(
-        &fixture,
-        "b-tie",
-        "client-1",
-        TEST_ORG,
-        "2026-01-01 00:00:05",
-        None,
-    );
-    seed(
-        &fixture,
-        "a-tie",
-        "client-1",
-        TEST_ORG,
-        "2026-01-01 00:00:05",
-        None,
-    );
-    seed(
-        &fixture,
-        "c-new",
-        "client-1",
-        TEST_ORG,
-        "2026-01-01 00:00:09",
-        None,
-    );
-    seed(
-        &fixture,
-        "d-newer",
-        "client-1",
-        TEST_ORG,
-        "2026-01-01 00:00:12",
-        None,
+        &[
+            ("a-old", "2026-01-01 00:00:01", None),
+            ("b-tie", "2026-01-01 00:00:05", None),
+            ("a-tie", "2026-01-01 00:00:05", None),
+            ("c-new", "2026-01-01 00:00:09", None),
+            ("d-newer", "2026-01-01 00:00:12", None),
+            ("arc-c", "2026-01-01 00:00:03", Some("2026-01-02 00:00:00")),
+            ("arc-b", "2026-01-01 00:00:07", Some("2026-01-02 00:00:00")),
+            ("arc-a", "2026-01-01 00:00:07", Some("2026-01-02 00:00:00")),
+        ],
     );
 
-    let pages = read_all_pages(&deps, &publisher(), json!({ "limit": 2 })).await;
+    let pages = read_all_pages(
+        &deps,
+        &publisher(),
+        json!({ "limit": 3, "include_archived": true }),
+    )
+    .await;
     assert_eq!(
         pages,
         vec![
-            vec!["d-newer".to_owned(), "c-new".to_owned()],
-            vec!["b-tie".to_owned(), "a-tie".to_owned()],
-            vec!["a-old".to_owned()],
+            vec!["d-newer".to_owned(), "c-new".to_owned(), "b-tie".to_owned()],
+            vec!["a-tie".to_owned(), "a-old".to_owned(), "arc-b".to_owned()],
+            vec!["arc-a".to_owned(), "arc-c".to_owned()],
         ],
-        "created_at newest first, id descending inside a tie"
+        "current first, then archived; created_at newest first, id descending inside a tie"
     );
 }
 
@@ -237,7 +239,7 @@ async fn exactly_limit_remaining_ends_with_empty_cursor_not_a_trailing_page() {
         seed(
             &fixture,
             id,
-            "client-1",
+            TEST_CLIENT,
             TEST_ORG,
             &format!("2026-01-01 00:00:0{}", index + 1),
             None,
@@ -267,7 +269,7 @@ async fn cursor_without_limit_uses_page_size_25() {
         seed(
             &fixture,
             &format!("row-{index:02}"),
-            "client-1",
+            TEST_CLIENT,
             TEST_ORG,
             &format!("2026-01-01 00:{index:02}:00"),
             None,
@@ -285,21 +287,12 @@ async fn cursor_without_limit_uses_page_size_25() {
 async fn empty_cursor_alone_counts_as_absent_and_keeps_unpaged_shape() {
     let fixture = Fixture::new("paging-empty-cursor");
     let deps = deps_for(&fixture);
-    seed(
+    seed_rows(
         &fixture,
-        "one",
-        "client-1",
-        TEST_ORG,
-        "2026-01-01 00:00:01",
-        None,
-    );
-    seed(
-        &fixture,
-        "two",
-        "client-1",
-        TEST_ORG,
-        "2026-01-01 00:00:02",
-        None,
+        &[
+            ("one", "2026-01-01 00:00:01", None),
+            ("two", "2026-01-01 00:00:02", None),
+        ],
     );
     let response = list(&deps, &publisher(), json!({ "cursor": "" })).await;
     assert_eq!(ids(&response), vec!["two", "one"]);
@@ -313,16 +306,7 @@ async fn empty_cursor_alone_counts_as_absent_and_keeps_unpaged_shape() {
 async fn limit_may_change_between_pages() {
     let fixture = Fixture::new("paging-changing-limit");
     let deps = deps_for(&fixture);
-    for index in 0..6 {
-        seed(
-            &fixture,
-            &format!("row-{index}"),
-            "client-1",
-            TEST_ORG,
-            &format!("2026-01-01 00:00:0{index}"),
-            None,
-        );
-    }
+    seed_numbered(&fixture, 6);
     let first = list(&deps, &publisher(), json!({ "limit": 2 })).await;
     assert_eq!(ids(&first), vec!["row-5", "row-4"]);
     let cursor = next_cursor(&first).expect("cursor");
@@ -376,6 +360,9 @@ async fn invalid_cursors_are_refused_naming_cursor() {
         encoded(
             json!({ "v": 1, "tool": "list_artifacts", "archived": "no", "ts": "2026-01-01 00:00:01", "id": "x", "include_archived": false }),
         ),
+        encoded(
+            json!({ "v": 1, "tool": "list_artifacts", "archived": false, "ts": "2026-01-01 00:00:01", "id": "x", "include_archived": false, "extra": 1 }),
+        ),
         "a".repeat(1025),
     ];
     for bad in cases {
@@ -394,29 +381,13 @@ async fn invalid_cursors_are_refused_naming_cursor() {
 async fn cursor_minted_for_one_include_archived_value_is_refused_for_the_other() {
     let fixture = Fixture::new("paging-cursor-archived-flag");
     let deps = deps_for(&fixture);
-    seed(
+    seed_rows(
         &fixture,
-        "cur-1",
-        "client-1",
-        TEST_ORG,
-        "2026-01-01 00:00:01",
-        None,
-    );
-    seed(
-        &fixture,
-        "cur-2",
-        "client-1",
-        TEST_ORG,
-        "2026-01-01 00:00:02",
-        None,
-    );
-    seed(
-        &fixture,
-        "old-1",
-        "client-1",
-        TEST_ORG,
-        "2026-01-01 00:00:03",
-        Some("2026-01-02 00:00:00"),
+        &[
+            ("cur-1", "2026-01-01 00:00:01", None),
+            ("cur-2", "2026-01-01 00:00:02", None),
+            ("old-1", "2026-01-01 00:00:03", Some("2026-01-02 00:00:00")),
+        ],
     );
     let with_archived = list(
         &deps,
@@ -460,37 +431,14 @@ async fn cursor_minted_for_one_include_archived_value_is_refused_for_the_other()
 async fn archived_rows_follow_current_and_archived_count_is_the_scope_total() {
     let fixture = Fixture::new("paging-archived");
     let deps = deps_for(&fixture);
-    seed(
+    seed_rows(
         &fixture,
-        "cur-1",
-        "client-1",
-        TEST_ORG,
-        "2026-01-01 00:00:01",
-        None,
-    );
-    seed(
-        &fixture,
-        "cur-2",
-        "client-1",
-        TEST_ORG,
-        "2026-01-01 00:00:02",
-        None,
-    );
-    seed(
-        &fixture,
-        "arc-1",
-        "client-1",
-        TEST_ORG,
-        "2026-01-01 00:00:03",
-        Some("2026-01-02 00:00:00"),
-    );
-    seed(
-        &fixture,
-        "arc-2",
-        "client-1",
-        TEST_ORG,
-        "2026-01-01 00:00:04",
-        Some("2026-01-02 00:00:00"),
+        &[
+            ("cur-1", "2026-01-01 00:00:01", None),
+            ("cur-2", "2026-01-01 00:00:02", None),
+            ("arc-1", "2026-01-01 00:00:03", Some("2026-01-02 00:00:00")),
+            ("arc-2", "2026-01-01 00:00:04", Some("2026-01-02 00:00:00")),
+        ],
     );
 
     let first = list(
@@ -524,29 +472,13 @@ async fn archived_rows_follow_current_and_archived_count_is_the_scope_total() {
 async fn last_current_row_on_a_page_is_followed_by_archived_rows() {
     let fixture = Fixture::new("paging-current-then-archived");
     let deps = deps_for(&fixture);
-    seed(
+    seed_rows(
         &fixture,
-        "cur-1",
-        "client-1",
-        TEST_ORG,
-        "2026-01-01 00:00:01",
-        None,
-    );
-    seed(
-        &fixture,
-        "cur-2",
-        "client-1",
-        TEST_ORG,
-        "2026-01-01 00:00:02",
-        None,
-    );
-    seed(
-        &fixture,
-        "arc-1",
-        "client-1",
-        TEST_ORG,
-        "2026-01-01 00:00:03",
-        Some("2026-01-02 00:00:00"),
+        &[
+            ("cur-1", "2026-01-01 00:00:01", None),
+            ("cur-2", "2026-01-01 00:00:02", None),
+            ("arc-1", "2026-01-01 00:00:03", Some("2026-01-02 00:00:00")),
+        ],
     );
     let first = list(
         &deps,
@@ -568,19 +500,71 @@ async fn last_current_row_on_a_page_is_followed_by_archived_rows() {
 }
 
 #[tokio::test]
+async fn pending_durability_intent_rows_are_hidden_from_pages_and_archived_count() {
+    let fixture = Fixture::new("paging-durability-pending");
+    let deps = deps_for(&fixture);
+    seed_rows(
+        &fixture,
+        &[
+            ("row-0", "2026-01-01 00:00:00", None),
+            ("row-1", "2026-01-01 00:00:01", None),
+            ("row-2", "2026-01-01 00:00:02", None),
+            ("pending-current", "2026-01-01 00:00:09", None),
+            ("arc-1", "2026-01-01 00:00:03", Some("2026-01-02 00:00:00")),
+            (
+                "pending-archived",
+                "2026-01-01 00:00:08",
+                Some("2026-01-02 00:00:00"),
+            ),
+        ],
+    );
+    for (intent, id) in [
+        ("intent-1", "pending-current"),
+        ("intent-2", "pending-archived"),
+    ] {
+        fixture.execute(&format!(
+            "INSERT INTO artifact_durability_intents (id, artifact_id, operation, state) \
+             VALUES ('{intent}', '{id}', 'publish', 'prepared')"
+        ));
+    }
+
+    let pages = read_all_pages(
+        &deps,
+        &publisher(),
+        json!({ "limit": 2, "include_archived": true }),
+    )
+    .await;
+    assert_eq!(
+        pages,
+        vec![
+            vec!["row-2".to_owned(), "row-1".to_owned()],
+            vec!["row-0".to_owned(), "arc-1".to_owned()],
+        ],
+        "pending rows are hidden and do not shorten a page"
+    );
+    let first = list(
+        &deps,
+        &publisher(),
+        json!({ "limit": 2, "include_archived": true }),
+    )
+    .await;
+    assert_eq!(
+        structured(&first)["archived_count"],
+        1,
+        "the pending archived row is not counted"
+    );
+
+    // The unpaged answer hides the same rows, exactly as before.
+    let unpaged = list(&deps, &publisher(), json!({ "include_archived": true })).await;
+    assert_eq!(ids(&unpaged), vec!["row-2", "row-1", "row-0", "arc-1"]);
+    assert_eq!(structured(&unpaged)["archived_count"], 1);
+}
+
+#[tokio::test]
 async fn deleting_the_cursor_row_between_pages_skips_and_repeats_nothing() {
     let fixture = Fixture::new("paging-cursor-deleted");
     let deps = deps_for(&fixture);
-    for index in 0..5 {
-        seed(
-            &fixture,
-            &format!("row-{index}"),
-            "client-1",
-            TEST_ORG,
-            &format!("2026-01-01 00:00:0{index}"),
-            None,
-        );
-    }
+    seed_numbered(&fixture, 5);
     let first = list(&deps, &publisher(), json!({ "limit": 2 })).await;
     assert_eq!(ids(&first), vec!["row-4", "row-3"]);
     let cursor = next_cursor(&first).expect("cursor");
@@ -596,16 +580,7 @@ async fn deleting_the_cursor_row_between_pages_skips_and_repeats_nothing() {
 async fn archiving_the_cursor_row_keeps_every_other_row_exactly_once() {
     let fixture = Fixture::new("paging-cursor-archived");
     let deps = deps_for(&fixture);
-    for index in 0..5 {
-        seed(
-            &fixture,
-            &format!("row-{index}"),
-            "client-1",
-            TEST_ORG,
-            &format!("2026-01-01 00:00:0{index}"),
-            None,
-        );
-    }
+    seed_numbered(&fixture, 5);
     let first = list(
         &deps,
         &publisher(),
@@ -638,16 +613,7 @@ async fn moving_the_cursor_row_to_another_org_keeps_the_remaining_scope_exact() 
     let fixture = Fixture::new("paging-cursor-moved");
     let deps = deps_for(&fixture);
     fixture.create_org("beta");
-    for index in 0..5 {
-        seed(
-            &fixture,
-            &format!("row-{index}"),
-            "client-1",
-            TEST_ORG,
-            &format!("2026-01-01 00:00:0{index}"),
-            None,
-        );
-    }
+    seed_numbered(&fixture, 5);
     let first = list(&deps, &publisher(), json!({ "limit": 2 })).await;
     assert_eq!(ids(&first), vec!["row-4", "row-3"]);
     let cursor = next_cursor(&first).expect("cursor");
@@ -666,23 +632,14 @@ async fn moving_the_cursor_row_to_another_org_keeps_the_remaining_scope_exact() 
 async fn publishing_between_pages_does_not_disturb_the_remaining_rows() {
     let fixture = Fixture::new("paging-publish-between");
     let deps = deps_for(&fixture);
-    for index in 0..4 {
-        seed(
-            &fixture,
-            &format!("row-{index}"),
-            "client-1",
-            TEST_ORG,
-            &format!("2026-01-01 00:00:0{index}"),
-            None,
-        );
-    }
+    seed_numbered(&fixture, 4);
     let first = list(&deps, &publisher(), json!({ "limit": 2 })).await;
     assert_eq!(ids(&first), vec!["row-3", "row-2"]);
     let cursor = next_cursor(&first).expect("cursor");
     seed(
         &fixture,
         "brand-new",
-        "client-1",
+        TEST_CLIENT,
         TEST_ORG,
         "2026-01-01 00:00:09",
         None,
@@ -749,7 +706,7 @@ async fn a_cursor_minted_in_one_org_shows_another_org_only_its_own_rows() {
     seed(
         &fixture,
         "acme-1",
-        "client-1",
+        TEST_CLIENT,
         TEST_ORG,
         "2026-01-01 00:00:01",
         None,
@@ -757,7 +714,7 @@ async fn a_cursor_minted_in_one_org_shows_another_org_only_its_own_rows() {
     seed(
         &fixture,
         "acme-2",
-        "client-1",
+        TEST_CLIENT,
         TEST_ORG,
         "2026-01-01 00:00:05",
         None,
@@ -798,21 +755,12 @@ async fn a_cursor_minted_in_one_org_shows_another_org_only_its_own_rows() {
 async fn unpaged_default_keeps_its_shape_and_order() {
     let fixture = Fixture::new("paging-unpaged-default");
     let deps = deps_for(&fixture);
-    seed(
+    seed_rows(
         &fixture,
-        "one",
-        "client-1",
-        TEST_ORG,
-        "2026-01-01 00:00:01",
-        None,
-    );
-    seed(
-        &fixture,
-        "two",
-        "client-1",
-        TEST_ORG,
-        "2026-01-01 00:00:02",
-        None,
+        &[
+            ("one", "2026-01-01 00:00:01", None),
+            ("two", "2026-01-01 00:00:02", None),
+        ],
     );
     let response = list(&deps, &publisher(), json!({})).await;
     assert_eq!(ids(&response), vec!["two", "one"]);
@@ -894,7 +842,7 @@ async fn three_hundred_rows_paged_match_the_unpaged_set_and_order() {
         let client = if index % 3 == 0 {
             "client-2"
         } else {
-            "client-1"
+            TEST_CLIENT
         };
         let id = format!("bulk-{index:04}");
         let second = (index / 10) * 10; // ten rows per timestamp

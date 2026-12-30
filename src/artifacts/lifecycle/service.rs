@@ -131,35 +131,25 @@ impl ArtifactService for ArtifactStore {
         Box::pin(async move {
             db::interact(&self.pool, move |conn| {
                 let mut params: Vec<Value> = Vec::new();
-                let mut where_clauses: Vec<String> = vec![
-                    "NOT EXISTS (SELECT 1 FROM artifact_durability_intents i \
-                     WHERE i.artifact_id = artifacts.id)"
-                        .to_owned(),
-                ];
-                if let Some(scope_sql) = scope_predicate(&scope, &mut params) {
-                    where_clauses.push(scope_sql);
-                }
-                if !include_archived {
-                    where_clauses.push("archived_at IS NULL".to_owned());
-                }
+                let mut where_clauses =
+                    visible_artifacts_where(&scope, include_archived, &mut params);
                 if let Some(after) = &after {
-                    let ts = after.created_at.0.clone();
-                    let id = after.id.clone();
-                    let keyset = if after.archived {
-                        params.extend([Value::Text(ts.clone()), Value::Text(ts), Value::Text(id)]);
-                        "archived_at IS NOT NULL AND (created_at < ? OR \
-                         (created_at = ? AND id < ?))"
-                            .to_owned()
-                    } else if include_archived {
-                        params.extend([Value::Text(ts.clone()), Value::Text(ts), Value::Text(id)]);
-                        "((archived_at IS NULL AND (created_at < ? OR \
-                         (created_at = ? AND id < ?))) OR archived_at IS NOT NULL)"
-                            .to_owned()
-                    } else {
-                        params.extend([Value::Text(ts.clone()), Value::Text(ts), Value::Text(id)]);
-                        "(created_at < ? OR (created_at = ? AND id < ?))".to_owned()
-                    };
-                    where_clauses.push(keyset);
+                    // One row-value comparison for every case: rows strictly after
+                    // the cursor in (archived flag ASC, created_at DESC, id DESC)
+                    // order. The `archived_at IS NULL` clause added above keeps
+                    // archived rows out when they are not wanted.
+                    let archived = i64::from(after.archived);
+                    params.extend([
+                        Value::Integer(archived),
+                        Value::Integer(archived),
+                        Value::Text(after.created_at.0.clone()),
+                        Value::Text(after.id.clone()),
+                    ]);
+                    where_clauses.push(
+                        "((archived_at IS NOT NULL) > ? OR \
+                         ((archived_at IS NOT NULL) = ? AND (created_at, id) < (?, ?)))"
+                            .to_owned(),
+                    );
                 }
                 params.push(Value::Integer(fetch as i64));
                 let sql = format!(
@@ -189,15 +179,8 @@ impl ArtifactService for ArtifactStore {
         Box::pin(async move {
             db::interact(&self.pool, move |conn| {
                 let mut params: Vec<Value> = Vec::new();
-                let mut where_clauses: Vec<String> = vec![
-                    "NOT EXISTS (SELECT 1 FROM artifact_durability_intents i \
-                     WHERE i.artifact_id = artifacts.id)"
-                        .to_owned(),
-                    "archived_at IS NOT NULL".to_owned(),
-                ];
-                if let Some(scope_sql) = scope_predicate(&scope, &mut params) {
-                    where_clauses.push(scope_sql);
-                }
+                let mut where_clauses = visible_artifacts_where(&scope, true, &mut params);
+                where_clauses.push("archived_at IS NOT NULL".to_owned());
                 let sql = format!(
                     "SELECT COUNT(*) FROM artifacts WHERE {}",
                     where_clauses.join(" AND ")
@@ -505,6 +488,29 @@ impl ArtifactService for ArtifactStore {
             .await
         })
     }
+}
+
+/// The `WHERE` clauses every visibility-scoped artifact read shares: the
+/// caller's scope, exclusion of rows with a pending durability intent (as
+/// `list_metas` does), and the current-only filter when archived rows are
+/// not wanted. Scope parameters are appended to `params` in clause order.
+fn visible_artifacts_where(
+    scope: &ArtifactListScope,
+    include_archived: bool,
+    params: &mut Vec<Value>,
+) -> Vec<String> {
+    let mut clauses = vec![
+        "NOT EXISTS (SELECT 1 FROM artifact_durability_intents i \
+         WHERE i.artifact_id = artifacts.id)"
+            .to_owned(),
+    ];
+    if let Some(scope_sql) = scope_predicate(scope, params) {
+        clauses.push(scope_sql);
+    }
+    if !include_archived {
+        clauses.push("archived_at IS NULL".to_owned());
+    }
+    clauses
 }
 
 /// The `WHERE` fragment for a resolved scope, appending its bind values in

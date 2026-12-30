@@ -1,6 +1,7 @@
 //! Artifact read, list, delete, visibility, revision, stats, and restore tools.
 
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{
     AppDeps,
@@ -127,6 +128,19 @@ fn parse_list_artifacts_paging(
     })
 }
 
+/// The versioned JSON carried inside a `list_artifacts` cursor: only the
+/// last row's position and the `include_archived` value it was minted with.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ListArtifactsCursorPayload {
+    v: u32,
+    tool: String,
+    archived: bool,
+    ts: String,
+    id: String,
+    include_archived: bool,
+}
+
 fn parse_list_artifacts_cursor(
     value: &OrderedJson,
     include_archived: bool,
@@ -145,59 +159,40 @@ fn parse_list_artifacts_cursor(
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(text)
         .map_err(|_| invalid())?;
-    let parsed: Value = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-    let Some(fields) = parsed.as_object() else {
-        return Err(invalid().into());
-    };
-    if fields.len() != 6
-        || fields.get("v") != Some(&json!(1))
-        || fields.get("tool") != Some(&json!("list_artifacts"))
+    let payload: ListArtifactsCursorPayload =
+        serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    if payload.v != 1
+        || payload.tool != "list_artifacts"
+        || payload.ts.is_empty()
+        || payload.id.is_empty()
     {
         return Err(invalid().into());
     }
-    let Some(archived) = fields.get("archived").and_then(Value::as_bool) else {
-        return Err(invalid().into());
-    };
-    let Some(created_at) = fields.get("ts").and_then(Value::as_str) else {
-        return Err(invalid().into());
-    };
-    if created_at.is_empty() {
-        return Err(invalid().into());
-    }
-    let Some(id) = fields.get("id").and_then(Value::as_str) else {
-        return Err(invalid().into());
-    };
-    if id.is_empty() {
-        return Err(invalid().into());
-    }
-    let Some(cursor_include_archived) = fields.get("include_archived").and_then(Value::as_bool)
-    else {
-        return Err(invalid().into());
-    };
-    if cursor_include_archived != include_archived {
+    if payload.include_archived != include_archived {
         return Err(JsonRpcError::InvalidParams(
             "cursor was created with a different include_archived value".to_owned(),
         )
         .into());
     }
     Ok(Some(ArtifactPageCursor {
-        archived,
-        created_at: crate::model::Timestamp(created_at.to_owned()),
-        id: id.to_owned(),
+        archived: payload.archived,
+        created_at: crate::model::Timestamp(payload.ts),
+        id: payload.id,
     }))
 }
 
 fn encode_list_artifacts_cursor(row: &ArtifactMeta, include_archived: bool) -> String {
-    let payload = json!({
-        "v": 1,
-        "tool": "list_artifacts",
-        "archived": row.archived_at.is_some(),
-        "ts": row.created_at.0,
-        "id": row.id.0,
-        "include_archived": include_archived,
-    });
+    let payload = ListArtifactsCursorPayload {
+        v: 1,
+        tool: "list_artifacts".to_owned(),
+        archived: row.archived_at.is_some(),
+        ts: row.created_at.0.clone(),
+        id: row.id.0.clone(),
+        include_archived,
+    };
     use base64::Engine;
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(payload.to_string())
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(serde_json::to_string(&payload).expect("cursor payload serializes"))
 }
 
 pub(crate) async fn list_artifacts(
@@ -221,12 +216,7 @@ pub(crate) async fn list_artifacts(
             .into_iter()
             .flat_map(|group| group.items)
             .collect(),
-        ArtifactListScope::Publisher { client_id, org } => {
-            let mut identity = auth.clone();
-            identity.client_id = client_id;
-            identity.org = org.unwrap_or_else(|| auth.org.clone());
-            deps.artifacts.list_for_publisher(&identity).await?
-        }
+        ArtifactListScope::Publisher { .. } => deps.artifacts.list_for_publisher(auth).await?,
     };
     let (archived, mut rows): (Vec<_>, Vec<_>) =
         rows.into_iter().partition(|row| row.archived_at.is_some());
@@ -234,19 +224,34 @@ pub(crate) async fn list_artifacts(
     if include_archived {
         rows.extend(archived);
     }
+    list_artifacts_result(rows, archived_count, None, deps)
+}
+
+/// The `list_artifacts` result object: `count`, `artifacts`, and — on paged
+/// answers only — `next_cursor`, then `archived_count` when it is non-zero.
+/// An agent that looks for its earlier work can see that this list leaves
+/// some out. `next_cursor` is present exactly on paged answers.
+fn list_artifacts_result(
+    rows: Vec<ArtifactMeta>,
+    archived_count: u64,
+    next_cursor: Option<String>,
+    deps: &AppDeps,
+) -> Result<Value, McpError> {
     let count = u64::try_from(rows.len()).unwrap_or(u64::MAX);
     let mut result = object! {
         "count" => OrderedJson::number_u64(count),
         "artifacts" => OrderedJson::Array(artifact_entries(rows, deps)),
     };
-    if archived_count > 0
-        && let OrderedJson::Object(fields) = &mut result
-    {
-        // An agent that looks for its earlier work can see that this list leaves some out.
-        fields.push((
-            "archived_count".to_owned(),
-            OrderedJson::number_u64(archived_count),
-        ));
+    if let OrderedJson::Object(fields) = &mut result {
+        if let Some(next_cursor) = next_cursor {
+            fields.push(("next_cursor".to_owned(), OrderedJson::string(next_cursor)));
+        }
+        if archived_count > 0 {
+            fields.push((
+                "archived_count".to_owned(),
+                OrderedJson::number_u64(archived_count),
+            ));
+        }
     }
     tool_result(result)
 }
@@ -276,21 +281,7 @@ async fn list_artifacts_paged(
         String::new()
     };
     let archived_count = deps.artifacts.count_archived_artifacts(&scope).await?;
-    let count = u64::try_from(rows.len()).unwrap_or(u64::MAX);
-    let mut result = object! {
-        "count" => OrderedJson::number_u64(count),
-        "artifacts" => OrderedJson::Array(artifact_entries(rows, deps)),
-        "next_cursor" => OrderedJson::string(next_cursor),
-    };
-    if archived_count > 0
-        && let OrderedJson::Object(fields) = &mut result
-    {
-        fields.push((
-            "archived_count".to_owned(),
-            OrderedJson::number_u64(archived_count),
-        ));
-    }
-    tool_result(result)
+    list_artifacts_result(rows, archived_count, Some(next_cursor), deps)
 }
 
 fn artifact_entries(rows: Vec<ArtifactMeta>, deps: &AppDeps) -> Vec<OrderedJson> {

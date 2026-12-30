@@ -93,16 +93,6 @@ The legacy catalog contains 34 tools. MCP 2026 adds `regenerate_artifact_preview
 Live-data discovery and binding reads require `artifacts:read`; binding and producer writes require
 `artifacts:publish` plus the existing artifact write policy.
 
-## Listing artifacts with paging
-
-Omit `limit` and `cursor` to receive the whole list exactly as before. Passing `limit` (1 to 100)
-or a non-empty `cursor` pages the result: current artifacts first, then archived ones when
-`include_archived` is true, each newest first with `id` descending breaking ties. A paged answer
-always includes `next_cursor`, empty on the last page; a `cursor` alone pages with a page size of
-25. The cursor remembers only the last row seen and the `include_archived` value, so pass it back
-with the same `include_archived` and let the server re-check your credentials on every page.
-`count` is the number of rows in the page and `archived_count` still reports the whole scope.
-
 `set_artifact_reminder` requires `artifacts:publish` and the artifact write policy. Give exactly one
 of `fire_at` (epoch milliseconds) or `delay_seconds`; the time must be 60 seconds to 30 days ahead.
 `title` is 1 to 80 characters and `body` at most 240. Setting a key again replaces its time and text
@@ -111,6 +101,18 @@ key and ignores the other fields. The result is `{id, key, scope: "org", fire_at
 `{id, key, cleared: true}`. When the server has no Web Push configuration, the tool returns the error
 `Web Push reminders are not configured on this server.` See [scheduled reminders](web-push-reminders.md). See [live data and PR Watch](live-data.md)
 for source configuration, client examples, limits, and publication.
+
+## Listing artifacts with paging
+
+Only modern MCP clients have paging; legacy clients keep the whole-list answer. Omit `limit` and
+`cursor` to receive the whole list exactly as before, grouped by publisher. Passing `limit` (1 to
+100) or a non-empty `cursor` pages the result in a different order: current artifacts first, then
+archived ones when `include_archived` is true, each newest first with `id` descending breaking
+ties. A paged answer always includes `next_cursor`, empty on the last page; a `cursor` alone pages
+with a page size of 25. The cursor remembers only the last row seen and the `include_archived`
+value, so pass it back with the same `include_archived` and let the server re-check your
+credentials on every page. `count` is the number of rows in the page and `archived_count` still
+reports the whole scope.
 
 ## Built-in starters
 
