@@ -2,7 +2,8 @@
 // Copyright 2026 Neil Blackman
 //
 // Rust production-server driver: start the real server binary against a caller-owned DATA_DIR
-// and PORT, wait for /health, and stop it cleanly (SIGTERM, then SIGKILL after 3 s).
+// and PORT, wait for its own `listener ready` log line and then /health, and stop it cleanly
+// (SIGTERM, then SIGKILL after 3 s).
 
 use std::io::Read;
 use std::os::unix::process::ExitStatusExt;
@@ -14,8 +15,8 @@ use std::time::{Duration, Instant};
 
 use crate::http::{self, Request};
 
-const HEALTH_TIMEOUT: Duration = Duration::from_secs(15);
-const HEALTH_INTERVAL: Duration = Duration::from_millis(100);
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
+const STARTUP_INTERVAL: Duration = Duration::from_millis(100);
 const HEALTH_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const STOP_GRACE: Duration = Duration::from_secs(3);
 
@@ -50,32 +51,51 @@ fn pump(mut source: impl Read + Send + 'static, logs: Arc<Mutex<Vec<u8>>>) -> Jo
     })
 }
 
-/// Poll /health until it returns 200 or the deadline passes.
-pub fn wait_for_health(
+/// Wait until this child has bound its listener and /health answers 200.
+///
+/// The port was picked by binding then releasing it, so another process may
+/// take it while this child is still bootstrapping. A 200 from /health alone
+/// can therefore be the thief's answer, not this child's, and trusting it
+/// leaves the case running against a server that is about to stop. The
+/// child's own `listener ready` log line is the explicit signal that this
+/// child owns the port; /health is only probed once it has appeared.
+pub fn wait_for_startup(
     port: u16,
+    mut logs: impl FnMut() -> String,
     mut exited: impl FnMut() -> Option<String>,
 ) -> Result<(), String> {
-    let deadline = Instant::now() + HEALTH_TIMEOUT;
+    let deadline = Instant::now() + STARTUP_TIMEOUT;
+    let mut listener_ready = false;
     let mut last_error = String::from("no attempt completed");
     while Instant::now() < deadline {
         if let Some(exit) = exited() {
-            return Err(format!("Rust server exited before health: {exit}"));
+            return Err(if listener_ready {
+                format!("Rust server exited after listener ready: {exit}")
+            } else {
+                format!("Rust server exited before listener ready: {exit}")
+            });
         }
-        let request = Request {
-            method: "GET",
-            path: "/health",
-            headers: &[],
-            body: None,
-        };
-        match http::send(port, &request, HEALTH_REQUEST_TIMEOUT) {
-            Ok(response) if response.status == 200 => return Ok(()),
-            Ok(response) => last_error = format!("/health returned {}", response.status),
-            Err(error) => last_error = error,
+        if !listener_ready && logs().contains("listener ready") {
+            listener_ready = true;
         }
-        thread::sleep(HEALTH_INTERVAL);
+        if listener_ready {
+            let request = Request {
+                method: "GET",
+                path: "/health",
+                headers: &[],
+                body: None,
+            };
+            match http::send(port, &request, HEALTH_REQUEST_TIMEOUT) {
+                Ok(response) if response.status == 200 => return Ok(()),
+                Ok(response) => last_error = format!("/health returned {}", response.status),
+                Err(error) => last_error = error,
+            }
+        }
+        thread::sleep(STARTUP_INTERVAL);
     }
     Err(format!(
-        "Server did not become healthy at http://127.0.0.1:{port}: {last_error}"
+        "Server did not become healthy at http://127.0.0.1:{port} \
+         (listener ready seen: {listener_ready}): {last_error}"
     ))
 }
 
@@ -122,11 +142,16 @@ impl Server {
             logs,
             pumps,
         };
-        let health = {
+        let startup = {
+            let logs = Arc::clone(&server.logs);
             let child = server.child.as_mut().expect("child just started");
-            wait_for_health(port, || child.try_wait().ok().flatten().map(describe_exit))
+            wait_for_startup(
+                port,
+                || String::from_utf8_lossy(&logs.lock().expect("server log buffer")).into_owned(),
+                || child.try_wait().ok().flatten().map(describe_exit),
+            )
         };
-        if let Err(error) = health {
+        if let Err(error) = startup {
             server.stop();
             let output = server.logs();
             let output = output.trim();

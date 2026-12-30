@@ -66,23 +66,32 @@
   var moveConfirmButton = document.getElementById("move-confirm");
   var moveError = document.getElementById("move-error");
   var pendingMove = null;
+  var moveOpening = null;
+  var moveRequestsRunning = 0;
+  var moveReloadPending = false;
   if (moveDialog) moveDialog.addEventListener("close", function () {
     pendingMove = null;
     moveConfirmButton.disabled = false;
     moveConfirmButton.textContent = "Move artifact";
+    scheduleMoveReload();
   });
   if (moveConfirmButton) moveConfirmButton.addEventListener("click", function () {
     var move = pendingMove;
     if (!move || !move.card || !move.card.isConnected) return;
     var card = move.card;
+    var opening = moveOpening;
     var destination = move.destination;
     var destinationCategory = card.querySelector(".category-menu").value;
     moveConfirmButton.disabled = true;
     moveConfirmButton.textContent = "Moving…";
     moveError.textContent = "";
     requestMove(card, destination, destinationCategory).then(function () {
-      moveDialog.close("moved");
+      if (opening === moveOpening && moveDialog.open) moveDialog.close("moved");
     }).catch(function (error) {
+      if (opening !== moveOpening || !moveDialog.open) {
+        toast((error.message || "Could not move artifact") + ' — ' + card.querySelector(".card-title").textContent.trim());
+        return;
+      }
       moveConfirmButton.disabled = false;
       moveConfirmButton.textContent = "Move artifact";
       moveError.textContent = error.message || "Could not move artifact";
@@ -210,14 +219,31 @@
   }
 
   function requestMove(card, org, category) {
+    moveRequestsRunning += 1;
     return jsonRequest("/" + card.dataset.id + "/move", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ org: org, category: category }),
     }).then(function () {
+      moveRequestsRunning -= 1;
       toast("Artifact moved to " + org);
-      setTimeout(function () { location.reload(); }, 250);
+      moveReloadPending = true;
+      scheduleMoveReload();
+    }).catch(function (error) {
+      moveRequestsRunning -= 1;
+      scheduleMoveReload();
+      throw error;
     });
+  }
+
+  // A successful move only needs a reload once no move dialog is open
+  // and no move request is still running, so the reload can neither
+  // close a dialog the user is working in nor cut off a request.
+  function scheduleMoveReload() {
+    if (!moveReloadPending || moveRequestsRunning > 0) return;
+    if (moveDialog && moveDialog.open) return;
+    moveReloadPending = false;
+    setTimeout(function () { location.reload(); }, 250);
   }
 
   document.addEventListener("click", function (event) {
@@ -269,6 +295,7 @@
     if (moveYes && moveDialog) {
       var destination = moveYes.closest(".move-confirm").dataset.destination;
       pendingMove = {card:card, destination:destination};
+      moveOpening = {};
       moveDialog.querySelector("#move-context").textContent = card.querySelector(".card-title").textContent.trim() + " · " + card.dataset.org + " → " + destination;
       moveError.textContent = "";
       moveDialog.showModal();
