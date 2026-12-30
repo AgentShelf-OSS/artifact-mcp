@@ -133,7 +133,9 @@ async function connect() {
     else if (event.event === "data:resync") reloadStatus();
     else renderEvent(event.data);
   });
-  window.addEventListener("pagehide", stop, { once: true });
+  // Do not call stop on pagehide: a page restored from the back/forward
+  // cache keeps its subscriptions and the shell resumes the stream. Call
+  // stop only when the artifact itself no longer wants the subscription.
 }
 if (!client) {
   showDisconnected();
@@ -192,6 +194,29 @@ Capacity is different: when a stream is rejected because a live-data limit is re
 subscription stays registered and the viewer sees `{ state: "unavailable", reason: "capacity_exceeded" }`.
 The shell retries the stream after 30 seconds and reports `connected` when a later attempt is
 admitted. Which limit was reached is never disclosed.
+
+### Pausing while hidden
+
+When the viewer page becomes hidden, the shell waits 30 seconds before pausing the event
+stream. Coming back to the page before that wait ends changes nothing. When the wait ends,
+the shell closes the stream, cancels a waiting retry, keeps the subscriptions and the
+cursor, and sends each subscription one `data:status` envelope with state `paused` (a
+subscription status, not an `onStatus` state). A `pagehide` from the back/forward cache
+(`event.persisted === true`) pauses at once, without the wait. While paused, a new
+subscription is accepted and gets the `paused` status, and an unsubscribe removes its
+subscription; nothing opens a stream.
+
+When the page becomes visible again, the shell opens the stream at once from the kept
+cursor, with the retry delay starting again at one second. The normal `connected` status
+follows from the server; no extra status is sent for the resume. A `pageshow` with
+`persisted === true` resumes the same way when the page is visible. If every subscription
+was unsubscribed while paused, no stream is opened. Queries and `stream()` calls are not
+affected by the page merely being hidden.
+
+Browsers may delay timers of hidden pages, so the pause can come later than 30 seconds
+from the shell's point of view; the 30 seconds is a minimum grace, not a guarantee. After
+a long pause the cursor may be too old for replay: the server then sends `data:resync`,
+and the artifact should reload authoritative data with a query, as it does for any gap.
 
 The viewer uses `GET /:id/data` to read bindings, `POST /:id/data/query` for queries,
 `POST /:id/data/stream` for streaming operations (`{"chunk":…}` lines, then `{"done":true}` or one

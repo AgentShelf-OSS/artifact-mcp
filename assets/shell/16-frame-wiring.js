@@ -160,7 +160,9 @@
   if(pendingStateHello&&frame)stateBroker.handle({source:frame.contentWindow,data:pendingStateHello});
   // The iframe can finish before deferred application scripts bind their listeners.
   postToFrame('anchor:hello');
-  window.addEventListener('pagehide',function(){dataBroker.close();});
+  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden')dataBroker.hide();else if(document.visibilityState==='visible')dataBroker.show();});
+  window.addEventListener('pagehide',function(event){if(event&&event.persisted)dataBroker.pauseImmediately();else dataBroker.close();});
+  window.addEventListener('pageshow',function(event){dataBroker.restore(!!(event&&event.persisted&&document.visibilityState==='visible'));});
   if(window.__artifactMcpTestHooks){window.__artifactMcpTestHooks.buildAnchorPrompt=buildAnchorPrompt;window.__artifactMcpTestHooks.markerPreviewPlacement=markerPreviewPlacement;window.__artifactMcpTestHooks.relativeAge=relativeAge;window.__artifactMcpTestHooks.draftAnchorFromSelection=draftAnchorFromSelection;window.__artifactMcpTestHooks.feedbackPayload=feedbackPayload;window.__artifactMcpTestHooks.requestRepaint=requestRepaint;window.__artifactMcpTestHooks.loadDiscussion=loadDiscussion;}
   if(composerDismiss)composerDismiss.addEventListener('click',function(){closeComposer(true);});
   if(composer)composer.addEventListener('cancel',function(event){event.preventDefault();closeComposer(true);});
