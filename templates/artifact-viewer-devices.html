@@ -1,0 +1,79 @@
+<section data-workspace-slot="devices" class="viewer-devices" id="viewer-devices" aria-labelledby="viewer-devices-title" hidden>
+  <header>
+    <button id="viewer-devices-back" type="button">{{ icons.back }} Back to artifact</button>
+    <span class="device-label">{{ title }}</span>
+    <h1 id="viewer-devices-title">Device permissions</h1>
+    <nav class="vreader-tabs" aria-label="Artifact settings">
+      <button type="button" id="viewer-devices-listen" aria-controls="vreader-panel" disabled>Listen</button>
+      <strong aria-current="page">Device permissions</strong>
+    </nav>
+  </header>
+  <div class="viewer-devices-intro">
+    <div class="device-library">
+      <span class="device-label">Privacy, in plain language</span>
+      <h2>Choices for this artifact</h2>
+      <p>Review what it can ask to do. You stay in control of every permission.</p>
+      <div class="device-trust"><span aria-hidden="true">◈</span><div><strong>Each choice is specific.</strong>Your browser, account and device have separate permission settings.</div></div>
+    </div>
+    <div class="device-studio">
+      <span class="device-label">You are in control</span>
+      <h2>Choose what this artifact can do</h2>
+      <p>Permissions belong to this artifact. You can change them at any time.</p>
+    </div>
+    <img class="device-studio" alt="" id="viewer-devices-art" data-src="{{ thumbnail_src }}" hidden>
+  </div>
+  <div class="viewer-devices-list">
+    <section aria-labelledby="device-location-title">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10c0 5-7 12-7 12S5 15 5 10a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+      <div>
+        <span class="device-label">Your location</span>
+        <h3 id="device-location-title">Your location</h3>
+        <p>Only this artifact receives a location it requests. You choose each time, or remember permission for this artifact.</p>
+        <dl><dt>This artifact</dt><dd data-device-status="geo"></dd><dt>This browser</dt><dd data-device-status="geo-browser"></dd></dl>
+        <button type="button" id="device-forget" hidden>Forget choice</button>
+        <p class="device-note" data-device-guidance="geo"></p>
+      </div>
+    </section>
+    <section aria-labelledby="device-notifications-title">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a6 6 0 1 1 12 0v4l2 3H4l2-3Zm4 10q2 2 4 0"/></svg>
+      <div>
+        <span class="device-label">Reminders</span>
+        <h3 id="device-notifications-title">Useful reminders</h3>
+        <p>Browser permission and the artifact’s opt-in work together. Turning reminders off here leaves browser permission on.</p>
+        <dl><dt>Browser permission</dt><dd data-device-status="push-browser"></dd><dt>This artifact</dt><dd data-device-status="push"></dd></dl>
+        <button type="button" id="device-reminders" hidden></button>
+        <p class="device-note" data-device-guidance="push"></p>
+        <p id="device-reminder-result" role="status"></p>
+      </div>
+    </section>
+    <section aria-labelledby="device-android-title">
+      {{ icons.devices }}
+      <div>
+        <span class="device-label">Android app</span>
+        <h3 id="device-android-title">Continue in the Android app</h3>
+        <p>The app can mirror playback in the car. It asks separately for background location and notifications.</p>
+        <strong data-device-status="native"></strong>
+        <dl><dt>Car audio</dt><dd data-device-status="car"></dd><dt>Background location</dt><dd data-device-status="background"></dd><dt>Location-triggered audio</dt><dd data-device-status="geotrigger"></dd><dt>App notifications</dt><dd data-device-status="notify"></dd></dl>
+      </div>
+    </section>
+    <section aria-labelledby="device-download-title">
+      {{ icons.download }}
+      <div>
+        <span class="device-label">Data downloads</span>
+        <h3 id="device-download-title">Data downloads</h3>
+        <p>When you export data from this artifact, review the CSV file name and row count before you confirm the download.</p>
+        <strong data-device-status="csv"></strong>
+      </div>
+    </section>
+    <section aria-labelledby="device-cast-title">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V5h18v14h-7M3 13a7 7 0 0 1 7 7M3 17a3 3 0 0 1 3 3"/></svg>
+      <div>
+        <span class="device-label">Casting</span>
+        <h3 id="device-cast-title">Private scene casting</h3>
+        <p>Supported artifacts can show a scene on your TV. Review the scene and confirm capture in your browser.</p>
+        <strong data-device-status="cast"></strong>
+        <p class="device-note" data-device-guidance="cast">Open the receiver on your Roku, then pair it from the artifact’s cast controls.</p>
+      </div>
+    </section>
+  </div>
+</section>

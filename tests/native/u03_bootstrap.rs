@@ -62,7 +62,7 @@ fn fresh_database_matches_the_node_schema_shape() {
     // Mirrors the assertions in test/database.test.js.
     assert_eq!(
         column_names(&conn, "notification_reads"),
-        ["viewer_email", "seen_at"]
+        ["viewer_email", "seen_at", "seen_ids"]
     );
     assert_eq!(
         column_names(&conn, "org_email_members"),

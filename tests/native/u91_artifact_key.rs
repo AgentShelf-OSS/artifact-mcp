@@ -77,18 +77,40 @@ fn config_for(data_dir: &Path) -> AppConfig {
 }
 
 async fn call(router: &Router, key: &str, id: u64, name: &str, arguments: Value) -> Value {
-    let body = json!({
+    call_with_protocol(router, key, id, name, arguments, false).await
+}
+
+async fn call_with_protocol(
+    router: &Router,
+    key: &str,
+    id: u64,
+    name: &str,
+    arguments: Value,
+    modern: bool,
+) -> Value {
+    let mut body = json!({
         "jsonrpc": "2.0",
         "id": id,
         "method": "tools/call",
         "params": { "name": name, "arguments": arguments }
     });
+    let mut request = Request::post("/mcp")
+        .header("authorization", format!("Bearer {key}"))
+        .header("content-type", "application/json");
+    if modern {
+        request = request
+            .header("mcp-protocol-version", "2026-07-28")
+            .header("mcp-method", "tools/call")
+            .header("mcp-name", name);
+        body["params"]["_meta"] = json!({
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {}
+        });
+    }
     let response = router
         .clone()
         .oneshot(
-            Request::post("/mcp")
-                .header("authorization", format!("Bearer {key}"))
-                .header("content-type", "application/json")
+            request
                 .body(Body::from(body.to_string()))
                 .expect("MCP request"),
         )
@@ -99,6 +121,10 @@ async fn call(router: &Router, key: &str, id: u64, name: &str, arguments: Value)
         .await
         .expect("read MCP response");
     serde_json::from_slice(&bytes).expect("MCP JSON response")
+}
+
+async fn modern_call(router: &Router, name: &str, arguments: Value) -> Value {
+    call_with_protocol(router, "owner-secret", 1, name, arguments, true).await
 }
 
 fn ok(response: &Value) -> &Value {
@@ -131,6 +157,16 @@ fn keyed_rows(data_dir: &Path, org: &str, key: &str) -> i64 {
         |row| row.get(0),
     )
     .expect("count keyed rows")
+}
+
+fn starter_slug(data_dir: &Path, id: &Value) -> Option<String> {
+    let conn = rusqlite::Connection::open(data_dir.join("artifacts.db")).expect("open database");
+    conn.query_row(
+        "SELECT starter_slug FROM artifacts WHERE id = ?1",
+        [id.as_str().expect("artifact id")],
+        |row| row.get(0),
+    )
+    .expect("artifact attribution")
 }
 
 #[test]
@@ -383,6 +419,135 @@ async fn keyed_publish_creates_updates_and_frees_keys_over_mcp() {
     .expect("runtime");
     assert_eq!(keyed_rows(&data_dir, "acme", "unit/report"), 1);
     assert_eq!(keyed_rows(&data_dir, "other", "unit/report"), 1);
+}
+
+#[tokio::test]
+async fn modern_publish_tools_record_the_latest_explicit_starter() {
+    let temp = TempDir::new();
+    let data_dir = temp.path().to_path_buf();
+    runtime::run_with_bind(
+        config_for(temp.path()),
+        Arc::new(Observer),
+        |_host, _port, router| async move {
+            for tool in ["publish_artifact", "publish_bundle"] {
+                assert_starter_publish(&router, &data_dir, tool).await;
+            }
+            Ok(())
+        },
+    )
+    .await
+    .expect("runtime");
+}
+
+async fn assert_starter_publish(router: &Router, data_dir: &Path, tool: &str) {
+    let body = |html| {
+        if tool == "publish_artifact" {
+            json!({ "html": html })
+        } else {
+            json!({ "files": { "index.html": html, "app.js": "void 0;" } })
+        }
+    };
+    let keyed = |html, starter: Option<&str>| {
+        let mut args = body(html);
+        args["artifact_key"] = json!(format!("starter-proof/{tool}"));
+        if let Some(slug) = starter {
+            args["starter"] = json!(slug);
+        }
+        args
+    };
+    let first = "<p>first</p>";
+    let second = "<p>second</p>";
+    let third = "<p>third</p>";
+    let a = "org:unknown-a";
+    let b = "community:unknown-b";
+    let c = format!("community:{}", "c".repeat(54));
+
+    for starter in [None, Some(a)] {
+        let mut args = body(first);
+        if let Some(slug) = starter {
+            args["starter"] = json!(slug);
+        }
+        let response = modern_call(router, tool, args).await;
+        let id = &ok(&response)["id"];
+        assert_eq!(starter_slug(data_dir, id).as_deref(), starter);
+        assert!(!response.to_string().contains(a));
+    }
+
+    let response = modern_call(router, tool, keyed(first, Some(a))).await;
+    let created = ok(&response);
+    let id = &created["id"];
+    assert_eq!(created["revision"], 1);
+    assert_eq!(created["created"], true);
+    assert_eq!(starter_slug(data_dir, id).as_deref(), Some(a));
+
+    for (html, explicit, stored, revision) in [
+        (first, Some(b), b, 1),
+        (first, Some(b), b, 1),
+        (first, None, b, 1),
+        (second, None, b, 2),
+        (third, Some(c.as_str()), c.as_str(), 3),
+        (third, Some(c.as_str()), c.as_str(), 3),
+    ] {
+        let response = modern_call(router, tool, keyed(html, explicit)).await;
+        let result = ok(&response);
+        assert_eq!(result["id"], *id);
+        assert_eq!(result["created"], false);
+        assert_eq!(result["revision"], revision);
+        assert_eq!(starter_slug(data_dir, id).as_deref(), Some(stored));
+        assert!(!response.to_string().contains(stored));
+    }
+
+    for bad in [
+        json!("private--invalid"),
+        json!(format!("{c}c")),
+        Value::Null,
+    ] {
+        let mut args = keyed("<p>must not commit</p>", None);
+        args["starter"] = bad.clone();
+        let response = modern_call(router, tool, args).await;
+        assert_eq!(response["error"]["code"], -32602);
+        if let Some(bad) = bad.as_str() {
+            assert!(!response.to_string().contains(bad));
+        }
+        assert_eq!(starter_slug(data_dir, id).as_deref(), Some(c.as_str()));
+    }
+    let legacy = call(router, "owner-secret", 2, tool, keyed(third, Some(a))).await;
+    assert_eq!(
+        legacy["error"]["message"],
+        "Invalid arguments: starter is not allowed"
+    );
+    let denied = call_with_protocol(
+        router,
+        "second-secret",
+        3,
+        tool,
+        keyed("<p>denied change</p>", Some(a)),
+        true,
+    )
+    .await;
+    assert_eq!(
+        tool_error(&denied),
+        "Permission denied: this API key cannot modify this artifact"
+    );
+    assert!(!denied.to_string().contains(a));
+    assert_eq!(starter_slug(data_dir, id).as_deref(), Some(c.as_str()));
+
+    let mut args = body("<p>ordinary update</p>");
+    args["id"] = id.clone();
+    let updated = modern_call(router, "update_artifact", args).await;
+    assert_eq!(ok(&updated)["revision"], 4);
+    assert_eq!(starter_slug(data_dir, id).as_deref(), Some(c.as_str()));
+    let restored = modern_call(
+        router,
+        "restore_artifact",
+        json!({ "id": id, "revision": 1 }),
+    )
+    .await;
+    assert_eq!(ok(&restored)["revision"], 5);
+    assert_eq!(starter_slug(data_dir, id).as_deref(), Some(c.as_str()));
+    for response in [&updated, &restored] {
+        assert!(!response.to_string().contains(c.as_str()));
+    }
 }
 
 async fn race(router: &Router, racers: u64, key: &str, base_id: u64) -> Vec<Value> {

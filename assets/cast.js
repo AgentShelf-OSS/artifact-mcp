@@ -53,6 +53,8 @@
     var dialogStatus = null;
     var captureHandle = randomToken();
     var captureHandleReady = Promise.resolve(false);
+    var captureHandleConfigured = false;
+    var lastState = null;
 
     function randomToken() {
       try {
@@ -94,6 +96,18 @@
       } catch (_) {
         captureHandleReady = Promise.resolve(false);
       }
+    }
+
+    captureHandleReady.then(function (configured) {
+      captureHandleConfigured = configured;
+      if (options.onStatus) options.onStatus();
+    });
+
+    function getStatus() {
+      if (revoked || destroyed) return {state:'unavailable',detail:'The viewer changed. Reload the artifact to cast again.'};
+      if (!serverEnabled || !authenticated || !stateEnabled) return {state:'unavailable',detail:'Unavailable for this artifact'};
+      if (!supported || !captureHandleConfigured) return {state:'unsupported',detail:'This browser does not support private scene capture.'};
+      return lastState || {state:'idle',detail:'No reviewed scene has requested casting.'};
     }
 
     function createDialog() {
@@ -169,8 +183,10 @@
     }
 
     function state(name, detail) {
-      sendChild('cast:state', { state: name, detail: detailText(detail, 'Casting status updated.') });
-      if (dialogStatus && dialog && dialog.open) dialogStatus.textContent = detailText(detail, 'Casting status updated.');
+      lastState = {state:name, detail:detailText(detail, 'Casting status updated.')};
+      sendChild('cast:state', {...lastState});
+      if (dialogStatus && dialog && dialog.open) dialogStatus.textContent = lastState.detail;
+      if (options.onStatus) options.onStatus();
     }
 
     function hostInit() {
@@ -557,6 +573,7 @@
         operation++;
         closeDialog();
         stopSession('The viewer changed. Reload the artifact to cast again.', false);
+        if (options.onStatus) options.onStatus();
         return;
       }
       initialLoadSeen = true;
@@ -597,6 +614,7 @@
       destroy: destroy,
       getReady: function () { return ready; },
       getSupported: function () { return supported; },
+      getStatus: getStatus,
     };
   }
 

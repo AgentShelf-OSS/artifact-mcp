@@ -52,6 +52,10 @@ Every cookie-authenticated portal `POST`, `PUT`, `PATCH`, and `DELETE` requires 
 The portal adds the header. Uploaded artifacts and other sites cannot add it to a credentialed
 request without CORS preflight, and Artifact MCP does not authorize cross-origin portal mutations.
 `/mcp` is the deliberate exception because it uses an explicit API key or OAuth bearer token.
+The built-in OAuth machine endpoints (`/oauth/register`, `/oauth/token`, `/oauth/revoke`,
+`/oauth/userinfo`) are excluded for the same reason. The OAuth consent and grant-revoke forms are
+plain HTML form posts: they still need same-origin fetch metadata, and each carries a single-use
+ticket or an HMAC form token bound to the signed-in email (ADR-0027).
 
 Set the Cloudflare Access authorization cookie to `Lax` or `Strict`, never `None`. See the
 [Cloudflare deployment guide](DEPLOY-CLOUDFLARE.md#browser-mutation-protection).

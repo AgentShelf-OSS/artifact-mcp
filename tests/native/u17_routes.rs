@@ -56,6 +56,7 @@ struct FakeState {
     unread: u64,
     share: Option<ShareGrant>,
     thumbnail: Option<Vec<u8>>,
+    gallery_thumbnail: Option<Vec<u8>>,
     placeholder: Vec<u8>,
     failures: BTreeSet<String>,
     calls: Vec<String>,
@@ -403,6 +404,25 @@ impl AdminService for Fake {
         })
     }
 
+    fn categories_for_orgs<'a>(
+        &'a self,
+        orgs: &'a [OrgId],
+    ) -> BoxFuture<'a, Result<BTreeMap<OrgId, Vec<String>>, AppError>> {
+        Box::pin(async move {
+            let categories = {
+                let state = self.lock();
+                orgs.iter()
+                    .cloned()
+                    .map(|org| {
+                        let values = state.categories.get(&org).cloned().unwrap_or_default();
+                        (org, values)
+                    })
+                    .collect()
+            };
+            self.operation("admin.categories_for_orgs", categories)
+        })
+    }
+
     fn add_category<'a>(
         &'a self,
         _org: &'a OrgId,
@@ -542,6 +562,21 @@ impl EngagementService for Fake {
         Box::pin(async move {
             let counts = self.lock().counts_by_org.clone();
             self.operation("engagement.view_counts_for_org", counts)
+        })
+    }
+
+    fn view_counts_for_orgs<'a>(
+        &'a self,
+        orgs: &'a [OrgId],
+    ) -> BoxFuture<'a, Result<ViewCountsByOrg, AppError>> {
+        Box::pin(async move {
+            let counts = self.lock().counts_by_org.clone();
+            let grouped = orgs
+                .iter()
+                .cloned()
+                .map(|org| (org, counts.clone()))
+                .collect();
+            self.operation("engagement.view_counts_for_orgs", grouped)
         })
     }
 
@@ -754,8 +789,13 @@ impl PreviewService for Fake {
         &self,
         _meta: &ArtifactMeta,
         _digest: &str,
+        variant: artifact_mcp::ports::integrations::ThumbnailVariant,
     ) -> Result<Option<Vec<u8>>, AppError> {
-        let png = self.lock().thumbnail.clone();
+        use artifact_mcp::ports::integrations::ThumbnailVariant;
+        let png = match variant {
+            ThumbnailVariant::Standard => self.lock().thumbnail.clone(),
+            ThumbnailVariant::Gallery => self.lock().gallery_thumbnail.clone(),
+        };
         self.operation("previews.read_thumbnail", png)
     }
 
@@ -836,6 +876,7 @@ fn deps_with_config(fake: &Fake, config: AppConfig) -> AppDeps {
         delivery_wake: artifact_mcp::integrations::delivery_runtime::DeliveryWakeSignal::default(),
         audit_access: None,
         push: None,
+        oauth_server: None,
         config: Arc::new(config),
     }
 }
@@ -883,6 +924,39 @@ async fn resolved_share_variants_share_the_canonical_verified_budget_while_inval
         .await
         .unwrap();
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn thumbnail_limits_are_independent_of_viewer_reads_at_both_admission_stages() {
+    for (source, viewer) in [(1, 20), (20, 1)] {
+        let fake = Fake::standard();
+        let mut config = AppConfig::default();
+        config.ingress.reads_per_window = source;
+        config.ingress.verified_viewers_per_window = viewer;
+        let app = build_router(deps_with_config(&fake, config));
+        let get = |path: String| {
+            app.clone()
+                .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+        };
+        for i in 0..3 {
+            let response = get(format!("/thumbnails/{ID}?v={DIGEST}&position={i}"))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+        let limited = get(format!("/thumbnails/{ID}?view=gallery720"))
+            .await
+            .unwrap();
+        assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            get(format!("/raw/{ID}")).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            get(format!("/raw/{ID}")).await.unwrap().status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+    }
 }
 
 #[tokio::test]
@@ -959,7 +1033,8 @@ async fn render_cast_shell(fake: &Fake, config: AppConfig, uri: &str) -> (Status
         .await
         .expect("shell response");
     let status = response.status();
-    let body = to_bytes(response.into_body(), 512 * 1024)
+    // The authenticated shell includes the viewer, workspace and optional cast scripts.
+    let body = to_bytes(response.into_body(), 1024 * 1024)
         .await
         .expect("shell response body");
     (
@@ -1482,9 +1557,94 @@ async fn thumbnails_are_identity_gated_and_bound_to_one_current_digest_string() 
 }
 
 #[tokio::test]
+async fn gallery_uses_a_separate_image_and_never_caches_a_temporary_fallback() {
+    let current = Fake::standard();
+    current.lock().thumbnail = Some(b"desktop".to_vec());
+    let url = format!("/thumbnails/{ID}?v={DIGEST}&view=gallery720");
+    let fallback = snapshot(&current, Method::GET, &url).await;
+    assert_eq!(fallback.1[header::CACHE_CONTROL], "no-store");
+    assert_eq!(fallback.2, b"desktop");
+
+    current.lock().gallery_thumbnail = Some(b"gallery".to_vec());
+    let card = snapshot(&current, Method::GET, &url).await;
+    assert_eq!(
+        card.1[header::CACHE_CONTROL],
+        "private, max-age=31536000, immutable"
+    );
+    assert_eq!(card.2, b"gallery");
+    let standard = snapshot(
+        &current,
+        Method::GET,
+        &format!("/thumbnails/{ID}?v={DIGEST}"),
+    )
+    .await;
+    assert_eq!(standard.2, b"desktop");
+
+    for invalid in [url.replace(DIGEST, "stale"), format!("{url}&v={DIGEST}")] {
+        let stale = snapshot(&current, Method::GET, &invalid).await;
+        assert_eq!(stale.1[header::CACHE_CONTROL], "no-store");
+        assert_eq!(stale.2, b"placeholder");
+    }
+}
+
+#[tokio::test]
+async fn gallery_inspector_authorizes_the_artifact_without_counting_a_view() {
+    for accessible in [true, false] {
+        let fake = Fake::standard();
+        if !accessible {
+            fake.lock().meta.as_mut().unwrap().org = OrgId::from("different");
+        }
+        let mut dependencies = deps(&fake);
+        dependencies.pages = Arc::new(
+            artifact_mcp::render::portal::AskamaPageRenderer::from_config(&dependencies.config),
+        );
+        let response = build_router(dependencies)
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/{ID}"))
+                    .header("x-artifact-inspector", "1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(!fake.calls().contains(&"engagement.record_view".to_owned()));
+        if accessible {
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()["x-artifact-inspector"], "1");
+            assert!(
+                response.headers()[header::CACHE_CONTROL]
+                    .to_str()
+                    .unwrap()
+                    .contains("no-store")
+            );
+            let html = String::from_utf8(response_body(response).await).unwrap();
+            for id in [
+                "inspector-details",
+                "inspector-history",
+                "inspector-feedback",
+            ] {
+                assert!(html.contains(id), "{id}");
+            }
+            for absent in [
+                "<iframe",
+                "<script",
+                "inspector-audience",
+                "vdiscussion-actions",
+            ] {
+                assert!(!html.contains(absent), "{absent}");
+            }
+        } else {
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+            assert!(!response.headers().contains_key("x-artifact-inspector"));
+        }
+    }
+}
+
+#[tokio::test]
 async fn analytics_failures_are_best_effort_but_notification_failures_are_not() {
     let gallery = Fake::standard();
-    gallery.fail("engagement.view_counts_for_org");
+    gallery.fail("engagement.view_counts_for_orgs");
     let response = snapshot(&gallery, Method::GET, "/").await;
     assert_eq!(response.0, StatusCode::OK);
     assert_eq!(response.2, b"gallery");
@@ -1502,6 +1662,23 @@ async fn analytics_failures_are_best_effort_but_notification_failures_are_not() 
     assert_eq!(failed.0, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(failed.1[header::CACHE_CONTROL], "no-store");
     assert_eq!(failed.2, br#"{"error":"internal error"}"#);
+
+    let document = build_router(deps(&notifications))
+        .oneshot(
+            Request::builder()
+                .uri("/?browse=1&q=Juniper")
+                .header(header::ACCEPT, "text/html,application/xhtml+xml")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(document.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(document.headers()[header::CACHE_CONTROL], "no-store");
+    let html = String::from_utf8(response_body(document).await).unwrap();
+    assert!(html.contains("Library unavailable"));
+    assert!(html.contains(r#"<a href="">Try again</a>"#));
+    assert!(!html.contains("internal error"));
 
     let shell = Fake::standard();
     shell.fail("engagement.record_view");
@@ -1527,6 +1704,128 @@ async fn analytics_failures_are_best_effort_but_notification_failures_are_not() 
             .calls()
             .contains(&"engagement.mark_notifications_seen".to_owned())
     );
+}
+
+#[tokio::test]
+async fn library_navigation_counts_follow_gallery_scope_and_viewer_permissions() {
+    let admin = Fake::standard();
+    let mut visible_acme = artifact(false);
+    visible_acme.id = ArtifactId::from("visible-acme");
+    let mut hidden_acme = artifact(false);
+    hidden_acme.id = ArtifactId::from("hidden-acme");
+    hidden_acme.hidden = true;
+    let mut visible_beta = artifact(false);
+    visible_beta.id = ArtifactId::from("visible-beta");
+    visible_beta.org = OrgId::from("beta");
+    let mut hidden_beta = artifact(false);
+    hidden_beta.id = ArtifactId::from("hidden-beta");
+    hidden_beta.org = OrgId::from("beta");
+    hidden_beta.hidden = true;
+    {
+        let mut state = admin.lock();
+        state.viewer = Viewer {
+            email: Some(EmailAddress::from("admin@example.test")),
+            org: Some(OrgId::from("admin")),
+            is_admin: true,
+        };
+        state.org_names = vec![OrgId::from("acme"), OrgId::from("empty")];
+        state.grouped = vec![
+            OrgArtifacts {
+                org: OrgId::from("acme"),
+                items: vec![visible_acme.clone(), hidden_acme.clone()],
+            },
+            OrgArtifacts {
+                org: OrgId::from("beta"),
+                items: vec![visible_beta.clone(), hidden_beta.clone()],
+            },
+        ];
+        state.reactions.insert(
+            visible_acme.id.clone(),
+            Reaction {
+                favorite: 1,
+                vote: -1,
+            },
+        );
+        state.reactions.insert(
+            visible_beta.id.clone(),
+            Reaction {
+                favorite: 1,
+                vote: 0,
+            },
+        );
+        state.sentiment.insert(
+            hidden_acme.id.clone(),
+            Sentiment {
+                down: 2,
+                ..Sentiment::default()
+            },
+        );
+        state.sentiment.insert(
+            visible_beta.id.clone(),
+            Sentiment {
+                down: 1,
+                ..Sentiment::default()
+            },
+        );
+        state.sentiment.insert(
+            hidden_beta.id.clone(),
+            Sentiment {
+                down: 1,
+                ..Sentiment::default()
+            },
+        );
+    }
+
+    let response = snapshot(&admin, Method::GET, "/api/library?view=navigation").await;
+    assert_eq!(response.0, StatusCode::OK);
+    assert_eq!(response.1[header::CACHE_CONTROL], "no-store");
+    let body: Value = serde_json::from_slice(&response.2).expect("navigation JSON");
+    assert_eq!(
+        body,
+        json!({"orgs": [
+            {"org":"acme", "all":2, "favorites":1, "review":1, "hidden":1, "archived":0},
+            {"org":"empty", "all":0, "favorites":0, "review":0, "hidden":0, "archived":0},
+            {"org":"beta", "all":2, "favorites":1, "review":2, "hidden":1, "archived":0}
+        ]})
+    );
+
+    let member = Fake::standard();
+    let mut own_hidden = artifact(false);
+    own_hidden.id = ArtifactId::from("own-hidden");
+    own_hidden.hidden = true;
+    own_hidden.owner_email = Some("member@acme.test".to_owned());
+    let mut another_hidden = artifact(false);
+    another_hidden.id = ArtifactId::from("another-hidden");
+    another_hidden.hidden = true;
+    another_hidden.owner_email = Some("someone-else@acme.test".to_owned());
+    {
+        let mut state = member.lock();
+        state.org_artifacts = vec![artifact(false), own_hidden.clone(), another_hidden];
+        state.reactions.insert(
+            ArtifactId::from(ID),
+            Reaction {
+                favorite: 1,
+                vote: -1,
+            },
+        );
+        state.reactions.insert(
+            own_hidden.id.clone(),
+            Reaction {
+                favorite: 1,
+                vote: 0,
+            },
+        );
+    }
+    let response = snapshot(&member, Method::GET, "/api/library?view=navigation").await;
+    assert_eq!(response.0, StatusCode::OK);
+    let body: Value = serde_json::from_slice(&response.2).expect("navigation JSON");
+    assert_eq!(
+        body,
+        json!({"orgs": [
+            {"org":"acme", "all":2, "favorites":2, "review":1, "hidden":1, "archived":0}
+        ]})
+    );
+    assert!(!body.to_string().contains("beta"));
 }
 
 #[tokio::test]
@@ -1578,13 +1877,44 @@ async fn gallery_preserves_admin_registry_union_order_and_unsigned_cache_policy(
     );
     assert!(view.sections[0].items.is_empty());
     assert_eq!(view.view_counts[&ArtifactId::from(ID)].views, 7);
-    assert_eq!(view.top_viewed.keys().count(), 3);
+    assert!(
+        !admin
+            .calls()
+            .iter()
+            .any(|call| call == "engagement.top_for_org")
+    );
     assert_eq!(view.sentiment.len(), 1);
     assert_eq!(
         view.org_categories[&OrgId::from("acme")],
         ["Reports".to_owned()]
     );
     assert_eq!(view.unread_notifications, 4);
+    let calls = admin.calls();
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|call| *call == "engagement.view_counts_for_orgs")
+            .count(),
+        1
+    );
+    assert!(
+        !calls
+            .iter()
+            .any(|call| call == "engagement.view_counts_for_org")
+    );
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|call| *call == "admin.categories_for_orgs")
+            .count(),
+        1
+    );
+    assert!(!calls.iter().any(|call| call == "admin.categories"));
+
+    admin.fail("engagement.view_counts_for_orgs");
+    assert_eq!(snapshot(&admin, Method::GET, "/").await.0, StatusCode::OK);
+    let recovered = admin.lock().gallery_view.clone().expect("gallery view");
+    assert_eq!(recovered.view_counts, view.view_counts);
 
     let unsigned = Fake::standard();
     unsigned.lock().viewer = Viewer::default();
@@ -1964,7 +2294,7 @@ impl Fake {
         }
         {
             let fixture = self.clone();
-            fake.scripts.list_org_ids = Some(Box::new(move |_org, _include_hidden| {
+            fake.scripts.list_org_ids = Some(Box::new(move |_org, _include_hidden, _archived| {
                 let ids = fixture.lock().org_ids.clone();
                 fixture.operation("artifacts.list_org_ids", ids)
             }));

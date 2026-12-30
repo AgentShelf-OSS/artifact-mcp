@@ -488,3 +488,67 @@ async fn stored_reference_outside_the_managed_prefix_is_never_sent() {
     );
     server.abort();
 }
+
+#[tokio::test]
+async fn connection_test_sends_typed_params_to_the_saved_operation() {
+    use axum::{Json, routing::post};
+    use serde_json::Value;
+
+    let received = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let upstream = Router::new()
+        .route(
+            "/capacity",
+            post(
+                |State(received): State<Arc<std::sync::Mutex<Vec<Value>>>>,
+                 Json(params): Json<Value>| async move {
+                    received.lock().unwrap().push(params);
+                    Json(json!({"units": 42}))
+                },
+            ),
+        )
+        .with_state(Arc::clone(&received));
+    let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://{}", socket.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(socket, upstream).await.unwrap() });
+    let dir = support::TempDir::new("connections-test-saved");
+    let pool = support::open_pool(dir.path());
+    support::seed_org(&pool, "acme").await;
+    let broker = DataBroker::from_json(r#"{"sources":[]}"#)
+        .unwrap()
+        .with_pool(pool)
+        .with_audit_key([8; 32]);
+    let source = serde_json::from_value(json!({
+        "id": "capacity", "org": "acme", "kind": "http", "base_url": base_url,
+        "operations": {"regional": {"method": "POST", "path": "/capacity", "params": {
+            "region": {"type": "string", "required": true, "enum": ["west", "east"]},
+            "limit": {"type": "integer", "required": true, "minimum": 0},
+            "include_idle": {"type": "boolean", "required": true}
+        }}}
+    }))
+    .unwrap();
+    broker
+        .create_managed_source(source, true, admin_audit())
+        .await
+        .unwrap();
+    let wrong = json!({"region":"central", "limit":0, "include_idle":false});
+    assert!(
+        broker
+            .test_source("capacity", "regional", wrong)
+            .await
+            .is_err()
+    );
+    assert!(received.lock().unwrap().is_empty());
+
+    let params = json!({"region":"west", "limit":0, "include_idle":false});
+    let result = broker
+        .test_source("capacity", "regional", params.clone())
+        .await
+        .unwrap();
+    assert!(result.ok);
+    assert_eq!(
+        result.summary,
+        json!({"kind": "http", "response_type": "object", "bytes": 12})
+    );
+    assert_eq!(*received.lock().unwrap(), [params]);
+    server.abort();
+}

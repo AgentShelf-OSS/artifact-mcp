@@ -58,6 +58,44 @@ pub fn categories(conn: &Connection, org: &str) -> Result<Vec<String>, AppError>
     .map_err(|error| database_failure("list categories", &error))
 }
 
+/// Read all configured categories for a known organization set in one query.
+pub fn categories_for_orgs(
+    conn: &Connection,
+    orgs: &[OrgId],
+) -> Result<BTreeMap<OrgId, Vec<String>>, AppError> {
+    let mut result = orgs
+        .iter()
+        .cloned()
+        .map(|org| (org, Vec::new()))
+        .collect::<BTreeMap<_, _>>();
+    if orgs.is_empty() {
+        return Ok(result);
+    }
+    let placeholders = (1..=orgs.len())
+        .map(|index| format!("?{index}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let sql = format!(
+        "SELECT org, name FROM org_categories WHERE org IN ({placeholders}) ORDER BY org ASC, name ASC"
+    );
+    let mut statement = conn
+        .prepare(&sql)
+        .map_err(|error| database_failure("list categories", &error))?;
+    let rows = statement
+        .query_map(
+            rusqlite::params_from_iter(orgs.iter().map(|org| norm_org(&org.0))),
+            |row| Ok((OrgId(row.get(0)?), row.get::<_, String>(1)?)),
+        )
+        .map_err(|error| database_failure("list categories", &error))?;
+    for row in rows {
+        let (org, name) = row.map_err(|error| database_failure("list categories", &error))?;
+        if let Some(categories) = result.get_mut(&org) {
+            categories.push(name);
+        }
+    }
+    Ok(result)
+}
+
 /// List organization names in ascending order.
 ///
 /// # Errors

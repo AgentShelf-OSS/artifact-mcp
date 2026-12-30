@@ -4,14 +4,8 @@ use crate::error::AppError;
 // Shared JavaScript string semantics
 // ---------------------------------------------------------------------------
 
-// Compatibility path: these rules live in `model::orgs`. New code imports them from there.
-pub use crate::model::orgs::{is_js_whitespace, js_trim};
-
-/// Length of `value` in UTF-16 code units, which is what JavaScript's `.length` reports.
-#[must_use]
-pub fn utf16_len(value: &str) -> usize {
-    value.chars().map(char::len_utf16).sum()
-}
+// Compatibility path: these rules live in `model::text`. New code imports them from there.
+pub use crate::model::text::{is_js_whitespace, js_trim, utf16_len};
 
 /// `value.slice(0, max_units)` measured in UTF-16 code units.
 ///

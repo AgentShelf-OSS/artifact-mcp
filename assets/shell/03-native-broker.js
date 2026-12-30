@@ -1,7 +1,7 @@
   // ADR-0018: when the Android app hosts the viewer, the shell relays consented native capabilities
   // (background location, car audio, notifications). The artifact frame never sees the host object.
   function createNativeBroker(options) {
-    var host=null,ready=false,capabilities=[],helloSent=false,artifactListening=false,pendingPlayed=[],waiters=[];
+    var host=null,ready=false,capabilities=[],helloSent=false,discoveryExpired=false,artifactListening=false,pendingPlayed=[],waiters=[];
     var idPattern=/^[A-Za-z0-9._:-]{1,64}(?![\s\S])/,artifact=String(options.artifactId||'');
     var consentPrefix='artifact-native:'+artifact+':';
     function send(type,fields){options.post(Object.assign({type:type},fields||{}));}
@@ -32,7 +32,7 @@
     function onHost(raw){
       var m;try{m=typeof raw==='string'?JSON.parse(raw):raw;}catch(_){return;}
       if(!m||m.v!==1||typeof m.type!=='string')return;
-      if(m.type==='ready'){ready=true;capabilities=Array.isArray(m.capabilities)?m.capabilities.filter(function(c){return typeof c==='string';}):[];chaptersSent='';sendChapters();waiters.splice(0).forEach(function(w){w();});return;}
+      if(m.type==='ready'){ready=true;capabilities=Array.isArray(m.capabilities)?m.capabilities.filter(function(c){return typeof c==='string';}):[];chaptersSent='';sendChapters();options.onStatus?.();waiters.splice(0).forEach(function(w){w();});return;}
       if(m.artifactId!==artifact)return;
       if(m.type==='geo.position'&&Number.isFinite(m.lat)&&Number.isFinite(m.lon))send('geo:position',{requestId:String(m.requestId||''),lat:m.lat,lon:m.lon,accuracy:Number.isFinite(m.accuracy)?m.accuracy:null,timestamp:Number.isFinite(m.timestamp)?m.timestamp:Date.now()});
       else if(m.type==='geo.error'){if(m.reason==='denied')forget('location');send('geo:error',{requestId:String(m.requestId||''),reason:['denied','unavailable','timeout'].indexOf(m.reason)>=0?m.reason:'unavailable'});}
@@ -49,8 +49,14 @@
       host=options.host();if(!host||helloSent)return;helloSent=true;
       try{if(typeof host.addEventListener==='function')host.addEventListener('message',function(e){onHost(e&&e.data);});else host.onmessage=function(e){onHost(e&&e.data);};}catch(_){host=null;return;}
       toHost({type:'hello'});
+      if(options.onStatus)options.setTimer(function(){discoveryExpired=true;options.onStatus();},1500);
     }
     function whenReady(){if(ready||!host)return Promise.resolve(ready);return new Promise(function(resolve){var done=false;waiters.push(function(){if(!done){done=true;resolve(true);}});options.setTimer(function(){if(!done){done=true;resolve(ready);}},1500);});}
+    function status(){
+      var available=!!(options.enabled&&ready);
+      return {available:available,discovering:!!(options.enabled&&host&&!ready&&!discoveryExpired),capabilities:available?capabilities.slice():[],
+        location:available&&allowed('location'),notifications:available&&allowed('notify')};
+    }
     function has(cap){return ready&&capabilities.indexOf(cap)>=0;}
     var mediaHandlers=null,lastMirror='',lastShape='',lastMirrorAt=-Infinity,chapters=null,chaptersSent='';
     function now(){return typeof options.now==='function'?options.now():Date.now();}
@@ -111,7 +117,7 @@
       if(type==='notify:show'){if(!has('notify')){fail(requestId,'unsupported');return;}if(!str(data.title,120)||!str(data.body,500)){fail(requestId,'bad_request');return;}
         consent('notify').then(function(ok){if(!ok){fail(requestId,'declined');return;}toHost({type:'notify.show',requestId:requestId,title:data.title,body:data.body});});return;}
     }
-    return {start:start,mirrorMedia:mirrorMedia,mirrorChapters:mirrorChapters,hostHas:function(cap){return whenReady().then(function(){return has(cap);});},handle:function(event){
+    return {start:start,status:status,mirrorMedia:mirrorMedia,mirrorChapters:mirrorChapters,hostHas:function(cap){return whenReady().then(function(){return has(cap);});},handle:function(event){
       if(event.source!==options.frame())return false;var data=event.data;
       if(!data||typeof data!=='object'||Array.isArray(data)||typeof data.type!=='string')return false;
       if(!/^(native:hello|geo:watch|geo:unwatch|audio:queue|audio:geotrigger|audio:stop|notify:show)$/.test(data.type))return false;

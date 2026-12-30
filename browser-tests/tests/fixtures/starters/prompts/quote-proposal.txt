@@ -1,0 +1,14 @@
+Build an Artifact MCP artifact using the quote-proposal starter for “Website redesign”.
+
+Audience: Client stakeholders
+Sources: Scope, rates, tax rules and target dates
+
+Scope, priced line items, selectable add-ons, a timeline, and assumptions.
+Set the currency, units, rates, tax basis, deliverables, exclusions, and timeline. Recompute totals from line items and selected add-ons. Keep the calculator local. Use an expiring share link for external review and stable sections for comments from signed-in viewers. Record agreement through the team's existing approval channel.
+
+Features to preserve:
+- Share links: Use share links for read-only access to the published content.
+- Anchored feedback: Keep stable section IDs for comments anchored in the signed-in viewer.
+- Client-side only: Keep data and computation in the artifact with no external requests.
+
+Use the modern publish tool with starter set to "quote-proposal" when publishing is approved. Check the result at phone widths and with a keyboard. Verify the supplied facts and identify missing inputs. Show me the result before publishing or creating any public link.

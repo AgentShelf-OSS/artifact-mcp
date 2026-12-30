@@ -39,6 +39,22 @@ pub fn set_color(
     Ok(stored)
 }
 
+/// Update the display-only label of an existing organization. An empty label restores the ID as
+/// its display name. The organization ID and all tenant-owned records remain unchanged.
+pub fn set_label(conn: &Connection, name: &str, label: &str) -> Result<String, AppError> {
+    let name = norm_org(name);
+    if !org_exists(conn, &name)? {
+        return Err(unknown_org(&name));
+    }
+    let label = truncate_utf16(js_trim(label), ORG_LABEL_MAX_LENGTH);
+    conn.execute(
+        "UPDATE orgs SET label = ?1 WHERE name = ?2",
+        rusqlite::params![label, name],
+    )
+    .map_err(|error| database_failure("set org label", &error))?;
+    Ok(label)
+}
+
 /// `createOrg({ name, label, domain })`
 ///
 /// # Errors

@@ -1,0 +1,18 @@
+Build an Artifact MCP artifact using the request-queue starter for “Equipment requests”.
+
+Audience: Staff and managers
+Sources: Request types, thresholds, approvers and response targets
+
+Internal requests with routing rules, due dates, and an item-level decision log.
+List request types, routing rules, approvers, and expected response times. Require signed-in access and use viewer handles in records. Store requests and decisions in one org key, requests. Recheck the current status and routing on every decision and conflict retry. The workflow checks run inside the artifact. Use optional Web Push within the shared reminder budget. Keep CSV exports to user-facing columns and require confirmation in the viewer. The standalone sample is licensed under Apache-2.0.
+
+Features to preserve:
+- Shared viewer state: Store shared records through the viewer shell for signed-in viewers who can open the artifact.
+- Viewer identity: Use the opaque viewer handle for attribution. The handle grants no extra access.
+- Web Push reminders: Schedule Web Push for opted-in viewers through the viewer shell. An artifact can have up to 16 armed reminders.
+- Download bridge: Request a local CSV download through the viewer. The viewer asks for confirmation before saving.
+- CSV export: Export user-facing columns as CSV and omit private viewer handles and credentials.
+
+Store records in org state using requests with {v: 1, items: [...]} and stable item IDs. Use if_revision on every write, including revision 0 for the first edit. On conflict, re-read, recheck workflow rules, merge only the intended edit and retry at most three times. Require a signed-in viewer for shared edits. Preserve older values until they can be migrated. Wrap v0 requests as v1 items, retaining IDs and status. Add an empty decision history when a record lacks one.
+
+Use the modern publish tool with starter set to "request-queue" when publishing is approved. Check the result at phone widths and with a keyboard. Verify the supplied facts and identify missing inputs. Show me the result before publishing or creating any public link.

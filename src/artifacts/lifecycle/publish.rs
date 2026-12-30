@@ -169,8 +169,8 @@ impl StoreContext {
         transaction.execute(
             "INSERT INTO artifacts \
              (id, client_id, org, owner_email, uploader_label, title, description, bytes, is_bundle, entry, \
-              category, body_sha256, artifact_key) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+              category, body_sha256, artifact_key, starter_slug) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 plan.id.as_str(),
                 request.publisher.client_id.0,
@@ -185,6 +185,7 @@ impl StoreContext {
                 normalize_category(request.category.as_deref().unwrap_or_default()),
                 plan.body_sha256,
                 request.artifact_key,
+                request.starter_slug,
             ],
         )
         .map_err(|error| {

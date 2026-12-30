@@ -102,18 +102,41 @@ of the current revision, the shell also stores it in viewer-scope state (ADR-000
 {"version":1,"pages":{"<bundle page, or empty for a single page>":{"savedAt":1760900000000,"place":{"version":2,"current":{},"scopes":{}}}}}
 ```
 
-- **Load.** When Listen's voices load, the shell reads the key once. For each page, the newer copy
+- **Load.** When Listen's voices load, the shell reads the key. For each page, the newer copy
   by `savedAt` wins: a newer server copy replaces the local cache, and a newer local copy (for
-  example saved offline) is uploaded. Resume, Play with nothing loaded (page and section modes,
+  example saved offline) is uploaded. Include cached bundle pages for this exact artifact and
+  viewer even when the server has never seen them. Resume, Play with nothing loaded (page and section modes,
   v1.24.0) and car autoplay wait up to 2.5 s for this read.
-- **Write.** Writes are unconditional `PUT`s of the whole value. While playing, at most one write
-  every 30 s. Pause, Stop, hiding the page and leaving it write at once (with `keepalive`), but
-  never more than one write every 2 s. A `429` pauses writes for 60 s.
-- **Bounds.** At most 16 pages; the value stays under 48 KB (the oldest pages go first, then the
+- **Write.** Wait for a valid read before writing. Each `PUT` includes the last known
+  `if_revision`, or zero for an absent key. A conflict returns the latest value and revision.
+  Merge each page by `savedAt` again before retrying. Keep the normal 30-second playback
+  interval. Pause and Stop request an immediate save with a two-second minimum gap.
+  A paused player does not timestamp an unchanged position again on a timer or page exit.
+  Explicit seeks can move the saved position backwards. Page hide and exit flush pending progress with `keepalive`. Temporary failures back off
+  and honor the server's `Retry-After` within a five-minute cap.
+- **Bounds.** At most 16 pages and the 16 most recent clear timestamps. The value stays under 48 KB (the oldest pages go first, then the
   per-scope history), well inside the 256 KB state value limit and the `keepalive` body limit. One
   key per artifact, out of the 64-key viewer-scope budget.
-- **Finished.** Finishing a reading removes the page from both copies (the key is deleted when no
-  page is left).
+- **Manual bookmark.** Save place stores one optional `bookmark` checkpoint per page alongside
+  `current`. Play and car autoplay continue from automatic progress. Resume saved place prefers
+  the bookmark. Saving at a new position replaces it. Clearing it retains automatic progress.
+- **Finished.** Finishing clears `current` and `scopes` in both copies. A page with a manual
+  bookmark keeps it. Otherwise remove the page and record its timestamp in the optional
+  `cleared` map, keyed like `pages`. A completion is stored as `{at, done:true}`. It drops older
+  automatic progress from another device but keeps that device's older bookmark. Clearing the
+  last bookmark is stored as a plain number and drops the whole older entry. Cache these
+  timestamps under `artifact-reader-cleared:[artifact, viewer]` so offline clears survive reload.
+  Each tab and session merges with that cache instead of replacing it. Only a strictly newer
+  save replaces a clear. A local save after a known clear is stamped after it, even if this
+  clock runs behind.
+- **Clock skew.** `savedAt` and clear times come from client clocks. A remote value more than
+  five minutes ahead of this clock is treated as written now, so a fast clock cannot win every
+  later comparison. A clock that runs behind can still lose a race against a recent clear from
+  another device; there is no server time for the comparison.
+- **Legacy clears.** For an older single-page client that wrote an empty `pages`
+  map without `cleared`, use the server's UTC update time. Re-read after a conflict if the
+  timestamp is missing. A conditional write keeps the revision. The state API's
+  unconditional delete could erase another device's concurrent save.
 - **Fail open.** Historical views, signed-out viewers, a disabled state store, `4xx` answers and
   network failures leave Listen on its local copy, as before. Bundles keep their per-page
   semantics: each page has its own entry.

@@ -77,13 +77,22 @@
       if (!Number.isInteger(target) || target < 0 || target >= chapters.length) return false;
       var current = chapterFromDom();
       if (current && current.index === target) return true;
-      var findTarget = function () { return Array.prototype.find.call(document.querySelectorAll(".toc [data-go]"), function (candidate) {
+      var findTarget = function () { return Array.prototype.find.call(document.querySelectorAll(".toc [data-go], #cover [data-go]"), function (candidate) {
         return String(candidate.getAttribute("data-go")) === String(target) && visible(candidate);
       }); };
       var link = findTarget();
       if (!link) {
-        var contents = document.querySelector("#t-contents, [data-panel='contents']");
-        if (contents && visible(contents)) { contents.click(); link = findTarget(); }
+        // Narrow readers hide the toolbar shortcut. Use the visible cover or panel tab.
+        var contentsControl = function () {
+          return Array.prototype.find.call(document.querySelectorAll("#t-contents, [data-panel='contents'], [data-tab='contents']"), visible);
+        };
+        var contents = contentsControl();
+        var menu = document.getElementById("t-menu");
+        if (!contents && visible(menu) && menu.getAttribute("aria-pressed") !== "true") {
+          menu.click();
+          contents = contentsControl();
+        }
+        if (contents) { contents.click(); link = findTarget(); }
       }
       if (!link) return false;
       link.click();

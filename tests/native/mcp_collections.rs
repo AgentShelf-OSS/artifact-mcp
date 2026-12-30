@@ -290,3 +290,138 @@ async fn metadata_outputs_redact_members_and_cover_when_read_access_narrows() {
         ""
     );
 }
+
+#[tokio::test]
+async fn organization_memberships_keep_order_limit_and_scope_in_batch() {
+    let (_dir, _deps, pool) = fixture();
+    {
+        let mut connection = pool.get().unwrap();
+        let conn = connection.transaction().unwrap();
+        conn.execute("INSERT INTO orgs(name) VALUES ('other')", [])
+            .unwrap();
+        for (id, org) in [("first", "acme"), ("second", "acme"), ("foreign", "other")] {
+            conn.execute(
+                "INSERT INTO collections(id,org,name,name_key,created_by) VALUES (?1,?2,?1,?1,'tester')",
+                [id, org],
+            )
+            .unwrap();
+        }
+        for n in 0..1001 {
+            let id = format!("member-{n:04}");
+            conn.execute(
+                "INSERT INTO artifacts(id,client_id,org,title) VALUES (?1,'client','acme',?1)",
+                [&id],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO collection_artifacts(collection_id,artifact_id,org,created_at) VALUES ('first',?1,'acme',?2)",
+                rusqlite::params![id, format!("2026-01-01 00:{:02}:00", n / 60)],
+            )
+            .unwrap();
+        }
+        for (folder, org, member) in [
+            ("second", "acme", "second-member"),
+            ("foreign", "other", "foreign-member"),
+        ] {
+            conn.execute(
+                "INSERT INTO artifacts(id,client_id,org,title) VALUES (?1,'client',?2,?1)",
+                [member, org],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO collection_artifacts(collection_id,artifact_id,org) VALUES (?1,?2,?3)",
+                [folder, member, org],
+            )
+            .unwrap();
+        }
+        conn.commit().unwrap();
+    }
+    let store = artifact_mcp::persistence::collections::CollectionStore::new(pool);
+    let actor = artifact_mcp::ports::collections::CollectionActor {
+        email: "viewer@example.test".into(),
+        org: "acme".into(),
+        is_admin: false,
+        principal: artifact_mcp::ports::collections::CollectionPrincipal::HumanEmail(
+            "viewer@example.test".into(),
+        ),
+        publisher: None,
+    };
+    let grouped = store.members_for_org(&actor).await.unwrap();
+    assert_eq!(
+        grouped["first"],
+        store.members(&actor, "first".into()).await.unwrap()
+    );
+    assert_eq!(grouped["first"].len(), 1000);
+    assert_eq!(grouped["first"][0], "member-0000");
+    assert_eq!(grouped["first"][999], "member-0999");
+    assert_eq!(grouped["second"], ["second-member"]);
+    assert!(!grouped.contains_key("foreign"));
+}
+
+#[tokio::test]
+async fn artifact_preview_projection_keeps_org_and_hidden_owner_scope() {
+    let (_dir, _deps, pool) = fixture();
+    {
+        let conn = pool.get().unwrap();
+        conn.execute("INSERT INTO orgs(name) VALUES ('other')", [])
+            .unwrap();
+        for (id, org, hidden, owner, digest) in [
+            ("public", "acme", 0_i64, None, "digest-public"),
+            (
+                "hidden-owner",
+                "acme",
+                1,
+                Some("VIEWER@example.test"),
+                "digest-owner",
+            ),
+            (
+                "hidden-other",
+                "acme",
+                1,
+                Some("other@example.test"),
+                "digest-private",
+            ),
+            ("other-org", "other", 0, None, "digest-other"),
+        ] {
+            conn.execute(
+                "INSERT INTO artifacts(id,client_id,org,title,hidden,owner_email,body_sha256) VALUES (?1,'client',?2,?1,?3,?4,?5)",
+                rusqlite::params![id, org, hidden, owner, digest],
+            )
+            .unwrap();
+        }
+    }
+    let store = artifact_mcp::persistence::collections::CollectionStore::new(pool);
+    let actor = artifact_mcp::ports::collections::CollectionActor {
+        email: "viewer@example.test".into(),
+        org: "acme".into(),
+        is_admin: false,
+        principal: artifact_mcp::ports::collections::CollectionPrincipal::HumanEmail(
+            "viewer@example.test".into(),
+        ),
+        publisher: None,
+    };
+
+    let visible = store.artifact_previews(&actor).await.unwrap();
+    assert_eq!(
+        visible,
+        std::collections::BTreeMap::from([
+            ("hidden-owner".into(), "digest-owner".into()),
+            ("public".into(), "digest-public".into()),
+        ])
+    );
+
+    let admin = artifact_mcp::ports::collections::CollectionActor {
+        is_admin: true,
+        ..actor.clone()
+    };
+    assert_eq!(store.artifact_previews(&admin).await.unwrap().len(), 3);
+
+    let other_org = artifact_mcp::ports::collections::CollectionActor {
+        org: "other".into(),
+        ..actor
+    };
+    assert_eq!(
+        store.artifact_previews(&other_org).await.unwrap(),
+        std::collections::BTreeMap::from([("other-org".into(), "digest-other".into())])
+    );
+}

@@ -1,0 +1,195 @@
+import { test, assert, readText } from "./harness.js";
+
+const script = await readText("assets/collections.js");
+
+async function withRail(run) {
+  const frame = document.createElement("iframe");
+  frame.src = "/__harness__/blank.html";
+  const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+  document.body.append(frame);
+  await loaded;
+  try {
+    const win = frame.contentWindow;
+    win.document.body.innerHTML = `<a data-ui="nav-artifacts" href="/">All artifacts</a>
+      <div id="collection-config" data-viewer-admin="1"></div>
+      <div id="workspace-folders"><button id="collection-rail-create" hidden>New folder</button>
+        <div id="collection-rail-rows"></div></div>
+      <button id="collection-title-edit" hidden>Edit folder</button>
+      <section id="collection-surface" hidden><p class="collection-status" role="status"></p></section>
+      <button id="after-shelf">After shelf</button>`;
+    win.history.replaceState(null, "", "/?org=alpha");
+    let org = "alpha";
+    let predicate = null;
+    const requests = [];
+    win.fetch = (url, options) => new Promise(resolve => requests.push({ url, options, resolve }));
+    win.ArtifactPortal = {
+      getLibraryState: () => ({ org }),
+      setArtifactLayout() {},
+      saveLibraryState() {},
+      setCollectionScope: next => {
+        predicate = next;
+        win.document.dispatchEvent(new win.CustomEvent("collections:filters-changed"));
+      },
+    };
+    win.eval(script);
+    const doc = win.document;
+    await run({
+      win, requests,
+      rows: () => Array.from(doc.querySelectorAll("[data-rail-folder]")),
+      create: doc.querySelector("#collection-rail-create"),
+      matches: id => !predicate || predicate(id),
+      setOrg: next => {
+        org = next;
+        doc.dispatchEvent(new win.CustomEvent("collections:filters-changed"));
+      },
+    });
+  } finally {
+    frame.remove();
+  }
+}
+
+async function project(request, collections, uncollectedCount = 0) {
+  request.resolve({ ok: true, json: async () => ({ collections, uncollectedCount }) });
+  await new Promise(resolve => setTimeout(resolve, 0));
+}
+
+test("rail uses projection counts and stable links for same-name folders", async () => {
+  await withRail(async ({ win, requests, rows, create, matches }) => {
+    assert.equal(create.hidden, true);
+    await project(requests[0], [
+      { id: "alpha-folder", org: "alpha", name: "Shared & safe", color: "#cbd7e5", artifactCount: 8, artifactIds: ["one"] },
+      { id: "beta-folder", org: "beta", name: "Shared & safe", artifactCount: 0 },
+    ], 12);
+    assert.equal(create.hidden, false);
+    assert.equal(win.ArtifactCollections.getState().uncollectedCount, 12);
+    assert.deepEqual(rows().map(link => link.dataset.railFolder), ["alpha-folder", "beta-folder"]);
+    assert.deepEqual(rows().map(link => link.querySelector("small").textContent), ["8", "0"]);
+    assert.match(rows()[0].textContent, /Shared & safealpha/);
+    assert.match(rows()[1].textContent, /Shared & safebeta/);
+    assert.equal(rows()[0].style.getPropertyValue("--collection-color"), "#cbd7e5");
+    const link = rows()[0];
+    win.ArtifactCollections.setScope("alpha-folder");
+    assert.equal(rows()[0], link, "navigation keeps the existing focused link");
+    assert.equal(link.getAttribute("aria-current"), "page");
+    assert.equal(matches("one"), true);
+    assert.equal(matches("two"), false);
+  });
+});
+
+test("organization change removes prior rows before the response and ignores a superseded projection", async () => {
+  await withRail(async ({ win, requests, rows, create, setOrg }) => {
+    await project(requests[0], [{ id: "old", org: "alpha", name: "Old" }], 7);
+    assert.equal(rows().length, 1);
+    setOrg("beta");
+    assert.equal(rows().length, 0);
+    assert.equal(create.hidden, true);
+    assert.equal(win.ArtifactCollections.getState().uncollectedCount, 0);
+    setOrg("gamma");
+    await project(requests[1], [{ id: "stale", org: "beta", name: "Stale" }], 9);
+    assert.equal(rows().length, 0);
+    assert.equal(win.ArtifactCollections.getState().projectionReady, false);
+    assert.match(requests[2].url, /org=gamma/);
+    await project(requests[2], [{ id: "fresh", org: "gamma", name: "Fresh" }], 3);
+    assert.equal(rows()[0].dataset.railFolder, "fresh");
+    assert.equal(win.ArtifactCollections.getState().uncollectedCount, 3);
+  });
+});
+
+test("hovering another folder between focus and paint leaves keyboard activation on the focused folder", async () => {
+  await withRail(async ({ win, requests }) => {
+    await project(requests[0], [
+      { id: "keyboard", org: "alpha", name: "Keyboard folder" },
+      { id: "pointer", org: "alpha", name: "Pointer folder" },
+    ]);
+    win.ArtifactCollections.setView("reel");
+    const doc = win.document;
+    const frames = [];
+    win.requestAnimationFrame = callback => frames.push(callback);
+    const folder = id => doc.querySelector(`[data-collection-peek="${id}"]`);
+    const reel = () => doc.querySelector(".collection-reel");
+    folder("keyboard").focus();
+    assert.equal(reel().getAttribute("aria-label"), "Preview reel for Keyboard folder");
+    doc.querySelector('[data-collection-id="pointer"]').dispatchEvent(new win.MouseEvent("mouseenter"));
+    assert.equal(reel().getAttribute("aria-label"), "Preview reel for Pointer folder");
+    frames.splice(0).forEach(callback => callback());
+    assert.equal(doc.activeElement.dataset.collectionPeek, "keyboard");
+    doc.activeElement.click();
+    assert.equal(doc.activeElement.dataset.collectionPeek, "keyboard");
+    assert.equal(reel().getAttribute("aria-label"), "Preview reel for Keyboard folder");
+    assert.equal(reel().classList.contains("is-pinned"), true);
+    const next = doc.getElementById("after-shelf");
+    next.focus();
+    frames.splice(0).forEach(callback => callback());
+    assert.equal(doc.activeElement, next);
+  });
+});
+
+test("one selection bar follows the selected artifacts between the grid and Folders", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    doc.body.insertAdjacentHTML("beforeend", `
+      <div id="library-controls"></div>
+      <section id="folders-page"><header class="folders-page-heading"></header></section>
+      <input type="checkbox" data-collection-select="one">`);
+    await project(requests[0], []);
+    const checkbox = doc.querySelector("[data-collection-select]");
+    checkbox.click();
+    const bar = doc.querySelector("#library-controls + #collection-selection");
+    assert.ok(bar && !bar.hidden);
+    doc.documentElement.classList.add("gallery-folders-route");
+    win.ArtifactCollections.setView("reel");
+    assert.equal(doc.querySelector(".folders-page-heading + #collection-selection"), bar);
+    assert.equal(bar.querySelector("[role=status]").textContent, "1 selected");
+    bar.querySelector("[data-bulk-clear]").click();
+    assert.ok(bar.hidden && !checkbox.checked);
+    doc.documentElement.classList.remove("gallery-folders-route");
+    win.ArtifactCollections.setView("all");
+    assert.equal(doc.querySelector("#library-controls + #collection-selection"), bar);
+  });
+});
+
+test("Organize lists same-organization cards even outside the current filter and retries only unsaved changes", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    doc.body.insertAdjacentHTML("beforeend", `
+      <div id="artifact-grid">
+        <div class="card" data-id="one" data-org="alpha" data-category="Guide"><img class="pv" src="/thumbnails/one"><span class="card-title">One</span></div>
+        <div class="card" data-id="two" data-org="alpha" data-category="Report" hidden><img class="pv" src="/thumbnails/two"><span class="card-title">Same title</span></div>
+        <div class="card" data-id="three" data-org="alpha" data-category="Plan"><img class="pv" src="/thumbnails/three"><span class="card-title">Same title</span></div>
+        <div class="card" data-id="other" data-org="beta"><span class="card-title">Other</span></div>
+      </div>`);
+    const folder = {id: "notes", org: "alpha", name: "Notes", description: "<b>March</b>", editable: true, artifactIds: ["one"]};
+    await project(requests[0], [folder, {...folder, id: "locked", editable: false}]);
+    win.ArtifactCollections.setScope("locked");
+    assert.equal(doc.querySelector("[data-organize-folder]"), null);
+    win.ArtifactCollections.setScope("notes");
+    assert.equal(doc.querySelector(".folder-description").textContent, "<b>March</b>");
+    doc.querySelector("[data-organize-folder]").click();
+    const dialog = doc.querySelector(".folder-members");
+    const boxes = Array.from(dialog.querySelectorAll("input"));
+    assert.deepEqual(boxes.map(box => [box.value, box.checked]), [["one", true], ["two", false], ["three", false]]);
+    assert.deepEqual(Array.from(dialog.querySelectorAll(".picker-thumbnail"), image => image.getAttribute("src")), [
+      "/thumbnails/one", "/thumbnails/two", "/thumbnails/three",
+    ]);
+    assert.equal(dialog.querySelector('input[aria-label="Same title · Report"]').parentElement.querySelector(".picker-context").textContent, "Report");
+    assert.equal(dialog.querySelector('input[aria-label="Same title · Plan"]').parentElement.querySelector(".picker-context").textContent, "Plan");
+    boxes.forEach(box => box.click());
+    const save = dialog.querySelector("button[type=submit]");
+    save.click();
+    assert.equal(requests[1].url, "/collections/notes/memberships?org=alpha");
+    assert.equal(requests[1].options.method, "DELETE");
+    assert.deepEqual(JSON.parse(requests[1].options.body).artifactIds, ["one"]);
+    await project(requests[1], []);
+    assert.equal(requests[2].options.method, "POST");
+    assert.deepEqual(JSON.parse(requests[2].options.body).artifactIds, ["two", "three"]);
+    requests[2].resolve({ok: false, json: async () => ({message: "Try again"})});
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await project(requests[3], [{...folder, artifactIds: []}]);
+    assert.match(dialog.querySelector("[role=alert]").textContent, /Some changes were saved.*Try again/);
+    save.click();
+    assert.equal(requests[4].options.method, "POST");
+    await project(requests[4], []);
+    await project(requests[5], [{...folder, artifactIds: ["two", "three"]}]);
+    assert.equal(dialog.open, false);
+  });
+});

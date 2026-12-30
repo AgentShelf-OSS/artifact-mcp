@@ -71,6 +71,20 @@ impl ServerOptions {
             startup_timeout: Duration::from_secs(60),
         }
     }
+
+    /// Enable test-only dynamic OAuth registration and authorization on this loopback server.
+    #[must_use]
+    pub fn with_loopback_oauth(mut self) -> Self {
+        // Fixed P-256 scalar 1 for browser fixtures. It is public and never used in production.
+        self.env.extend([
+            (
+                "MCP_OAUTH_AS_SIGNING_KEY".into(),
+                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE".into(),
+            ),
+            ("MCP_OAUTH_ALLOW_LOOPBACK_HTTP".into(), "1".into()),
+        ]);
+        self
+    }
 }
 
 /// A running server. Dropping it kills the process and removes its data directory.

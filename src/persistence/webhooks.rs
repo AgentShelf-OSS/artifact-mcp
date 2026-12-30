@@ -85,7 +85,7 @@ pub enum WebhookDeliveryResolutionFailure {
 
 /// Column list shared by every read; `SELECT *` is avoided so a later migration cannot silently
 /// change the row shape underneath the mapper.
-const ROW_COLUMNS: &str = "id, org, url, url_cipher, url_nonce, url_tag, label, events, \
+const ROW_COLUMNS: &str = "id, org, url, url_cipher, url_nonce, url_tag, label, events, paused_events, \
                            created_at, last_ok_at, last_error";
 
 /// Frozen ordering from `listForOrgStmt`.

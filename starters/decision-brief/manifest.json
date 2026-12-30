@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "slug": "decision-brief",
+  "name": "Decision brief",
+  "kind": "document",
+  "summary": "Options, a weighted criteria matrix, a recommendation, and source notes.",
+  "replaces": [],
+  "uses": [
+    "feedback-anchors",
+    "revisions-in-place",
+    "listen",
+    "client-side-only"
+  ],
+  "guidance": "Use this brief when a team must choose between credible options. List the decision, options, criteria, assumptions, and source evidence. Keep criteria and option IDs stable. Use a 1–5 scoring scale and explain how the weights affect the recommendation. Keep score adjustments local and give reviewers stable section anchors.",
+  "source": "builtin",
+  "license": {
+    "spdx": "Apache-2.0",
+    "notice": "Copyright 2026 Neil Blackman. See NOTICE for attribution."
+  },
+  "presentation": {
+    "caption": "Score options against weighted criteria and explain the recommendation.",
+    "cover": "brief",
+    "example": {
+      "topic": "Choose a job queue",
+      "audience": "Platform team",
+      "sources": "Options, decision criteria and benchmark results"
+    }
+  }
+}

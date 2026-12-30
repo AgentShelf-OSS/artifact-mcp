@@ -11,12 +11,13 @@ use artifact_mcp::{
     artifacts::lifecycle::{ArtifactStore, FaultPoint, ScriptedFaults},
     config::{SequentialIdSource, StorageLimits},
     error::AppError,
+    model::{ArtifactContent, ArtifactUpdate},
     persistence::outbox::{self, EnqueueDelivery},
     ports::ArtifactService as _,
 };
 use rusqlite::params;
 
-use crate::u08_support::{Fixture, TEST_AUDIT_KEY, html_update, mutation_audit};
+use crate::u08_support::{Fixture, TEST_AUDIT_KEY, html_update, mutation_audit, publish_request};
 
 const OLD: &str = "<h1>old</h1>";
 const NEW: &str = "<h1>new</h1>";
@@ -132,13 +133,24 @@ async fn publish_crash_holds_delivery_until_startup_proves_the_body_durable() {
 #[tokio::test]
 async fn update_crash_holds_delivery_until_startup_installs_the_committed_body() {
     let fixture = Fixture::new("u56-update-outbox-crash");
-    let published = fixture.publish_single(OLD).await;
+    let mut request = publish_request(ArtifactContent::SingleHtml(OLD.to_owned()));
+    request.artifact_key = Some("crash-proof".to_owned());
+    request.starter_slug = Some("original-starter".to_owned());
+    let published = fixture
+        .try_publish_request(request)
+        .await
+        .expect("publish fixture")
+        .meta;
     subscribe(&fixture, "update-subscriber");
     let faults = Arc::new(ScriptedFaults::new().crash_once(FaultPoint::UpdateSnapshot));
     let store = faulted_store(&fixture, faults.clone());
 
+    let update = ArtifactUpdate {
+        starter_slug: Some("replacement-starter".to_owned()),
+        ..html_update(1, NEW)
+    };
     store
-        .update_for(&published, html_update(1, NEW), mutation_audit())
+        .update_for(&published, update, mutation_audit())
         .await
         .expect_err("simulated process death");
     assert!(faults.all_fired());
@@ -147,7 +159,97 @@ async fn update_crash_holds_delivery_until_startup_installs_the_committed_body()
     assert_released_once(&fixture, "updated").await;
     let recovered = fixture.reload(&published).expect("committed update");
     assert_eq!(recovered.revision, 2);
+    assert_eq!(
+        recovered.starter_slug.as_deref(),
+        Some("replacement-starter")
+    );
     assert_eq!(fixture.body_on_disk(&recovered).as_deref(), Some(NEW));
+    let conn = artifact_mcp::persistence::db::checkout(&fixture.pool).expect("checkout");
+    let payload: Vec<u8> = conn
+        .query_row(
+            "SELECT payload FROM provider_delivery_outbox WHERE event_type = 'updated'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("webhook payload");
+    let payload = String::from_utf8(payload).expect("webhook JSON");
+    assert!(!payload.contains("starter_slug"));
+    assert!(!payload.contains("replacement-starter"));
+}
+
+#[tokio::test]
+async fn attribution_only_republish_keeps_body_history_timestamp_and_delivery() {
+    let fixture = Fixture::new("u56-attribution-only");
+    subscribe(&fixture, "attribution-subscriber");
+    let mut request = publish_request(ArtifactContent::SingleHtml(OLD.to_owned()));
+    request.artifact_key = Some("republish-proof".to_owned());
+    request.starter_slug = Some("original-starter".to_owned());
+    let published = fixture
+        .try_publish_request(request)
+        .await
+        .expect("publish fixture")
+        .meta;
+    fixture.execute("UPDATE artifacts SET updated_at = '2026-01-01 00:00:00'");
+    let mut expected = fixture.reload(&published).expect("published row");
+    let update = ArtifactUpdate {
+        starter_slug: Some("org:new-starter".to_owned()),
+        ..html_update(1, OLD)
+    };
+    expected.starter_slug.clone_from(&update.starter_slug);
+    let result = fixture
+        .store
+        .update_for(&published, update.clone(), mutation_audit())
+        .await
+        .expect("attribution-only republish");
+    assert!(!result.changed);
+    assert_eq!(result.meta, expected);
+    assert_eq!(fixture.reload(&published), Some(expected.clone()));
+    assert!(fixture.history_entries(&published).is_empty());
+    assert_eq!(fixture.body_on_disk(&published).as_deref(), Some(OLD));
+    assert_eq!(fixture.count("SELECT COUNT(*) FROM artifact_revisions"), 1);
+    assert_eq!(
+        fixture.count("SELECT COUNT(*) FROM provider_delivery_outbox"),
+        1
+    );
+    assert_eq!(
+        fixture.count("SELECT COUNT(*) FROM artifact_durability_intents"),
+        0
+    );
+
+    let stale = ArtifactUpdate {
+        expected_revision: 2,
+        starter_slug: Some("stale-starter".to_owned()),
+        ..update
+    };
+    assert!(matches!(
+        fixture
+            .store
+            .update_for(&published, stale.clone(), mutation_audit())
+            .await,
+        Err(AppError::Conflict(_))
+    ));
+    fixture.create_org("other");
+    let moved = fixture
+        .store
+        .move_to_org_for(&published, "other", None, mutation_audit())
+        .await
+        .expect("move artifact to another organization");
+    assert_eq!(moved.revision, published.revision);
+    let stale_tenant = ArtifactUpdate {
+        expected_revision: moved.revision,
+        ..stale
+    };
+    assert!(matches!(
+        fixture
+            .store
+            .update_for(&published, stale_tenant, mutation_audit())
+            .await,
+        Err(AppError::Conflict(_))
+    ));
+    assert_eq!(
+        fixture.reload(&published).expect("moved row").starter_slug,
+        expected.starter_slug
+    );
 }
 
 #[tokio::test]

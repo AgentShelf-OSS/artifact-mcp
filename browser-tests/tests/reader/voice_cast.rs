@@ -71,7 +71,7 @@ async fn open(page: &Page) -> Result<(), Error> {
 
 async fn send(page: &Page, message: Value) -> Result<(), Error> {
     page.call(
-        "(value) => document.querySelector('iframe').contentWindow.postMessage(value, '*')",
+        "(value) => document.querySelector('#vframe').contentWindow.postMessage(value, '*')",
         &[message],
     )
     .await?;
@@ -192,8 +192,8 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
 
     // Word and passage highlights stay inside the dialogue segment, not the whole paragraph.
     // `page.frames().find(item => item !== page.mainFrame())`: the page's one iframe.
-    let frame = page.frame_locator("iframe");
-    page.evaluate("(() => { window.__castMessages = []; addEventListener('message', event => window.__castMessages.push(event.data)); document.querySelector('iframe').contentWindow.postMessage({ type: 'reader:extract', requestId: 'cast-segments', mode: 'page' }, '*'); })()")
+    let frame = page.frame_locator("#vframe");
+    page.evaluate("(() => { window.__castMessages = []; addEventListener('message', event => window.__castMessages.push(event.data)); document.querySelector('#vframe').contentWindow.postMessage({ type: 'reader:extract', requestId: 'cast-segments', mode: 'page' }, '*'); })()")
         .await?;
     page.wait_for_function(
         "() => window.__castMessages.some(message => message && message.requestId === 'cast-segments')",

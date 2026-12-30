@@ -1,6 +1,7 @@
 //! PNG validation, cache, persistence, and serial priority queue.
 //!
-//! Digest-addressed thumbnails use `/data/previews/<id>/<body_sha256>.png` through
+//! Digest-addressed thumbnails use `/data/previews/<id>/<body_sha256>.png` and a
+//! `<body_sha256>.gallery720.png` sibling for gallery cards. The standard path comes from
 //! [`crate::artifacts::paths::thumbnail_path`]. **Only validated server-owned artifact ids and
 //! SHA-256 digests ever reach a path segment**: every constructor here takes
 //! [`SafeArtifactId`]/[`BodyDigest`] newtypes, which enforce the
@@ -67,7 +68,7 @@ use crate::config::{AppConfig, OsRandom, RandomSource};
 use crate::error::AppError;
 use crate::model::rendering::RenderQueuePressure;
 use crate::model::{ArtifactId, ArtifactMeta};
-use crate::ports::integrations::{PreviewPriority, PreviewService};
+use crate::ports::integrations::{PreviewPriority, PreviewService, ThumbnailVariant};
 use crate::ports::{ArtifactService, BoxFuture};
 use crate::security::access::AuthorizedArtifact;
 
@@ -205,7 +206,7 @@ impl PreviewArtifactIndex for HashMap<String, PreviewArtifactRef> {
 pub struct PreviewAuditReport {
     /// Preview directories with no matching artifact, and non-directory entries at that level.
     pub orphan_dirs: Vec<String>,
-    /// Files inside a live artifact's directory that are not its current `<digest>.png`,
+    /// Files inside a live artifact's directory that are not current-digest PNGs,
     /// including interrupted `.tmp` writes.
     pub partial_files: Vec<String>,
     /// Current-digest files that are not valid PNGs.
@@ -228,6 +229,23 @@ impl PreviewAuditReport {
 
 /// One in-flight `ensureThumbnail` shared by every caller of the same `<id>:<digest>` key.
 type PendingThumbnail = Arc<OnceCell<Option<Vec<u8>>>>;
+
+fn gallery_filename(digest: &str) -> String {
+    format!("{digest}.gallery720.png")
+}
+
+fn variant_path(
+    data_dir: &Path,
+    id: &SafeArtifactId,
+    digest: &BodyDigest,
+    variant: ThumbnailVariant,
+) -> PathBuf {
+    let path = thumbnail_path(data_dir, id, digest);
+    match variant {
+        ThumbnailVariant::Standard => path,
+        ThumbnailVariant::Gallery => path.with_file_name(gallery_filename(digest.as_str())),
+    }
+}
 
 /// Digest-addressed thumbnail persistence. `createThumbnailStore({…})`
 #[derive(Debug)]
@@ -305,7 +323,7 @@ impl ThumbnailStore {
         if meta.is_bundle || requested_digest != meta.body_sha256 {
             return None;
         }
-        let target = self.thumbnail_path(meta)?;
+        let target = self.thumbnail_path(meta, ThumbnailVariant::Standard)?;
         let max_bytes = self.max_png_bytes;
         blocking(move || Self::read_thumbnail_path(&target, max_bytes))
             .await
@@ -338,11 +356,25 @@ impl ThumbnailStore {
         &self,
         meta: &ArtifactMeta,
         requested_digest: &str,
+        variant: ThumbnailVariant,
     ) -> Option<Vec<u8>> {
         if meta.is_bundle || requested_digest != meta.body_sha256 {
             return None;
         }
-        Self::read_thumbnail_path(&self.thumbnail_path(meta)?, self.max_png_bytes)
+        Self::read_thumbnail_path(&self.thumbnail_path(meta, variant)?, self.max_png_bytes)
+    }
+
+    /// The startup audit has already validated the bytes. Avoid loading every PNG again.
+    pub async fn previews_present(&self, meta: &ArtifactMeta) -> bool {
+        for variant in [ThumbnailVariant::Standard, ThumbnailVariant::Gallery] {
+            let Some(path) = self.thumbnail_path(meta, variant) else {
+                return false;
+            };
+            if !is_file(&path).await {
+                return false;
+            }
+        }
+        true
     }
 
     fn read_thumbnail_path(target: &Path, max_bytes: u64) -> Option<Vec<u8>> {
@@ -411,10 +443,39 @@ impl ThumbnailStore {
             return None;
         }
 
-        if self.persist(id, digest, png.clone()).await {
+        if self
+            .persist(id, digest, ThumbnailVariant::Standard, png.clone())
+            .await
+        {
             Some(png)
         } else {
             None
+        }
+    }
+
+    /// Only called inside the serial renderer lane, after the standard image is available.
+    async fn ensure_gallery(&self, meta: &ArtifactMeta, html: &str) {
+        let Some(id) = SafeArtifactId::parse(&meta.id.0) else {
+            return;
+        };
+        let Some(digest) = BodyDigest::parse(&meta.body_sha256) else {
+            return;
+        };
+        if is_file(&variant_path(
+            &self.data_dir,
+            &id,
+            &digest,
+            ThumbnailVariant::Gallery,
+        ))
+        .await
+        {
+            return;
+        }
+        if let Some(png) = self.renderer.render_gallery(html).await
+            && valid_png(&png, self.max_png_bytes)
+        {
+            self.persist(&id, &digest, ThumbnailVariant::Gallery, png)
+                .await;
         }
     }
 
@@ -422,9 +483,15 @@ impl ThumbnailStore {
     ///
     /// `false` means the bytes are not on disk; the caller reports no thumbnail rather than
     /// handing back a PNG a later read would not find.
-    async fn persist(&self, id: &SafeArtifactId, digest: &BodyDigest, png: Vec<u8>) -> bool {
+    async fn persist(
+        &self,
+        id: &SafeArtifactId,
+        digest: &BodyDigest,
+        variant: ThumbnailVariant,
+        png: Vec<u8>,
+    ) -> bool {
         let dir = preview_artifact_dir(&self.data_dir, id);
-        let target = thumbnail_path(&self.data_dir, id, digest);
+        let target = variant_path(&self.data_dir, id, digest, variant);
         let Some(token) = self.temp_token() else {
             tracing::warn!(
                 artifact = id.as_str(),
@@ -448,7 +515,9 @@ impl ThumbnailStore {
 
         match written {
             Some(Ok(())) => {
-                self.cleanup_obsolete(id, digest).await;
+                if variant == ThumbnailVariant::Standard {
+                    self.cleanup_obsolete(id, digest).await;
+                }
                 true
             }
             Some(Err(error)) => {
@@ -467,17 +536,20 @@ impl ThumbnailStore {
 
     /// `cleanupObsolete(id, keepDigest)`
     ///
-    /// Everything in the artifact's preview directory except the current `<digest>.png` — older
+    /// Everything in the artifact's preview directory except both current-digest PNGs — older
     /// revisions and interrupted `.tmp` files alike.
     pub async fn cleanup_obsolete(&self, id: &SafeArtifactId, keep: &BodyDigest) {
         let dir = preview_artifact_dir(&self.data_dir, id);
         let keep_name = format!("{}.png", keep.as_str());
+        let keep_gallery = gallery_filename(keep.as_str());
         blocking(move || {
             let Ok(entries) = std::fs::read_dir(&dir) else {
                 return;
             };
             for entry in entries.flatten() {
-                if entry.file_name() != keep_name.as_str() {
+                if entry.file_name() != keep_name.as_str()
+                    && entry.file_name() != keep_gallery.as_str()
+                {
                     remove_any_quietly(&entry.path());
                 }
             }
@@ -499,7 +571,7 @@ impl ThumbnailStore {
     /// Audit stored preview files against the artifact index.
     ///
     /// Startup sweep of `/data/previews`: removes directories with no artifact, files that are
-    /// not the artifact's current `<digest>.png` (crash-interrupted temporaries included), and
+    /// not current-digest PNGs (crash-interrupted temporaries included), and
     /// files that are no longer valid PNGs. Never fails — an unwritable previews directory
     /// degrades thumbnails, it does not stop the service.
     pub async fn audit(&self, index: &dyn PreviewArtifactIndex) -> PreviewAuditReport {
@@ -525,11 +597,14 @@ impl ThumbnailStore {
                 continue;
             };
 
-            let expected = (!artifact.is_bundle).then(|| format!("{}.png", artifact.body_sha256));
+            let standard = format!("{}.png", artifact.body_sha256);
+            let gallery = gallery_filename(&artifact.body_sha256);
             for file in read_dir_names(&target).await {
                 let full = target.join(&file);
                 let label = format!("{name}/{file}");
-                let matches = expected.as_deref() == Some(file.as_str()) && is_file(&full).await;
+                let matches = !artifact.is_bundle
+                    && (file == standard || file == gallery)
+                    && is_file(&full).await;
                 if !matches {
                     report.partial_files.push(label);
                     let stale = full.clone();
@@ -557,10 +632,10 @@ impl ThumbnailStore {
     }
 
     /// Build the digest-addressed thumbnail path from the artifact ID and digest.
-    fn thumbnail_path(&self, meta: &ArtifactMeta) -> Option<PathBuf> {
+    fn thumbnail_path(&self, meta: &ArtifactMeta, variant: ThumbnailVariant) -> Option<PathBuf> {
         let id = SafeArtifactId::parse(&meta.id.0)?;
         let digest = BodyDigest::parse(&meta.body_sha256)?;
-        Some(thumbnail_path(&self.data_dir, &id, &digest))
+        Some(variant_path(&self.data_dir, &id, &digest, variant))
     }
 
     /// `randomBytes(8).toString("hex")`

@@ -1,6 +1,6 @@
 [package]
 name = "artifact-mcp"
-version = "1.32.0"
+version = "1.35.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
@@ -24,6 +24,7 @@ aes-gcm = "0.11"
 askama = "0.16"
 axum = { version = "0.8", features = ["http1", "json", "tokio"] }
 base64 = "0.23"
+flate2 = "1.1.10"
 futures-util = "0.3"
 getrandom = "0.4"
 http-body = "1"
@@ -50,7 +51,7 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.11"
 thiserror = "2"
 time = { version = "0.3", features = ["formatting", "parsing", "serde"] }
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7", features = ["catch-panic", "limit", "request-id", "trace"] }
 tracing = "0.1"

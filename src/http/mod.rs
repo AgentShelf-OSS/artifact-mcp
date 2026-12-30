@@ -13,7 +13,9 @@ pub(crate) fn router() -> Router<AppDeps> {
     Router::new()
         .merge(routes::health::router())
         .merge(routes::mcp::router())
+        .merge(routes::oauth::router())
         .merge(routes::admin::router())
+        .merge(routes::appearance::router())
         .merge(routes::discussions::router())
         .merge(routes::public_share::router())
         .merge(routes::thumbnails::router())
@@ -26,6 +28,8 @@ pub(crate) fn router() -> Router<AppDeps> {
         .merge(routes::speech::router())
         .merge(routes::artifact::router())
         .merge(routes::gallery::router())
+        .merge(routes::workspace::router())
+        .merge(routes::starters::router())
         .merge(routes::collections::router())
         .layer(axum_middleware::from_fn(middleware::express_etag))
 }

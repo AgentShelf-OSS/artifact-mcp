@@ -40,6 +40,92 @@ async fn broker() -> DataBroker {
     DataBroker::from_json(&config()).unwrap()
 }
 
+#[derive(Clone, Copy, Debug)]
+enum StoreKind {
+    Memory,
+    Sqlite,
+}
+
+struct StoreFixture {
+    // Kept alive so a SQLite fixture's database directory outlives the broker.
+    _dir: Option<support::TempDir>,
+    broker: DataBroker,
+}
+
+async fn store_fixture(kind: StoreKind) -> StoreFixture {
+    match kind {
+        StoreKind::Memory => StoreFixture {
+            _dir: None,
+            broker: broker().await,
+        },
+        StoreKind::Sqlite => {
+            let dir = support::TempDir::new("live-data-cursor");
+            let pool = support::open_pool(dir.path());
+            support::seed_org(&pool, "acme").await;
+            artifact_mcp::persistence::db::interact(&pool, |conn| {
+                conn.execute("INSERT INTO artifacts (id, client_id, org, title) VALUES ('artifact', 'publisher', 'acme', 'Data')", []).map_err(|_| artifact_mcp::error::AppError::Internal)?;
+                Ok(())
+            }).await.unwrap();
+            StoreFixture {
+                _dir: Some(dir),
+                broker: DataBroker::from_json(&config()).unwrap().with_pool(pool),
+            }
+        }
+    }
+}
+
+fn cursor_event(id: &str, n: u64) -> Event {
+    Event {
+        id: id.into(),
+        event: "dashboard-event".into(),
+        data: json!(n),
+    }
+}
+
+fn cursor_for(binding: &str, id: &str) -> BTreeMap<String, String> {
+    BTreeMap::from([(format!("{binding}:events"), id.into())])
+}
+
+async fn recv_envelope(
+    stream: &mut artifact_mcp::data::DataStream,
+) -> artifact_mcp::data::DataEnvelope {
+    timeout(Duration::from_secs(5), stream.receiver.recv())
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+// Collect `count` dashboard events (plus, when `expect_resync`, a `data:resync`).
+// Returns the dashboard envelopes in arrival order and whether a resync arrived
+// before the first dashboard event.
+async fn collect_dashboard(
+    stream: &mut artifact_mcp::data::DataStream,
+    count: usize,
+    expect_resync: bool,
+) -> (Vec<artifact_mcp::data::DataEnvelope>, bool) {
+    let mut dashboard = Vec::new();
+    let mut resync = false;
+    let mut resync_before_first = false;
+    // An overall deadline, not just per-receive: a stream that keeps
+    // redelivering already-seen events would otherwise feed this loop
+    // forever instead of failing.
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while dashboard.len() < count || (expect_resync && !resync) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out collecting {count} dashboard events (resync seen: {resync})"
+        );
+        let item = recv_envelope(stream).await;
+        if item.event == "dashboard-event" {
+            dashboard.push(item);
+        } else if item.event == "data:resync" && item.data["reason"] == "gap" {
+            resync_before_first |= dashboard.is_empty();
+            resync = true;
+        }
+    }
+    (dashboard, resync_before_first)
+}
+
 #[derive(Clone)]
 struct HttpSourceState {
     requests: mpsc::UnboundedSender<String>,
@@ -437,6 +523,269 @@ async fn push_stream_delivers_two_topics_and_replays_gap() {
         replayed |= item.event == "dashboard-event" && item.id == "r1";
     }
     assert!(resync && replayed);
+}
+
+#[tokio::test]
+async fn push_stream_no_cursor_replays_all_events() {
+    for kind in [StoreKind::Memory, StoreKind::Sqlite] {
+        let fixture = store_fixture(kind).await;
+        let broker = &fixture.broker;
+        broker
+            .set_bindings("artifact", manifest("push", "reviews"), "acme")
+            .await
+            .unwrap();
+        broker
+            .append_events(
+                "artifact",
+                "reviews",
+                "events",
+                vec![
+                    cursor_event("e1", 1),
+                    cursor_event("e2", 2),
+                    cursor_event("e3", 3),
+                ],
+            )
+            .await
+            .unwrap();
+        let mut stream = broker
+            .stream(
+                "artifact",
+                vec![RequestedSubscription {
+                    binding: "reviews".into(),
+                    subscription: "events".into(),
+                }],
+                BTreeMap::new(),
+            )
+            .await
+            .unwrap();
+        let (dashboard, _) = collect_dashboard(&mut stream, 3, false).await;
+        let ids: Vec<_> = dashboard.iter().map(|e| e.id.clone()).collect();
+        assert_eq!(ids, ["e1", "e2", "e3"], "{kind:?} without a cursor");
+    }
+}
+
+#[tokio::test]
+async fn push_stream_cursor_in_middle_delivers_only_later_events() {
+    for kind in [StoreKind::Memory, StoreKind::Sqlite] {
+        let fixture = store_fixture(kind).await;
+        let broker = &fixture.broker;
+        broker
+            .set_bindings("artifact", manifest("push", "reviews"), "acme")
+            .await
+            .unwrap();
+        broker
+            .append_events(
+                "artifact",
+                "reviews",
+                "events",
+                vec![
+                    cursor_event("e1", 1),
+                    cursor_event("e2", 2),
+                    cursor_event("e3", 3),
+                ],
+            )
+            .await
+            .unwrap();
+        let mut stream = broker
+            .stream(
+                "artifact",
+                vec![RequestedSubscription {
+                    binding: "reviews".into(),
+                    subscription: "events".into(),
+                }],
+                cursor_for("reviews", "e1"),
+            )
+            .await
+            .unwrap();
+        // Appended after the stream opened: delivery must pick it up on a later
+        // pass, in order, without replaying e1.
+        broker
+            .append_events("artifact", "reviews", "events", vec![cursor_event("e4", 4)])
+            .await
+            .unwrap();
+        let (dashboard, _) = collect_dashboard(&mut stream, 3, false).await;
+        let ids: Vec<_> = dashboard.iter().map(|e| e.id.clone()).collect();
+        assert_eq!(ids, ["e2", "e3", "e4"], "{kind:?} cursor in the middle");
+    }
+}
+
+#[tokio::test]
+async fn push_stream_cursor_at_newest_delivers_only_new_events() {
+    for kind in [StoreKind::Memory, StoreKind::Sqlite] {
+        let fixture = store_fixture(kind).await;
+        let broker = &fixture.broker;
+        broker
+            .set_bindings("artifact", manifest("push", "reviews"), "acme")
+            .await
+            .unwrap();
+        broker
+            .append_events(
+                "artifact",
+                "reviews",
+                "events",
+                vec![
+                    cursor_event("e1", 1),
+                    cursor_event("e2", 2),
+                    cursor_event("e3", 3),
+                ],
+            )
+            .await
+            .unwrap();
+        let mut stream = broker
+            .stream(
+                "artifact",
+                vec![RequestedSubscription {
+                    binding: "reviews".into(),
+                    subscription: "events".into(),
+                }],
+                cursor_for("reviews", "e3"),
+            )
+            .await
+            .unwrap();
+        broker
+            .append_events("artifact", "reviews", "events", vec![cursor_event("e4", 4)])
+            .await
+            .unwrap();
+        let (dashboard, _) = collect_dashboard(&mut stream, 1, false).await;
+        assert_eq!(
+            dashboard.iter().map(|e| e.id.clone()).collect::<Vec<_>>(),
+            ["e4"],
+            "{kind:?} cursor at the newest event"
+        );
+    }
+}
+
+#[tokio::test]
+async fn push_stream_cursor_removed_by_retention_resyncs_and_replays_retained() {
+    for kind in [StoreKind::Memory, StoreKind::Sqlite] {
+        let fixture = store_fixture(kind).await;
+        let broker = &fixture.broker;
+        broker
+            .set_bindings("artifact", manifest("push", "reviews"), "acme")
+            .await
+            .unwrap();
+        // 1,100 events: retention keeps the newest 1,000, so r0000..r0099 go.
+        for start in (0..1100_u64).step_by(100) {
+            let batch: Vec<Event> = (start..start + 100)
+                .map(|n| cursor_event(&format!("r{n:04}"), n))
+                .collect();
+            broker
+                .append_events("artifact", "reviews", "events", batch)
+                .await
+                .unwrap();
+        }
+        let mut stream = broker
+            .stream(
+                "artifact",
+                vec![RequestedSubscription {
+                    binding: "reviews".into(),
+                    subscription: "events".into(),
+                }],
+                cursor_for("reviews", "r0000"),
+            )
+            .await
+            .unwrap();
+        let (dashboard, resync_before_first) = collect_dashboard(&mut stream, 1000, true).await;
+        assert!(resync_before_first, "{kind:?} must resync before replaying");
+        let expected: Vec<String> = (100..1100_u64).map(|n| format!("r{n:04}")).collect();
+        assert_eq!(
+            dashboard.iter().map(|e| e.id.clone()).collect::<Vec<_>>(),
+            expected,
+            "{kind:?} replay after retention"
+        );
+    }
+}
+
+#[tokio::test]
+async fn push_stream_cursor_from_other_topic_resyncs() {
+    for kind in [StoreKind::Memory, StoreKind::Sqlite] {
+        let fixture = store_fixture(kind).await;
+        let broker = &fixture.broker;
+        let mut bindings = manifest("push", "reviews");
+        bindings.bindings.insert(
+            "audit".into(),
+            Binding {
+                source: "push".into(),
+                operations: vec!["status".into()],
+                subscriptions: vec!["events".into()],
+            },
+        );
+        broker
+            .set_bindings("artifact", bindings, "acme")
+            .await
+            .unwrap();
+        broker
+            .append_events("artifact", "reviews", "events", vec![cursor_event("e1", 1)])
+            .await
+            .unwrap();
+        broker
+            .append_events("artifact", "audit", "events", vec![cursor_event("a1", 2)])
+            .await
+            .unwrap();
+        // a1 is retained, but under a different binding: it is not this
+        // topic's cursor, so the stream must resync and replay e1.
+        let mut stream = broker
+            .stream(
+                "artifact",
+                vec![RequestedSubscription {
+                    binding: "reviews".into(),
+                    subscription: "events".into(),
+                }],
+                cursor_for("reviews", "a1"),
+            )
+            .await
+            .unwrap();
+        let (dashboard, resync_before_first) = collect_dashboard(&mut stream, 1, true).await;
+        assert!(resync_before_first, "{kind:?} other-topic cursor");
+        assert_eq!(
+            dashboard.iter().map(|e| e.id.clone()).collect::<Vec<_>>(),
+            ["e1"],
+            "{kind:?} other-topic cursor"
+        );
+    }
+}
+
+#[tokio::test]
+async fn push_stream_cursor_after_binding_replacement_resyncs() {
+    for kind in [StoreKind::Memory, StoreKind::Sqlite] {
+        let fixture = store_fixture(kind).await;
+        let broker = &fixture.broker;
+        broker
+            .set_bindings("artifact", manifest("push", "reviews"), "acme")
+            .await
+            .unwrap();
+        broker
+            .append_events("artifact", "reviews", "events", vec![cursor_event("e1", 1)])
+            .await
+            .unwrap();
+        // Rebinding clears the binding's stored events, so e1 is gone.
+        broker
+            .set_bindings("artifact", manifest("other", "reviews"), "acme")
+            .await
+            .unwrap();
+        broker
+            .append_events("artifact", "reviews", "events", vec![cursor_event("e2", 2)])
+            .await
+            .unwrap();
+        let mut stream = broker
+            .stream(
+                "artifact",
+                vec![RequestedSubscription {
+                    binding: "reviews".into(),
+                    subscription: "events".into(),
+                }],
+                cursor_for("reviews", "e1"),
+            )
+            .await
+            .unwrap();
+        let (dashboard, resync_before_first) = collect_dashboard(&mut stream, 1, true).await;
+        assert!(resync_before_first, "{kind:?} cursor cleared by rebinding");
+        assert_eq!(
+            dashboard.iter().map(|e| e.id.clone()).collect::<Vec<_>>(),
+            ["e2"],
+            "{kind:?} cursor cleared by rebinding"
+        );
+    }
 }
 
 #[tokio::test]

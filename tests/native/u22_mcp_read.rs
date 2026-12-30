@@ -212,6 +212,17 @@ async fn enriched_listing_and_read_artifact_contract_work_on_production_adapters
             .await;
             assert_eq!(structured(&historical)["revision"], 1);
             assert_eq!(structured(&historical)["content"], "A🎉B");
+            let historical_page = call(
+                &router,
+                "owner-secret",
+                81,
+                "read_artifact",
+                json!({ "id": single_id, "revision": 1, "offset": 1, "limit": 4 }),
+            )
+            .await;
+            assert_eq!(structured(&historical_page)["offset"], 1);
+            assert_eq!(structured(&historical_page)["bytes_returned"], 4);
+            assert_eq!(structured(&historical_page)["content"], "🎉");
 
             let bundle = call(
                 &router,
@@ -266,6 +277,45 @@ async fn enriched_listing_and_read_artifact_contract_work_on_production_adapters
                 structured(&bundle_file)["content_type"],
                 "text/plain; charset=utf-8"
             );
+            let bundle_page = call(
+                &router,
+                "owner-secret",
+                111,
+                "read_artifact",
+                json!({ "id": bundle_id, "path": "assets/note.txt", "offset": 6, "limit": 4 }),
+            )
+            .await;
+            assert_eq!(structured(&bundle_page)["offset"], 6);
+            assert_eq!(structured(&bundle_page)["bytes_returned"], 4);
+            assert_eq!(structured(&bundle_page)["content"], "🎉");
+
+            call(
+                &router,
+                "owner-secret",
+                112,
+                "update_artifact",
+                json!({
+                    "id": bundle_id,
+                    "files": { "index.html": "<h1>Changed</h1>", "assets/note.txt": "new" }
+                }),
+            )
+            .await;
+            let historical_bundle_page = call(
+                &router,
+                "owner-secret",
+                113,
+                "read_artifact",
+                json!({
+                    "id": bundle_id,
+                    "revision": 1,
+                    "path": "assets/note.txt",
+                    "offset": 6,
+                    "limit": 4
+                }),
+            )
+            .await;
+            assert_eq!(structured(&historical_bundle_page)["revision"], 1);
+            assert_eq!(structured(&historical_bundle_page)["content"], "🎉");
 
             let traversal = call(
                 &router,
