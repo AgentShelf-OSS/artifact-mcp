@@ -874,6 +874,7 @@ test("pagehide after the timeout stops hello and suppresses status callbacks", a
   h.receive({ type: "data:ready", enabled: true, bindings: {} });
   await flush();
   assert.deepEqual(statuses, []);
+});
 
 // Issue #214: reconnect the live-data stream after a fatal EventSource error.
 
