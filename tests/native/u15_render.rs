@@ -13,7 +13,8 @@ use artifact_mcp::{
             AskamaPageRenderer, artifact_install_name, artifact_install_short_name, js_literal,
         },
         view_models::{
-            ArtifactNavigation, GalleryView, SettingsOrganization, SettingsView, ShellView,
+            ArtifactNavigation, GalleryCards, GalleryView, SettingsOrganization, SettingsView,
+            ShellView,
         },
     },
     security::access::AccessPolicy,
@@ -90,9 +91,13 @@ fn gallery_renders_fixed_clock_state_and_escapes_hostile_metadata() {
         parent_id: None,
         resolved: false,
         has_anchor: false,
+        artifact_revision: 2,
+        has_replies: true,
         unread: true,
     };
     let view = GalleryView {
+        cards: GalleryCards::All,
+        account: Default::default(),
         viewer: Viewer {
             email: Some(EmailAddress::from("viewer@example.test")),
             org: Some(artifact.org.clone()),
@@ -104,8 +109,8 @@ fn gallery_renders_fixed_clock_state_and_escapes_hostile_metadata() {
         }],
         reactions: BTreeMap::new(),
         sentiment: BTreeMap::new(),
+        tidy: BTreeMap::new(),
         view_counts: BTreeMap::new(),
-        top_viewed: BTreeMap::new(),
         org_colors: BTreeMap::new(),
         org_categories: BTreeMap::from([(
             OrgId::from("acme🎉"),
@@ -121,9 +126,17 @@ fn gallery_renders_fixed_clock_state_and_escapes_hostile_metadata() {
     assert!(html.contains("1.3 MB"));
     assert!(html.contains("Just now"));
     assert!(html.contains("/thumbnails/artifact1234?v=deadbeefcafebabe"));
-    assert!(html.contains("markNotificationsSeen"));
+    assert!(html.contains("Replied · v2"));
+    assert!(html.contains("notif-preview"));
+    assert!(html.contains("/gallery.js\"></script>"));
+    assert!(!html.contains("markNotificationsSeen"));
     assert!(html.contains("<option value=\"Runbooks\">Runbooks (0)</option>"));
-    assert!(html.contains("<option value=\"Reports\" selected>Reports</option>"));
+    assert!(html.contains("data-category=\"Reports\""));
+    assert_eq!(
+        html.matches("<template id=\"card-menu-template\"").count(),
+        1
+    );
+    assert!(!html.contains("<option value=\"Reports\" selected>Reports</option>"));
     // The library installs as the general app.
     assert!(html.contains(
         "<link rel=\"manifest\" href=\"/manifest.webmanifest\" crossorigin=\"use-credentials\">"
@@ -172,6 +185,7 @@ fn settings_renders_management_surfaces_without_trusting_runtime_values() {
         key_count: 1,
     };
     let view = SettingsView {
+        account: Default::default(),
         viewer: Viewer {
             email: Some(EmailAddress::from(format!("admin+{attack}@example.test"))),
             org: Some(OrgId::from("admin")),
@@ -190,6 +204,7 @@ fn settings_renders_management_surfaces_without_trusting_runtime_values() {
             organization: org,
             webhooks: vec![WebhookSummary {
                 id: WebhookId::from("webhook-1"),
+                paused: false,
                 label: attack.to_owned(),
                 events: vec![WebhookEvent::Published, WebhookEvent::Feedback],
                 url: format!("https://masked.invalid/{attack}"),
@@ -210,8 +225,13 @@ fn settings_renders_management_surfaces_without_trusting_runtime_values() {
     assert!(html.contains("function saveColor"));
     assert!(html.contains("data-ui=\"app-frame\""));
     assert!(html.contains("data-ui=\"nav-artifacts\""));
-    assert!(html.contains("data-ui=\"nav-administration\""));
-    assert!(html.contains("aria-current=\"page\""));
+    assert!(html.contains("data-ui=\"nav-administration\" aria-current=\"page\""));
+    assert!(html.contains("href=\"/starters?catalog=1\""));
+    assert!(html.contains("href=\"#settings-content\""));
+    assert!(html.contains(
+        "id=\"settings-content\" class=\"workspace-content settings-main\" tabindex=\"-1\""
+    ));
+    assert_eq!(html.matches("id=\"theme\"").count(), 1);
     assert!(html.contains("class=\"key-edit\""));
     assert!(html.contains("data-owner=\"\""));
     assert!(html.contains("<span>webhooks</span>"));
@@ -278,6 +298,9 @@ fn viewer_shell_uses_the_single_js_encoder_and_exact_opaque_origin_sandbox() {
         external_deleted_at: None,
     };
     let view = ShellView {
+        inspector_only: false,
+        account: Default::default(),
+        categories: vec!["Field & Travel".into()],
         artifact: authorized,
         navigation: ArtifactNavigation {
             previous_id: Some(ArtifactId::from("newer123456")),
@@ -307,7 +330,15 @@ fn viewer_shell_uses_the_single_js_encoder_and_exact_opaque_origin_sandbox() {
         "\"\\u003c\\u003e\\u0026\\u2028\\u2029\\\"🎉\""
     );
     let html = renderer.shell(&view).expect("render viewer shell");
+    assert!(!html.contains("vdetails-owner"));
+    let mut admin = view.clone();
+    admin.viewer.is_admin = true;
+    admin.inspector_only = true;
+    let details = renderer.shell(&admin).expect("admin inspector");
+    assert!(details.contains("vdetails-owner"));
+    assert!(details.contains("Owner · &#60;/script&#62;"));
     assert!(html.contains("data-cast-enabled=\"1\""));
+    assert!(html.contains("<option>Field &#38; Travel</option>"));
     // Installing from the viewer page installs this artifact, named after its escaped title.
     assert!(html.contains(
         "<link rel=\"manifest\" href=\"/artifact1234/manifest.webmanifest\" crossorigin=\"use-credentials\">"
@@ -324,6 +355,10 @@ fn viewer_shell_uses_the_single_js_encoder_and_exact_opaque_origin_sandbox() {
             < html.find("nativeFetch=window.fetch").unwrap()
     );
     assert!(html.contains("sandbox=\"allow-scripts allow-popups allow-forms allow-modals\""));
+    // The frame may enter full screen (video players); the sandbox is unchanged.
+    assert!(html.contains(
+        "sandbox=\"allow-scripts allow-popups allow-forms allow-modals\" allow=\"fullscreen\""
+    ));
     assert!(!html.contains("allow-same-origin"));
     assert!(!html.contains("</script>\"'&<>"));
     assert!(html.contains("\\u003c/script\\u003e"));
@@ -343,16 +378,24 @@ fn viewer_shell_uses_the_single_js_encoder_and_exact_opaque_origin_sandbox() {
     assert!(html.contains("data-thread-id=\"feedback-1\""));
     assert!(html.contains("id=\"vdelete-trigger\""));
     assert!(html.contains("id=\"delete-dialog\""));
-    assert!(html.contains("id=\"vtitle-toggle\""));
-    assert!(html.contains("id=\"vtitle-menu\" role=\"menu\""));
+    assert!(html.contains("id=\"vheading\""));
+    assert!(!html.contains("id=\"vtitle-toggle\""));
     assert!(html.contains("id=\"vcomment-toggle\""));
-    assert!(html.contains("id=\"vcomment-toggle\" type=\"button\" title=\"Comment on a place\" aria-label=\"Comment on a place\" aria-pressed=\"false\"><svg"));
-    assert!(!html.contains("id=\"vcomment-toggle\" type=\"button\" title=\"Comment on a place\" aria-label=\"Comment on a place\" aria-pressed=\"false\">▣"));
+    assert!(html.contains("id=\"vcomment-toggle\" type=\"button\" title=\"Pin a note to a place in the artifact\" aria-pressed=\"false\"><svg"));
+    assert!(html.contains("<span>Pin a note</span></button>"));
+    assert!(html.contains("id=\"vexpand\" type=\"button\" aria-pressed=\"false\""));
+    assert!(html.contains("id=\"vpresent\" type=\"button\""));
+    assert!(html.contains("id=\"vcompare-frame\" title=\""));
+    assert!(html.contains(
+        "sandbox=\"allow-scripts\" referrerpolicy=\"no-referrer\" tabindex=\"-1\"></iframe>"
+    ));
+    // The comparison frame stays empty until a viewer opens Compare.
+    let compare = &html[html.find("id=\"vcompare-frame\"").expect("compare frame")..];
+    assert!(!compare[..compare.find("</iframe>").expect("compare frame end")].contains(" src="));
     assert!(html.contains("id=\"vshare-toggle\""));
     assert!(html.contains("id=\"vmore-menu\" role=\"menu\""));
-    assert!(html.contains("aria-label=\"Back to artifact library\""));
-    assert!(html.contains("role=\"menuitemcheckbox\""));
-    assert!(html.contains("aria-checked=\"true\""));
+    assert!(html.contains("title=\"Back to Library\""));
+    assert!(html.contains(r#"data-act="down" type="button" aria-pressed="true""#));
 }
 
 #[test]
@@ -374,7 +417,7 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
         r#"\"anchor_page_stale\":false,\"anchor_kind\":null,\"anchor_node_id\":null,"#,
         r#"\"anchor_quote\":null,\"anchor_version\":1,\"artifact_revision\":3}]""#,
     );
-    let thumbnail_src = "/thumbnails/artifact1234?v=deadbeefcafebabe";
+    let thumbnail_src = "/thumbnails/artifact1234?v=deadbeefcafebabe&view=gallery720";
     let org_color = "hsl(321 68% 52%)";
     let notification_href = "/artifact1234?feedback=feedback-1";
     assert_eq!(js_literal(attack), viewer_literal);
@@ -391,6 +434,9 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
     let feedback = parity_feedback(attack);
     let shell = renderer
         .shell(&ShellView {
+            inspector_only: false,
+            account: Default::default(),
+            categories: vec!["Field & Travel".into()],
             artifact: authorized,
             navigation: ArtifactNavigation {
                 previous_id: Some(ArtifactId::from("newer123456")),
@@ -419,8 +465,20 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
     assert!(!shell.contains("type: 'cast:host-init'"));
     assert_eq!(html_attribute(&shell, "sandbox"), sandbox);
     assert_eq!(
-        decode_html_attribute(&html_attribute(&shell, "src")),
+        html_attribute_after(&shell, "id=\"vframe\"", "allow"),
+        "fullscreen"
+    );
+    assert_eq!(
+        decode_html_attribute(&html_attribute_after(&shell, "id=\"vframe\"", "src")),
         shell_src
+    );
+    assert_eq!(
+        decode_html_attribute(&html_attribute_after(
+            &shell,
+            "id=\"viewer-devices-art\"",
+            "data-src"
+        )),
+        thumbnail_src
     );
     assert_eq!(
         decode_html_attribute(&html_attribute(&shell, "data-viewer-email")),
@@ -439,49 +497,69 @@ fn fixed_clock_rendering_snapshot_matches_frozen_vectors() {
     uncategorized.revision = 1;
     uncategorized.category = String::new();
     uncategorized.body_sha256 = String::new();
-    let gallery = renderer
-        .gallery(&GalleryView {
-            viewer,
-            sections: vec![
-                OrgArtifacts {
-                    org: OrgId::from("empty"),
-                    items: Vec::new(),
-                },
-                OrgArtifacts {
-                    org: OrgId::from("acme🎉"),
-                    items: vec![meta, uncategorized],
-                },
-            ],
-            reactions: BTreeMap::new(),
-            sentiment: BTreeMap::new(),
-            view_counts: BTreeMap::new(),
-            top_viewed: BTreeMap::new(),
-            org_colors: BTreeMap::new(),
-            org_categories: BTreeMap::new(),
-            notifications: vec![ViewerNotification {
-                id: FeedbackId::from("feedback-1"),
-                artifact_id: ArtifactId::from("artifact1234"),
-                artifact_title: attack.to_owned(),
+    let gallery_view = GalleryView {
+        cards: GalleryCards::All,
+        account: Default::default(),
+        viewer,
+        sections: vec![
+            OrgArtifacts {
+                org: OrgId::from("empty"),
+                items: Vec::new(),
+            },
+            OrgArtifacts {
                 org: OrgId::from("acme🎉"),
-                body: attack.to_owned(),
-                author: FeedbackAuthor::Artifact {
-                    viewer_email: EmailAddress::from(attack),
-                },
-                created_at: Timestamp("1970-01-01 00:00:00".to_owned()),
-                parent_id: None,
-                resolved: false,
-                has_anchor: false,
-                unread: true,
-            }],
-            unread_notifications: 1,
-        })
+                items: vec![meta, uncategorized],
+            },
+        ],
+        reactions: BTreeMap::new(),
+        sentiment: BTreeMap::new(),
+        tidy: BTreeMap::new(),
+        view_counts: BTreeMap::new(),
+        org_colors: BTreeMap::new(),
+        org_categories: BTreeMap::new(),
+        notifications: vec![ViewerNotification {
+            id: FeedbackId::from("feedback-1"),
+            artifact_id: ArtifactId::from("artifact1234"),
+            artifact_title: attack.to_owned(),
+            org: OrgId::from("acme🎉"),
+            body: attack.to_owned(),
+            author: FeedbackAuthor::Artifact {
+                viewer_email: EmailAddress::from(attack),
+            },
+            created_at: Timestamp("1970-01-01 00:00:00".to_owned()),
+            parent_id: None,
+            resolved: false,
+            has_anchor: false,
+            artifact_revision: 2,
+            has_replies: true,
+            unread: true,
+        }],
+        unread_notifications: 1,
+    };
+    let gallery = renderer
+        .gallery(&gallery_view)
         .expect("Rust gallery parity fixture");
-    assert_eq!(html_attribute(&gallery, "src"), thumbnail_src);
-    assert!(gallery.contains("id=\"org-filter\""));
+    let admin_gallery = renderer
+        .gallery(&GalleryView {
+            cards: GalleryCards::All,
+            account: Default::default(),
+            viewer: Viewer {
+                is_admin: true,
+                ..gallery_view.viewer.clone()
+            },
+            ..gallery_view
+        })
+        .expect("Rust admin gallery parity fixture");
+    assert_eq!(
+        decode_html_attribute(&html_attribute(&gallery, "src")),
+        thumbnail_src
+    );
+    assert!(!gallery.contains("id=\"org-filter\""));
+    assert!(admin_gallery.contains("id=\"org-filter\""));
     assert!(gallery.contains("id=\"category-filter\""));
     assert!(gallery.contains("<option value=\"Reports\">Reports (1)</option>"));
     assert!(gallery.contains("<option value=\"\">Uncategorized (1)</option>"));
-    assert!(gallery.contains("<h1 id=\"page-title\">Artifacts</h1>"));
+    assert!(gallery.contains("<h1 id=\"page-title\" tabindex=\"-1\">All artifacts</h1>"));
     assert_eq!(
         html_attributes_after(
             gallery.split("</main>").next().expect("gallery markup"),

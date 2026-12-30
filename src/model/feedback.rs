@@ -58,27 +58,9 @@ pub fn too_long_message(max_body: u64) -> String {
 // JavaScript string semantics
 // ---------------------------------------------------------------------------
 
-/// `String.prototype.trim`'s character set, which is **not** Rust's `char::is_whitespace`.
-///
-/// ECMA-262 trims WhiteSpace ∪ LineTerminator: TAB, VT, FF, SP, NBSP, ZWNBSP (`U+FEFF`), every
-/// `Zs`, LF, CR, LS, PS. Rust's White_Space property adds `U+0085` (NEL) and omits `U+FEFF`, so
-/// both differences are corrected here.
-#[must_use]
-pub const fn is_js_whitespace(value: char) -> bool {
-    matches!(value, '\u{feff}') || (value.is_whitespace() && !matches!(value, '\u{85}'))
-}
-
-/// `String.prototype.trim`
-#[must_use]
-pub fn js_trim(value: &str) -> &str {
-    value.trim_matches(is_js_whitespace)
-}
-
-/// `String.prototype.length`: UTF-16 code units, so one astral character counts twice.
-#[must_use]
-pub fn utf16_len(value: &str) -> usize {
-    value.chars().map(char::len_utf16).sum()
-}
+// Compatibility path: the JavaScript whitespace and length rules live in
+// `model::text`. New code imports them from there.
+pub use crate::model::text::{is_js_whitespace, js_trim, utf16_len};
 
 /// `String.prototype.slice(0, limit)` measured in UTF-16 code units.
 ///

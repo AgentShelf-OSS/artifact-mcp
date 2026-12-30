@@ -5,9 +5,10 @@ use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior};
 use super::mutations::{create_org_in_transaction_from_request, delete_org_in_transaction};
 use super::semantics::{database_failure, norm_category, norm_org};
 use super::{
-    add_category, add_domain, add_email_member, add_email_member_with_name, categories, color_map,
-    create_org, delete_org, email_display_name, list_orgs, org_exists, org_for_domain,
-    org_for_email, org_names, remove_category, remove_domain, remove_email_member, set_color,
+    add_category, add_domain, add_email_member, add_email_member_with_name, categories,
+    categories_for_orgs, color_map, create_org, delete_org, email_display_name, list_orgs,
+    org_exists, org_for_domain, org_for_email, org_names, remove_category, remove_domain,
+    remove_email_member, set_color, set_label,
 };
 use crate::error::AppError;
 use crate::model::{CreateOrganization, EmailAddress, OrgId, Organization};
@@ -117,6 +118,59 @@ impl OrgStore {
             tx.commit()
                 .map_err(|error| crate::error::internal("create org audited", error))?;
             Ok(created)
+        })
+        .await
+    }
+
+    /// Update an organization's display label without changing its stable tenant ID.
+    pub async fn set_label_audited(
+        &self,
+        org: OrgId,
+        label: String,
+        audit: MutationAudit,
+        audit_key: [u8; 32],
+    ) -> Result<Option<String>, AppError> {
+        let target = org.0.clone();
+        let audit = audit.for_target_tenant(&target)?;
+        db::interact(&self.pool, move |conn| {
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(|error| crate::error::internal("set org label audited", error))?;
+            let previous = tx
+                .query_row("SELECT label FROM orgs WHERE name = ?1", [&org.0], |row| {
+                    row.get::<_, String>(0)
+                })
+                .optional()
+                .map_err(|error| database_failure("read org label", &error))?;
+            let Some(previous) = previous else {
+                tx.commit()
+                    .map_err(|error| crate::error::internal("set org label audited", error))?;
+                return Ok(None);
+            };
+            let stored = set_label(&tx, &org.0, &label)?;
+            if previous == stored {
+                tx.commit()
+                    .map_err(|error| crate::error::internal("set org label audited", error))?;
+                return Ok(Some(stored));
+            }
+            let event = AuditEvent {
+                operation: "org.label.set".to_owned(),
+                target_type: "organization".to_owned(),
+                target_id: target,
+                result: "success".to_owned(),
+                classification: "display_label_updated".to_owned(),
+                revision: None,
+            };
+            crate::security::audit::append_in_transaction(
+                &tx,
+                &audit_key,
+                &audit.event_id()?,
+                audit.context(),
+                &event,
+            )?;
+            tx.commit()
+                .map_err(|error| crate::error::internal("set org label audited", error))?;
+            Ok(Some(stored))
         })
         .await
     }
@@ -336,6 +390,13 @@ impl OrgStore {
     pub async fn categories(&self, org: &OrgId) -> Result<Vec<String>, AppError> {
         let org = org.0.clone();
         db::interact(&self.pool, move |conn| categories(conn, &org)).await
+    }
+
+    pub async fn categories_for_orgs(
+        &self,
+        orgs: Vec<OrgId>,
+    ) -> Result<BTreeMap<OrgId, Vec<String>>, AppError> {
+        db::interact(&self.pool, move |conn| categories_for_orgs(conn, &orgs)).await
     }
 
     /// See [`add_category`].

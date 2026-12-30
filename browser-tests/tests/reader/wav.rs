@@ -100,8 +100,16 @@ pub async fn run(t: ReaderCtx) -> Result<String, Error> {
         (offset3 - 3.0).abs() < 0.4,
         "rewind checkpoint offset was {offset3}"
     );
+    // The full reader persists in the URL. Reload must restore it without a toolbar click.
     page.reload().await?;
-    crate::common::open_reader(&page).await?;
+    assert_eq!(
+        page.evaluate("new URL(location.href).searchParams.get('panel')")
+            .await?,
+        json!("reader")
+    );
+    page.locator("#vreader-panel")
+        .wait_for(WaitState::Visible)
+        .await?;
     page.locator("#vreader-resume")
         .wait_for(WaitState::Visible)
         .await?;

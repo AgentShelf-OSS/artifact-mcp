@@ -1,13 +1,23 @@
   var toastNode = document.getElementById("toast");
   var toastTimer;
-  function toast(message) {
+  function toast(message, action) {
     if (!toastNode) return;
     clearTimeout(toastTimer);
     toastNode.textContent = message;
+    if (action) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.textContent = action.label;
+      button.addEventListener("click", function () {
+        toastNode.classList.remove("show");
+        action.run();
+      });
+      toastNode.append(button);
+    }
     toastNode.classList.add("show");
     toastTimer = setTimeout(function () {
       toastNode.classList.remove("show");
-    }, 2600);
+    }, action ? 10000 : 2600);
   }
 
   function jsonRequest(url, options) {
@@ -49,8 +59,7 @@
     var label = category.value || "Uncategorized";
     confirm.dataset.destination = destination;
     confirm.dataset.category = category.value;
-    confirm.querySelector(".move-question").textContent =
-      "Move from " + card.dataset.org + " to " + destination + " in " + label + "? Active public share links will be revoked.";
+    confirm.querySelector(".move-question").textContent = "Move from " + card.dataset.org + " to " + destination + " in " + label + "?";
     confirm.hidden = false;
   }
 

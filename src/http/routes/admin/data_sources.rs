@@ -1,7 +1,7 @@
 use axum::{
     Json,
     extract::{Path, Request, State},
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use serde_json::Value;
@@ -192,6 +192,41 @@ pub(super) async fn data_source_impact(
         Err(error) => connection_error(&error),
     }
 }
+pub(super) async fn binding_candidates(
+    State(deps): State<AppDeps>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(response) = require_admin(&deps, &headers).await {
+        return response;
+    }
+    let source = match deps.data.source_view_by_id(&id).await {
+        Ok(source) => source,
+        Err(error) => return connection_error(&error),
+    };
+    // Admins can manage bindings for hidden artifacts as well as listed artifacts.
+    let mut artifacts = match deps
+        .artifacts
+        .list_org_artifacts(&source.org.into(), true)
+        .await
+    {
+        Ok(artifacts) => artifacts,
+        Err(error) => {
+            return connection_error(&DataError::internal("list binding candidates", error));
+        }
+    };
+    artifacts.sort_by(|left, right| left.title.cmp(&right.title).then(left.id.cmp(&right.id)));
+    let artifacts: Vec<_> = artifacts
+        .into_iter()
+        .map(|artifact| serde_json::json!({"id": artifact.id, "title": artifact.title}))
+        .collect();
+    (
+        [(header::CACHE_CONTROL, "private, no-store")],
+        Json(serde_json::json!({"artifacts": artifacts})),
+    )
+        .into_response()
+}
+
 pub(super) async fn test_data_source(
     State(deps): State<AppDeps>,
     Path(id): Path<String>,

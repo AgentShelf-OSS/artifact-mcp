@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Energy report</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; grid-template-rows: minmax(0, 1fr) auto; background: #e9f1e7; color: #1f3a2d; font: 18px/1.5 system-ui, sans-serif; }
+  .slide { display: grid; align-content: center; gap: 18px; padding: clamp(24px, 6vw, 80px); }
+  .slide[hidden] { display: none; }
+  h1 { margin: 0; font: 600 clamp(2rem, 6vw, 4.2rem)/1.05 Georgia, serif; letter-spacing: -.03em; }
+  .figure { font: 700 clamp(3rem, 12vw, 7rem)/1 Georgia, serif; color: #2d6a4f; }
+  .kicker { font-size: .8rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: #476b58; }
+  nav { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 10px; background: #d4e3d0; }
+  nav button { min-width: 44px; min-height: 36px; border: 1px solid #476b58; border-radius: 8px; background: #fff; font: inherit; }
+  label { display: grid; gap: 6px; max-width: 360px; }
+  input { padding: 8px 10px; border: 1px solid #476b58; border-radius: 6px; font: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <section class="slide" id="slide-1"><p class="kicker">Energy report · year in review</p><h1>A lighter footprint</h1><p>Emissions fell across every site this year.</p><label for="deck-note">Speaker note<input id="deck-note" autocomplete="off"></label></section>
+  <section class="slide" id="slide-2" hidden><p class="kicker">Slide two</p><h1>Where the savings came from</h1><p>Heat pumps and rooftop solar did most of the work.</p></section>
+  <section class="slide" id="slide-3" hidden><p class="kicker">Slide three</p><p class="figure" id="tonnes">92 tonnes</p><p>Carbon avoided compared with last year.</p></section>
+  <section class="slide" id="slide-4" hidden><p class="kicker">Slide four</p><h1>What comes next</h1><p>Two more sites move to renewable supply in spring.</p></section>
+  <section class="slide" id="slide-5" hidden><p class="kicker">Slide five</p><h1>Thank you</h1></section>
+</main>
+<nav aria-label="Deck"><button type="button" id="author-prev" aria-label="Previous slide">‹</button><span id="author-position">1 / 5</span><button type="button" id="author-next" aria-label="Next slide">›</button></nav>
+<script>
+  // Explicit Artifact MCP deck handshake (docs/viewer-deck.md). Standalone pages keep their own
+  // controls; inside the viewer the host may add slide controls after this handshake.
+  (function () {
+    var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+    var index = 0, instance = null, embedded = window.parent !== window;
+    document.body.dataset.sentinel = Math.random().toString(36).slice(2);
+    function report() {
+      if (embedded && instance) window.parent.postMessage({ type: 'artifact-deck:state', version: 1, instance: instance, index: index, count: slides.length }, '*');
+    }
+    function show(next) {
+      index = Math.max(0, Math.min(slides.length - 1, next));
+      slides.forEach(function (slide, at) { slide.hidden = at !== index; });
+      document.getElementById('author-position').textContent = (index + 1) + ' / ' + slides.length;
+      report();
+    }
+    window.addEventListener('message', function (event) {
+      var data = event.data;
+      if (event.source !== window.parent || !data || data.version !== 1) return;
+      if (data.type === 'artifact-deck:hello' && typeof data.instance === 'string') { instance = data.instance; report(); }
+      if (data.type === 'artifact-deck:go' && data.instance === instance && Number.isInteger(data.index)) show(data.index);
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.target.closest && event.target.closest('input')) return;
+      if (event.key === 'ArrowRight') { event.preventDefault(); show(index + 1); }
+      if (event.key === 'ArrowLeft') { event.preventDefault(); show(index - 1); }
+    });
+    document.getElementById('author-prev').addEventListener('click', function () { show(index - 1); });
+    document.getElementById('author-next').addEventListener('click', function () { show(index + 1); });
+    show(0);
+    if (embedded) window.parent.postMessage({ type: 'artifact-deck:ready', version: 1 }, '*');
+  })();
+</script>
+</body>
+</html>

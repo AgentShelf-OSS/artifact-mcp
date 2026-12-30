@@ -15,39 +15,26 @@
     return nativeFetch.call(window, input, options);
   };
 
-  var notifToggle = document.getElementById("notif-toggle");
-  var notifPanel = document.getElementById("notif-panel");
   var notifSeen = document.getElementById("notif-seen");
   var notifCount = document.querySelector(".notif-count");
   var notifMarked = false;
 
   function markNotificationsSeen() {
     if (notifMarked) return;
-    notifMarked = true;
-    if (notifCount) {
-      notifCount.hidden = true;
-      notifCount.textContent = "0";
-    }
-    document.querySelectorAll(".notif-row.unread").forEach(function (row) {
-      row.classList.remove("unread");
-    });
-    fetch("/notifications/seen", { method: "POST" }).catch(function () {
-      notifMarked = false;
+    if (notifSeen) notifSeen.disabled = true;
+    fetch("/notifications/seen", { method: "POST" }).then(function (response) {
+      if (!response.ok) throw new Error("Could not mark feedback as read");
+      notifMarked = true;
+      if (notifCount) {
+        notifCount.hidden = true;
+        notifCount.textContent = "0";
+      }
+      document.querySelectorAll(".notif-row.unread").forEach(function (row) { row.classList.remove("unread"); });
+      if (notifSeen) notifSeen.textContent = "All caught up";
+    }).catch(function () {
+      if (notifSeen) { notifSeen.disabled = false; notifSeen.textContent = "Try again"; }
     });
   }
 
-  function openNotifications(open) {
-    if (!notifPanel || !notifToggle) return;
-    notifPanel.hidden = !open;
-    notifToggle.setAttribute("aria-expanded", open ? "true" : "false");
-    if (open) markNotificationsSeen();
-  }
-
-  if (notifToggle) {
-    notifToggle.addEventListener("click", function (event) {
-      event.stopPropagation();
-      openNotifications(notifPanel.hidden);
-    });
-  }
   if (notifSeen) notifSeen.addEventListener("click", markNotificationsSeen);
 

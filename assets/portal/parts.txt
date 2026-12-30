@@ -6,4 +6,5 @@
 05-menus.js
 06-share-delete.js
 07-card-actions.js
+08-archive.js
 08-initialization.js

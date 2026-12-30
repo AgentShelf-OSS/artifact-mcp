@@ -20,6 +20,8 @@ pub struct WebhookRow {
     pub label: String,
     /// Subscribed events, unknown names dropped.
     pub events: Vec<WebhookEvent>,
+    /// Whether event delivery is paused. `events` still contains the saved selection.
+    pub paused: bool,
     /// `created_at` column.
     pub created_at: Timestamp,
     /// Last successful delivery.
@@ -51,6 +53,7 @@ impl WebhookRow {
             id: self.id.clone(),
             label: self.label.clone(),
             events: self.events.clone(),
+            paused: self.paused,
             url: mask_url(&self.url),
             last_ok_at: self.last_ok_at.clone(),
             last_error: self.last_error.clone(),
@@ -72,7 +75,11 @@ impl WebhookRow {
             org: self.org.clone(),
             url: protection.reveal(&self.stored_url())?,
             label: self.label.clone(),
-            events: self.events.clone(),
+            events: if self.paused {
+                Vec::new()
+            } else {
+                self.events.clone()
+            },
         })
     }
 
@@ -94,7 +101,11 @@ impl WebhookRow {
             url: row.get("url")?,
             encrypted,
             label: row.get("label")?,
-            events: parse_stored_events(&row.get::<_, String>("events")?),
+            events: parse_stored_events(
+                &row.get::<_, Option<String>>("paused_events")?
+                    .unwrap_or(row.get::<_, String>("events")?),
+            ),
+            paused: row.get::<_, Option<String>>("paused_events")?.is_some(),
             created_at: Timestamp(row.get("created_at")?),
             last_ok_at: row.get::<_, Option<String>>("last_ok_at")?.map(Timestamp),
             last_error: row.get("last_error")?,

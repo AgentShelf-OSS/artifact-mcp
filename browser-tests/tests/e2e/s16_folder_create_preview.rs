@@ -44,14 +44,18 @@ fn html(title: &str) -> String {
     )
 }
 
-/// Open the Reel Shelf for every organization and the "Create a folder" dialog.
+/// Open the Reel Shelf for every organization and the "New folder" dialog.
 async fn open_admin_shelf(page: &Page) -> Result<Locator<'_>, Error> {
     page.goto("/?libraryView=reel&org=all").await?;
-    expect(&page.locator(".collection-new-tile"))
+    let drawer_toggle = page.locator("#workspace-nav-toggle");
+    if drawer_toggle.is_visible().await? {
+        drawer_toggle.click().await?;
+    }
+    expect(&page.locator("#collection-rail-create"))
         .to_be_visible()
         .await?;
-    page.locator(".collection-new-tile").click().await?;
-    Ok(page.get_by_role(Role::new("dialog").exact_name("Create a folder")))
+    page.locator("#collection-rail-create").click().await?;
+    Ok(page.get_by_role(Role::new("dialog").exact_name("New folder")))
 }
 
 async fn live_preview(t: Ctx) -> Result<(), Error> {
@@ -73,7 +77,7 @@ async fn live_preview(t: Ctx) -> Result<(), Error> {
         .fill("Interface experiments")
         .await?;
     dialog
-        .get_by_label("A little context")
+        .get_by_label("Description")
         .fill("Pages that explore interaction patterns.")
         .await?;
     let preview =
@@ -81,7 +85,7 @@ async fn live_preview(t: Ctx) -> Result<(), Error> {
     expect(&preview)
         .to_contain_text("Interface experiments")
         .await?;
-    expect(&dialog.get_by_label("A little context"))
+    expect(&dialog.get_by_label("Description"))
         .to_have_value("Pages that explore interaction patterns.")
         .await?;
     dialog
@@ -241,7 +245,7 @@ async fn editing_preserves(t: Ctx) -> Result<(), Error> {
     expect(&dialog.get_by_role(Role::new("radio").exact_name("Custom")))
         .to_be_checked()
         .await?;
-    expect(&dialog.get_by_label("Cover preview"))
+    expect(&dialog.get_by_label("Cover artifact"))
         .to_have_value(artifact_id.as_str())
         .await?;
     expect(&dialog.get_by_label("Description"))
@@ -295,7 +299,7 @@ async fn dark_theme_preview(t: Ctx) -> Result<(), Error> {
     expect(&face.locator("strong"))
         .to_have_css("color", "rgb(23, 35, 45)")
         .await?;
-    page.get_by_role(Role::new("dialog").exact_name("Create a folder"))
+    page.get_by_role(Role::new("dialog").exact_name("New folder"))
         .get_by_role(Role::new("button").exact_name("Cancel"))
         .click()
         .await

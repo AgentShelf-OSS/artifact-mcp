@@ -1,5 +1,7 @@
 //! `impl ArtifactService for ArtifactStore`.
 
+use std::collections::BTreeMap;
+
 use super::*;
 
 // ---------------------------------------------------------------------------
@@ -152,6 +154,7 @@ impl ArtifactService for ArtifactStore {
         &'a self,
         org: &'a OrgId,
         include_hidden: bool,
+        archived: bool,
     ) -> BoxFuture<'a, Result<Vec<ArtifactId>, AppError>> {
         let org = org.0.clone();
         Box::pin(async move {
@@ -165,13 +168,16 @@ impl ArtifactService for ArtifactStore {
                 let mut statement = conn
                     .prepare(&format!(
                         "SELECT id FROM artifacts WHERE org = ?1{filter} \
+                         AND (archived_at IS NOT NULL) = ?2 \
                          AND NOT EXISTS (SELECT 1 FROM artifact_durability_intents i \
                                          WHERE i.artifact_id = artifacts.id) \
                          ORDER BY created_at DESC, id DESC"
                     ))
                     .map_err(|error| sql_error("prepare org id list", &error))?;
                 statement
-                    .query_map(params![org], |row| row.get::<_, String>(0).map(ArtifactId))
+                    .query_map(params![org, archived], |row| {
+                        row.get::<_, String>(0).map(ArtifactId)
+                    })
                     .map_err(|error| sql_error("query org id list", &error))?
                     .collect::<rusqlite::Result<Vec<_>>>()
                     .map_err(|error| sql_error("read org id list", &error))
@@ -187,10 +193,28 @@ impl ArtifactService for ArtifactStore {
         Box::pin(self.read_body_for(artifact.meta()))
     }
 
+    fn read_artifact_page<'a>(
+        &'a self,
+        artifact: &'a AuthorizedArtifact,
+        revision: Option<u64>,
+        relative_path: Option<&'a str>,
+        offset: u64,
+        limit: u64,
+    ) -> BoxFuture<'a, Result<Option<crate::model::ArtifactFilePage>, AppError>> {
+        Box::pin(self.read_artifact_page_for(
+            artifact.meta(),
+            revision,
+            relative_path,
+            offset,
+            limit,
+        ))
+    }
+
     fn read_current_thumbnail<'a>(
         &'a self,
         artifact: &'a AuthorizedArtifact,
         digest: &'a str,
+        variant: crate::ports::integrations::ThumbnailVariant,
         previews: Arc<dyn crate::ports::PreviewService>,
     ) -> BoxFuture<'a, Result<Option<Vec<u8>>, AppError>> {
         let context = self.context();
@@ -216,7 +240,7 @@ impl ArtifactService for ArtifactStore {
                 {
                     return Ok(None);
                 }
-                previews.read_thumbnail_sync(&current, &digest)
+                previews.read_thumbnail_sync(&current, &digest, variant)
             })
             .await
         })
@@ -303,6 +327,29 @@ impl ArtifactService for ArtifactStore {
         audit: MutationAudit,
     ) -> BoxFuture<'_, Result<ArtifactMeta, AppError>> {
         Box::pin(async move { self.set_hidden_for(artifact.meta(), hidden, audit).await })
+    }
+
+    fn set_archived(
+        &self,
+        artifacts: Vec<AuthorizedArtifact>,
+        action: ArchiveAction,
+        audit: MutationAudit,
+    ) -> BoxFuture<'_, Result<Vec<ArtifactId>, AppError>> {
+        let context = self.context();
+        Box::pin(async move {
+            let ids: Vec<_> = artifacts
+                .iter()
+                .map(|artifact| artifact.meta().id.clone())
+                .collect();
+            db::interact(&self.pool, move |conn| {
+                context.set_archived_sync(conn, &ids, action, &audit)
+            })
+            .await
+        })
+    }
+
+    fn tidy_suggestions(&self) -> BoxFuture<'_, Result<BTreeMap<ArtifactId, String>, AppError>> {
+        Box::pin(db::interact(&self.pool, |conn| tidy::suggestions(conn)))
     }
 
     fn move_to_org(

@@ -34,7 +34,7 @@ pub struct ArtifactScripts {
     pub list_all_grouped_by_org:
         Script<dyn Fn(bool) -> Result<Vec<OrgArtifacts>, AppError> + Send + Sync>,
     pub list_org_ids:
-        Script<dyn Fn(&OrgId, bool) -> Result<Vec<ArtifactId>, AppError> + Send + Sync>,
+        Script<dyn Fn(&OrgId, bool, bool) -> Result<Vec<ArtifactId>, AppError> + Send + Sync>,
     pub read_body:
         Script<dyn Fn(&AuthorizedArtifact) -> Result<Option<ArtifactFile>, AppError> + Send + Sync>,
     pub read_bundle_file: Script<
@@ -83,6 +83,17 @@ pub struct ArtifactScripts {
             + Send
             + Sync,
     >,
+    pub set_archived: Script<
+        dyn Fn(
+                Vec<AuthorizedArtifact>,
+                ArchiveAction,
+                MutationAudit,
+            ) -> Result<Vec<ArtifactId>, AppError>
+            + Send
+            + Sync,
+    >,
+    pub tidy_suggestions:
+        Script<dyn Fn() -> Result<BTreeMap<ArtifactId, String>, AppError> + Send + Sync>,
     pub move_to_org: Script<
         dyn Fn(
                 AuthorizedArtifact,
@@ -279,11 +290,12 @@ impl ArtifactService for FakeArtifacts {
         &'a self,
         org: &'a OrgId,
         include_hidden: bool,
+        archived: bool,
     ) -> BoxFuture<'a, Result<Vec<ArtifactId>, AppError>> {
         self.record("list_org_ids");
         Box::pin(async move {
             if let Some(script) = &self.scripts.list_org_ids {
-                script(org, include_hidden)
+                script(org, include_hidden, archived)
             } else {
                 Err((self.error)())
             }
@@ -445,6 +457,32 @@ impl ArtifactService for FakeArtifacts {
             } else {
                 Err((self.error)())
             }
+        })
+    }
+
+    fn set_archived(
+        &self,
+        artifacts: Vec<AuthorizedArtifact>,
+        action: ArchiveAction,
+        audit: MutationAudit,
+    ) -> BoxFuture<'_, Result<Vec<ArtifactId>, AppError>> {
+        self.record("set_archived");
+        Box::pin(async move {
+            if let Some(script) = &self.scripts.set_archived {
+                script(artifacts, action, audit)
+            } else {
+                Err((self.error)())
+            }
+        })
+    }
+
+    /// Unscripted, nothing looks finished.
+    fn tidy_suggestions(&self) -> BoxFuture<'_, Result<BTreeMap<ArtifactId, String>, AppError>> {
+        Box::pin(async move {
+            self.scripts
+                .tidy_suggestions
+                .as_ref()
+                .map_or_else(|| Ok(BTreeMap::new()), |script| script())
         })
     }
 

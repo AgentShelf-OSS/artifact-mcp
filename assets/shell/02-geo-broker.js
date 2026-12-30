@@ -7,6 +7,7 @@
     function remembered(){try{return options.storage.getItem(consentKey)==='allow';}catch(_){return false;}}
     function remember(){try{options.storage.setItem(consentKey,'allow');}catch(_){}}
     function forget(){try{options.storage.removeItem(consentKey);}catch(_){}}
+    function status(){return {available:!!(options.enabled&&options.geolocation),remembered:!!options.enabled&&remembered()};}
     function ready(){send('geo:ready',{supported:!!options.geolocation,remembered:remembered()});}
     function locate(id,high){
       busy=true;lastAt=options.now();
@@ -34,7 +35,7 @@
         else send('geo:error',{requestId:id,reason:'declined'});
       },function(){asking=false;send('geo:error',{requestId:id,reason:'declined'});});
     }
-    return {handle:function(event){
+    return {status:status,forget:function(){forget();ready();},handle:function(event){
       if(event.source!==options.frame())return false;
       var data=event.data;
       if(!data||typeof data!=='object'||Array.isArray(data)||typeof data.type!=='string'||!data.type.startsWith('geo:'))return false;

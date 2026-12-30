@@ -33,7 +33,9 @@ use artifact_mcp::ports::{
 };
 use artifact_mcp::security::access::AccessPolicy;
 
-use crate::u08_support::{Fixture, TEST_ORG, html_update, mutation_audit, publisher, sha256_hex};
+use crate::u08_support::{
+    Fixture, TEST_ORG, html_update, mutation_audit, publish_request, publisher, sha256_hex,
+};
 
 const OLD: &str = "<p>OLD</p>";
 const NEW: &str = "<p>NEW-and-longer</p>";
@@ -112,6 +114,7 @@ impl PreviewService for BlockingPreview {
         &self,
         _meta: &ArtifactMeta,
         _digest: &str,
+        _variant: artifact_mcp::ports::integrations::ThumbnailVariant,
     ) -> Result<Option<Vec<u8>>, AppError> {
         if self.armed.swap(false, Ordering::AcqRel) {
             self.entered.wait();
@@ -546,11 +549,23 @@ async fn update_compensation_restores_the_previous_revision_exactly() {
     for point in points {
         let context = format!("update-error-{point:?}");
         let faults = Arc::new(ScriptedFaults::new().fail_once(point));
-        let (fixture, meta) = staged_update(&context, faults.clone()).await;
+        let fixture = Fixture::with_faults(&context, faults.clone());
+        let mut request = publish_request(ArtifactContent::SingleHtml(OLD.to_owned()));
+        request.artifact_key = Some("fault-proof".to_owned());
+        request.starter_slug = Some("original-starter".to_owned());
+        let meta = fixture
+            .try_publish_request(request)
+            .await
+            .expect("publish fixture")
+            .meta;
+        let update = ArtifactUpdate {
+            starter_slug: Some("replacement-starter".to_owned()),
+            ..html_update(1, NEW)
+        };
 
         let error = fixture
             .store
-            .update_for(&meta, html_update(1, NEW), mutation_audit())
+            .update_for(&meta, update, mutation_audit())
             .await
             .expect_err("the armed fault aborts the update");
         assert!(matches!(error, AppError::Unavailable(_)), "{context}");
@@ -563,6 +578,7 @@ async fn update_compensation_restores_the_previous_revision_exactly() {
         assert_eq!(row.revision, 1, "{context}: the revision is reverted");
         assert_eq!(row.body_sha256, sha256_hex(OLD), "{context}");
         assert_eq!(row.updated_at, meta.updated_at, "{context}");
+        assert_eq!(row.starter_slug, meta.starter_slug, "{context}");
         assert_eq!(
             fixture.body_on_disk(&meta).as_deref(),
             Some(OLD),
@@ -1214,7 +1230,12 @@ async fn thumbnail_port_holds_the_current_digest_read_against_update_and_delete(
         let digest = meta.body_sha256.clone();
         let reader = tokio::spawn(async move {
             reader_store
-                .read_current_thumbnail(&reader_artifact, &digest, reader_previews)
+                .read_current_thumbnail(
+                    &reader_artifact,
+                    &digest,
+                    artifact_mcp::ports::integrations::ThumbnailVariant::Gallery,
+                    reader_previews,
+                )
                 .await
         });
         let entered = previews.entered.clone();
@@ -1297,7 +1318,12 @@ async fn thumbnail_port_rechecks_tenant_identity_after_a_retenant() {
     assert_eq!(
         fixture
             .store
-            .read_current_thumbnail(&old_tenant_grant, &meta.body_sha256, previews)
+            .read_current_thumbnail(
+                &old_tenant_grant,
+                &meta.body_sha256,
+                artifact_mcp::ports::integrations::ThumbnailVariant::Gallery,
+                previews
+            )
             .await
             .expect("the stale authorization is safely rechecked"),
         None,

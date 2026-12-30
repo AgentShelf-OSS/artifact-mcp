@@ -71,6 +71,14 @@ pub trait AdminService: Send + Sync {
         request: CreateOrganization,
         audit: MutationAudit,
     ) -> BoxFuture<'_, Result<Organization, AppError>>;
+    fn update_org_label(
+        &self,
+        _org: OrgId,
+        _label: String,
+        _audit: MutationAudit,
+    ) -> BoxFuture<'_, Result<Option<String>, AppError>> {
+        Box::pin(async { Err(AppError::Internal) })
+    }
     fn delete_org<'a>(
         &'a self,
         org: &'a OrgId,
@@ -121,6 +129,18 @@ pub trait AdminService: Send + Sync {
     ) -> BoxFuture<'a, Result<bool, AppError>>;
 
     fn categories<'a>(&'a self, org: &'a OrgId) -> BoxFuture<'a, Result<Vec<String>, AppError>>;
+    fn categories_for_orgs<'a>(
+        &'a self,
+        orgs: &'a [OrgId],
+    ) -> BoxFuture<'a, Result<BTreeMap<OrgId, Vec<String>>, AppError>> {
+        Box::pin(async move {
+            let mut result = BTreeMap::new();
+            for org in orgs {
+                result.insert(org.clone(), self.categories(org).await?);
+            }
+            Ok(result)
+        })
+    }
     fn add_category<'a>(
         &'a self,
         org: &'a OrgId,
@@ -163,6 +183,15 @@ pub trait AdminService: Send + Sync {
         events: &'a [WebhookEvent],
         audit: MutationAudit,
     ) -> BoxFuture<'a, Result<Option<WebhookSummary>, AppError>>;
+    fn set_webhook_paused<'a>(
+        &'a self,
+        _org: &'a OrgId,
+        _id: &'a WebhookId,
+        _paused: bool,
+        _audit: MutationAudit,
+    ) -> BoxFuture<'a, Result<Option<WebhookSummary>, AppError>> {
+        Box::pin(async { Err(AppError::Internal) })
+    }
     fn webhook_delivery<'a>(
         &'a self,
         id: &'a WebhookId,

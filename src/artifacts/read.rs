@@ -14,10 +14,13 @@
 //! Authorization is *not* performed here. The frozen ports take an `AuthorizedArtifact` (contract §"Frozen domain and access types"), so the caller has already proven access; these functions receive only the validated id and the metadata fields the read depends on.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::{
+    io::{BufRead, BufReader, Read, Seek, SeekFrom},
+    path::Path,
+};
 
 use crate::error::AppError;
-use crate::model::ArtifactFile;
+use crate::model::{ArtifactFile, ArtifactFilePage};
 
 use super::paths::{self, SafeArtifactId};
 use super::validation::{contained_path, sanitize_relative_path};
@@ -195,6 +198,16 @@ pub fn read_bundle_file_at(
     entry: &str,
     requested: Option<&str>,
 ) -> Option<ArtifactFile> {
+    let (full, content_type) = bundle_file_path_at(base, entry, requested)?;
+    read_file_at(&full, content_type)
+}
+
+/// Resolve and validate a current or historical bundle member for both full and paged reads.
+fn bundle_file_path_at(
+    base: &Path,
+    entry: &str,
+    requested: Option<&str>,
+) -> Option<(std::path::PathBuf, &'static str)> {
     let rel = match requested.filter(|value| !value.is_empty()) {
         Some(value) => sanitize_relative_path(value)?,
         None => entry.to_owned(),
@@ -203,7 +216,18 @@ pub fn read_bundle_file_at(
         return None;
     }
     let full = contained_path(base, &rel)?;
-    read_file_at(&full, mime_for(&rel))
+    Some((full, mime_for(&rel)))
+}
+
+pub(crate) fn read_bundle_page_at(
+    base: &Path,
+    entry: &str,
+    requested: Option<&str>,
+    offset: u64,
+    limit: u64,
+) -> Option<ArtifactFilePage> {
+    let (full, content_type) = bundle_file_path_at(base, entry, requested)?;
+    read_file_page_at(&full, content_type, offset, limit)
 }
 
 /// `readTree(dir)`
@@ -264,6 +288,66 @@ fn read_file_at(path: &Path, content_type: &str) -> Option<ArtifactFile> {
     })
 }
 
+/// Read a bounded file range while retaining `page_utf8`'s boundary behavior. A buffered scan
+/// skips any leading continuation run, then reads the requested bytes plus one byte of lookahead.
+pub(crate) fn read_file_page_at(
+    path: &Path,
+    content_type: &str,
+    requested_offset: u64,
+    limit: u64,
+) -> Option<ArtifactFilePage> {
+    let file = std::fs::File::open(path).ok()?;
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    let total = metadata.len();
+    let requested_start = requested_offset.min(total);
+    let mut reader = BufReader::new(file);
+    reader.seek(SeekFrom::Start(requested_start)).ok()?;
+
+    // Match page_utf8's leading continuation-byte scan. Valid UTF-8 limits this to three
+    // bytes, but bundle files may contain arbitrary data, so continue in bounded buffer-sized
+    // reads until the next non-continuation byte or EOF.
+    let mut skipped = 0_u64;
+    while requested_start + skipped < total {
+        let buffer = reader.fill_buf().ok()?;
+        if buffer.is_empty() {
+            break;
+        }
+        let leading = buffer
+            .iter()
+            .take_while(|byte| **byte & 0xc0 == 0x80)
+            .count();
+        skipped += u64::try_from(leading).ok()?;
+        let exhausted_buffer = leading == buffer.len();
+        reader.consume(leading);
+        if !exhausted_buffer {
+            break;
+        }
+    }
+
+    let effective_offset = requested_start + skipped;
+    let read_len = usize::try_from(limit.saturating_add(1).min(total - effective_offset)).ok()?;
+    let mut bytes = vec![0; read_len];
+    reader.read_exact(&mut bytes).ok()?;
+    let page = ArtifactFilePage::from_file(
+        ArtifactFile {
+            content: bytes,
+            content_type: content_type.to_owned(),
+        },
+        0,
+        limit,
+    );
+    Some(ArtifactFilePage {
+        content: page.content,
+        content_type: page.content_type,
+        bytes_total: total,
+        offset: effective_offset + page.offset,
+        bytes_returned: page.bytes_returned,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -286,5 +370,36 @@ mod tests {
         }
         assert_eq!(mime_for("x.constructor"), DEFAULT_CONTENT_TYPE);
         assert_eq!(mime_for("x.toString"), DEFAULT_CONTENT_TYPE);
+    }
+
+    #[test]
+    fn bounded_pages_match_in_memory_utf8_paging() {
+        let path = std::env::temp_dir().join(format!(
+            "artifact-mcp-page-test-{}-{}",
+            std::process::id(),
+            std::thread::current().name().unwrap_or("test")
+        ));
+        let contents = [
+            "A🎉B💡C".as_bytes().to_vec(),
+            vec![0x80, 0x81, b'A', 0x82, 0x83, 0x84, b'B', 0x80],
+        ];
+        for content in contents {
+            std::fs::write(&path, &content).expect("write paging fixture");
+            let expected_file = ArtifactFile {
+                content: content.clone(),
+                content_type: "text/plain".to_owned(),
+            };
+
+            for offset in 0..=content.len() as u64 + 2 {
+                for limit in 1..=6 {
+                    let expected =
+                        ArtifactFilePage::from_file(expected_file.clone(), offset, limit);
+                    let actual = read_file_page_at(&path, "text/plain", offset, limit)
+                        .expect("read bounded page");
+                    assert_eq!(actual, expected, "offset={offset}, limit={limit}");
+                }
+            }
+        }
+        std::fs::remove_file(path).expect("remove paging fixture");
     }
 }

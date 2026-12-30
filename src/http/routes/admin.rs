@@ -47,6 +47,10 @@ pub(crate) fn router() -> Router<AppDeps> {
             "/settings/data-sources/{id}/impact",
             get(data_source_impact),
         )
+        .route(
+            "/settings/data-sources/{id}/binding-candidates",
+            get(binding_candidates),
+        )
         .route("/settings/data-sources/{id}/test", post(test_data_source))
         .route(
             "/settings/data-bindings/{artifact_id}",
@@ -62,7 +66,10 @@ pub(crate) fn router() -> Router<AppDeps> {
             post(backfill_key_owner),
         )
         .route("/settings/orgs", post(create_org))
-        .route("/settings/orgs/{name}", delete(delete_org))
+        .route(
+            "/settings/orgs/{name}",
+            delete(delete_org).patch(update_org_label),
+        )
         .route("/settings/orgs/{name}/domains", post(add_domain))
         .route(
             "/settings/orgs/{name}/domains/{domain}",
@@ -82,6 +89,10 @@ pub(crate) fn router() -> Router<AppDeps> {
         .route(
             "/settings/orgs/{name}/webhooks/{id}",
             delete(remove_webhook).patch(update_webhook_events),
+        )
+        .route(
+            "/settings/orgs/{name}/webhooks/{id}/pause",
+            post(update_webhook_paused),
         )
         .route(
             "/settings/orgs/{name}/webhooks/{id}/test",

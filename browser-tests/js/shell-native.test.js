@@ -43,10 +43,16 @@ test("hello handshake reports the host's capabilities", async () => {
   const f = fakeHost();
   const h = harness({ host: f.host });
   assert.deepEqual(f.sent, [{ v: 1, type: "hello" }]);
+  assert.equal(h.broker.status().discovering, true);
   const pending = h.send({ type: "native:hello" });
   f.reply({ type: "ready", app: "0.1.0", capabilities: ["geo.watch", "audio.queue", "audio.geotrigger", "notify"] });
   await pending; await settle();
   assert.deepEqual(h.messages.at(-1), { type: "native:ready", available: true, capabilities: ["geo.watch", "audio.queue", "audio.geotrigger", "notify"] });
+  const status = h.broker.status();
+  status.capabilities.length = 0;
+  assert.equal(h.broker.status().capabilities.length, 4);
+  assert.equal(h.broker.status().discovering, false);
+  assert.deepEqual(h.asks, []);
 });
 
 async function readyHarness(opts = {}) {
@@ -66,6 +72,7 @@ test("geotrigger items are validated, consented once, and relayed cleaned", asyn
   await h.send({ type: "audio:geotrigger", requestId: "r3", items: [{ ...story, extra: "dropped" }] });
   assert.deepEqual(h.f.sent.at(-1), { v: 1, artifactId: "trip", type: "audio.geotrigger", requestId: "r3", items: [{ id: "s-1", title: story.title, text: story.text, voice: "andrea", lat: 38.5, lon: -113.2, radius_m: 3000 }] });
   assert.deepEqual(h.asks, ["location"]);
+  assert.equal(h.broker.status().location, true);
   await h.send({ type: "audio:geotrigger", requestId: "r4", items: [story] });
   assert.deepEqual(h.asks, ["location"], "always-allow is remembered per artifact");
   assert.equal(h.entries.get("artifact-native:trip:location"), "allow");
@@ -89,6 +96,7 @@ test("background watch relays positions for this artifact only and clamps the in
   assert.equal(h.messages.filter(m => m.type === "geo:position").length, 1);
   h.f.reply({ type: "geo.error", artifactId: "trip", requestId: "w1", reason: "denied" });
   assert.equal(h.entries.has("artifact-native:trip:location"), false, "a host denial forgets consent");
+  assert.equal(h.broker.status().location, false);
 });
 
 test("played events wait for the artifact, then are delivered and acknowledged", async () => {

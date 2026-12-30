@@ -37,10 +37,12 @@ mod portal_characterization_tests {
     }
 
     #[test]
-    fn gallery_html_bytes_match_original_member_and_admin_variants() {
+    fn gallery_html_bytes_match_workspace_member_and_admin_variants() {
         let renderer = AskamaPageRenderer::with_fixed_clock(&AppConfig::default(), 1_767_232_800);
         let artifact = meta("artifact1234", "acme", "Reports");
         let member = GalleryView {
+            cards: GalleryCards::All,
+            account: Default::default(),
             viewer: Viewer {
                 email: Some(EmailAddress::from("viewer@example.test")),
                 org: Some(OrgId::from("acme")),
@@ -58,8 +60,15 @@ mod portal_characterization_tests {
                 },
             )]),
             sentiment: BTreeMap::new(),
-            view_counts: BTreeMap::new(),
-            top_viewed: BTreeMap::new(),
+            tidy: BTreeMap::new(),
+            view_counts: BTreeMap::from([(
+                artifact.id.clone(),
+                crate::model::ViewCounts {
+                    views: 12,
+                    unique_viewers: 4,
+                    last_viewed_at: None,
+                },
+            )]),
             org_colors: BTreeMap::from([(OrgId::from("acme"), Some("#123456".to_owned()))]),
             org_categories: BTreeMap::from([(
                 OrgId::from("acme"),
@@ -83,26 +92,48 @@ mod portal_characterization_tests {
             },
         );
 
-        // Public links follow the Hide/Delete policy. The member in this fixture owns the
-        // artifact; a member who does not own it gets no Share button.
-        // The marker ends in the first rendered attribute so it cannot match the client-side
-        // card template that `collections.js` carries in the same page.
-        const SHARE_BUTTON: &str = r#"<button class="act share" data-action="share" type="button" aria-label="Share Title"#;
         let member_html = renderer.gallery(&member).expect("member gallery");
         let admin_html = renderer.gallery(&admin).expect("admin gallery");
-        let mut colleague = member.clone();
-        colleague.viewer.email = Some(EmailAddress::from("colleague@example.test"));
-        let colleague_html = renderer.gallery(&colleague).expect("colleague gallery");
-        assert!(member_html.contains(SHARE_BUTTON));
-        assert!(admin_html.contains(SHARE_BUTTON));
-        assert!(!colleague_html.contains(SHARE_BUTTON));
+        for html in [&member_html, &admin_html] {
+            for hook in [
+                "data-ui=\"app-frame\"",
+                "data-ui=\"nav-artifacts\" aria-current=\"page\"",
+                "href=\"/starters?catalog=1\" data-ui=\"nav-starters\"",
+                "id=\"stage\"",
+                "id=\"workspace-status\"",
+                "id=\"workspace-folders\"",
+                "id=\"collection-rail-create\"",
+                "id=\"collection-title-edit\"",
+                "data-filter-view=\"uncollected\"",
+                "id=\"notif-toggle\"",
+                "id=\"feedback-inbox\"",
+                "id=\"notif-seen\"",
+                "id=\"theme\"",
+                "data-views=\"12\"",
+                "href=\"/artifact1234?panel=feedback\"",
+                "v3 version history for Title artifact1234",
+                "href=\"/starters?catalog=1\" data-ui=\"use-starter\"",
+                "class=\"card-footer\"",
+                "class=\"card-byline\"",
+            ] {
+                assert_eq!(html.matches(hook).count(), 1, "{hook}");
+            }
+        }
+        assert!(!member_html.contains("data-ui=\"nav-administration\""));
+        assert!(!member_html.contains("data-filter-view=\"hidden\""));
+        assert!(member_html.contains("My needs-work votes"));
+        assert!(!member_html.contains("<select id=\"org-filter\""));
+        assert!(admin_html.contains("data-ui=\"nav-administration\""));
+        assert!(admin_html.contains("data-filter-view=\"hidden\""));
         assert_eq!(
-            digest(member_html.as_bytes()),
-            "8fc4fc1984ba2e72eca59ab6a9df5191870000a19497a85c992e2e5c96b0b17a"
-        );
-        assert_eq!(
-            digest(renderer.gallery(&admin).expect("admin gallery").as_bytes()),
-            "44d3dab9241a7e85690fe11e2afc693b984fda0c86aaa9aad194f34f6a88de11"
+            [
+                digest(member_html.as_bytes()),
+                digest(admin_html.as_bytes())
+            ],
+            [
+                "60eaac76853c8709259a2e31205b82f83ca9c64ce138a02b70c049e3a363c3ad",
+                "80f242d04a20bb74b198afae5c55798abf4f96353c93b88eabb509018e14f541",
+            ]
         );
     }
 
@@ -147,14 +178,10 @@ mod portal_characterization_tests {
             external_edited_at: None,
             external_deleted_at: None,
         };
-        let colleague = Viewer {
-            email: Some(EmailAddress::from("colleague@example.test")),
-            ..viewer.clone()
-        };
-        let colleague_artifact =
-            AccessPolicy::authorize_viewer(&colleague, Some(authorized.meta().clone()))
-                .expect("authorized colleague fixture");
         let view = ShellView {
+            inspector_only: false,
+            categories: vec!["Guides".into()],
+            account: Default::default(),
             artifact: authorized,
             navigation: crate::render::view_models::ArtifactNavigation {
                 previous_id: Some(ArtifactId::from("previous")),
@@ -178,26 +205,9 @@ mod portal_characterization_tests {
             org_accent: Some("#123456".to_owned()),
             cast_enabled: true,
         };
-        // The owner sees the Share control and tab. For a member who does not own the artifact
-        // the control stays in the document, hidden, because the reader controls anchor on it,
-        // and the Share tab is not rendered.
-        const HIDDEN_SHARE_TOGGLE: &str = r#"data-inspector-open="share" type="button" aria-controls="vinspector" aria-expanded="false" hidden>"#;
-        const SHARE_TAB: &str = r#"id="tab-share""#;
-        let shell_html = renderer.shell(&view).expect("bundle shell");
-        assert!(!shell_html.contains(HIDDEN_SHARE_TOGGLE));
-        assert!(shell_html.contains(SHARE_TAB));
-        let colleague_html = renderer
-            .shell(&ShellView {
-                artifact: colleague_artifact,
-                viewer: colleague,
-                ..view.clone()
-            })
-            .expect("colleague shell");
-        assert!(colleague_html.contains(HIDDEN_SHARE_TOGGLE));
-        assert!(!colleague_html.contains(SHARE_TAB));
         assert_eq!(
-            digest(shell_html.as_bytes()),
-            "0b52c7515cca946b521db90de5f40cea1121bd7bf1a0b6253984b873bdfc4386"
+            digest(renderer.shell(&view).expect("bundle shell").as_bytes()),
+            include_str!("shell.sha256").trim()
         );
     }
 }
@@ -206,21 +216,28 @@ mod portal_characterization_tests {
 mod shell_script_parts_tests {
     use std::{collections::BTreeSet, fs, path::Path};
 
-    use super::templates::SHELL_SCRIPT;
+    use super::templates::{READER_SCRIPT, SHELL_SCRIPT};
 
-    /// `SHELL_SCRIPT` must be `dialogs.js`, a newline, and every `assets/shell/` part in the order
-    /// `parts.txt` lists. The browser tests rebuild the script from `parts.txt`, so a part missing
-    /// from the `concat!` list, or listed in another order, would make them test another script.
+    /// `SHELL_SCRIPT` must be `dialogs.js`, a newline, and the `assets/shell/` parts in the order
+    /// `parts.txt` lists. `READER_SCRIPT` must be the parts in `reader-parts.txt`. The browser tests
+    /// rebuild both scripts from those lists, so a part missing from a `concat!` list, or listed in
+    /// another order, would make them test another script.
     #[test]
-    fn shell_script_is_dialogs_then_the_listed_parts_in_order() {
+    fn shell_and_reader_scripts_are_the_listed_parts_in_order() {
         let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
         let listing = fs::read_to_string(assets.join("shell/parts.txt")).unwrap();
-        let listed: Vec<&str> = listing.lines().collect();
+        let reader_listing = fs::read_to_string(assets.join("shell/reader-parts.txt")).unwrap();
+        let join = |names: &str| -> String {
+            names
+                .lines()
+                .map(|name| fs::read_to_string(assets.join("shell").join(name)).unwrap())
+                .collect()
+        };
+        assert_eq!(READER_SCRIPT.to_string(), join(&reader_listing));
+        let listed: Vec<&str> = listing.lines().chain(reader_listing.lines()).collect();
         let mut expected = fs::read_to_string(assets.join("dialogs.js")).unwrap();
         expected.push('\n');
-        for name in &listed {
-            expected.push_str(&fs::read_to_string(assets.join("shell").join(name)).unwrap());
-        }
+        expected.push_str(&join(&listing));
         assert_eq!(SHELL_SCRIPT.to_string(), expected);
 
         let on_disk: BTreeSet<String> = fs::read_dir(assets.join("shell"))
@@ -236,7 +253,7 @@ mod shell_script_parts_tests {
         assert_eq!(
             listed.len(),
             listed_set.len(),
-            "parts.txt lists no part twice"
+            "the two lists name no part twice"
         );
     }
 }

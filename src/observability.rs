@@ -370,6 +370,7 @@ fn safe_name(method: &str, name: Option<&str>) -> &'static str {
                 "artifact_thumbnail"
             }
             Some(uri) if uri.starts_with("artifact://") => "artifact_content",
+            Some(uri) if uri.starts_with("starter://") => "starter_content",
             _ => "unknown",
         };
     }
@@ -392,6 +393,7 @@ fn safe_name(method: &str, name: Option<&str>) -> &'static str {
         Some("delete_artifact") => "delete_artifact",
         Some("update_artifact") => "update_artifact",
         Some("set_visibility") => "set_visibility",
+        Some("archive_artifacts") => "archive_artifacts",
         Some("list_categories") => "list_categories",
         Some("set_category") => "set_category",
         Some("create_category") => "create_category",
@@ -406,6 +408,8 @@ fn safe_name(method: &str, name: Option<&str>) -> &'static str {
         Some("resolve_feedback") => "resolve_feedback",
         Some("reopen_feedback") => "reopen_feedback",
         Some("read_artifact") => "read_artifact",
+        Some("list_starters") => "list_starters",
+        Some("read_starter") => "read_starter",
         Some("patch_artifact") => "patch_artifact",
         Some("regenerate_artifact_preview") => "regenerate_artifact_preview",
         _ => "unknown",

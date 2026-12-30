@@ -129,6 +129,9 @@ pub struct WebhookSummary {
     pub id: WebhookId,
     pub label: String,
     pub events: Vec<WebhookEvent>,
+    /// Whether event delivery is paused while retaining the selected events for resume.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paused: bool,
     pub url: String,
     pub last_ok_at: Option<Timestamp>,
     pub last_error: Option<String>,

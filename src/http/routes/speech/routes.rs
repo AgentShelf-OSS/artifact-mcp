@@ -16,6 +16,7 @@ use crate::{
 };
 
 use super::{
+    audiobook::{audiobook_file, audiobook_revision},
     catalog::{
         MAX_AUDIO_BYTES, MAX_JSON_BYTES, MAX_STREAM_BYTES, MAX_TEXT_CHARS, READER_PITCH_WORKLET,
         SOUNDTOUCH_LICENSE, SOUNDTOUCH_PROCESSOR, SOUNDTOUCH_SOURCE_MAP,
@@ -48,6 +49,10 @@ pub(crate) fn router() -> Router<AppDeps> {
         .route("/{id}/speech/stream", post(stream_synthesize))
         .route("/{id}/speech/stream-timed", post(stream_timed_synthesize))
         .route("/{id}/speech/voices", get(voices))
+        .route(
+            "/{id}/speech/audiobook/{revision}/{file}",
+            get(audiobook_file).head(audiobook_file),
+        )
 }
 
 fn static_audio_asset(
@@ -110,9 +115,11 @@ async fn voices(
     Path(id): Path<String>,
     headers: axum::http::HeaderMap,
 ) -> Response {
-    if let Err(error) = authorize(&deps, &headers, &id).await {
-        return error.into_response();
-    }
+    let (artifact, _) = match authorize(&deps, &headers, &id).await {
+        Ok(value) => value,
+        Err(error) => return error.into_response(),
+    };
+    let audiobook_revision = audiobook_revision(artifact.meta()).await;
     let available_voices = if enabled_for(&id) {
         voices_for_request()
     } else {
@@ -123,6 +130,7 @@ async fn voices(
         enabled,
         voices: available_voices,
         max_chars: MAX_TEXT_CHARS,
+        audiobook_revision,
     })
     .into_response()
 }

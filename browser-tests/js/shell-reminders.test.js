@@ -64,8 +64,9 @@ function harness({
       events.push(`${method} ${url}`);
       const route = table[`${method} ${url}`];
       if (!route) throw new Error(`unexpected ${method} ${url}`);
-      const result = route();
+      let result = route();
       if (result instanceof Error) throw result;
+      if (result && typeof result.then === "function") result = await result;
       return { status: result.status, ok: result.status < 400, json: async () => result.body ?? {} };
     },
   });
@@ -279,4 +280,137 @@ test("reminder:prompt passes plain, length-limited text and is suppressed when a
   off.send({ type: "reminder:prompt", reason: "Turn on" });
   await settle();
   assert.deepEqual(off.prompts, []);
+});
+
+test("a failed config request is not cached; the next load retries and succeeds", async () => {
+  let attempts = 0;
+  const h = harness({ routes: {
+    "GET /push/config": () => (++attempts === 1
+      ? { status: 429, body: {} }
+      : { status: 200, body: { enabled: true, vapid_public_key: VAPID_KEY } }),
+  } });
+  assert.deepEqual(plain(await h.broker.load()), { enabled: false, optedIn: false, permission: "default", needsInstall: false });
+  assert.deepEqual(h.calls.map(c => `${c.method} ${c.url}`), ["GET /push/config"]);
+  assert.deepEqual(plain(await h.broker.load()), { enabled: true, optedIn: false, permission: "default", needsInstall: false });
+  assert.deepEqual(h.calls.map(c => `${c.method} ${c.url}`), ["GET /push/config", "GET /push/config", "GET /artifact/push"]);
+});
+
+test("a failed opt-in request is not cached; the next load retries it without refetching config", async () => {
+  let attempts = 0;
+  const h = harness({ optedIn: true, routes: {
+    "GET /artifact/push": () => (++attempts === 1
+      ? { status: 500, body: {} }
+      : { status: 200, body: { enabled: true, opted_in: true, devices: 1 } }),
+  } });
+  assert.deepEqual(plain(await h.broker.load()), { enabled: true, optedIn: false, permission: "default", needsInstall: false });
+  assert.deepEqual(plain(await h.broker.load()), { enabled: true, optedIn: true, permission: "default", needsInstall: false });
+  assert.deepEqual(h.calls.map(c => `${c.method} ${c.url}`), ["GET /push/config", "GET /artifact/push", "GET /artifact/push"]);
+});
+
+test("a successful disabled config is cached and concurrent loads share one request", async () => {
+  const h = harness({ config: { enabled: false, vapid_public_key: null } });
+  const results = await Promise.all([h.broker.load(), h.broker.load(), h.broker.load()]);
+  for (const result of results) assert.equal(plain(result).enabled, false);
+  await h.broker.load();
+  assert.deepEqual(h.calls.map(c => c.url), ["/push/config"]);
+});
+
+test("concurrent loads share one successful config and opt-in request", async () => {
+  const h = harness({ optedIn: true, permission: "granted" });
+  const results = await Promise.all([h.broker.load(), h.broker.load(), h.broker.load()]);
+  for (const result of results) assert.equal(plain(result).optedIn, true);
+  assert.deepEqual(h.calls.map(c => `${c.method} ${c.url}`), ["GET /push/config", "GET /artifact/push"]);
+});
+
+test("concurrent loads share a failed config request and the next load retries it", async () => {
+  let attempts = 0;
+  const h = harness({ routes: {
+    "GET /push/config": () => (++attempts === 1
+      ? { status: 429, body: {} }
+      : { status: 200, body: { enabled: true, vapid_public_key: VAPID_KEY } }),
+  } });
+  const results = await Promise.all([h.broker.load(), h.broker.load()]);
+  for (const result of results) assert.equal(plain(result).enabled, false);
+  assert.equal(attempts, 1);
+  assert.equal(plain(await h.broker.load()).enabled, true);
+  assert.equal(attempts, 2);
+});
+
+test("hello after a failed config retries and reports the recovered config", async () => {
+  let attempts = 0;
+  const h = harness({ routes: {
+    "GET /push/config": () => (++attempts === 1
+      ? { status: 429, body: {} }
+      : { status: 200, body: { enabled: true, vapid_public_key: VAPID_KEY } }),
+  } });
+  h.send({ type: "reminder:hello" });
+  await settle();
+  assert.deepEqual(h.messages, [{ type: "reminder:ready", enabled: false, optedIn: false, permission: "default", needsInstall: false }]);
+  h.send({ type: "reminder:hello" });
+  await settle();
+  assert.deepEqual(h.messages.at(-1), { type: "reminder:ready", enabled: true, optedIn: false, permission: "default", needsInstall: false });
+  assert.equal(attempts, 2);
+});
+
+test("a late opt-in response does not overwrite a turnOn that completed while it was in flight", async () => {
+  let releaseOptIn;
+  const h = harness({ routes: {
+    "GET /artifact/push": () => new Promise(resolve => { releaseOptIn = () => resolve({ status: 200, body: { enabled: true, opted_in: false, devices: 0 } }); }),
+  } });
+  const loading = h.broker.load();
+  await settle();
+  assert.ok(h.calls.some(c => c.url === "/artifact/push"), "opt-in request is in flight");
+  await h.broker.turnOn();
+  assert.equal(h.broker.status().optedIn, true);
+  releaseOptIn();
+  await loading;
+  assert.equal(h.broker.status().optedIn, true);
+});
+
+test("a late opt-in response does not resurrect an opt-in after a turnOff in flight", async () => {
+  let releaseOptIn;
+  const h = harness({ routes: {
+    "GET /artifact/push": () => new Promise(resolve => { releaseOptIn = () => resolve({ status: 200, body: { enabled: true, opted_in: true, devices: 1 } }); }),
+  } });
+  const loading = h.broker.load();
+  await settle();
+  assert.ok(h.calls.some(c => c.url === "/artifact/push"), "opt-in request is in flight");
+  await h.broker.turnOff();
+  assert.equal(h.broker.status().optedIn, false);
+  releaseOptIn();
+  await loading;
+  assert.equal(h.broker.status().optedIn, false);
+});
+
+test("a failed opt-in retry does not overwrite turnOn, and the next load retries the opt-in only", async () => {
+  let attempts = 0, releaseFirst;
+  const h = harness({ routes: {
+    "GET /artifact/push": () => (++attempts === 1
+      ? new Promise(resolve => { releaseFirst = () => resolve({ status: 500, body: {} }); })
+      : { status: 200, body: { enabled: true, opted_in: true, devices: 1 } }),
+  } });
+  const loading = h.broker.load();
+  await settle();
+  assert.ok(h.calls.some(c => c.url === "/artifact/push"), "opt-in request is in flight");
+  await h.broker.turnOn();
+  releaseFirst();
+  await loading;
+  assert.equal(h.broker.status().optedIn, true);
+  assert.deepEqual(plain(await h.broker.load()), { enabled: true, optedIn: true, permission: "granted", needsInstall: false });
+  assert.deepEqual(h.calls.filter(c => c.url === "/push/config").length, 1);
+  assert.equal(h.calls.filter(c => c.url === "/artifact/push").length, 2);
+});
+
+test("reminder:prompt is suppressed when turnOn completes while its opt-in load is in flight", async () => {
+  let releaseOptIn;
+  const h = harness({ routes: {
+    "GET /artifact/push": () => new Promise(resolve => { releaseOptIn = () => resolve({ status: 200, body: { enabled: true, opted_in: false, devices: 0 } }); }),
+  } });
+  h.send({ type: "reminder:prompt", reason: "Turn on" });
+  await settle();
+  assert.ok(h.calls.some(c => c.url === "/artifact/push"), "opt-in request is in flight");
+  await h.broker.turnOn();
+  releaseOptIn();
+  await settle();
+  assert.deepEqual(h.prompts, []);
 });

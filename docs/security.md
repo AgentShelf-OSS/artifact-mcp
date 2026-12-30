@@ -52,6 +52,10 @@ Every cookie-authenticated portal `POST`, `PUT`, `PATCH`, and `DELETE` requires 
 The portal adds the header. Uploaded artifacts and other sites cannot add it to a credentialed
 request without CORS preflight, and Artifact MCP does not authorize cross-origin portal mutations.
 `/mcp` is the deliberate exception because it uses an explicit API key or OAuth bearer token.
+The built-in OAuth machine endpoints (`/oauth/register`, `/oauth/token`, `/oauth/revoke`,
+`/oauth/userinfo`) are excluded for the same reason. The OAuth consent and grant-revoke forms are
+plain HTML form posts: they still need same-origin fetch metadata, and each carries a single-use
+ticket or an HMAC form token bound to the signed-in email (ADR-0027).
 
 Set the Cloudflare Access authorization cookie to `Lax` or `Strict`, never `None`. See the
 [Cloudflare deployment guide](DEPLOY-CLOUDFLARE.md#browser-mutation-protection).
@@ -67,7 +71,7 @@ the viewer shell, feedback bridge, analytics, or mutation routes and include
 A share link takes an artifact outside its organization, and the token is a bearer credential. In
 the browser, only the artifact's owner or an administrator can create, list, or revoke its links.
 This is the same rule as Hide, Show, and Delete. Other members of the organization get `403`, and
-the Share control is not shown to them. Hiding an artifact does not revoke its links.
+their Share panel offers only the internal link. Hiding an artifact does not revoke its links.
 
 Publisher keys follow their role. `create_share` needs the owning key or an administrator key, and
 `revoke_share` needs write access. `list_shares` and `artifact_stats` need read access only:

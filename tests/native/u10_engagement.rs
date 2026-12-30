@@ -523,6 +523,47 @@ fn org_counts_only_cover_the_requested_tenant() {
     );
 }
 
+#[tokio::test]
+async fn grouped_org_counts_are_tenant_scoped_and_keep_empty_orgs() {
+    let fixture = Fixture::new("views-orgs-grouped");
+    {
+        let conn = fixture.conn();
+        insert_artifact(&conn, "acme-one", "acme", "One");
+        insert_artifact(&conn, "acme-two", "acme", "Two");
+        insert_artifact(&conn, "globex-one", "globex", "Three");
+        insert_artifact(&conn, "other-one", "other", "Four");
+        insert_view(&conn, "acme-one", "acme", "a@x.test", 2, PAST, PAST);
+        insert_view(&conn, "acme-one", "acme", "b@x.test", 3, PAST, FUTURE);
+        insert_view(&conn, "acme-two", "acme", "a@x.test", 4, PAST, PAST);
+        insert_view(&conn, "globex-one", "globex", "c@x.test", 7, PAST, PAST);
+        insert_view(&conn, "other-one", "other", "d@x.test", 99, PAST, PAST);
+    }
+    let grouped = views::counts_for_orgs_pooled(
+        fixture.pool(),
+        vec![org("acme"), org("globex"), org("empty")],
+    )
+    .await
+    .expect("group counts");
+
+    assert_eq!(grouped[&org("acme")][&id("acme-one")].views, 5);
+    assert_eq!(grouped[&org("acme")][&id("acme-one")].unique_viewers, 2);
+    assert_eq!(
+        grouped[&org("acme")][&id("acme-one")].last_viewed_at,
+        None,
+        "the grouped org projection omits timestamps"
+    );
+    assert_eq!(grouped[&org("acme")][&id("acme-two")].views, 4);
+    assert_eq!(grouped[&org("globex")][&id("globex-one")].views, 7);
+    assert!(grouped[&org("empty")].is_empty());
+    assert!(!grouped.contains_key(&org("other")));
+    assert!(
+        views::counts_for_orgs_pooled(fixture.pool(), Vec::new())
+            .await
+            .expect("empty organization set")
+            .is_empty()
+    );
+}
+
 #[test]
 fn top_artifacts_order_by_views_then_recency_and_honour_the_limit() {
     let fixture = Fixture::new("views-top");
@@ -1235,5 +1276,58 @@ async fn the_pooled_reaction_path_runs_on_the_blocking_pool() {
     assert_eq!(
         rejected,
         AppError::Validation("vote must be -1, 0, or 1.".to_owned())
+    );
+}
+
+#[test]
+fn notes_inserted_after_marking_read_in_the_same_second_remain_unread() {
+    let fixture = Fixture::new("notify-ties");
+    let conn = fixture.conn();
+    insert_artifact(&conn, "artifact-a", "acme", "Acme report");
+    let reader = email("viewer@acme.test");
+    notifications::mark_seen(&conn, &reader).unwrap();
+    let at = notifications::watermark(&conn, &reader).unwrap().unwrap();
+    for id in ["z-before", "a-after"] {
+        insert_feedback(
+            &conn,
+            id,
+            "artifact-a",
+            "acme",
+            "author@acme.test",
+            "note",
+            &at.0,
+        );
+    }
+    // Pin the boundary without waiting for the clock to change. IDs deliberately
+    // sort in the opposite order of arrival.
+    conn.execute(
+        "UPDATE notification_reads SET seen_ids = json_array('z-before')",
+        [],
+    )
+    .unwrap();
+    for viewer in [member(&reader.0, "acme"), admin(&reader.0)] {
+        let rows = notifications::recent_for_viewer(&conn, &viewer, 30).unwrap();
+        assert_eq!(notifications::unread_count(&conn, &viewer).unwrap(), 1);
+        assert!(!rows[0].unread);
+        assert!(rows[1].unread);
+    }
+    notifications::mark_seen(&conn, &reader).unwrap();
+    assert_eq!(
+        notifications::unread_count(&conn, &admin(&reader.0)).unwrap(),
+        0
+    );
+    let second = notifications::watermark(&conn, &reader).unwrap().unwrap();
+    insert_feedback(
+        &conn,
+        "newest",
+        "artifact-a",
+        "acme",
+        "author@acme.test",
+        "note",
+        &second.0,
+    );
+    assert_eq!(
+        notifications::unread_count(&conn, &admin(&reader.0)).unwrap(),
+        1
     );
 }
