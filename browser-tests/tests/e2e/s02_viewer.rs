@@ -70,6 +70,11 @@ pub fn cases() -> Vec<Case> {
         ),
         e2e_case!(
             SPEC,
+            "Text download requires confirmation and saves the exact text; HTML is refused",
+            text_confirmation
+        ),
+        e2e_case!(
+            SPEC,
             "history lists revisions after an update",
             history_after_update
         ),
@@ -355,6 +360,15 @@ async fn iframe_is_sandboxed(t: Ctx) -> Result<(), Error> {
     Ok(())
 }
 
+const TEXT_HTML: &str = r#"<!doctype html><button id="export-text">Export diary</button><button id="export-html">Export HTML</button><script>
+  document.querySelector('#export-text').onclick = () => parent.postMessage({
+    type: 'download:text', filename: 'diary.md', text: '# Diary\n\nDay one: rain.\n',
+  }, '*');
+  document.querySelector('#export-html').onclick = () => parent.postMessage({
+    type: 'download:text', filename: 'diary.html', text: '<p>not a text file</p>',
+  }, '*');
+</script>"#;
+
 const CSV_HTML: &str = r#"<!doctype html><button id="export">Export sample</button><script>
   document.querySelector('#export').onclick = () => parent.postMessage({
     type: 'download:csv', filename: 'sample.csv',
@@ -582,6 +596,77 @@ async fn csv_frame_lifecycle(t: Ctx) -> Result<(), Error> {
         expect(&dialog).to_have_count(0).await?;
         assert_eq!(page.evaluate("csvUrls.length").await?, json!(0));
     }
+    Ok(())
+}
+
+async fn open_text_fixture(t: &Ctx) -> Result<(Page, String), Error> {
+    let key = t.publisher_key().await?;
+    let artifact = t
+        .publish(&key, "Text export fixture", TEXT_HTML, None)
+        .await?;
+    let path = format!("/{}", id_of(&artifact));
+    let page = t.page().await?;
+    page.add_init_script(CSV_TEST_OBSERVER).await?;
+    page.goto(&path).await?;
+    expect(&page.frame_locator("#vframe").locator("#export-text"))
+        .to_be_visible()
+        .await?;
+    Ok((page, path))
+}
+
+async fn text_confirmation(t: Ctx) -> Result<(), Error> {
+    let (page, _) = open_text_fixture(&t).await?;
+    let browser = t.ensure_browser().await?;
+    let downloads = t
+        .server()
+        .log_path()
+        .with_file_name("viewer-text-downloads");
+    let target = page.command("Target.getTargetInfo", json!({})).await?;
+    browser
+        .command(
+            "Browser.setDownloadBehavior",
+            json!({"behavior": "allow", "browserContextId": target["targetInfo"]["browserContextId"],
+                   "downloadPath": downloads, "eventsEnabled": true}),
+        )
+        .await?;
+    let mut starts = browser.subscribe("Browser.downloadWillBegin");
+    let mut progress = browser.subscribe("Browser.downloadProgress");
+    let dialog = page.get_by_role(Role::new("dialog").exact_name("Download text file?"));
+    let confirm = dialog.get_by_role(Role::new("button").exact_name("Download text file"));
+    let export = page.frame_locator("#vframe").locator("#export-text");
+    expect(&dialog).to_have_count(0).await?;
+
+    export.click().await?;
+    expect(&dialog).to_contain_text("diary.md").await?;
+    expect(&dialog).to_contain_text("24 bytes").await?;
+    expect(&dialog.locator(".viewer-text-preview"))
+        .to_contain_text("# Diary")
+        .await?;
+    expect(&dialog.locator(".viewer-text-preview"))
+        .to_contain_text("Day one: rain.")
+        .await?;
+    confirm.click().await?;
+    let download = starts.next(Duration::from_secs(5)).await?;
+    assert_eq!(download["suggestedFilename"], json!("diary.md"));
+    assert!(
+        download["url"]
+            .as_str()
+            .is_some_and(|url| url.starts_with("blob:"))
+    );
+    progress
+        .next_matching(Duration::from_secs(5), |event| {
+            event["guid"] == download["guid"] && event["state"] == "completed"
+        })
+        .await?;
+    let contents = std::fs::read(downloads.join("diary.md"))
+        .map_err(|error| Error::Protocol(format!("reading browser text download: {error}")))?;
+    assert_eq!(contents, "# Diary\n\nDay one: rain.\n".as_bytes());
+
+    page.frame_locator("#vframe")
+        .locator("#export-html")
+        .click()
+        .await?;
+    expect(&dialog).to_have_count(0).await?;
     Ok(())
 }
 

@@ -654,7 +654,7 @@ async fn device_states(t: Ctx) -> Result<(), Error> {
             ("geo", "Ask when requested"),
             ("push", "Unavailable"),
             ("native", "Android app unavailable"),
-            ("csv", "No download requested"),
+            ("download", "No download requested"),
             ("cast", "Unavailable for this artifact"),
         ] {
             expect(&devices.locator(&format!("[data-device-status={field}]")))
@@ -667,14 +667,14 @@ async fn device_states(t: Ctx) -> Result<(), Error> {
             Value::Null,
         )
         .await?;
-        expect(&devices.locator("[data-device-status=csv]"))
+        expect(&devices.locator("[data-device-status=download]"))
             .to_have_text("Waiting for your download confirmation")
             .await?;
         let confirmation = page.get_by_role(Role::new("dialog").exact_name("Download CSV?"));
         expect(&confirmation).to_be_visible().await?;
         page.keyboard().press("Escape").await?;
         expect(&confirmation).to_have_count(0).await?;
-        expect(&devices.locator("[data-device-status=csv]"))
+        expect(&devices.locator("[data-device-status=download]"))
             .to_have_text("No download requested")
             .await?;
         assert_eq!(devices.evaluate(

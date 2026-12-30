@@ -4,8 +4,8 @@
   var NATIVE_CONSENT={location:['Use your location in the background?','This artifact asks the app to follow your location, even with the screen off, for example to play stories near places you pass. The app shows a notification while it does.'],notify:['Allow notifications?','This artifact asks to show notifications from the app.']};
   var nativeBroker=createNativeBroker({enabled:!historicalView,artifactId:artifactId,consentVersion:consentVersion,origin:window.location.origin,host:function(){return window.ArtifactNative||null;},storage:{getItem:function(key){return localStorage.getItem(key);},setItem:function(key,value){localStorage.setItem(key,value);},removeItem:function(key){localStorage.removeItem(key);}},post:function(message){postToFrame(message.type,message);},frame:function(){return frame&&frame.contentWindow;},setTimer:function(callback,ms){return window.setTimeout(callback,ms);},onStatus:paintViewerDevices,ask:function(kind){var c=NATIVE_CONSENT[kind]||NATIVE_CONSENT.location;return askGeoConsent(c[0],c[1]);}});
   nativeBroker.start();
-  var csvBroker=frame&&!historicalView&&shellConfig.stateEnabled==='1'&&configLiteral('viewerEmail')?createViewerCsvBroker(frame,paintViewerDevices):null;
-  function viewerDeviceLabels({geo, geoPermission, push, native, csv, cast}) {
+  var downloadBroker=frame&&!historicalView&&shellConfig.stateEnabled==='1'&&configLiteral('viewerEmail')?createViewerDownloadBroker(frame,paintViewerDevices):null;
+  function viewerDeviceLabels({geo, geoPermission, push, native, download, cast}) {
     const permission = {granted:'Allowed', denied:'Blocked', prompt:'Ask when requested', default:'Ask when requested',
       unsupported:'Unavailable', unknown:'Status unavailable', checking:'Checking…'};
     const capability = (name, remembered) => !native.capabilities.includes(name) ? 'Unavailable'
@@ -22,7 +22,7 @@
       background: capability('geo.watch', native.location),
       geotrigger: capability('audio.geotrigger', native.location),
       notify: capability('notify', native.notifications),
-      csv: !csv ? 'Unavailable' : csv.pending ? 'Waiting for your download confirmation' : 'No download requested',
+      download: !download ? 'Unavailable' : download.pending ? 'Waiting for your download confirmation' : 'No download requested',
       cast: cast?.detail || 'Unavailable for this artifact',
     };
   }
@@ -36,7 +36,7 @@
     const push = reminderBroker.status(), cast = castBridge?.getStatus();
     const labels = viewerDeviceLabels({
       geo:geoBroker.status(), geoPermission:geoPermissionLabel,
-      push, native:nativeBroker.status(), csv:csvBroker?.status(), cast,
+      push, native:nativeBroker.status(), download:downloadBroker?.status(), cast,
     });
     const listen = devicesPage.querySelector('#viewer-devices-listen');
     listen.disabled = !nativeReader?.canListen();
@@ -150,7 +150,7 @@
     if(reminderBroker.handle(event))return;
     if(nativeBroker.handle(event))return;
     if(geoBroker.handle(event))return;
-    if(csvBroker&&csvBroker.handle(event))return;
+    if(downloadBroker&&downloadBroker.handle(event))return;
     if(data.type!=='anchor:ready'&&data.type!=='anchor:picked'&&data.type!=='anchor:positions'&&data.type!=='anchor:navigate')return;
     if(data.type==='anchor:navigate'){var url=parseOutboundHref(data.href);if(!url)return;if(url.origin===window.location.origin){var opened=window.open(url.href,'_blank');if(opened){try{opened.opener=null;}catch(_){}return;}}showOutbound(url);return;}
     if(data.type==='anchor:ready'){var nextPage=isBundle&&typeof data.page==='string'?data.page:null;if(draftAnchor&&composerBody&&composerBody.value.trim()&&draftAnchor.page!==nextPage&&!window.confirm('Move away from this selected anchor? Your draft comment will remain.')){if(isBundle&&draftAnchor.page)frame.src=bundleRawPrefix+draftAnchor.page.split('/').map(encodeURIComponent).join('/')+'?anchor=1&reader=1'+versionQuery;return;}currentPage=nextPage;bridgeReady=true;invalidateAnchorPayload();hideAllMarkers();if(commentMode){overlay.classList.remove('fallback');postToFrame('anchor:pick-on');}requestRepaint();return;}
