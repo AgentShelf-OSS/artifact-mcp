@@ -54,8 +54,8 @@ fn last_four_utf16(value: &str) -> String {
 
 /// Equivalent of JavaScript `value.slice(0, max)` over UTF-16 code units.
 ///
-/// As with `last_four_utf16`, a cut that would land inside a surrogate pair keeps the whole
-/// character rather than producing an unrepresentable lone surrogate.
+/// Unlike `last_four_utf16`, a cut that would land inside a surrogate pair drops the whole
+/// character, so the result never exceeds `max` code units.
 #[must_use]
 pub fn truncate_utf16(value: &str, max: usize) -> String {
     let mut taken = 0;
