@@ -76,6 +76,7 @@ pub enum McpCost {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ViewerCost {
     Read,
+    Thumbnail,
     Mutation,
     Admin,
 }
@@ -84,14 +85,17 @@ impl ViewerCost {
     const fn label(self) -> &'static str {
         match self {
             Self::Read => "viewer_read",
+            Self::Thumbnail => "viewer_thumbnail",
             Self::Mutation => "viewer_mutation",
             Self::Admin => "viewer_admin",
         }
     }
 
     const fn limit(self, config: &IngressConfig) -> u64 {
-        let _ = self;
-        config.verified_viewers_per_window
+        match self {
+            Self::Thumbnail => super::thumbnail_limit(config.verified_viewers_per_window),
+            Self::Read | Self::Mutation | Self::Admin => config.verified_viewers_per_window,
+        }
     }
 }
 

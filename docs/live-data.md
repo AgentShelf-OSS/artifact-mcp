@@ -118,14 +118,14 @@ Changing a binding's definition clears its producer data. Unchanged bindings ret
 The current authenticated viewer injects `window.artifact.data` before artifact scripts. Wait for
 its readiness result before showing connected content. Raw documents, public shares, retained
 revisions, and exported files opened outside the viewer have no live-data capability; show a
-disconnected state when the client is unavailable or reports `enabled: false`.
+disconnected state when the client is unavailable or reports `enabled: false`. An initial
+`enabled: false` can also be the no-answer fallback described below, so register `onStatus`
+before giving up on a connection.
 
 ```js
 const client = window.artifact?.data;
 const connection = client ? await client.ready : { enabled: false };
-if (!connection.enabled) {
-  showDisconnected();
-} else {
+async function connect() {
   const status = await client.query("reviews", "status");
   renderStatus(status);
   const stop = client.subscribe("reviews", "events", event => {
@@ -135,7 +135,33 @@ if (!connection.enabled) {
   });
   window.addEventListener("pagehide", stop, { once: true });
 }
+if (!client) {
+  showDisconnected();
+} else if (connection.enabled) {
+  await connect();
+} else {
+  // The shell may still answer late; connect when its state becomes enabled.
+  showDisconnected();
+  client.onStatus(({ state }) => {
+    if (state === "enabled") void connect().catch(showDisconnected);
+  });
+}
 ```
+
+`artifact.data.onStatus(callback)` reports the live state as `{ state, enabled, bindings }`.
+The callback is called once, asynchronously, with the status at registration, and then once for
+each change. It returns an unsubscribe function, which may be called repeatedly. A non-function
+callback throws a `TypeError`, and a callback that throws does not affect other callbacks.
+
+The states are `connecting` (no answer yet: `query` and `stream` wait, and subscriptions are
+held), `enabled` (a valid `data:ready` with `enabled: true`; final), `disabled` (the shell
+answered `enabled: false`; final, and a later `data:ready` does not change it), and
+`unavailable` (no answer within about 1,100 ms: `ready` has already resolved to
+`{ enabled: false, bindings: {} }`, `query` and `stream` reject at once with `data_unavailable`,
+and held subscriptions get one `data:status` envelope with state `reconnecting` and stay
+registered). A later valid `data:ready` from the shell moves `unavailable` to `enabled` or
+`disabled`, so a page that showed a disconnected state after `ready` can connect when the state
+becomes `enabled`.
 
 For a streaming operation, `stream(binding, operation, params, onChunk, { signal })` calls `onChunk`
 for each line as it arrives and resolves with the last line. Without the SDK, send `data:query` with
@@ -146,8 +172,21 @@ last line.
 `query(binding, operation, params, { signal })` returns the upstream JSON value and supports
 cancellation with an AbortSignal. `subscribe(binding, subscription, callback)` returns an
 unsubscribe function. Event envelopes contain `binding`, `subscription`, `event`, `id`, and `data`.
+
 The broker preserves selected upstream event names and IDs. Combined replay cursors contain an
 independent ID for each subscription. A replay gap tells the client to reload authoritative data.
+
+A rejected subscription is reported through the same callback, exactly once, as a status
+envelope: `{ binding, subscription, event: "data:status", id: "", data: { state: "unavailable", reason } }`.
+`reason` is always one of `bad_params`, `not_found`, or `data_unavailable`; upstream detail is
+never forwarded. The shell is the authority for the sixteen unique-topic and sixty-four request
+limits, and the client also reports a rejection locally for invalid names, its own
+sixty-four-request bound, or when live data is disabled. A failed subscription is removed and
+receives no later events, while other subscriptions are unaffected. A non-function `callback`
+throws a `TypeError` synchronously. The unsubscribe function is still returned for a rejected
+call: local rejections are delivered asynchronously after `subscribe` returns, and calling the
+unsubscribe function before delivery suppresses that delivery. Repeated unsubscribe calls are a
+no-op after the first. Rejection is not retried automatically; call `subscribe` again to retry.
 
 The viewer uses `GET /:id/data` to read bindings, `POST /:id/data/query` for queries,
 `POST /:id/data/stream` for streaming operations (`{"chunk":…}` lines, then `{"done":true}` or one

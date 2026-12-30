@@ -22,6 +22,7 @@ macro_rules! raw_lifecycle_test_ext {
 
 raw_lifecycle_test_ext! {
     fn read_body_for(&self, meta: &ArtifactMeta) -> Result<Option<ArtifactFile>, AppError>;
+    fn read_artifact_page_for(&self, meta: &ArtifactMeta, revision: Option<u64>, relative_path: Option<&str>, offset: u64, limit: u64) -> Result<Option<crate::model::ArtifactFilePage>, AppError>;
     fn read_bundle_file_for(&self, meta: &ArtifactMeta, relative_path: &str) -> Result<Option<ArtifactFile>, AppError>;
     fn read_revision_body_for(&self, meta: &ArtifactMeta, revision: u64, relative_path: Option<&str>) -> Result<Option<ArtifactFile>, AppError>;
     fn list_bundle_files_for(&self, meta: &ArtifactMeta, revision: Option<u64>) -> Result<Option<Vec<(String, u64)>>, AppError>;

@@ -1,0 +1,319 @@
+{
+  "schema": 1,
+  "slug": "kanban-tracker",
+  "name": "Kanban tracker",
+  "kind": "tool",
+  "summary": "Shared cards with owners, labels, due dates, work limits, and activity.",
+  "replaces": [
+    "Trello",
+    "Asana for small teams"
+  ],
+  "uses": [
+    "viewer-state-org",
+    "viewer-identity",
+    "reminders",
+    "download-bridge",
+    "csv-export"
+  ],
+  "data": {
+    "schema_version": 2,
+    "keys": [
+      "board"
+    ],
+    "migrate": "Upgrade v0 card records into the items envelope and retain IDs. Upgrade v1 items to v2 by adding defaults for card labels and item-local activity when absent."
+  },
+  "guidance": "Set columns, work limits, and labels before importing cards. Keep all cards and their activity in one org key, board. Preserve stable card IDs and merge only the fields touched by each edit. Attribute changes with viewer handles. Use optional Web Push for due dates within the artifact's 16-reminder budget. Keep CSV exports to user-facing columns and require confirmation in the viewer. The standalone sample is licensed under Apache-2.0.",
+  "source": "builtin",
+  "license": {
+    "spdx": "Apache-2.0",
+    "notice": null
+  },
+  "presentation": {
+    "caption": "Assign tasks, limit work in progress, and track due dates.",
+    "cover": "kanban",
+    "example": {
+      "topic": "Product launch board",
+      "audience": "Launch team",
+      "sources": "Columns, owners, work limits and milestones"
+    }
+  },
+  "preview": {
+    "state": [
+      {
+        "scope": "org",
+        "key": "board",
+        "initial": {
+          "v": 2,
+          "items": [
+            {
+              "id": "badge",
+              "title": "Review badge access",
+              "stage": "Backlog",
+              "owner": "sam.ortiz",
+              "labels": [
+                "IT",
+                "Facilities"
+              ],
+              "due": "2027-10-15",
+              "activity": [
+                {
+                  "id": "b1",
+                  "actor": "sam.ortiz",
+                  "label": "Added card",
+                  "at": "2026-12-07T15:02:00Z"
+                }
+              ]
+            },
+            {
+              "id": "snags",
+              "title": "Triage preview feedback",
+              "stage": "Backlog",
+              "owner": "lena.kovacs",
+              "labels": [
+                "Feedback"
+              ],
+              "due": "2026-11-26",
+              "activity": [
+                {
+                  "id": "s1",
+                  "actor": "lena.kovacs",
+                  "label": "Added card",
+                  "at": "2026-12-05T09:40:00Z"
+                }
+              ]
+            },
+            {
+              "id": "press",
+              "title": "Outline the press kit",
+              "stage": "Backlog",
+              "owner": "jo.rivera",
+              "labels": [
+                "Content",
+                "PR"
+              ],
+              "due": "",
+              "activity": []
+            },
+            {
+              "id": "faq",
+              "title": "Collect launch FAQ questions",
+              "stage": "Backlog",
+              "owner": "maya.chen",
+              "labels": [
+                "Support"
+              ],
+              "due": "2027-10-19",
+              "activity": []
+            },
+            {
+              "id": "draft",
+              "title": "Draft launch copy",
+              "stage": "To do",
+              "owner": "jo.rivera",
+              "labels": [
+                "Content"
+              ],
+              "due": "2027-10-13",
+              "activity": [
+                {
+                  "id": "d1",
+                  "actor": "maya.chen",
+                  "label": "Moved to To do",
+                  "at": "2026-12-08T11:15:00Z"
+                }
+              ]
+            },
+            {
+              "id": "brief",
+              "title": "Send the partner brief",
+              "stage": "To do",
+              "owner": "maya.chen",
+              "labels": [
+                "Content",
+                "Partners"
+              ],
+              "due": "2026-11-24",
+              "activity": [
+                {
+                  "id": "br1",
+                  "actor": "maya.chen",
+                  "label": "Added card",
+                  "at": "2026-12-03T14:20:00Z"
+                },
+                {
+                  "id": "br2",
+                  "actor": "dev.patel",
+                  "label": "Edited card",
+                  "at": "2026-12-09T16:45:00Z"
+                }
+              ]
+            },
+            {
+              "id": "pricing",
+              "title": "Confirm pricing page copy",
+              "stage": "To do",
+              "owner": "dev.patel",
+              "labels": [
+                "Web",
+                "Content"
+              ],
+              "due": "2027-10-14",
+              "activity": []
+            },
+            {
+              "id": "demo",
+              "title": "Record the product demo",
+              "stage": "To do",
+              "owner": "lena.kovacs",
+              "labels": [
+                "Video"
+              ],
+              "due": "2027-10-18",
+              "activity": []
+            },
+            {
+              "id": "prototype",
+              "title": "Review prototype",
+              "stage": "Doing",
+              "owner": "dev.patel",
+              "labels": [
+                "Design"
+              ],
+              "due": "2027-10-12",
+              "activity": [
+                {
+                  "id": "p1",
+                  "actor": "dev.patel",
+                  "label": "Moved to Doing",
+                  "at": "2026-12-10T08:30:00Z"
+                }
+              ]
+            },
+            {
+              "id": "checks",
+              "title": "Run release checks",
+              "stage": "Doing",
+              "owner": "sam.ortiz",
+              "labels": [
+                "Release"
+              ],
+              "due": "2026-11-27",
+              "activity": [
+                {
+                  "id": "c1",
+                  "actor": "sam.ortiz",
+                  "label": "Moved to Doing",
+                  "at": "2026-12-11T13:05:00Z"
+                }
+              ]
+            },
+            {
+              "id": "landing",
+              "title": "Ship the landing page",
+              "stage": "Doing",
+              "owner": "maya.chen",
+              "labels": [
+                "Web",
+                "Design"
+              ],
+              "due": "2027-10-12",
+              "activity": []
+            },
+            {
+              "id": "status",
+              "title": "Set up the status page",
+              "stage": "Doing",
+              "owner": "jo.rivera",
+              "labels": [
+                "Release",
+                "IT"
+              ],
+              "due": "2026-11-25",
+              "activity": [
+                {
+                  "id": "st1",
+                  "actor": "jo.rivera",
+                  "label": "Moved to Doing",
+                  "at": "2026-12-09T10:10:00Z"
+                }
+              ]
+            },
+            {
+              "id": "kickoff",
+              "title": "Run kickoff",
+              "stage": "Done",
+              "owner": "maya.chen",
+              "labels": [
+                "Planning"
+              ],
+              "due": "2026-11-16",
+              "activity": [
+                {
+                  "id": "k1",
+                  "actor": "maya.chen",
+                  "label": "Moved to Done",
+                  "at": "2026-12-02T17:00:00Z"
+                }
+              ]
+            },
+            {
+              "id": "scope",
+              "title": "Agree scope",
+              "stage": "Done",
+              "owner": "jo.rivera",
+              "labels": [
+                "Planning"
+              ],
+              "due": "2026-11-17",
+              "activity": []
+            },
+            {
+              "id": "budget",
+              "title": "Approve launch budget",
+              "stage": "Done",
+              "owner": "sam.ortiz",
+              "labels": [
+                "Planning",
+                "Finance"
+              ],
+              "due": "2026-11-18",
+              "activity": []
+            },
+            {
+              "id": "roster",
+              "title": "Confirm launch roster",
+              "stage": "Done",
+              "owner": "lena.kovacs",
+              "labels": [
+                "Planning"
+              ],
+              "due": "2026-11-19",
+              "activity": []
+            }
+          ]
+        }
+      }
+    ],
+    "teammate": {
+      "key": "board",
+      "item_id": "prototype",
+      "patch": {
+        "stage": "Done",
+        "activity": [
+          {
+            "id": "p1",
+            "actor": "dev.patel",
+            "label": "Moved to Doing",
+            "at": "2026-12-10T08:30:00Z"
+          },
+          {
+            "id": "t1",
+            "actor": "maya.chen",
+            "label": "Moved to Done",
+            "at": "2026-12-14T09:30:00Z"
+          }
+        ]
+      }
+    }
+  }
+}

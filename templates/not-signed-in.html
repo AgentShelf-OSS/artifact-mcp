@@ -1,11 +1,14 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><link rel="icon" href="{{ favicon }}"><title>Sign in &middot; {{ app_name }}</title>
 <script>{{ theme_boot }}</script><style>{{ css }}</style></head>
-<body><main class="si">
-  <div class="brand"><span class="mark" aria-hidden="true">{{ app_brand }}</span><span><strong>{{ app_name }}</strong><small>{{ site_host }}</small></span></div>
-  <div class="code">Private · organization sign-in</div>
-  <h1>Sign in to view your organization’s artifacts.</h1>
-  <p>This index is private. Sign in with your organization account and you’ll see only the work published to your organization.</p>
-  <a class="go" href="/">Sign in &rarr;</a>
-  <p class="hint">Already signed in? Reload the page. If you still can’t see your organization’s artifacts, ask your administrator.</p>
+<body><main class="door" data-ui="sign-in" aria-labelledby="gateway-title">
+  <div class="door-art" aria-hidden="true"></div>
+  <div class="door-copy">
+    <div class="brand"><span class="mark" aria-hidden="true">{{ app_brand }}</span><span><strong>{{ app_name }}</strong><small>{{ site_host }}</small></span></div>
+    <p class="kicker">Private workspace</p>
+    <h1 id="gateway-title">Sign in to view your organization’s artifacts.</h1>
+    <p>Use your organization account. You’ll see only the work published to your organization.</p>
+    <div class="actions"><a class="go" href="/">Sign in <span aria-hidden="true">&rarr;</span></a></div>
+    <p class="hint">Already signed in? Reload the page. If you still can’t see your organization’s artifacts, ask your administrator.</p>
+  </div>
 </main></body></html>

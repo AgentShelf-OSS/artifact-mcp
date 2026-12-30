@@ -231,21 +231,14 @@ impl DataBroker {
             {
                 return Ok(());
             }
-            let events = self
-                .stored_events(id, &topic.binding, &topic.subscription)
+            let (events, gap) = self
+                .stored_events_after(id, &topic.binding, &topic.subscription, cursor.as_deref())
                 .await?;
-            let start = if let Some(previous) = cursor.as_ref() {
-                if let Some(pos) = events.iter().position(|e| &e.id == previous) {
-                    pos + 1
-                } else {
-                    emit(tx, topic, "data:resync", "", json!({"reason":"gap"})).await?;
-                    *cursor = None;
-                    0
-                }
-            } else {
-                0
-            };
-            for e in events.into_iter().skip(start) {
+            if gap {
+                emit(tx, topic, "data:resync", "", json!({"reason":"gap"})).await?;
+                *cursor = None;
+            }
+            for e in events {
                 self.record_event_health(&binding.source, Ok(())).await;
                 emit(tx, topic, &e.event, &e.id, e.data).await?;
                 *cursor = Some(e.id);

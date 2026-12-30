@@ -7,4 +7,5 @@ pub mod paths;
 pub mod read;
 pub mod reconciliation;
 pub mod stale_guard;
+pub mod tidy;
 pub mod validation;

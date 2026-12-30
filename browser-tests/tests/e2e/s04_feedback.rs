@@ -127,11 +127,12 @@ async fn discussion_modes(t: Ctx) -> Result<(), Error> {
         .await?;
     let id = artifact["id"].as_str().unwrap_or("").to_owned();
     page.goto(&format!("/{id}")).await?;
-    page.locator("#vtitle-toggle").click().await?;
+    page.locator("#vmore-toggle").click().await?;
     page.get_by_role(Role::new("menuitem").name("Details"))
         .click()
         .await?;
 
+    page.locator("#vdiscussion summary").click().await?;
     expect(&page.get_by_role(Role::new("button").name("Keep discussion in Artifact MCP")))
         .to_be_visible()
         .await?;

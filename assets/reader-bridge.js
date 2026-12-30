@@ -523,6 +523,9 @@
     if (data.scopeKey !== undefined && (typeof data.scopeKey !== 'string' || data.scopeKey.length > 500)) return;
     if (data.type === 'reader:resume' && (typeof data.fingerprint !== 'string' || data.fingerprint.length > 100 || (data.chapterIndex !== undefined && (!Number.isInteger(data.chapterIndex) || data.chapterIndex < 0)))) { post({ type: 'reader:error', requestId: data.requestId, message: 'Invalid resume state.' }); return; }
     if (data.type === 'reader:jump' && (!['here','page'].includes(data.mode) || data.mode === 'here' && (typeof data.fingerprint !== 'string' || data.fingerprint.length > 100 || !Number.isInteger(data.ordinal) || data.ordinal < 0 || data.chapterIndex !== undefined) || data.mode === 'page' && (!Number.isInteger(data.chapterIndex) || data.chapterIndex < 0 || data.fingerprint !== undefined))) { post({ type: 'reader:error', requestId: data.requestId, message: 'Invalid reader jump.' }); return; }
+    if (data.type === 'reader:extract' && data.openBook && data.mode === 'page' && window.__artifactEreader && !window.__artifactEreader.scan()) {
+      window.__artifactEreader.seek(0);
+    }
     if (data.type === 'reader:next') {
       if (!window.__artifactEreader || !window.__artifactEreader.next()) { post({ type: 'reader:error', requestId: data.requestId, message: 'No next chapter is available.' }); return; }
     }

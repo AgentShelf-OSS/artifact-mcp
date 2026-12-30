@@ -7,10 +7,9 @@ const SHELL_ASSET = await readShell();
 function shellBrokerHarness(scriptOverride = null, { isBundle = false, revision = 3, fetchImpl = () => ({}), origin = "https://artifacts.example.test", popupBlocked = false, stateEnabled, windowExtras = {}, navigatorImpl = {}, search = "" } = {}) {
   const created = [];
   function element(tagName = "div") {
-    const listeners = new Map();
     const attributes = new Map();
     const classes = new Set();
-    const node = {
+    const node = Object.assign(new EventTarget(), {
       tagName: tagName.toUpperCase(),
       dataset: {},
       style: {},
@@ -33,23 +32,30 @@ function shellBrokerHarness(scriptOverride = null, { isBundle = false, revision 
       getAttribute(name) { return attributes.get(name) ?? null; },
       appendChild(child) { this.children.push(child); return child; },
       remove() {},
-      addEventListener(type, listener) { listeners.set(type, listener); },
       querySelector() { return null; },
       querySelectorAll() { return []; },
       closest() { return null; },
       focus() {},
-      trigger(type, event = {}) { listeners.get(type)?.(event); }
-    };
+      trigger(type) { this.dispatchEvent(new Event(type)); }
+    });
     created.push(node);
     return node;
   }
   const body = element("body");
   const elements = {
     "shell-config": element("div"),
+    "viewer-nav-toggle": element("button"),
+    "workspace-rail": element("div"),
     "reaction-status": element("div"),
     "vfb-list": element("div"),
     "vanchor-overlay": element("div"),
-    "vanchor-composer": element("section"),
+    "vcomment-toggle": element("button"),
+    "vanchor-composer": Object.assign(element("dialog"), {
+      hidden: true, open: false,
+      showModal() { this.open = true; },
+      close() { this.open = false; }
+    }),
+    "vanchor-reselect": element("button"),
     "vanchor-body": element("textarea"),
     "vanchor-save": element("button"),
     "vanchor-copy": element("button"),
@@ -91,39 +97,40 @@ function shellBrokerHarness(scriptOverride = null, { isBundle = false, revision 
   };
   const frameMessages = [];
   elements.vframe.contentWindow = { postMessage(message) { frameMessages.push(message); } };
-  const documentListeners = new Map();
-  const windowListeners = new Map();
   const animationFrames = [];
   const opens = [];
   let userActivation = false;
-  const document = {
+  const document = Object.assign(new EventTarget(), {
     body,
     documentElement: { dataset: {} },
     getElementById(id) { return elements[id] || null; },
     createElement: element,
-    querySelector(selector) { return selector === ".vfb-count" ? element("span") : null; },
-    querySelectorAll() { return []; },
-    addEventListener(type, listener) { documentListeners.set(type, listener); }
-  };
-  const window = {
+    querySelector(selector) {
+      if (selector === ".viewer-nav-popover") return elements["workspace-rail"];
+      return selector === ".vfb-count" ? element("span") : null;
+    },
+    querySelectorAll() { return []; }
+  });
+  const window = Object.assign(new EventTarget(), {
     location: { search, origin },
     __artifactMcpTestHooks: {},
-    addEventListener(type, listener) { windowListeners.set(type, listener); },
+    matchMedia(query) { return globalThis.matchMedia(query); },
     requestAnimationFrame(callback) { animationFrames.push(callback); return animationFrames.length; },
     open(href, target, features) { opens.push({ href, target, features, userActivation }); return popupBlocked ? null : {}; },
     ...windowExtras
-  };
+  });
   const script = scriptOverride || SHELL_ASSET;
   runInNewContext(script, {
-    document, window, URL, URLSearchParams, JSON, Number, Array, String, Math,
+    document, window, location: window.location, sessionStorage: window.sessionStorage, URL, URLSearchParams, JSON, Number, Array, String, Math,
+    matchMedia: window.matchMedia, requestAnimationFrame: window.requestAnimationFrame,
     setTimeout() {}, clearTimeout() {}, fetch: fetchImpl, localStorage: {}, navigator: navigatorImpl
   });
   return {
     created,
+    document,
     opens,
     elements,
     buildAnchorPrompt: window.__artifactMcpTestHooks.buildAnchorPrompt,
-    composerPlacement: window.__artifactMcpTestHooks.composerPlacement,
     markerPreviewPlacement: window.__artifactMcpTestHooks.markerPreviewPlacement,
     draftAnchorFromSelection: window.__artifactMcpTestHooks.draftAnchorFromSelection,
     feedbackPayload: window.__artifactMcpTestHooks.feedbackPayload,
@@ -132,7 +139,7 @@ function shellBrokerHarness(scriptOverride = null, { isBundle = false, revision 
     frameMessages,
     flushAnimationFrames() { while (animationFrames.length) animationFrames.shift()(); },
     message(data) {
-      windowListeners.get("message")({ source: elements.vframe.contentWindow, data });
+      window.dispatchEvent(Object.assign(new Event("message"), { source: elements.vframe.contentWindow, data }));
     },
     confirm() {
       const button = created.find((node) => node.tagName === "BUTTON" && node.textContent === "Open link");
@@ -149,11 +156,39 @@ test("the shell focuses the feedback named by its fid deep-link parameter", () =
   assert.match(SHELL_ASSET, /focusFeedback\(requestedFeedback\)/);
 });
 
+test("conversation actions focus the reply while resolved and linked notes keep reading focus", () => {
+  const list = document.createElement("div");
+  list.innerHTML = '<div class="vfb-thread"><button data-feedback-thread-open="7">Open conversation</button>' +
+    '<div class="vfb-item" data-id="7"></div><form class="vfb-reply-form"><textarea></textarea></form></div>';
+  document.body.append(list);
+  try {
+    const row = {id:7}, thread = list.firstElementChild, note = list.querySelector(".vfb-item");
+    const start = SHELL_ASSET.indexOf("  function openFeedbackThread(");
+    const end = SHELL_ASSET.indexOf("  function discordAuthor(", start);
+    assert.ok(start >= 0 && end > start);
+    list.dataset.view = "list";
+    const open = runInNewContext(SHELL_ASSET.slice(start, end) + "\nopenFeedbackThread", {
+      document, fbList:list, feedbackThreads:{7:thread}, feedbackItems:{7:note}, feedbackRows:[row],
+    });
+    list.querySelector("button").click();
+    assert.equal(document.activeElement, list.querySelector("textarea"));
+    open(7);
+    assert.equal(document.activeElement, note);
+    row.resolved_at = "2026-01-01";
+    list.querySelector("button").focus();
+    list.querySelector("button").click();
+    assert.equal(document.activeElement, note);
+  } finally {
+    list.remove();
+  }
+});
+
 test("viewer shell menus keep the inspector inert when closed and support keyboard navigation", () => {
   assert.match(SHELL_ASSET, /inspector\.removeAttribute\('inert'\)/);
   assert.match(SHELL_ASSET, /inspector\.setAttribute\('inert',''\)/);
   assert.match(SHELL_ASSET, /function bindMenu/);
-  assert.match(SHELL_ASSET, /e\.key==='ArrowDown'/);
+  assert.match(SHELL_ASSET, /\['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'\]\.includes\(event\.key\)/);
+  assert.match(SHELL_ASSET, /dialog\.showModal\(\)/);
   assert.match(SHELL_ASSET, /closeShellMenus/);
   assert.match(SHELL_ASSET, /input,textarea,select,\[contenteditable\],\[role="menu"\],dialog,\[role="dialog"\]/);
   assert.doesNotMatch(SHELL_ASSET, /page\.replace\(\/\<header/);
@@ -244,18 +279,32 @@ test("anchored prompt matrix is deterministic across draft/saved, single/bundle,
   }
 });
 
-test("composer placement chooses a side and clamps inside each desktop viewport", () => {
+test("pinned feedback moves the existing draft only after the reviewer chooses another spot", () => {
   const shell = shellBrokerHarness();
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 768, height: 1024 }]) {
-    const right = shell.composerPlacement({ x: 120, y: 200, w: 20, h: 20 }, viewport, { width: 400, height: 330 });
-    const left = shell.composerPlacement({ x: viewport.width - 30, y: viewport.height - 10, w: 20, h: 20 }, viewport, { width: 400, height: 330 });
-    assert.equal(right.side, "right");
-    assert.equal(left.side, "left");
-    for (const placement of [right, left]) {
-      assert.ok(placement.left >= 8 && placement.left <= viewport.width - 408);
-      assert.ok(placement.top >= 8 && placement.top <= viewport.height - 338);
-    }
-  }
+  const composer = shell.elements["vanchor-composer"];
+  const body = shell.elements["vanchor-body"];
+  const toggle = shell.elements["vcomment-toggle"];
+  const pick = x => shell.message({ type: "anchor:picked", kind: "element", path: "p", x, y: 0.4 });
+  shell.message({ type: "anchor:ready" });
+  pick(0.1);
+  assert.equal(composer.open, false);
+  toggle.trigger("click");
+  pick(0.2);
+  assert.equal(composer.open, true);
+  body.value = "Keep my note";
+  pick(0.5);
+  shell.flushAnimationFrames();
+  const draft = () => shell.frameMessages.filter(message => message.type === "anchor:repaint")
+    .at(-1).anchors.find(anchor => anchor.id === "__draft__");
+  assert.equal(draft().x, 0.2, "an unsolicited pick cannot move an open draft");
+  shell.elements["vanchor-reselect"].trigger("click");
+  assert.equal(composer.open, false);
+  assert.equal(toggle.getAttribute("aria-pressed"), "true");
+  pick(0.7);
+  assert.equal(composer.open, true);
+  assert.equal(body.value, "Keep my note");
+  shell.flushAnimationFrames();
+  assert.equal(draft().x, 0.7);
 });
 
 test("anchor repaint requests coalesce into one frame", () => {
@@ -288,6 +337,107 @@ test("early state handshake accepts only the artifact frame and drains once", as
   assert.equal(window.__artifactMcpStateBoot, undefined);
 });
 
+test("viewer arrival accepts explicit same-origin navigation without a referrer", async () => {
+  const boot = await readText("assets/viewer-boot.js");
+  const frame = {}, dataset = { workspaceLayout: "studio" }, moves = [], values = new Map();
+  const location = new URL("/current", "https://example.test");
+  const loadListeners = new Set();
+  let timer;
+  const document = {
+    referrer: "",
+    documentElement: { dataset },
+    addEventListener(type, listener) { if (type === "load") loadListeners.add(listener); },
+    removeEventListener(type, listener) { if (type === "load") loadListeners.delete(listener); },
+    getElementById(id) {
+      if (id === "vframe") return frame;
+      if (id === "vrecent") return { dataset: { org: "Studio" } };
+      return { animate(_frames, timing) { moves.push(timing.duration); } };
+    }
+  };
+  const sessionStorage = {
+    getItem: key => values.get(key) ?? null,
+    removeItem: key => values.delete(key),
+    setItem: (key, value) => values.set(key, value)
+  };
+  values.set("artifact-viewer-transition", JSON.stringify({ from: "/previous", to: "/current", at: Date.now() }));
+  const window = { addEventListener() {} };
+  window.top = window;
+  runInNewContext(boot, {
+    window, document, location, URL, URLSearchParams,
+    sessionStorage, Date,
+    matchMedia: () => ({ matches: false }),
+    setTimeout: fn => { timer = fn; return 1; }, clearTimeout() { timer = null; }
+  });
+  for (const listener of [...loadListeners]) listener({ target: frame });
+  assert.deepEqual(moves, [320, 280]);
+  assert.equal(values.has("artifact-viewer-transition"), false);
+  assert.equal(timer, null);
+
+  values.set("artifact-viewer-transition", JSON.stringify({ from: "/previous", to: "/other", at: Date.now() }));
+  runInNewContext(boot, {
+    window, document, location, URL, URLSearchParams,
+    sessionStorage, Date,
+    matchMedia: () => ({ matches: false }),
+    setTimeout: fn => { timer = fn; return 1; }, clearTimeout() { timer = null; }
+  });
+  for (const listener of [...loadListeners]) listener({ target: frame });
+  assert.deepEqual(moves, [320, 280], "a switch marker animates only its selected destination");
+  assert.equal(dataset.viewerArrival, undefined, "a mismatched destination is revealed without animation");
+});
+
+test("viewer arrival waits for its own frame, respects reduced motion and releases stalled loads", async () => {
+  const boot = await readText("assets/viewer-boot.js");
+  function visit(reduced = false, from = "/previous", current = "/current") {
+    const location = new URL(current, "https://example.test");
+    const window = { addEventListener() {} };
+    window.top = window;
+    const frame = {}, dataset = {}, moves = [];
+    let load, timeout;
+    const document = {
+      referrer: new URL(from, location).href,
+      documentElement: { dataset },
+      addEventListener(type, fn) { if (type === "load") load = fn; },
+      removeEventListener(type, fn) { if (type === "load" && fn === load) load = null; },
+      getElementById(id) {
+        return id === "vframe" ? frame : {
+          animate(frames, timing) { moves.push([id, frames[0].transform, timing.duration]); }
+        };
+      }
+    };
+    runInNewContext(boot, {
+      window, document, location, URL, URLSearchParams,
+      matchMedia: () => ({ matches: reduced }),
+      setTimeout(fn) { timeout = fn; },
+      clearTimeout() { timeout = null; }
+    });
+    return { dataset, moves, fire: (target = frame) => load?.({ target }), expire: () => timeout?.() };
+  }
+  const noLocation = runInNewContext(boot, {
+    window: { addEventListener() {}, top: {} }, document: { referrer: "" }
+  });
+  assert.equal(noLocation, undefined);
+  const normal = visit();
+  normal.fire({});
+  assert.equal(normal.dataset.viewerArrival, "waiting");
+  normal.fire();
+  normal.expire();
+  assert.equal(normal.dataset.viewerArrival, undefined);
+  assert.deepEqual(normal.moves, [["vstage", "translateY(6px)", 320], ["vguide", "translateY(6px)", 280]]);
+  const stalled = visit();
+  stalled.expire();
+  stalled.fire();
+  assert.equal(stalled.dataset.viewerArrival, undefined);
+  assert.equal(stalled.moves.length, 2);
+  const reduced = visit(true);
+  reduced.fire();
+  assert.equal(reduced.dataset.viewerArrival, undefined);
+  assert.deepEqual(reduced.moves, []);
+  assert.equal(visit(false, "/current").dataset.viewerArrival, undefined);
+  assert.equal(visit(false, "https://another.test/from").dataset.viewerArrival, undefined);
+  assert.equal(visit(false, "/previous", "/current?view=expanded").dataset.viewerView, "expanded");
+  assert.equal(visit(false, "/previous", "/current?view=review").dataset.viewerView, undefined);
+});
+
 test("discussion status loads on demand and caches a successful response", async () => {
   let calls = 0, resolve;
   const shell = shellBrokerHarness(null, { fetchImpl: () => { calls += 1; return new Promise((done) => { resolve = done; }); } });
@@ -311,7 +461,6 @@ test("marker preview placement clamps horizontally and chooses above or below", 
   assert.ok(nearTop.top + 5 >= 8);
   assert.ok(nearBottom.top + 900 + 54 <= stage.height - 8);
   assert.match(SHELL_ASSET, /beforeunload/);
-  assert.match(SHELL_ASSET, /This discards the current draft comment/);
   assert.match(SHELL_ASSET, /draftAnchor=null;showDraftPosition\(0,0,0,0,true\);appendFeedback\(saved\)/);
 });
 
@@ -382,7 +531,8 @@ test("shell rejects non-http(s) outbound hrefs before rendering a confirmation",
 });
 
 test("viewer shell template links the web app manifest and touch icon and carries the bell and prompt region", async () => {
-  const template = await readText("templates/artifact-shell.html");
+  // The review toolbar is an included partial of the viewer shell.
+  const template = (await readText("templates/artifact-shell.html")) + (await readText("templates/artifact-viewer-review.html"));
   for (const fragment of ['<link rel="manifest" href="/{{ artifact_id }}/manifest.webmanifest" crossorigin="use-credentials">', '<meta name="apple-mobile-web-app-title" content="{{ install_name }}">', '<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">', 'id="vpush-toggle"', 'id="vpush-banner"', 'id="vpush-reason"', 'id="vpush-enable"', 'id="vpush-dismiss"']) {
     assert.ok(template.includes(fragment), `viewer shell template keeps ${fragment}`);
   }
@@ -393,6 +543,59 @@ test("the library template links the site manifest and the generic Home Screen t
   for (const fragment of ['<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">', '<meta name="apple-mobile-web-app-title" content="Artifacts">']) {
     assert.ok(template.includes(fragment), `gallery template keeps ${fragment}`);
   }
+});
+
+test("gallery destinations keep feedback read state explicit and expose Browse and Folder pages", async () => {
+  const template = await readText("templates/gallery.html");
+  const notifications = await readText("assets/portal/00-prelude-notifications.js");
+  const filters = await readText("assets/portal/02-filters-sort.js");
+  assert.match(template, /href="\/\?browse=1&amp;inbox=1"/);
+  assert.match(template, /id="feedback-inbox"/);
+  assert.match(template, /id="notif-seen"[^>]*>Mark all read/);
+  assert.match(template, /id="folders-page"/);
+  assert.match(template, /{% include "workspace-folder-nav.html" %}/);
+  assert.match(await readText("templates/workspace-folder-nav.html"), /data-gallery-folders/);
+  assert.match(notifications, /notifSeen\.addEventListener\("click", markNotificationsSeen\)/);
+  assert.doesNotMatch(notifications, /notifToggle\.addEventListener/);
+  assert.match(filters, /url\.searchParams\.get\("folders"\) === "1"/);
+});
+
+test("viewer keyboard shortcuts preserve open surfaces and return to the library", () => {
+  const calls = [], values = new Map();
+  const location = { search: "", assign: href => calls.push(href) };
+  Object.defineProperty(location, "href", { set: href => calls.push(href) });
+  const { document } = shellBrokerHarness(null, { windowExtras: {
+    location, sessionStorage: { setItem: (key, value) => values.set(key, value) }
+  } });
+  document.documentElement.dataset.workspaceLayout = "studio";
+  let popover = false, composer = false, compact = false;
+  document.querySelector = selector => {
+    if (selector === "#workspace-rail:popover-open") return popover ? {} : null;
+    if (selector.includes("#vanchor-composer")) return composer ? {} : null;
+    if (selector.includes("#vreader-mini")) return compact ? {} : null;
+    if (selector === ".vhome") return { href: "/", getClientRects: () => [{}] };
+    if (selector === '.vwork-nav a[rel="next"]') return { click: () => calls.push("/next") };
+    return null;
+  };
+  const press = key => document.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
+  press("/");
+  assert.equal(calls.pop(), "/");
+  assert.equal(values.get("artifact-focus-search"), "1");
+  press("Escape");
+  assert.equal(calls.pop(), "/");
+  popover = true;
+  press("ArrowRight");
+  assert.deepEqual(calls, []);
+  popover = false;
+  compact = true;
+  press("ArrowRight");
+  assert.equal(calls.pop(), "/next", "compact playback leaves artifact arrows available");
+  press("Escape");
+  assert.deepEqual(calls, [], "Escape stays with the compact player");
+  compact = false;
+  composer = true;
+  press("Escape");
+  assert.deepEqual(calls, [], "Escape does not leave an open pinned comment draft");
 });
 
 test("manifest and service worker assets match the Web Push contract", async () => {

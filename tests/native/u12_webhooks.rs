@@ -465,6 +465,71 @@ async fn remove_is_scoped_to_the_org() {
     );
 }
 
+fn webhook_admin() -> artifact_mcp::security::audit::MutationAudit {
+    use artifact_mcp::model::{EmailAddress, Viewer};
+    artifact_mcp::security::audit::MutationAudit::viewer(&Viewer {
+        email: Some(EmailAddress("admin@example.test".to_owned())),
+        org: Some(OrgId("admin".to_owned())),
+        is_admin: true,
+    })
+    .expect("admin audit")
+}
+
+#[tokio::test]
+async fn paused_webhooks_keep_the_selection_without_dispatching_new_or_queued_jobs() {
+    let (_dir, _pool, store) = fixture("paused-webhook", "acme", None).await;
+    let org = OrgId("acme".to_owned());
+    let original = store
+        .create(request("acme", &discord_url()))
+        .await
+        .expect("create");
+    let id = original.id.clone();
+    for _ in 0..2 {
+        let paused = store
+            .set_paused_audited(org.clone(), id.clone(), true, webhook_admin(), [8; 32])
+            .await
+            .expect("pause")
+            .expect("webhook");
+        assert!(paused.paused);
+        assert_eq!(paused.events, original.events);
+        assert_eq!(serde_json::to_value(&paused).unwrap()["paused"], true);
+    }
+    store
+        .set_events(&org, &id, &[WebhookEvent::Feedback])
+        .await
+        .expect("edit while paused");
+    assert!(
+        store
+            .for_event(&org, &WebhookEvent::Feedback)
+            .await
+            .expect("subscriptions")
+            .is_empty()
+    );
+    assert_eq!(
+        store
+            .resolve_delivery(&id, &org)
+            .await
+            .expect_err("queued work must wait"),
+        WebhookDeliveryResolutionFailure::Retryable
+    );
+    let resumed = store
+        .set_paused_audited(org.clone(), id.clone(), false, webhook_admin(), [8; 32])
+        .await
+        .expect("resume")
+        .expect("webhook");
+    assert!(!resumed.paused);
+    assert_eq!(resumed.events, vec![WebhookEvent::Feedback]);
+    assert_eq!(
+        store
+            .for_event(&org, &WebhookEvent::Feedback)
+            .await
+            .expect("subscriptions")
+            .len(),
+        1
+    );
+    assert!(store.resolve_delivery(&id, &org).await.is_ok());
+}
+
 #[tokio::test]
 async fn notification_thread_anchor_prevents_webhook_deletion_or_published_unsubscribe() {
     let (_dir, pool, store) = fixture("notification-thread-anchor", "acme", None).await;
@@ -487,6 +552,18 @@ async fn notification_thread_anchor_prevents_webhook_deletion_or_published_unsub
     .await
     .expect("seed connection");
 
+    assert!(matches!(
+        store
+            .set_paused_audited(
+                OrgId("acme".to_owned()),
+                created.id.clone(),
+                true,
+                webhook_admin(),
+                [8; 32]
+            )
+            .await,
+        Err(AppError::Conflict(_))
+    ));
     assert!(matches!(
         store
             .set_events(

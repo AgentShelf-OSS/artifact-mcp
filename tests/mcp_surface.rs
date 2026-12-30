@@ -158,7 +158,7 @@ fn quoted_word(text: &str, from: usize) -> Option<(String, usize)> {
         .then(|| (text[from + 1..close].to_owned(), close + 1))
 }
 
-/// Tool names matched by `/^\s*"([a-z_]+)"\s*(?:if [^{]+)?=>/gm` inside the tools/call match.
+/// Tool names matched at the start of an arm, with an optional (possibly multiline) guard.
 fn tool_names_from_dispatch(source: &str, errors: &mut Errors) -> Vec<String> {
     let call_start = source.find("let result = match name {");
     let call_end =
@@ -171,13 +171,13 @@ fn tool_names_from_dispatch(source: &str, errors: &mut Errors) -> Vec<String> {
         let (name, after) = quoted_word(text, skip_space(text, at))?;
         let cursor = skip_space(text, after);
         if text[cursor..].starts_with("if ") {
-            // `[^{]+` is greedy: take the last `=>` before the next `{`.
+            // Stop at this arm's arrow so the next line remains eligible to match.
             let guard = cursor + 3;
             let limit = text[guard..]
                 .find('{')
                 .map_or(text.len(), |brace| guard + brace);
             if limit > guard + 1
-                && let Some(arrow) = text[guard + 1..limit].rfind("=>")
+                && let Some(arrow) = text[guard + 1..limit].find("=>")
             {
                 return Some((name, guard + 1 + arrow + 2));
             }
@@ -322,10 +322,12 @@ fn has_json_member(text: &str, key: &str, value: &str) -> bool {
     })
 }
 
-const REQUIRED_CONTRACT_PATHS: [&str; 5] = [
+const REQUIRED_CONTRACT_PATHS: [&str; 7] = [
     "conformance/cases/mcp.tools-list.json",
     "conformance/cases/mcp.initialize.json",
     "conformance/cases/mcp.read-artifact.json",
+    "conformance/cases/mcp.starters.json",
+    "conformance/goldens/mcp.starters.json",
     "tests/native/u25_api_key_capabilities.rs",
     "tests/native/u26_mcp_2026.rs",
 ];
@@ -659,6 +661,7 @@ fn check_surface_into(root: &Path, base: Option<&str>, errors: &mut Errors) -> R
     let tools_list_case = read("conformance/cases/mcp.tools-list.json")?;
     let initialize_case = read("conformance/cases/mcp.initialize.json")?;
     let read_artifact_case = read("conformance/cases/mcp.read-artifact.json")?;
+    let starter_case = read("conformance/cases/mcp.starters.json")?;
     let modern_contract_tests = read("tests/native/u26_mcp_2026.rs")?;
     errors.check(
         has_json_member(&tools_list_case, "method", "tools/list"),
@@ -678,6 +681,17 @@ fn check_surface_into(root: &Path, base: Option<&str>, errors: &mut Errors) -> R
         has_json_member(&read_artifact_case, "name", "read_artifact"),
         "read-artifact conformance case no longer calls read_artifact",
     );
+    for name in ["list_starters", "read_starter"] {
+        errors.check(
+            declared_modern_tools.contains(&name.to_owned())
+                && !legacy_tools.contains(&name.to_owned()),
+            format!("{name} must be declared only for modern clients"),
+        );
+        errors.check(
+            has_json_member(&starter_case, "name", name),
+            format!("starter conformance case no longer calls {name}"),
+        );
+    }
     for name in declared_modern_tools
         .iter()
         .chain(&resource_methods)
@@ -787,7 +801,7 @@ fn the_advertised_mcp_surface_is_synchronized() {
 
 // --- Tests of the checker itself (ported from scripts/check-mcp-surface.test.mjs) ---------------
 
-const SURFACE_FILES: [&str; 16] = [
+const SURFACE_FILES: [&str; 18] = [
     "src/mcp/tool_defs.rs",
     "src/mcp/frozen_tools.json",
     "src/mcp/dispatch.rs",
@@ -804,6 +818,8 @@ const SURFACE_FILES: [&str; 16] = [
     "conformance/cases/mcp.tools-list.json",
     "conformance/cases/mcp.initialize.json",
     "conformance/cases/mcp.read-artifact.json",
+    "conformance/cases/mcp.starters.json",
+    "conformance/goldens/mcp.starters.json",
 ];
 
 /// A temporary copy of every file the checker reads, removed on drop.
@@ -1036,12 +1052,12 @@ fn golden_drift_counts_and_missing_contract_tests_are_all_reported_together() {
 }
 
 #[test]
-fn guarded_match_arms_and_multiline_patterns_follow_the_original_regular_expressions() {
-    let source = "let result = match name {\n        \"plain\" => a(),\n        \"guarded\" if x\n            == y => b(),\n        other => c(),\n    }?;";
+fn guarded_match_arms_preserve_subsequent_arms() {
+    let source = "let result = match name {\n        \"plain\" => a(),\n        \"guarded\" if x\n            == y => b(),\n        \"following\" => c(),\n        other => d(),\n    }?;";
     let mut errors = Errors::default();
     assert_eq!(
         tool_names_from_dispatch(source, &mut errors),
-        ["guarded", "plain"]
+        ["following", "guarded", "plain"]
     );
     assert!(errors.0.is_empty());
     assert_eq!(

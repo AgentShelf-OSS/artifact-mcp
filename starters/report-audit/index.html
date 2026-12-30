@@ -1,0 +1,399 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0
+     Copyright 2026 Neil Blackman -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Report or audit</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --ui: system-ui, sans-serif;
+      --display: var(--ui);
+      --measure: 71rem;
+      --high: light-dark(#8e2d37, #ffadb5);
+      --medium: light-dark(#75460c, #efc286);
+      --low: light-dark(#245c76, #addffa);
+      --page: light-dark(#f1f5f5, #142023);
+      --surface: light-dark(#ffffff, #1d2c30);
+      --ink: light-dark(#172c31, #e8f5f4);
+      --muted: light-dark(#44585e, #bbcecd);
+      --accent: light-dark(#17605d, #91dfce);
+      --soft: light-dark(#e4efee, #243e3e);
+      --line: light-dark(#cadbdb, #3d5c5d);
+      --edge: light-dark(#789997, #779a96);
+    }
+    :root[data-theme="light"] { color-scheme: light; }
+    :root[data-theme="dark"] { color-scheme: dark; }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--page); color: var(--ink); font: 1rem/1.55 var(--ui); }
+    main { width: min(100%, var(--measure)); margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+    header { padding-block: .5rem 1.5rem; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font: 700 clamp(2rem, 5.2vw, 3.5rem)/1.08 var(--display); letter-spacing: -.035em; }
+    h2 { font: 700 1.28rem/1.3 var(--ui); }
+    h3 { font-size: 1rem; }
+    p + p { margin-top: .65rem; }
+    section + section { margin-top: 1.6rem; }
+    .eyebrow { color: var(--accent); font: 700 .76rem/1.4 var(--ui); letter-spacing: .09em; text-transform: uppercase; margin-bottom: .7rem; }
+    .lede { margin-top: .75rem; max-width: 66ch; color: var(--muted); }
+    .muted { color: var(--muted); }
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: .75rem; padding: clamp(.8rem, 2vw, 1.35rem); min-width: 0; }
+    .scroll { overflow-x: auto; min-width: 0; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button, input { font: inherit; accent-color: var(--accent); }
+    button { min-height: 2.65rem; background: var(--surface); color: var(--ink); border: 1px solid var(--edge); border-radius: .5rem; padding: .45rem .75rem; cursor: pointer; }
+    button:hover, button[aria-pressed="true"] { background: var(--soft); }
+    button[aria-pressed="true"] { box-shadow: inset 0 -3px var(--accent); }
+    button:disabled { cursor: default; }
+    a { color: var(--accent); text-underline-offset: .16em; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th, td { padding: .65rem .75rem; text-align: left; border-bottom: 1px solid var(--line); }
+    thead, tfoot { background: var(--soft); }
+    thead th { font-size: .83rem; }
+    caption { text-align: left; color: var(--muted); padding: .35rem 0; }
+    .num { text-align: right; white-space: nowrap; }
+    [hidden] { display: none !important; }
+
+    .masthead { border-bottom: 3px solid var(--accent); }
+    .periods { display: flex; flex-wrap: wrap; gap: .45rem; margin: .65rem 0; }
+    .periods button { flex: 0 1 auto; }
+    #sample-periods { margin-top: 1.3rem; }
+    .summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin: .8rem 0 1rem; }
+    .summary div { padding: .7rem; background: var(--surface); border: 1px solid var(--line); border-radius: .55rem; }
+    .summary small { display: block; color: var(--muted); }
+    .summary strong { display: block; font: 700 1.8rem/1.15 var(--ui); }
+    [data-severity="High"] { color: var(--high); }
+    [data-severity="Medium"] { color: var(--medium); }
+    [data-severity="Low"] { color: var(--low); }
+    [data-severity="Resolved"], .change { color: var(--accent); }
+    .change { display: block; font-size: .84rem; }
+    .finding-id { display: block; font-size: .77rem; color: var(--muted); }
+    #findings table { min-width: 40rem; }
+    #evidence table { min-width: 31rem; }
+    #sample-periods > p, #follow-up > p { margin-top: .4rem; }
+    .finding-text { position: relative; display: inline-block; }
+    .strike { display: none; position: absolute; left: 0; right: 0; top: 58%; border-top: 2px solid var(--accent); transform-origin: 0 50%; pointer-events: none; }
+    tr[data-resolved] .strike { display: block; }
+    tr[data-resolved] .finding-text { color: var(--muted); }
+    .trend-wrap { margin: .4rem 0 .2rem; }
+    .legend { display: flex; flex-wrap: wrap; gap: .3rem .9rem; font-size: .85rem; color: var(--muted); }
+    .legend span::before { content: ''; display: inline-block; width: 1.3rem; margin: 0 .35rem .22rem 0; border-top: 3px solid var(--series); }
+    .legend .medium::before { border-top-style: dashed; }
+    .legend .low::before { border-top-style: dotted; }
+    #trend-chart { display: block; width: 100%; max-width: 44rem; min-width: 24rem; }
+    #trend-chart text { fill: var(--muted); font: 12px var(--ui); }
+    #trend-chart text.now { fill: var(--ink); font-weight: 700; }
+    #trend-chart .gridline { stroke: var(--line); }
+    #trend-chart .ghost { opacity: .28; }
+    #trend-chart .cursor { stroke: var(--edge); stroke-dasharray: 2 3; }
+    @media (max-width: 35rem) { .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  </style>
+</head>
+<body>
+<main>
+  <header class="masthead">
+    <p class="eyebrow">Sample recurring audit · Security operations</p>
+    <h1>Access and data review</h1>
+    <p class="lede">An example monthly review of service accounts, backups and data handling. All findings, evidence and reporting periods below are fictional.</p>
+  </header>
+  <section id="sample-periods" data-artifact-node="sample-periods" aria-labelledby="periods-heading">
+    <h2 id="periods-heading">Sample reporting periods</h2>
+    <p class="muted">Compare each sample period with the preceding one. The viewer’s History panel holds the published artifact’s revision history.</p>
+    <div class="periods" role="group" aria-label="Sample reporting period">
+      <button type="button" data-period="0" aria-pressed="false">September</button>
+      <button type="button" data-period="1" aria-pressed="false">October</button>
+      <button type="button" data-period="2" aria-pressed="false">November</button>
+      <button type="button" data-period="3" aria-pressed="true">December</button>
+    </div>
+    <p id="period-status" role="status"></p>
+    <div class="summary" id="severity-summary" aria-label="Sample findings by severity"></div>
+    <div class="trend-wrap">
+      <div class="legend" aria-label="Chart series"><span style="--series: var(--high)">High</span><span class="medium" style="--series: var(--medium)">Medium</span><span class="low" style="--series: var(--low)">Low</span></div>
+      <div class="scroll" role="region" aria-label="Open findings by period chart" tabindex="0">
+        <svg id="trend-chart" viewBox="0 0 540 170" role="img"></svg>
+      </div>
+    </div>
+  </section>
+  <section id="findings" class="panel" data-artifact-node="findings" aria-labelledby="findings-heading">
+    <h2 id="findings-heading">Sample findings</h2>
+    <div class="scroll" role="region" aria-label="Findings ledger" tabindex="0">
+      <table>
+        <caption id="findings-period"></caption>
+        <thead><tr><th scope="col">Severity</th><th scope="col">Finding</th><th scope="col">Owner</th><th scope="col">Evidence</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+  <section id="evidence" class="panel" data-artifact-node="evidence" aria-labelledby="evidence-heading">
+    <h2 id="evidence-heading">Sample evidence register</h2>
+    <div class="scroll" role="region" aria-label="Evidence register table" tabindex="0">
+      <table>
+        <caption>Illustrative sources used during the four monthly reviews.</caption>
+        <thead><tr><th scope="col">ID</th><th scope="col">Source</th><th scope="col">Coverage</th></tr></thead>
+        <tbody>
+          <tr id="e-01"><th scope="row">E-01</th><td>Service account inventory</td><td>Owner, rotation date and least-privilege checks</td></tr>
+          <tr id="e-02"><th scope="row">E-02</th><td>Recovery drill and alert log</td><td>Last successful test restore and backup alert delivery</td></tr>
+          <tr id="e-03"><th scope="row">E-03</th><td>Logging configuration review</td><td>Payload sampling and retention across three services</td></tr>
+          <tr id="e-04"><th scope="row">E-04</th><td>Release and access checklists</td><td>Outstanding flags, image pins and offboarding evidence</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section id="follow-up" data-artifact-node="follow-up" aria-labelledby="follow-up-heading">
+    <h2 id="follow-up-heading">Sample follow-up</h2>
+    <p>In the December example, Identity owns the key expiry plan and Platform schedules a restore drill. Review progress before the January reporting period closes.</p>
+  </section>
+</main>
+<script>
+  // Stable finding IDs let each report carry the same issue across periods.
+  const findings = {
+    'F-01': ['Service keys have no expiry', 'Identity', 'E-01'],
+    'F-02': ['Backups lack a recent restore test', 'Platform', 'E-02'],
+    'F-03': ['Application logs retain request bodies', 'Data', 'E-03'],
+    'F-04': ['Retired feature flags remain in production', 'Release', 'E-04'],
+    'F-05': ['Shared account has no assigned owner', 'Identity', 'E-01'],
+    'F-06': ['Failed backups do not page the operator', 'Platform', 'E-02'],
+    'F-07': ['Offboarding checklist misses two services', 'Identity', 'E-04'],
+    'F-08': ['Two base images lack version pins', 'Release', 'E-04'],
+    'F-09': ['Temporary access grants lack expiry', 'Identity', 'E-01'],
+  };
+  const periods = [
+    { name: 'September', severity: { 'F-01': 'High', 'F-02': 'High', 'F-04': 'Low', 'F-05': 'High' } },
+    { name: 'October', severity: { 'F-01': 'High', 'F-02': 'High', 'F-04': 'Low', 'F-07': 'Medium', 'F-08': 'Low' } },
+    { name: 'November', severity: { 'F-01': 'High', 'F-02': 'High', 'F-03': 'Medium', 'F-04': 'Low', 'F-07': 'Medium', 'F-08': 'Low', 'F-09': 'High' } },
+    { name: 'December', severity: { 'F-01': 'High', 'F-02': 'High', 'F-03': 'High', 'F-04': 'Low', 'F-06': 'Medium', 'F-08': 'Low', 'F-09': 'Medium' } },
+  ];
+  const rank = { High: 3, Medium: 2, Low: 1 };
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const buttons = [...document.querySelectorAll('[data-period]')];
+  const summary = document.querySelector('#severity-summary');
+  const body = document.querySelector('#findings tbody');
+
+  // Every animation is tracked per element, so a new period can cancel it first.
+  const running = new WeakMap();
+  function play(el, frames, options) {
+    const a = el.animate(frames, options);
+    if (!running.has(el)) running.set(el, new Set());
+    running.get(el).add(a);
+    const done = () => running.get(el)?.delete(a);
+    a.addEventListener('finish', done);
+    a.addEventListener('cancel', done);
+    return a;
+  }
+  const stop = el => { for (const a of [...(running.get(el) ?? [])]) a.cancel(); };
+
+  // One record per finding ID. The row element is reused across periods.
+  const live = new Map();
+  function createRecord(id) {
+    const [finding, owner, evidence] = findings[id];
+    const tr = document.createElement('tr');
+    tr.id = tr.dataset.artifactNode = `finding-${id.toLowerCase()}`;
+    const status = tr.insertCell();
+    const name = document.createElement('th');
+    name.scope = 'row';
+    const identifier = document.createElement('span');
+    identifier.className = 'finding-id';
+    identifier.textContent = id;
+    const text = document.createElement('span');
+    text.className = 'finding-text';
+    text.append(finding);
+    const strike = document.createElement('span');
+    strike.className = 'strike';
+    strike.setAttribute('aria-hidden', 'true');
+    text.append(strike);
+    const change = document.createElement('span');
+    change.className = 'change';
+    name.append(identifier, text, change);
+    tr.append(name);
+    tr.insertCell().textContent = owner;
+    tr.insertCell().textContent = evidence;
+    return { id, tr, status, change, strike, level: undefined, exiting: false };
+  }
+
+  // Update a row in place. Returns what changed so the caller can add a cue.
+  function update(rec, level, change) {
+    const changedLevel = rec.level !== undefined && rec.level !== level;
+    const becameResolved = changedLevel && level === 'Resolved';
+    rec.level = level;
+    rec.status.dataset.severity = level;
+    rec.status.textContent = level;
+    rec.change.textContent = change;
+    rec.change.hidden = !change;
+    rec.tr.toggleAttribute('data-resolved', level === 'Resolved');
+    return { changedLevel, becameResolved };
+  }
+
+  let current = -1;
+  function showPeriod(index) {
+    const { name, severity } = periods[index];
+    const previous = periods[index - 1];
+    const forward = index > current;
+    const animate = current >= 0 && !reduce.matches;
+    current = index;
+    const open = Object.entries(severity).sort((a, b) => rank[b[1]] - rank[a[1]]);
+    const resolved = Object.keys(previous?.severity ?? {}).filter(id => !Object.hasOwn(severity, id));
+    const counts = Object.keys(rank).map(label => [label, open.filter(([, level]) => level === label).length]);
+    counts.push(['Resolved', previous ? resolved.length : '—']);
+    summary.replaceChildren(...counts.map(([label, count]) => {
+      const tile = document.createElement('div');
+      const number = document.createElement('strong');
+      number.dataset.severity = label;
+      number.textContent = count;
+      const title = document.createElement('small');
+      title.textContent = label;
+      tile.append(number, title);
+      return tile;
+    }));
+    const entries = open.map(([id, level]) => {
+      const prior = previous?.severity[id];
+      let change = '';
+      if (previous) {
+        if (!prior) change = 'New';
+        else if (rank[level] > rank[prior]) change = `Raised from ${prior.toLowerCase()}`;
+        else if (rank[level] < rank[prior]) change = `Lowered from ${prior.toLowerCase()}`;
+        else change = 'Ongoing';
+      }
+      return [id, level, change];
+    });
+    for (const id of resolved) entries.push([id, 'Resolved', `Open in ${previous.name}`]);
+
+    // FLIP step 1: read where every row is right now, including a move in flight.
+    const first = new Map(), opacity = new Map();
+    for (const rec of live.values()) {
+      first.set(rec, rec.tr.getBoundingClientRect());
+      opacity.set(rec, Number(getComputedStyle(rec.tr).opacity));
+      for (const el of [rec.tr, rec.status, rec.change, rec.strike]) stop(el);
+    }
+    // Step 2: real state. Reuse a row that returns while it is still exiting.
+    const wanted = new Set(entries.map(([id]) => id));
+    const fresh = new Set(), edits = new Map();
+    const ordered = entries.map(([id, level, change]) => {
+      let rec = live.get(id);
+      if (!rec) { rec = createRecord(id); live.set(id, rec); fresh.add(rec); }
+      edits.set(rec, update(rec, level, change));
+      rec.exiting = false;
+      rec.tr.inert = false;
+      rec.tr.removeAttribute('aria-hidden');
+      return rec;
+    });
+    const leaving = [...live.values()].filter(rec => !wanted.has(rec.id));
+    for (const rec of leaving) {
+      if (!animate) { rec.tr.remove(); live.delete(rec.id); continue; }
+      rec.exiting = true;
+      rec.tr.inert = true;
+      rec.tr.setAttribute('aria-hidden', 'true');
+      if (forward) update(rec, 'Resolved', rec.change.textContent);
+    }
+    body.append(...ordered.map(rec => rec.tr), ...leaving.filter(rec => rec.exiting).map(rec => rec.tr));
+
+    buttons.forEach((button, at) => button.setAttribute('aria-pressed', String(at === index)));
+    document.querySelector('#findings-period').textContent = `${name} 2026 · sample ledger`;
+    document.querySelector('#period-status').textContent = previous ?
+      `${name} sample · ${open.length} open · ${resolved.length} resolved since ${previous.name}` :
+      `${name} sample · ${open.length} open · first reporting period`;
+    moveTrend(index);
+    if (!animate) return;
+
+    // Step 3: play from the old spot. Rows that stay move, new rows enter,
+    // rows that leave drift to the end and fade.
+    const ease = 'cubic-bezier(.2,.7,.2,1)';
+    for (const rec of ordered) {
+      if (fresh.has(rec)) {
+        play(rec.tr, [{ opacity: 0, transform: 'translateX(-12px)' }, { opacity: 1, transform: 'none' }], { duration: 340, easing: ease });
+        continue;
+      }
+      const dy = first.get(rec).top - rec.tr.getBoundingClientRect().top;
+      if (Math.abs(dy) > .5) play(rec.tr, [{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 340, easing: ease });
+      const edit = edits.get(rec);
+      if (edit.changedLevel) {
+        play(rec.status, [{ opacity: .2, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: ease });
+        play(rec.change, [{ opacity: .2, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: ease });
+      }
+      if (edit.becameResolved) play(rec.strike, [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 460, easing: ease });
+    }
+    for (const rec of leaving) {
+      const dy = first.get(rec).top - rec.tr.getBoundingClientRect().top;
+      if (forward) play(rec.strike, [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 300, easing: ease });
+      const exit = play(rec.tr, [{ transform: `translateY(${dy}px)`, opacity: opacity.get(rec) }, { transform: 'translateY(0)', opacity: 0 }], { duration: 480, easing: 'ease-in' });
+      // A finish only removes a row that is still leaving. A cancelled exit never gets here.
+      exit.addEventListener('finish', () => {
+        if (rec.exiting && live.get(rec.id) === rec) { rec.tr.remove(); live.delete(rec.id); }
+      });
+    }
+  }
+
+  // Trend chart. The drawn line reveals the periods up to the chosen one. The
+  // reveal point is one value that eases from where it is now to the new target.
+  const NS = 'http://www.w3.org/2000/svg';
+  const svgEl = (tag, attrs, text) => {
+    const node = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const levels = ['High', 'Medium', 'Low'];
+  const tally = periods.map(({ severity }) => Object.fromEntries(levels.map(level => [level, Object.values(severity).filter(v => v === level).length])));
+  const peak = Math.max(...tally.flatMap(t => Object.values(t)));
+  const chart = document.querySelector('#trend-chart');
+  const tx = i => 50 + i * 440 / (periods.length - 1);
+  const ty = v => 140 - v * 110 / peak;
+  const style = { High: ['var(--high)', ''], Medium: ['var(--medium)', '7 4'], Low: ['var(--low)', '2 4'] };
+  for (let v = 0; v <= peak; v++) chart.append(svgEl('line', { x1: tx(0), x2: tx(periods.length - 1), y1: ty(v), y2: ty(v), class: 'gridline' }), svgEl('text', { x: 38, y: ty(v) + 4, 'text-anchor': 'end' }, v));
+  const labels = periods.map((p, i) => chart.appendChild(svgEl('text', { x: tx(i), y: 162, 'text-anchor': 'middle' }, p.name)));
+  const cursor = chart.appendChild(svgEl('line', { y1: ty(peak), y2: ty(0), class: 'cursor' }));
+  const traces = levels.map(level => {
+    const [color, dash] = style[level];
+    const attrs = { fill: 'none', stroke: color, 'stroke-width': 2.5, 'stroke-dasharray': dash, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+    chart.append(svgEl('polyline', { ...attrs, class: 'ghost', points: tally.map((t, i) => `${tx(i)},${ty(t[level])}`).join(' ') }));
+    const line = chart.appendChild(svgEl('polyline', { ...attrs, points: '' }));
+    const dot = chart.appendChild(svgEl('circle', { r: 4.5, fill: color }));
+    return { level, line, dot };
+  });
+  function drawTrend(r) {
+    const whole = Math.min(Math.floor(r), periods.length - 1), frac = r - whole;
+    const at = (level, p) => tally[p][level];
+    for (const { level, line, dot } of traces) {
+      const pts = [];
+      for (let i = 0; i <= whole; i++) pts.push([tx(i), ty(at(level, i))]);
+      let end = pts.at(-1);
+      if (frac > 1e-4 && whole < periods.length - 1) {
+        end = [tx(whole + frac), ty(at(level, whole) + (at(level, whole + 1) - at(level, whole)) * frac)];
+        pts.push(end);
+      }
+      line.setAttribute('points', pts.map(p => p.join(',')).join(' '));
+      dot.setAttribute('cx', end[0]);
+      dot.setAttribute('cy', end[1]);
+    }
+    cursor.setAttribute('x1', tx(r));
+    cursor.setAttribute('x2', tx(r));
+  }
+  const reveal = { ready: false, r: periods.length - 1, from: 0, to: 0, t0: 0, dur: 0, frame: 0 };
+  function stepTrend(now) {
+    const p = Math.min(1, (now - reveal.t0) / reveal.dur);
+    reveal.r = reveal.from + (reveal.to - reveal.from) * (1 - (1 - p) ** 3);
+    drawTrend(reveal.r);
+    reveal.frame = p < 1 ? requestAnimationFrame(stepTrend) : 0;
+  }
+  function moveTrend(index) {
+    // The exact text and label are final now. Only the drawing eases.
+    const { name } = periods[index], t = tally[index];
+    chart.setAttribute('aria-label', `Open findings by severity, September to December. ${name}: ${t.High} high, ${t.Medium} medium, ${t.Low} low.`);
+    labels.forEach((label, i) => label.classList.toggle('now', i === index));
+    cancelAnimationFrame(reveal.frame);
+    reveal.frame = 0;
+    reveal.to = index;
+    if (!reveal.ready || reduce.matches || document.hidden) { reveal.r = index; reveal.ready = true; drawTrend(index); return; }
+    reveal.from = reveal.r;
+    reveal.t0 = performance.now();
+    reveal.dur = 380 + 110 * Math.abs(index - reveal.r);
+    reveal.frame = requestAnimationFrame(stepTrend);
+  }
+
+  buttons.forEach(button => button.addEventListener('click', () => showPeriod(Number(button.dataset.period))));
+  showPeriod(periods.length - 1);
+</script>
+</body>
+</html>

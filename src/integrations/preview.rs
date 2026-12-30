@@ -169,6 +169,16 @@ impl PreviewRenderer {
     /// timeout failure, a non-2xx status, a non-`image/png` body, a declared or streamed length
     /// over the cap, or bytes that are not a PNG.
     pub async fn render_preview(&self, html: &str) -> Option<Vec<u8>> {
+        self.render_at(html, self.width, self.height).await
+    }
+
+    /// Render the card at its 15:8 aspect ratio. The gallery cache is separate from the
+    /// revision cache used by notification and MCP previews.
+    pub(super) async fn render_gallery(&self, html: &str) -> Option<Vec<u8>> {
+        self.render_at(html, 720, 384).await
+    }
+
+    async fn render_at(&self, html: &str, width: u64, height: u64) -> Option<Vec<u8>> {
         let client = self.client.as_ref()?;
         let endpoint = self.endpoint.as_ref()?;
 
@@ -179,8 +189,8 @@ impl PreviewRenderer {
             .timeout(self.timeout)
             .json(&RenderRequest {
                 html,
-                width: self.width,
-                height: self.height,
+                width,
+                height,
             });
         if let Some(token) = &self.token {
             // `bearer_auth` marks the header value sensitive. Any failure below discards the

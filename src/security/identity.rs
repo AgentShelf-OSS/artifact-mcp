@@ -54,7 +54,7 @@ use serde_json::{Map, Value};
 use crate::{
     config::{AccessConfig, AccessIdentityMode, AppConfig, Clock, SystemClock},
     error::AppError,
-    model::{EmailAddress, OrgId, Viewer},
+    model::{EmailAddress, OrgId, Viewer, text::js_trim},
     ports::{BoxFuture, ViewerIdentity, ViewerOrgDirectory},
     security::{
         auth::ADMIN_ORG,
@@ -379,22 +379,6 @@ fn js_string_claim(value: Option<&Value>) -> String {
     }
 }
 
-/// `String.prototype.trim`'s character set, which is **not** Rust's `char::is_whitespace`.
-///
-/// ECMA-262 trims WhiteSpace ∪ LineTerminator: TAB, VT, FF, SP, NBSP, ZWNBSP (`U+FEFF`), every
-/// `Zs`, LF, CR, LS, PS. Rust's White_Space property adds `U+0085` (NEL) and omits `U+FEFF`, so
-/// both differences are corrected here.
-#[must_use]
-const fn is_js_whitespace(value: char) -> bool {
-    matches!(value, '\u{feff}') || (value.is_whitespace() && !matches!(value, '\u{85}'))
-}
-
-/// `String.prototype.trim`
-#[must_use]
-fn js_trim(value: &str) -> &str {
-    value.trim_matches(is_js_whitespace)
-}
-
 /// Check the presence and value of the expected audience claim.
 fn audience_matches(claim: Option<&Value>, expected: &str) -> bool {
     match claim {
@@ -629,6 +613,17 @@ impl AccessViewerIdentity {
 impl ViewerOrgDirectory for AccessViewerIdentity {
     fn current_org<'a>(&'a self, email: &'a str) -> BoxFuture<'a, Result<OrgId, AppError>> {
         Box::pin(async move { self.org_for_email(email).await.map(|(org, _is_admin)| org) })
+    }
+}
+
+/// ADR-0027: the built-in authorization server re-resolves a grant's person on every request,
+/// with exactly the rules a viewer request uses.
+impl crate::ports::oauth::OAuthOrgResolver for AccessViewerIdentity {
+    fn org_for_email<'a>(
+        &'a self,
+        email: &'a str,
+    ) -> BoxFuture<'a, Result<(OrgId, bool), AppError>> {
+        Box::pin(Self::org_for_email(self, email))
     }
 }
 

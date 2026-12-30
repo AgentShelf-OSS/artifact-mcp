@@ -30,7 +30,10 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{
     error::AppError,
-    model::{ClientId, OrgId, PublisherIdentity},
+    model::{
+        ClientId, OrgId, PublisherIdentity,
+        text::{is_js_whitespace, js_trim},
+    },
     ports::{BoxFuture, PublisherAuthenticator},
 };
 
@@ -142,37 +145,6 @@ pub fn sha256_hex(value: &str) -> String {
 // ---------------------------------------------------------------------------
 // Credential extraction
 // ---------------------------------------------------------------------------
-
-/// The characters JavaScript's `\s` and `String.prototype.trim` treat as whitespace.
-///
-/// HTTP header values reaching this function are visible ASCII plus space and tab, so only the
-/// first members are reachable in practice; the rest are listed so the port is exact rather than
-/// accidentally correct.
-const fn is_js_whitespace(character: char) -> bool {
-    matches!(character, '\u{2000}'..='\u{200a}')
-        || matches!(
-            character,
-            '\u{9}'
-                | '\u{a}'
-                | '\u{b}'
-                | '\u{c}'
-                | '\u{d}'
-                | '\u{20}'
-                | '\u{a0}'
-                | '\u{1680}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202f}'
-                | '\u{205f}'
-                | '\u{3000}'
-                | '\u{feff}'
-        )
-}
-
-/// `String.prototype.trim()`.
-fn js_trim(value: &str) -> &str {
-    value.trim_matches(is_js_whitespace)
-}
 
 /// `/^\s*Bearer\s+(.+?)\s*$/i` applied to `value`, returning capture group 1 already trimmed.
 ///

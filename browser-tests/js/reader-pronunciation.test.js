@@ -1,6 +1,6 @@
-import { test, assert, readText, runInNewContext, readShell } from './harness.js';
+import { test, assert, readText, runInNewContext, readReader } from './harness.js';
 
-const source=await readShell();
+const source=await readReader();
 const helpers=source.slice(source.indexOf('    function pronunciationPlan('),source.indexOf('    function splitLongText('));
 const {pronunciationPlan:plan,pronunciationRange:range}=runInNewContext(helpers+';({pronunciationPlan,pronunciationRange})');
 const plain=value=>JSON.parse(JSON.stringify(value));

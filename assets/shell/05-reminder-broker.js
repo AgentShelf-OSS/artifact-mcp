@@ -1,7 +1,7 @@
   // Reminder broker (ADR-0012). The artifact asks; the shell owns permission, subscription, and opt-in.
   // Adapters keep browser APIs injectable so tests can run the real broker.
   function createViewerReminderBroker(options){
-    var keyPattern=/^[A-Za-z0-9._-]{1,64}$/,artifactPath='/'+encodeURIComponent(options.artifactId),readySent=false,config=null,configPromise=null,optedIn=false,busy=false,lastStatus='';
+    var keyPattern=/^[A-Za-z0-9._-]{1,64}$/,artifactPath='/'+encodeURIComponent(options.artifactId),readySent=false,config=null,configPromise=null,optInPromise=null,optedIn=false,optedInGeneration=0,busy=false,lastStatus='';
     var mutationHeaders={'content-type':'application/json','x-artifact-mutation':'1'};
     function send(type,fields){options.post(Object.assign({type:type},fields||{}));}
     function requestIdOf(data){return typeof data.requestId==='string'&&data.requestId.length<=80?data.requestId:undefined;}
@@ -29,12 +29,17 @@
     }
     function loadConfig(){
       if(!options.enabled)return Promise.resolve(status());
-      if(configPromise)return configPromise;
-      configPromise=json('/push/config').then(function(body){config=body&&typeof body==='object'?body:{enabled:false};}).catch(function(){config={enabled:false};}).then(function(){
-        if(!serverEnabled())return;
-        return json(artifactPath+'/push').then(function(body){optedIn=body.opted_in===true;}).catch(function(){optedIn=false;});
-      }).then(function(){return publish(false);});
-      return configPromise;
+      if(!configPromise){
+        var pendingConfig=configPromise=json('/push/config').then(function(body){config=body&&typeof body==='object'?body:{enabled:false};}).catch(function(){if(configPromise===pendingConfig)configPromise=null;});
+      }
+      return configPromise.then(function(){
+        if(!serverEnabled())return publish(false);
+        if(!optInPromise){
+          var generation=optedInGeneration,pendingOptIn;
+          pendingOptIn=optInPromise=json(artifactPath+'/push').then(function(body){if(generation===optedInGeneration)optedIn=body.opted_in===true;}).catch(function(){if(optInPromise===pendingOptIn)optInPromise=null;});
+        }
+        return optInPromise.then(function(){return publish(false);});
+      });
     }
     function base64UrlBytes(value){var text=String(value).replace(/-/g,'+').replace(/_/g,'/');while(text.length%4)text+='=';var raw=options.platform.atob(text),bytes=new Uint8Array(raw.length);for(var i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);return bytes;}
     function sameKey(subscription,key){try{var current=subscription.options&&subscription.options.applicationServerKey;if(!current)return true;var a=new Uint8Array(current);if(a.length!==key.length)return false;for(var i=0;i<a.length;i++)if(a[i]!==key[i])return false;return true;}catch(_){return true;}}
@@ -53,7 +58,7 @@
         var detail=subscription.toJSON();
         await json('/push/subscriptions',{method:'PUT',headers:mutationHeaders,body:JSON.stringify({endpoint:detail.endpoint,keys:{p256dh:detail.keys&&detail.keys.p256dh,auth:detail.keys&&detail.keys.auth},label:options.platform.label()})});
         await json(artifactPath+'/push/optin',{method:'PUT',headers:mutationHeaders,body:'{}'});
-        optedIn=true;
+        optedInGeneration++;optedIn=true;
         return status();
       }catch(error){if(!error||!error.reason){var failed=new Error('subscribe');failed.reason='subscribe_failed';throw failed;}throw error;}
       finally{busy=false;publish(false);}
@@ -61,7 +66,7 @@
     async function turnOff(){
       if(busy)return status();
       busy=true;publish(false);
-      try{await json(artifactPath+'/push/optin',{method:'DELETE',headers:{'x-artifact-mutation':'1'}});optedIn=false;return status();}
+      try{await json(artifactPath+'/push/optin',{method:'DELETE',headers:{'x-artifact-mutation':'1'}});optedInGeneration++;optedIn=false;return status();}
       finally{busy=false;publish(false);}
     }
     function timeFields(data){
@@ -85,7 +90,8 @@
       }).catch(function(error){send('reminder:error',withRequest({key:key,reason:error&&error.reason||'network'},requestId));});
     }
     function prompt(data){
-      loadConfig().then(function(current){
+      loadConfig().then(function(){
+        var current=status();
         if(!serverEnabled()||!(current.enabled||current.needsInstall))return;
         if(current.permission==='denied'||(current.optedIn&&current.permission==='granted'))return;
         var text=typeof data.reason==='string'?Array.from(data.reason.replace(/[\u0000-\u001f\u007f]+/g,' ').trim()).slice(0,120).join(''):'';

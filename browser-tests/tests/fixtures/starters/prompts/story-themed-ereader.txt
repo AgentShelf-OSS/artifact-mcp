@@ -1,0 +1,14 @@
+Build an Artifact MCP artifact using the story-themed-ereader starter for “The Bell at Low Tide, an original coastal mystery”.
+
+Audience: Readers following a short story in a browser
+Sources: Original three-chapter story, shifting shore scenes, lighthouse and tide motifs
+
+A comfortable reading template with contents, progress, highlights, notes and story-led art direction.
+Start from the supplied reader as the functional base. Keep its clear reading column, chapter navigation, stable chapter and paragraph IDs, progress, highlights, private notes, keyboard access and responsive layout. Save progress and annotations under the private viewer key reading. Read the book or brief and identify the real setting, recurring objects, color shifts and changes in place. Use those cues to shape a distinct palette, chapter plates, small page details and type accents for that story. Keep illustration outside the prose measure. Use original or rights-cleared art. Update the sample chapter structure and accessible descriptions while keeping the reader controls useful. Check that text, selection offsets and saved annotations stay unchanged when applying the visual theme.
+
+Features to preserve:
+- Personal viewer state: Keep private progress or preferences in viewer-scope state through the viewer shell.
+- Section links: Use fragment links to navigate stable sections of the same HTML document.
+- Listen: Use semantic headings and text blocks that the viewer can read aloud.
+
+Use the modern publish tool with starter set to "story-themed-ereader" when publishing is approved. Check the result at phone widths and with a keyboard. Verify the supplied facts and identify missing inputs. Show me the result before publishing or creating any public link.

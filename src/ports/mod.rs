@@ -10,6 +10,7 @@ pub mod discussions;
 pub mod engagement;
 pub mod identity;
 pub mod integrations;
+pub mod oauth;
 pub mod rendering;
 pub mod state;
 

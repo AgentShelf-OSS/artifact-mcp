@@ -1,0 +1,1 @@
+{% for card in cards %}{% if !loop.first && loop.index0 % crate::render::portal::gallery::CARD_BATCH == 0 %}<!--batch-->{% endif %}{% include "gallery-card.html" %}{% endfor %}

@@ -16,6 +16,7 @@
 //! when `CI` is set). Arguments (after `--`): name substrings, `--exact`, `--list`. See
 //! `browser_tests::reader` for the fixture.
 
+mod audiobook;
 mod common;
 mod controls;
 mod forward;
@@ -41,6 +42,18 @@ use browser_tests::reader_case;
 fn main() -> ExitCode {
     // The old runner's order.
     let cases: Vec<Case> = vec![
+        reader_case!("reader-audiobook", "rust", audiobook::run),
+        reader_case!(
+            "reader-audiobook-chapter-clock",
+            "rust",
+            audiobook::chapter_clock
+        ),
+        reader_case!("reader-audiobook-failures", "rust", audiobook::failures),
+        reader_case!(
+            "reader-audiobook-view-continuity",
+            "rust",
+            audiobook::view_continuity_and_fallback
+        ),
         reader_case!("reader-mixed-content", "chromium", mixed_content::run),
         reader_case!("reader-scopes", "chromium", scopes::run),
         reader_case!("reader-sections", "chromium", sections::run),
