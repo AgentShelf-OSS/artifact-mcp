@@ -662,10 +662,16 @@ async fn text_confirmation(t: Ctx) -> Result<(), Error> {
         .map_err(|error| Error::Protocol(format!("reading browser text download: {error}")))?;
     assert_eq!(contents, "# Diary\n\nDay one: rain.\n".as_bytes());
 
+    // Messages arrive in order and an open dialog blocks the next request. If the HTML request
+    // opened one, the Markdown request that follows it could not show its own.
+    expect(&dialog).to_have_count(0).await?;
     page.frame_locator("#vframe")
         .locator("#export-html")
         .click()
         .await?;
+    export.click().await?;
+    expect(&dialog).to_contain_text("diary.md").await?;
+    page.keyboard().press("Escape").await?;
     expect(&dialog).to_have_count(0).await?;
     Ok(())
 }
