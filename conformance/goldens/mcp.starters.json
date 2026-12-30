@@ -11,7 +11,7 @@
             "_meta": {
               "io.modelcontextprotocol/serverInfo": {
                 "name": "artifact-mcp",
-                "version": "1.35.0"
+                "version": "<volatile>"
               }
             },
             "cacheScope": "private",
@@ -49,7 +49,7 @@
             "_meta": {
               "io.modelcontextprotocol/serverInfo": {
                 "name": "artifact-mcp",
-                "version": "1.35.0"
+                "version": "<volatile>"
               }
             },
             "content": [
@@ -134,7 +134,7 @@
             "_meta": {
               "io.modelcontextprotocol/serverInfo": {
                 "name": "artifact-mcp",
-                "version": "1.35.0"
+                "version": "<volatile>"
               }
             },
             "content": [
@@ -160,7 +160,7 @@
             "_meta": {
               "io.modelcontextprotocol/serverInfo": {
                 "name": "artifact-mcp",
-                "version": "1.35.0"
+                "version": "<volatile>"
               }
             },
             "cacheScope": "private",
