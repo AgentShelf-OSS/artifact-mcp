@@ -9,12 +9,43 @@ const brokerContext = { AbortController, Map, Promise, encodeURIComponent, JSON,
 const createDataBroker = runInNewContext(shell.slice(brokerStart, brokerEnd) + "\ncreateViewerDataBroker", brokerContext);
 
 function harness() {
-  const messages = [], handlers = [], timers = [];
+  const messages = [], handlers = [], timers = [], listeners = new Map();
   const parent = { postMessage: message => messages.push(message) };
-  const window = { parent, addEventListener: (type, handler) => { if (type === "message") handlers.push(handler); }, setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; } };
+  const window = { parent, addEventListener: (type, handler) => { if (!listeners.has(type)) listeners.set(type, []); listeners.get(type).push(handler); if (type === "message") handlers.push(handler); }, setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; } };
   runInNewContext(sdk, { window, setTimeout: window.setTimeout, clearTimeout: () => {}, Map, Promise, Error, AbortController });
-  return { window, parent, messages, handlers, timers, receive(data, source = parent) { handlers.forEach(handler => handler({ data, source })); } };
+  return { window, parent, messages, handlers, timers, receive(data, source = parent) { handlers.forEach(handler => handler({ data, source })); }, fire(type, event = {}) { (listeners.get(type) || []).forEach(handler => handler(event)); } };
 }
+
+async function flush() { await new Promise(resolve => setImmediate(resolve)); await Promise.resolve(); }
+
+function brokerClient(bindings) {
+  const calls = [], brokerMessages = [], events = [], frame = {};
+  class FakeEventSource {
+    constructor(url) { this.url = url; this.handlers = {}; this.closed = false; events.push(this); }
+    addEventListener(type, callback) { (this.handlers[type] ||= []).push(callback); }
+    close() { this.closed = true; }
+    emit(type, value, lastEventId = "") { (this.handlers[type] || []).forEach(callback => callback({ data: JSON.stringify(value), lastEventId })); }
+  }
+  brokerFetch = (url, init) => { calls.push({ url, init }); return Promise.resolve({ ok: true, json: async () => ({ bindings }) }); };
+  brokerContext.EventSource = FakeEventSource;
+  const broker = createDataBroker({ enabled: true, artifactId: "artifact", frame: () => frame, post: message => brokerMessages.push(JSON.parse(JSON.stringify(message))) });
+  const h = harness();
+  return { broker, brokerMessages, events, frame, calls, h };
+}
+
+async function handshake(ctx) {
+  ctx.broker.handle({ source: ctx.frame, data: { type: "data:hello" } });
+  await flush();
+  const ready = ctx.brokerMessages.find(message => message.type === "data:ready");
+  assert.ok(ready && ready.enabled === true, "expected a ready message from the broker");
+  ctx.h.receive(ready);
+  await ctx.h.window.artifact.data.ready;
+  ctx.brokerMessages.length = 0;
+}
+
+function deliver(ctx) { ctx.brokerMessages.splice(0).forEach(message => ctx.h.receive(message)); }
+
+function feedSubscribes(ctx) { ctx.h.messages.filter(message => message.type === "data:subscribe").forEach(message => ctx.broker.handle({ source: ctx.frame, data: message })); }
 
 test("SDK performs source-checked handshake and query", async () => {
   const h = harness();
@@ -116,4 +147,329 @@ test("real shell broker multiplexes callbacks, cursors, status, and source check
   broker.close();
   assert.equal(events.at(-1).closed, true);
   void contextBroker;
+});
+
+test("rejected subscription delivers exactly one sanitized failure through the legacy callback", async () => {
+  const h = harness();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  const received = [];
+  const unsubscribe = h.window.artifact.data.subscribe("reviews", "events", value => received.push(value));
+  await flush();
+  const requestId = h.messages.filter(message => message.type === "data:subscribe").at(-1).requestId;
+  h.receive({ type: "data:error", requestId, reason: "data_unavailable" });
+  assert.deepEqual(JSON.parse(JSON.stringify(received)), [{ binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "unavailable", reason: "data_unavailable" } }]);
+  h.receive({ type: "data:error", requestId, reason: "data_unavailable" });
+  h.receive({ type: "data:event", requestId, binding: "reviews", subscription: "events", event: "dashboard-event", id: "9", data: {} });
+  assert.equal(received.length, 1);
+  assert.equal(typeof unsubscribe, "function");
+});
+
+test("subscription error preserves approved reasons and sanitizes provider detail", async () => {
+  const h = harness();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  const seen = {};
+  const subscribe = async (topic, reason) => {
+    const received = [];
+    h.window.artifact.data.subscribe("reviews", topic, value => received.push(value));
+    await flush();
+    const requestId = h.messages.filter(message => message.type === "data:subscribe").at(-1).requestId;
+    h.receive({ type: "data:error", requestId, reason });
+    seen[topic] = received;
+  };
+  await subscribe("bad", "bad_params");
+  await subscribe("missing", "not_found");
+  await subscribe("provider", "provider exploded at https://upstream.example/?token=secret");
+  await subscribe("other", "too_large");
+  assert.deepEqual(JSON.parse(JSON.stringify(seen.bad)), [{ binding: "reviews", subscription: "bad", event: "data:status", id: "", data: { state: "unavailable", reason: "bad_params" } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(seen.missing)), [{ binding: "reviews", subscription: "missing", event: "data:status", id: "", data: { state: "unavailable", reason: "not_found" } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(seen.provider)), [{ binding: "reviews", subscription: "provider", event: "data:status", id: "", data: { state: "unavailable", reason: "data_unavailable" } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(seen.other)), [{ binding: "reviews", subscription: "other", event: "data:status", id: "", data: { state: "unavailable", reason: "data_unavailable" } }]);
+  for (const received of Object.values(seen)) assert.equal("requestId" in received[0], false);
+  assert.doesNotMatch(JSON.stringify(seen.provider), /upstream|token|secret/);
+});
+
+test("failed subscription receives no later events while others continue", async () => {
+  const h = harness();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  const first = [], second = [];
+  h.window.artifact.data.subscribe("reviews", "events", value => first.push(value));
+  h.window.artifact.data.subscribe("metrics", "summary", value => second.push(value));
+  await flush();
+  const requests = h.messages.filter(message => message.type === "data:subscribe");
+  h.receive({ type: "data:error", requestId: requests[0].requestId, reason: "data_unavailable" });
+  h.receive({ type: "data:event", requestId: requests[0].requestId, binding: "reviews", subscription: "events", event: "dashboard-event", id: "1", data: {} });
+  h.receive({ type: "data:event", requestId: requests[1].requestId, binding: "metrics", subscription: "summary", event: "dashboard-event", id: "2", data: { n: 1 } });
+  h.receive({ type: "data:event", requestId: requests[1].requestId, binding: "metrics", subscription: "summary", event: "data:status", id: "", data: { state: "reconnecting" } });
+  assert.deepEqual(JSON.parse(JSON.stringify(first)), [{ binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "unavailable", reason: "data_unavailable" } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(second)), [
+    { binding: "metrics", subscription: "summary", event: "dashboard-event", id: "2", data: { n: 1 } },
+    { binding: "metrics", subscription: "summary", event: "data:status", id: "", data: { state: "reconnecting" } },
+  ]);
+});
+
+test("second listener on an existing topic has independent request and error state", async () => {
+  const h = harness();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  const first = [], second = [];
+  h.window.artifact.data.subscribe("reviews", "events", value => first.push(value));
+  h.window.artifact.data.subscribe("reviews", "events", value => second.push(value));
+  await flush();
+  const requests = h.messages.filter(message => message.type === "data:subscribe");
+  assert.notEqual(requests[0].requestId, requests[1].requestId);
+  h.receive({ type: "data:error", requestId: requests[0].requestId, reason: "data_unavailable" });
+  h.receive({ type: "data:event", requestId: requests[1].requestId, binding: "reviews", subscription: "events", event: "dashboard-event", id: "b", data: {} });
+  assert.deepEqual(JSON.parse(JSON.stringify(first)), [{ binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "unavailable", reason: "data_unavailable" } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(second)), [{ binding: "reviews", subscription: "events", event: "dashboard-event", id: "b", data: {} }]);
+});
+
+test("error after unsubscribe is ignored", async () => {
+  const h = harness();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  const received = [];
+  const unsubscribe = h.window.artifact.data.subscribe("reviews", "events", value => received.push(value));
+  await flush();
+  const requestId = h.messages.filter(message => message.type === "data:subscribe").at(-1).requestId;
+  unsubscribe();
+  h.receive({ type: "data:error", requestId, reason: "data_unavailable" });
+  h.receive({ type: "data:event", requestId, binding: "reviews", subscription: "events", event: "dashboard-event", id: "1", data: {} });
+  assert.deepEqual(received, []);
+});
+
+test("foreign source subscription error is ignored", async () => {
+  const h = harness();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  const received = [];
+  h.window.artifact.data.subscribe("reviews", "events", value => received.push(value));
+  await flush();
+  const requestId = h.messages.filter(message => message.type === "data:subscribe").at(-1).requestId;
+  h.receive({ type: "data:error", requestId, reason: "data_unavailable" }, {});
+  assert.deepEqual(received, []);
+  h.receive({ type: "data:event", requestId, binding: "reviews", subscription: "events", event: "dashboard-event", id: "1", data: {} });
+  assert.equal(received.length, 1);
+});
+
+test("unsubscribe after rejection is idempotent and emits no duplicate error", async () => {
+  const h = harness();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  const received = [];
+  const unsubscribe = h.window.artifact.data.subscribe("reviews", "events", value => received.push(value));
+  await flush();
+  const requestId = h.messages.filter(message => message.type === "data:subscribe").at(-1).requestId;
+  h.receive({ type: "data:error", requestId, reason: "data_unavailable" });
+  unsubscribe();
+  unsubscribe();
+  await flush();
+  assert.equal(received.length, 1);
+  assert.ok(h.messages.filter(message => message.type === "data:unsubscribe").length <= 1);
+  h.receive({ type: "data:error", requestId, reason: "data_unavailable" });
+  assert.equal(received.length, 1);
+});
+
+test("repeated unsubscribe emits at most one data:unsubscribe", async () => {
+  const h = harness();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  const received = [];
+  const unsubscribe = h.window.artifact.data.subscribe("reviews", "events", value => received.push(value));
+  await flush();
+  const requestId = h.messages.filter(message => message.type === "data:subscribe").at(-1).requestId;
+  unsubscribe();
+  unsubscribe();
+  unsubscribe();
+  assert.equal(h.messages.filter(message => message.type === "data:unsubscribe").length, 1);
+  h.receive({ type: "data:event", requestId, binding: "reviews", subscription: "events", event: "dashboard-event", id: "1", data: {} });
+  assert.deepEqual(received, []);
+});
+
+test("non-function callback throws TypeError synchronously", async () => {
+  const h = harness();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  for (const callback of [undefined, null, "not-a-function", 42]) {
+    let error;
+    try { h.window.artifact.data.subscribe("reviews", "events", callback); } catch (caught) { error = caught; }
+    assert.ok(error, "expected subscribe to throw for a non-function callback");
+    assert.equal(error.name, "TypeError");
+    assert.match(String(error.message), /callback/);
+  }
+  await flush();
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").length, 0);
+});
+
+test("invalid subscription names report bad_params without posting or allocating an id", async () => {
+  const h = harness();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  const first = [], second = [], third = [];
+  const stopFirst = h.window.artifact.data.subscribe("bad name", "events", value => first.push(value));
+  const stopSecond = h.window.artifact.data.subscribe("reviews", "", value => second.push(value));
+  const stopThird = h.window.artifact.data.subscribe(42, "events", value => third.push(value));
+  for (const stop of [stopFirst, stopSecond, stopThird]) assert.equal(typeof stop, "function");
+  await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(first)), [{ binding: "bad name", subscription: "events", event: "data:status", id: "", data: { state: "unavailable", reason: "bad_params" } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(second)), [{ binding: "reviews", subscription: "", event: "data:status", id: "", data: { state: "unavailable", reason: "bad_params" } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(third)), [{ binding: 42, subscription: "events", event: "data:status", id: "", data: { state: "unavailable", reason: "bad_params" } }]);
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").length, 0);
+  const received = [];
+  h.window.artifact.data.subscribe("reviews", "events", value => received.push(value));
+  await flush();
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").at(-1).requestId, "data-1");
+  h.receive({ type: "data:event", requestId: "data-1", binding: "reviews", subscription: "events", event: "dashboard-event", id: "1", data: {} });
+  assert.equal(received.length, 1);
+});
+
+test("unsubscribing before a local error is delivered suppresses it", async () => {
+  const h = harness();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  const received = [];
+  const unsubscribe = h.window.artifact.data.subscribe("bad name", "events", value => received.push(value));
+  unsubscribe();
+  await flush();
+  assert.deepEqual(received, []);
+});
+
+test("65th local subscription reports data_unavailable without allocating an entry", async () => {
+  const h = harness();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  const stops = [];
+  for (let i = 0; i < 64; i++) stops.push(h.window.artifact.data.subscribe("reviews", "events", () => {}));
+  await flush();
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").length, 64);
+  const received = [];
+  const stopExtra = h.window.artifact.data.subscribe("reviews", "events", value => received.push(value));
+  assert.equal(typeof stopExtra, "function");
+  await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(received)), [{ binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "unavailable", reason: "data_unavailable" } }]);
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").length, 64);
+  stopExtra();
+  await flush();
+  assert.equal(received.length, 1);
+  stops[0]();
+  const later = [];
+  h.window.artifact.data.subscribe("reviews", "events", value => later.push(value));
+  await flush();
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").at(-1).requestId, "data-65");
+  h.receive({ type: "data:event", requestId: "data-65", binding: "reviews", subscription: "events", event: "dashboard-event", id: "1", data: {} });
+  assert.equal(later.length, 1);
+});
+
+test("unsubscribe before ready suppresses the subscribe post", async () => {
+  const h = harness();
+  const unsubscribe = h.window.artifact.data.subscribe("reviews", "events", () => {});
+  unsubscribe();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await flush();
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").length, 0);
+});
+
+test("pagehide unsubscribes active subscriptions and ignores later errors", async () => {
+  const h = harness();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  const received = [];
+  h.window.artifact.data.subscribe("reviews", "events", value => received.push(value));
+  await flush();
+  const requestId = h.messages.filter(message => message.type === "data:subscribe").at(-1).requestId;
+  h.fire("pagehide");
+  assert.equal(h.messages.filter(message => message.type === "data:unsubscribe" && message.requestId === requestId).length, 1);
+  h.receive({ type: "data:error", requestId, reason: "data_unavailable" });
+  h.receive({ type: "data:event", requestId, binding: "reviews", subscription: "events", event: "dashboard-event", id: "1", data: {} });
+  assert.deepEqual(received, []);
+});
+
+test("subscription while disabled reports data_unavailable", async () => {
+  const h = harness();
+  const received = [];
+  h.window.artifact.data.subscribe("reviews", "events", value => received.push(value));
+  h.receive({ type: "data:ready", enabled: false, bindings: {} });
+  await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(received)), [{ binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "unavailable", reason: "data_unavailable" } }]);
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").length, 0);
+});
+
+test("real shell broker denies an unbound subscription and the client reports it", async () => {
+  const ctx = brokerClient({ reviews: { subscriptions: ["events"] } });
+  await handshake(ctx);
+  const received = [];
+  ctx.h.window.artifact.data.subscribe("reviews", "forbidden", value => received.push(value));
+  await flush();
+  feedSubscribes(ctx);
+  deliver(ctx);
+  assert.deepEqual(JSON.parse(JSON.stringify(received)), [{ binding: "reviews", subscription: "forbidden", event: "data:status", id: "", data: { state: "unavailable", reason: "data_unavailable" } }]);
+});
+
+test("real shell broker rejects the 17th unique topic and the first 16 stay active", async () => {
+  const bindings = {};
+  for (let i = 0; i < 17; i++) bindings["t" + i] = { subscriptions: ["events"] };
+  const ctx = brokerClient(bindings);
+  await handshake(ctx);
+  const received = Array.from({ length: 17 }, () => []);
+  for (let i = 0; i < 17; i++) {
+    const index = i;
+    ctx.h.window.artifact.data.subscribe("t" + i, "events", value => received[index].push(value));
+  }
+  await flush();
+  feedSubscribes(ctx);
+  deliver(ctx);
+  assert.deepEqual(JSON.parse(JSON.stringify(received[16])), [{ binding: "t16", subscription: "events", event: "data:status", id: "", data: { state: "unavailable", reason: "data_unavailable" } }]);
+  for (let i = 0; i < 16; i++) assert.deepEqual(received[i], []);
+  ctx.events.at(-1).emit("artifact-data", { binding: "t0", subscription: "events", event: "dashboard-event", id: "7", data: { n: 1 } }, "7");
+  deliver(ctx);
+  assert.deepEqual(JSON.parse(JSON.stringify(received[0])), [{ binding: "t0", subscription: "events", event: "dashboard-event", id: "7", data: { n: 1 } }]);
+  for (let i = 1; i < 16; i++) assert.deepEqual(received[i], []);
+});
+
+test("pagehide plus the documented unsubscribe-on-pagehide sends at most one data:unsubscribe", async () => {
+  const h = harness();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  const unsubscribe = h.window.artifact.data.subscribe("reviews", "events", () => {});
+  await flush();
+  const requestId = h.messages.filter(message => message.type === "data:subscribe").at(-1).requestId;
+  h.window.addEventListener("pagehide", unsubscribe, { once: true });
+  h.fire("pagehide");
+  assert.equal(h.messages.filter(message => message.type === "data:unsubscribe" && message.requestId === requestId).length, 1);
+});
+
+test("pagehide before data:ready does not post data:subscribe afterwards", async () => {
+  const h = harness();
+  h.window.artifact.data.subscribe("reviews", "events", () => {});
+  h.fire("pagehide");
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await flush();
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").length, 0);
+  assert.ok(h.messages.filter(message => message.type === "data:unsubscribe").length <= 1);
+});
+
+test("pagehide suppresses a pending local rejection", async () => {
+  const h = harness();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  const received = [];
+  h.window.artifact.data.subscribe("bad name", "events", value => received.push(value));
+  h.fire("pagehide");
+  await flush();
+  assert.deepEqual(received, []);
+});
+
+test("real shell broker rejects a duplicate requestId and keeps the first subscription", async () => {
+  const ctx = brokerClient({ reviews: { subscriptions: ["events"] } });
+  await handshake(ctx);
+  const message = { type: "data:subscribe", requestId: "dup", binding: "reviews", subscription: "events" };
+  assert.equal(ctx.broker.handle({ source: ctx.frame, data: message }), true);
+  assert.deepEqual(ctx.brokerMessages, []);
+  assert.equal(ctx.broker.handle({ source: ctx.frame, data: { ...message } }), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.brokerMessages)), [{ type: "data:error", requestId: "dup", reason: "data_unavailable" }]);
+  ctx.brokerMessages.length = 0;
+  ctx.events.at(-1).emit("artifact-data", { binding: "reviews", subscription: "events", event: "dashboard-event", id: "7", data: { n: 1 } }, "7");
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.brokerMessages)), [{ type: "data:event", requestId: "dup", binding: "reviews", subscription: "events", event: "dashboard-event", id: "7", data: { n: 1 } }]);
 });
