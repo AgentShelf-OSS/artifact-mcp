@@ -534,22 +534,9 @@ fn is_decimal_literal(text: &str) -> bool {
     index == bytes.len()
 }
 
-/// `String.prototype.trim` (ECMAScript WhiteSpace and LineTerminator, including U+FEFF).
-pub fn js_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| {
-        matches!(
-            c,
-            '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
-                ..='\u{200a}'
-                    | '\u{2028}'
-                    | '\u{2029}'
-                    | '\u{202f}'
-                    | '\u{205f}'
-                    | '\u{3000}'
-                    | '\u{feff}'
-        )
-    })
-}
+// Compatibility path: the JavaScript whitespace rule lives in
+// `artifact_mcp::model::text`. New code imports it from there.
+pub use artifact_mcp::model::text::js_trim;
 
 /// `encodeURIComponent(text)`.
 pub fn encode_uri_component(text: &str) -> String {

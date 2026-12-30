@@ -1,5 +1,7 @@
 use super::*;
 
+pub(super) use crate::model::text::{is_js_whitespace, js_trim};
+
 pub(super) fn modified(artifact: &ArtifactMeta) -> &str {
     if artifact.updated_at.0.is_empty() {
         &artifact.created_at.0
@@ -134,32 +136,6 @@ pub(super) fn notification_snippet(value: &str) -> String {
         }
     }
     utf16_slice(js_trim(&collapsed), 120)
-}
-
-pub(super) fn js_trim(value: &str) -> &str {
-    value.trim_matches(is_js_whitespace)
-}
-
-pub(super) fn is_js_whitespace(character: char) -> bool {
-    matches!(
-        character,
-        '\u{0009}'
-            | '\u{000A}'
-            | '\u{000B}'
-            | '\u{000C}'
-            | '\u{000D}'
-            | '\u{0020}'
-            | '\u{00A0}'
-            | '\u{1680}'
-            | '\u{2000}'
-            ..='\u{200A}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202F}'
-                | '\u{205F}'
-                | '\u{3000}'
-                | '\u{FEFF}'
-    )
 }
 
 pub(super) fn encode_uri_component(value: &str) -> String {

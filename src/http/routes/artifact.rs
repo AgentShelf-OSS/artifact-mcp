@@ -22,7 +22,7 @@ use crate::{
     mcp::protocol::OrderedJson,
     model::{
         ArchiveAction, ArtifactId, ArtifactPublicView, ArtifactRevision, CreateShare, OrgId,
-        PublicShare, ReactionUpdate, ShareToken, Timestamp, Viewer,
+        PublicShare, ReactionUpdate, ShareToken, Timestamp, Viewer, text::js_trim,
     },
     security::{
         access::{AccessPolicy, AuthorizedArtifact, FORBIDDEN_MESSAGE, resolve_for_viewer},
@@ -636,9 +636,7 @@ fn javascript_number(value: &OrderedJson) -> Option<f64> {
 }
 
 fn parse_javascript_number(value: &str) -> Option<f64> {
-    let trimmed = value.trim_matches(|character: char| {
-        character == '\u{feff}' || (character.is_whitespace() && character != '\u{85}')
-    });
+    let trimmed = js_trim(value);
     if trimmed.is_empty() {
         return Some(0.0);
     }

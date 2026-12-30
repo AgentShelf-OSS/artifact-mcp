@@ -12,6 +12,7 @@ pub mod orgs;
 pub mod push;
 pub mod rendering;
 pub mod state;
+pub mod text;
 
 pub use admin::*;
 pub use artifact::*;
