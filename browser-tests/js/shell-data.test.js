@@ -18,6 +18,24 @@ function harness() {
 
 async function flush() { await new Promise(resolve => setImmediate(resolve)); await Promise.resolve(); }
 
+// The harness records client timers without running them. Firing a delay runs every
+// not-yet-run timer scheduled with that delay (retryHello schedules the next one).
+function fireTimers(h, ms) {
+  const due = h.timers.filter(timer => timer.ms === ms && !timer.ran);
+  due.forEach(timer => { timer.ran = true; timer.fn(); });
+  return due.length;
+}
+function expireReady(h) {
+  for (let i = 0; i < 11; i++) fireTimers(h, 100);
+  fireTimers(h, 1100);
+}
+function helloCount(h) { return h.messages.filter(message => message.type === "data:hello").length; }
+function collectStatuses(h) {
+  const statuses = [];
+  const unsubscribe = h.window.artifact.data.onStatus(value => statuses.push(JSON.parse(JSON.stringify(value))));
+  return { statuses, unsubscribe };
+}
+
 function brokerClient(bindings) {
   const calls = [], brokerMessages = [], events = [], frame = {};
   class FakeEventSource {
@@ -472,4 +490,388 @@ test("real shell broker rejects a duplicate requestId and keeps the first subscr
   ctx.brokerMessages.length = 0;
   ctx.events.at(-1).emit("artifact-data", { binding: "reviews", subscription: "events", event: "dashboard-event", id: "7", data: { n: 1 } }, "7");
   assert.deepEqual(JSON.parse(JSON.stringify(ctx.brokerMessages)), [{ type: "data:event", requestId: "dup", binding: "reviews", subscription: "events", event: "dashboard-event", id: "7", data: { n: 1 } }]);
+});
+
+test("late data:ready after the timeout enables queries, subscriptions, and reports recovered bindings", async () => {
+  const h = harness();
+  const { statuses } = collectStatuses(h);
+  const received = [];
+  h.window.artifact.data.subscribe("reviews", "events", value => received.push(value));
+  expireReady(h);
+  await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(await h.window.artifact.data.ready)), { enabled: false, bindings: {} });
+  assert.deepEqual(statuses, [
+    { state: "connecting", enabled: false, bindings: {} },
+    { state: "unavailable", enabled: false, bindings: {} },
+  ]);
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").length, 0);
+  h.receive({ type: "data:ready", enabled: true, bindings: { reviews: { operations: ["status"], subscriptions: ["events"] } } });
+  await flush();
+  assert.deepEqual(statuses.at(-1), { state: "enabled", enabled: true, bindings: { reviews: { operations: ["status"], subscriptions: ["events"] } } });
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").length, 1);
+  const result = h.window.artifact.data.query("reviews", "status", {});
+  await flush();
+  const query = h.messages.filter(message => message.type === "data:query").at(-1);
+  h.receive({ type: "data:result", requestId: query.requestId, data: { ok: true } });
+  assert.deepEqual(JSON.parse(JSON.stringify(await result)), { ok: true });
+  // ready is one-shot: the late answer changed status only, not the resolved value.
+  assert.deepEqual(JSON.parse(JSON.stringify(await h.window.artifact.data.ready)), { enabled: false, bindings: {} });
+});
+
+test("late data:ready after the timeout can settle as disabled", async () => {
+  const h = harness();
+  const { statuses } = collectStatuses(h);
+  expireReady(h);
+  await flush();
+  h.receive({ type: "data:ready", enabled: false, bindings: {} });
+  await flush();
+  assert.deepEqual(statuses, [
+    { state: "connecting", enabled: false, bindings: {} },
+    { state: "unavailable", enabled: false, bindings: {} },
+    { state: "disabled", enabled: false, bindings: {} },
+  ]);
+  await assert.rejects(() => h.window.artifact.data.query("reviews", "status", {}), { message: "data_unavailable" });
+  h.receive({ type: "data:ready", enabled: true, bindings: { reviews: {} } });
+  await flush();
+  assert.equal(statuses.length, 3);
+  await assert.rejects(() => h.window.artifact.data.query("reviews", "status", {}), { message: "data_unavailable" });
+});
+
+test("explicit disabled response is final and ignores a later enabled ready", async () => {
+  const h = harness();
+  const { statuses } = collectStatuses(h);
+  h.receive({ type: "data:ready", enabled: false, bindings: {} });
+  await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(await h.window.artifact.data.ready)), { enabled: false, bindings: {} });
+  assert.deepEqual(statuses, [
+    { state: "connecting", enabled: false, bindings: {} },
+    { state: "disabled", enabled: false, bindings: {} },
+  ]);
+  const received = [];
+  h.window.artifact.data.subscribe("reviews", "events", value => received.push(value));
+  await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(received)), [{ binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "unavailable", reason: "data_unavailable" } }]);
+  await assert.rejects(() => h.window.artifact.data.query("reviews", "status", {}), { message: "data_unavailable" });
+  const hellos = helloCount(h);
+  h.receive({ type: "data:ready", enabled: true, bindings: { reviews: {} } });
+  fireTimers(h, 100);
+  fireTimers(h, 1100);
+  await flush();
+  assert.equal(statuses.length, 2);
+  assert.equal(helloCount(h), hellos);
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").length, 0);
+  await assert.rejects(() => h.window.artifact.data.query("reviews", "status", {}), { message: "data_unavailable" });
+});
+
+test("duplicate data:ready from the parent is ignored after the first answer", async () => {
+  const h = harness();
+  const { statuses } = collectStatuses(h);
+  h.receive({ type: "data:ready", enabled: true, bindings: { reviews: { operations: ["status"] } } });
+  await flush();
+  h.receive({ type: "data:ready", enabled: false, bindings: {} });
+  h.receive({ type: "data:ready", enabled: true, bindings: { other: {} } });
+  await flush();
+  assert.deepEqual(statuses, [
+    { state: "connecting", enabled: false, bindings: {} },
+    { state: "enabled", enabled: true, bindings: { reviews: { operations: ["status"] } } },
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(await h.window.artifact.data.ready)), { enabled: true, bindings: { reviews: { operations: ["status"] } } });
+});
+
+test("forged data:ready from a foreign source does not change connecting state", async () => {
+  const h = harness();
+  const { statuses } = collectStatuses(h);
+  h.receive({ type: "data:ready", enabled: true, bindings: { reviews: {} } }, {});
+  h.receive({ type: "data:ready", enabled: false, bindings: {} }, {});
+  await flush();
+  assert.deepEqual(statuses, [{ state: "connecting", enabled: false, bindings: {} }]);
+  const result = h.window.artifact.data.query("reviews", "status", {});
+  let settled = false;
+  result.then(() => { settled = true; }, () => { settled = true; });
+  await flush();
+  assert.equal(settled, false);
+  assert.equal(h.messages.filter(message => message.type === "data:query").length, 0);
+  h.receive({ type: "data:ready", enabled: true, bindings: { reviews: {} } });
+  await flush();
+  const query = h.messages.filter(message => message.type === "data:query").at(-1);
+  h.receive({ type: "data:result", requestId: query.requestId, data: { ok: true } });
+  assert.deepEqual(JSON.parse(JSON.stringify(await result)), { ok: true });
+});
+
+test("hello retries are bounded and stop after a ready", async () => {
+  const h = harness();
+  for (let i = 0; i < 5; i++) fireTimers(h, 100);
+  assert.equal(helloCount(h), 6);
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  for (let i = 0; i < 5; i++) fireTimers(h, 100);
+  fireTimers(h, 1100);
+  assert.equal(helloCount(h), 6);
+});
+
+test("hello retries stop after the timeout and a late ready does not resume them", async () => {
+  const h = harness();
+  expireReady(h);
+  const hellos = helloCount(h);
+  for (let i = 0; i < 5; i++) fireTimers(h, 100);
+  assert.equal(helloCount(h), hellos);
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await flush();
+  for (let i = 0; i < 5; i++) fireTimers(h, 100);
+  assert.equal(helloCount(h), hellos);
+});
+
+test("query made while connecting is dispatched when a valid ready arrives", async () => {
+  const h = harness();
+  const result = h.window.artifact.data.query("reviews", "status", {});
+  await flush();
+  assert.equal(h.messages.filter(message => message.type === "data:query").length, 0);
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await flush();
+  const query = h.messages.filter(message => message.type === "data:query").at(-1);
+  h.receive({ type: "data:result", requestId: query.requestId, data: { ok: true } });
+  assert.deepEqual(JSON.parse(JSON.stringify(await result)), { ok: true });
+});
+
+test("query made while connecting rejects when ready is disabled and sends nothing", async () => {
+  const h = harness();
+  const result = h.window.artifact.data.query("reviews", "status", {});
+  h.receive({ type: "data:ready", enabled: false, bindings: {} });
+  await assert.rejects(result, { message: "data_unavailable" });
+  assert.equal(h.messages.filter(message => message.type === "data:query").length, 0);
+});
+
+test("query made while connecting rejects on timeout and is not replayed by a late ready", async () => {
+  const h = harness();
+  const result = h.window.artifact.data.query("reviews", "status", {});
+  expireReady(h);
+  await assert.rejects(result, { message: "data_unavailable" });
+  assert.equal(h.messages.filter(message => message.type === "data:query").length, 0);
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await flush();
+  assert.equal(h.messages.filter(message => message.type === "data:query").length, 0);
+});
+
+test("query in unavailable rejects at once without waiting or sending", async () => {
+  const h = harness();
+  expireReady(h);
+  await flush();
+  await assert.rejects(() => h.window.artifact.data.query("reviews", "status", {}), { message: "data_unavailable" });
+  assert.equal(h.messages.filter(message => message.type === "data:query").length, 0);
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await flush();
+  assert.equal(h.messages.filter(message => message.type === "data:query").length, 0);
+});
+
+test("query aborted while waiting for readiness rejects promptly with AbortError and sends nothing", async () => {
+  const h = harness();
+  const controller = new AbortController();
+  let outcome;
+  const result = h.window.artifact.data.query("reviews", "status", {}, { signal: controller.signal });
+  result.then(() => { outcome = "resolved"; }, error => { outcome = error; });
+  controller.abort();
+  await flush();
+  assert.ok(outcome instanceof Error, "expected the aborted query to settle without waiting for readiness");
+  assert.equal(outcome.name, "AbortError");
+  expireReady(h);
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await flush();
+  assert.equal(h.messages.filter(message => message.type === "data:query").length, 0);
+});
+
+test("stream aborted while waiting for readiness rejects promptly and sends nothing", async () => {
+  const h = harness();
+  const controller = new AbortController();
+  let outcome;
+  const result = h.window.artifact.data.stream("concierge", "chat", { msg: "hi" }, () => {}, { signal: controller.signal });
+  result.then(() => { outcome = "resolved"; }, error => { outcome = error; });
+  controller.abort();
+  await flush();
+  assert.ok(outcome instanceof Error, "expected the aborted stream to settle without waiting for readiness");
+  assert.equal(outcome.name, "AbortError");
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await flush();
+  assert.equal(h.messages.filter(message => message.type === "data:query").length, 0);
+});
+
+test("onStatus reports the current status asynchronously and each change", async () => {
+  const h = harness();
+  const { statuses } = collectStatuses(h);
+  assert.deepEqual(statuses, []);
+  await flush();
+  assert.deepEqual(statuses, [{ state: "connecting", enabled: false, bindings: {} }]);
+  h.receive({ type: "data:ready", enabled: true, bindings: { reviews: {} } });
+  await flush();
+  assert.deepEqual(statuses, [
+    { state: "connecting", enabled: false, bindings: {} },
+    { state: "enabled", enabled: true, bindings: { reviews: {} } },
+  ]);
+  const late = collectStatuses(h);
+  assert.deepEqual(late.statuses, []);
+  await flush();
+  assert.deepEqual(late.statuses, [{ state: "enabled", enabled: true, bindings: { reviews: {} } }]);
+});
+
+test("onStatus unsubscribe stops later notifications and is repeatable", async () => {
+  const h = harness();
+  const { statuses, unsubscribe } = collectStatuses(h);
+  await flush();
+  assert.equal(statuses.length, 1);
+  unsubscribe();
+  unsubscribe();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await flush();
+  assert.equal(statuses.length, 1);
+});
+
+test("onStatus with a non-function callback throws TypeError synchronously", async () => {
+  const h = harness();
+  for (const callback of [undefined, null, "not-a-function", 42]) {
+    let error;
+    try { h.window.artifact.data.onStatus(callback); } catch (caught) { error = caught; }
+    assert.ok(error, "expected onStatus to throw for a non-function callback");
+    assert.equal(error.name, "TypeError");
+    assert.match(String(error.message), /callback/);
+  }
+  await flush();
+});
+
+test("a throwing onStatus callback does not affect other callbacks or the client", async () => {
+  const h = harness();
+  h.window.artifact.data.onStatus(() => { throw new Error("boom"); });
+  const { statuses } = collectStatuses(h);
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await flush();
+  assert.deepEqual(statuses, [
+    { state: "connecting", enabled: false, bindings: {} },
+    { state: "enabled", enabled: true, bindings: {} },
+  ]);
+  const result = h.window.artifact.data.query("reviews", "status", {});
+  await flush();
+  const query = h.messages.filter(message => message.type === "data:query").at(-1);
+  h.receive({ type: "data:result", requestId: query.requestId, data: { ok: true } });
+  assert.deepEqual(JSON.parse(JSON.stringify(await result)), { ok: true });
+});
+
+test("an onStatus callback that unsubscribes a later listener prevents its notification", async () => {
+  const h = harness();
+  let stopSecond;
+  h.window.artifact.data.onStatus(value => { if (value.state === "enabled" && stopSecond) stopSecond(); });
+  const second = [];
+  stopSecond = h.window.artifact.data.onStatus(value => second.push(JSON.parse(JSON.stringify(value))));
+  await flush();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await flush();
+  assert.deepEqual(second, [{ state: "connecting", enabled: false, bindings: {} }]);
+});
+
+test("an onStatus callback can call back into the client on recovery", async () => {
+  const h = harness();
+  let queried;
+  h.window.artifact.data.onStatus(value => {
+    if (value.state === "enabled") {
+      queried = h.window.artifact.data.query("reviews", "status", {});
+      h.window.artifact.data.subscribe("reviews", "events", () => {});
+    }
+  });
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await flush();
+  assert.equal(h.messages.filter(message => message.type === "data:query").length, 1);
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").length, 1);
+  const query = h.messages.filter(message => message.type === "data:query").at(-1);
+  h.receive({ type: "data:result", requestId: query.requestId, data: { ok: true } });
+  assert.deepEqual(JSON.parse(JSON.stringify(await queried)), { ok: true });
+});
+
+test("subscription made while unavailable is kept, reports reconnecting once, and starts on a late ready", async () => {
+  const h = harness();
+  expireReady(h);
+  await flush();
+  const received = [];
+  h.window.artifact.data.subscribe("reviews", "events", value => received.push(value));
+  await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(received)), [{ binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "reconnecting" } }]);
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").length, 0);
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await flush();
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").length, 1);
+  assert.equal(received.length, 1);
+  const requestId = h.messages.filter(message => message.type === "data:subscribe").at(-1).requestId;
+  h.receive({ type: "data:event", requestId, binding: "reviews", subscription: "events", event: "dashboard-event", id: "1", data: {} });
+  assert.equal(received.length, 2);
+});
+
+test("subscription made while connecting reports reconnecting on timeout and starts on a late ready", async () => {
+  const h = harness();
+  const received = [];
+  h.window.artifact.data.subscribe("reviews", "events", value => received.push(value));
+  expireReady(h);
+  await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(received)), [{ binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "reconnecting" } }]);
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").length, 0);
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await flush();
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").length, 1);
+  assert.equal(received.length, 1);
+});
+
+test("subscription made while unavailable is rejected when a late ready is disabled", async () => {
+  const h = harness();
+  expireReady(h);
+  const received = [];
+  h.window.artifact.data.subscribe("reviews", "events", value => received.push(value));
+  await flush();
+  h.receive({ type: "data:ready", enabled: false, bindings: {} });
+  await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(received)), [
+    { binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "reconnecting" } },
+    { binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "unavailable", reason: "data_unavailable" } },
+  ]);
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").length, 0);
+});
+
+test("unsubscribe while connecting suppresses a late start", async () => {
+  const h = harness();
+  const unsubscribe = h.window.artifact.data.subscribe("reviews", "events", () => {});
+  unsubscribe();
+  expireReady(h);
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await flush();
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").length, 0);
+});
+
+test("pagehide while connecting rejects waiting queries and starts nothing", async () => {
+  const h = harness();
+  const { statuses } = collectStatuses(h);
+  const received = [];
+  h.window.artifact.data.subscribe("reviews", "events", value => received.push(value));
+  let outcome;
+  const result = h.window.artifact.data.query("reviews", "status", {});
+  result.then(() => { outcome = "resolved"; }, error => { outcome = error; });
+  h.fire("pagehide");
+  await flush();
+  assert.ok(outcome instanceof Error, "expected the waiting query to settle on pagehide");
+  assert.equal(outcome.name, "AbortError");
+  assert.deepEqual(statuses, []);
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await flush();
+  assert.equal(h.messages.filter(message => message.type === "data:query").length, 0);
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").length, 0);
+  assert.deepEqual(statuses, []);
+  assert.deepEqual(received, []);
+});
+
+test("pagehide after the timeout stops hello and suppresses status callbacks", async () => {
+  const h = harness();
+  expireReady(h);
+  const hellos = helloCount(h);
+  const { statuses } = collectStatuses(h);
+  h.fire("pagehide");
+  await flush();
+  assert.deepEqual(statuses, []);
+  for (let i = 0; i < 5; i++) fireTimers(h, 100);
+  assert.equal(helloCount(h), hellos);
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await flush();
+  assert.deepEqual(statuses, []);
 });
