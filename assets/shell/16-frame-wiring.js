@@ -1,6 +1,8 @@
-  var geoBroker=createViewerGeoBroker({enabled:!historicalView,artifactId:artifactId,geolocation:navigator.geolocation||null,now:function(){return Date.now();},storage:{getItem:function(key){return localStorage.getItem(key);},setItem:function(key,value){localStorage.setItem(key,value);},removeItem:function(key){localStorage.removeItem(key);}},post:function(message){postToFrame(message.type,message);},frame:function(){return frame&&frame.contentWindow;},ask:function(){return askGeoConsent();}});
+  // The body digest prefix that also busts the frame cache; the revision number when it is absent.
+  var consentVersion=String(versionQuery||'').replace(/^&v=/,'')||('revision-'+shellConfig.revision);
+  var geoBroker=createViewerGeoBroker({enabled:!historicalView,artifactId:artifactId,consentVersion:consentVersion,geolocation:navigator.geolocation||null,now:function(){return Date.now();},storage:{getItem:function(key){return localStorage.getItem(key);},setItem:function(key,value){localStorage.setItem(key,value);},removeItem:function(key){localStorage.removeItem(key);}},post:function(message){postToFrame(message.type,message);},frame:function(){return frame&&frame.contentWindow;},ask:function(){return askGeoConsent();}});
   var NATIVE_CONSENT={location:['Use your location in the background?','This artifact asks the app to follow your location, even with the screen off, for example to play stories near places you pass. The app shows a notification while it does.'],notify:['Allow notifications?','This artifact asks to show notifications from the app.']};
-  var nativeBroker=createNativeBroker({enabled:!historicalView,artifactId:artifactId,origin:window.location.origin,host:function(){return window.ArtifactNative||null;},storage:{getItem:function(key){return localStorage.getItem(key);},setItem:function(key,value){localStorage.setItem(key,value);},removeItem:function(key){localStorage.removeItem(key);}},post:function(message){postToFrame(message.type,message);},frame:function(){return frame&&frame.contentWindow;},setTimer:function(callback,ms){return window.setTimeout(callback,ms);},onStatus:paintViewerDevices,ask:function(kind){var c=NATIVE_CONSENT[kind]||NATIVE_CONSENT.location;return askGeoConsent(c[0],c[1]);}});
+  var nativeBroker=createNativeBroker({enabled:!historicalView,artifactId:artifactId,consentVersion:consentVersion,origin:window.location.origin,host:function(){return window.ArtifactNative||null;},storage:{getItem:function(key){return localStorage.getItem(key);},setItem:function(key,value){localStorage.setItem(key,value);},removeItem:function(key){localStorage.removeItem(key);}},post:function(message){postToFrame(message.type,message);},frame:function(){return frame&&frame.contentWindow;},setTimer:function(callback,ms){return window.setTimeout(callback,ms);},onStatus:paintViewerDevices,ask:function(kind){var c=NATIVE_CONSENT[kind]||NATIVE_CONSENT.location;return askGeoConsent(c[0],c[1]);}});
   nativeBroker.start();
   var csvBroker=frame&&!historicalView&&shellConfig.stateEnabled==='1'&&configLiteral('viewerEmail')?createViewerCsvBroker(frame,paintViewerDevices):null;
   function viewerDeviceLabels({geo, geoPermission, push, native, csv, cast}) {
@@ -8,9 +10,9 @@
       unsupported:'Unavailable', unknown:'Status unavailable', checking:'Checking…'};
     const capability = (name, remembered) => !native.capabilities.includes(name) ? 'Unavailable'
       : remembered === undefined ? 'Available in the app'
-      : remembered ? 'Remembered for this artifact' : 'Ask when requested';
+      : remembered ? 'Remembered for this version' : 'Ask when requested';
     return {
-      geo: !geo.available ? 'Unavailable' : geo.remembered ? 'Remembered for this artifact' : 'Ask when requested',
+      geo: !geo.available ? 'Unavailable' : geo.remembered ? 'Remembered for this version' : 'Ask when requested',
       'geo-browser': geo.available ? permission[geoPermission] || permission.unknown : 'Unavailable',
       push: push.optedIn ? 'Opted in' : push.needsInstall && !push.enabled ? 'Requires Home Screen installation'
         : push.enabled ? 'Off for this artifact' : 'Unavailable',
@@ -42,7 +44,7 @@
     devicesPage.querySelector('#device-forget').hidden = !geoBroker.status().remembered;
     devicesPage.querySelector('[data-device-guidance="geo"]').textContent = geoPermissionLabel === 'denied'
       ? 'Location is blocked. Allow it in your browser settings to share your location.'
-      : 'When asked, you can share once or allow future requests for this artifact only.';
+      : 'When asked, you can share once or allow future requests for this version of the artifact only.';
     const reminder = devicesPage.querySelector('#device-reminders');
     const state = reminderBellState(push);
     reminder.hidden = !push.enabled || state === 'blocked';

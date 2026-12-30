@@ -32,6 +32,7 @@ mod s15_mcp_collections;
 mod s16_folder_create_preview;
 mod s17_shared_confirmations;
 mod s18_web_performance;
+mod s19_egress;
 mod s19_workspace_shell;
 mod s20_starter_samples;
 mod s21_layout_connections;
@@ -61,6 +62,7 @@ fn main() -> ExitCode {
         s16_folder_create_preview::cases(),
         s17_shared_confirmations::cases(),
         s18_web_performance::cases(),
+        s19_egress::cases(),
         s19_workspace_shell::cases(),
         s20_starter_samples::cases(),
         s21_workspace_appearance::cases(),
