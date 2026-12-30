@@ -998,7 +998,8 @@ fn run_case(binary: &Path, case: &Case) -> Result<CaseRun, String> {
             started => break started?,
         }
     };
-    server::wait_for_health(server.port(), || None)?;
+    // `Server::start` already waited for this child's own `listener ready`
+    // log line and a 200 from /health, so the port is known to be ours.
     let mut symbols = constant_symbols(); // forward-substitution table (constants + captures)
     let mut captures = Obj::new(); // high-entropy runtime symbols (back-substituted)
     let mut assertion_failures = Vec::new();

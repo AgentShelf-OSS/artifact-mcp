@@ -151,6 +151,9 @@ impl Harness {
             audit_access,
             push: None,
             oauth_server: None,
+            action_client: artifact_mcp::integrations::actions::action_client(
+                artifact_mcp::integrations::actions::ACTION_TIMEOUT,
+            ),
             config: Arc::new(config),
         }
     }

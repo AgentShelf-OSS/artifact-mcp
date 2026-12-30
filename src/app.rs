@@ -53,6 +53,10 @@ pub struct AppDeps {
     pub push: Option<Arc<crate::integrations::push_runtime::PushService>>,
     /// ADR-0027 built-in OAuth authorization server. `None` when not configured.
     pub oauth_server: Option<Arc<crate::security::oauth_server::OAuthServer>>,
+    /// Worker-dispatch client for action grants; built with the production
+    /// timeout, tests may substitute a longer one. `None` when it could not
+    /// be built, which makes dispatch unavailable.
+    pub action_client: Option<Arc<reqwest::Client>>,
     pub config: Arc<AppConfig>,
 }
 

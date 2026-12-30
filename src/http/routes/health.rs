@@ -546,6 +546,9 @@ mod tests {
             audit_access: None,
             push: None,
             oauth_server: None,
+            action_client: crate::integrations::actions::action_client(
+                crate::integrations::actions::ACTION_TIMEOUT,
+            ),
             config: Arc::new(AppConfig::default()),
         }
     }

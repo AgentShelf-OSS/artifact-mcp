@@ -206,11 +206,30 @@ impl HttpPushTransport {
     /// As [`Self::new`], or [`AppError::Validation`] for an unparsable origin.
     #[doc(hidden)]
     pub fn with_origin_override(origin: &str) -> Result<Self, AppError> {
+        Self::with_origin_override_and_timeout(origin, SEND_TIMEOUT)
+    }
+
+    /// Test seam: [`Self::with_origin_override`] with a caller-chosen timeout. Tests run
+    /// against a local mock, so a generous timeout keeps a loaded host from turning a
+    /// slow mock into a network error; production keeps [`SEND_TIMEOUT`].
+    ///
+    /// # Errors
+    /// As [`Self::new`], or [`AppError::Validation`] for an unparsable origin.
+    #[doc(hidden)]
+    pub fn with_origin_override_and_timeout(
+        origin: &str,
+        timeout: Duration,
+    ) -> Result<Self, AppError> {
         let origin = url::Url::parse(origin)
             .map_err(|_| AppError::Validation("bad test origin".to_owned()))?;
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(timeout)
+            .build()
+            .map_err(|_| AppError::Unavailable("push transport unavailable".to_owned()))?;
         Ok(Self {
+            client,
             origin_override: Some(origin),
-            ..Self::new()?
         })
     }
 

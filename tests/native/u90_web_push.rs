@@ -640,6 +640,23 @@ async fn start_mock() -> (MockPush, String) {
     (mock, format!("http://{address}"))
 }
 
+/// Wait, with an upper bound, until the mock has recorded `expected` requests.
+async fn wait_for_received(mock: &MockPush, expected: usize) -> Vec<(String, HeaderMap, Bytes)> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let received = mock.received.lock().unwrap().clone();
+        if received.len() >= expected {
+            return received;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "mock push server recorded {} of {expected} requests before the deadline",
+            received.len()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
 #[tokio::test]
 async fn sender_encrypts_signs_and_applies_every_outcome() {
     let dir = TempDataDir::new("push-send");
@@ -650,7 +667,14 @@ async fn sender_encrypts_signs_and_applies_every_outcome() {
         .unwrap()
         .expect("enabled");
     let (mock, origin) = start_mock().await;
-    let transport = HttpPushTransport::with_origin_override(&origin).unwrap();
+    // Production keeps the 10-second send timeout; this test talks to a local
+    // mock, so a generous timeout keeps a loaded host from turning a slow
+    // mock into a network error that records nothing (issue #190).
+    let transport = HttpPushTransport::with_origin_override_and_timeout(
+        &origin,
+        std::time::Duration::from_secs(60),
+    )
+    .unwrap();
     let browser = Browser::new(9);
 
     // Five subscriptions through the real service (encrypted endpoints).
@@ -730,7 +754,7 @@ async fn sender_encrypts_signs_and_applies_every_outcome() {
     .map(|(path, outcome)| (path.to_owned(), outcome))
     .collect();
     assert_eq!(service.send_due(&transport).await.unwrap(), 5);
-    let received = mock.received.lock().unwrap().clone();
+    let received = wait_for_received(&mock, 5).await;
     assert_eq!(received.len(), 5);
     let (_, headers, body) = received
         .iter()
@@ -1582,7 +1606,12 @@ async fn concurrent_senders_never_send_the_same_delivery_twice() {
     }
     assert_eq!(one.sweep_once().await.unwrap().deliveries, 20);
     let (mock, origin) = start_mock().await;
-    let transport = HttpPushTransport::with_origin_override(&origin).unwrap();
+    // Same local-mock timeout as `sender_encrypts_signs_and_applies_every_outcome`.
+    let transport = HttpPushTransport::with_origin_override_and_timeout(
+        &origin,
+        std::time::Duration::from_secs(60),
+    )
+    .unwrap();
     let (a, b) = tokio::join!(one.send_due(&transport), two.send_due(&transport));
     assert_eq!(a.unwrap() + b.unwrap(), 20);
     let mut paths: Vec<String> = mock
