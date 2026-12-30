@@ -14,6 +14,7 @@ use super::{
     backup::{
         self, BackupError, BackupObserver, BackupOptions, Cancel, DEFAULT_KEEP, VerifyOptions,
     },
+    review_report::{self, ReviewReportError},
     web_push_keys::VapidKeyPair,
 };
 use crate::config::OsRandom;
@@ -22,7 +23,7 @@ use crate::config::OsRandom;
 pub const USAGE: &str = "usage: artifact-mcp [healthcheck | check-action-grants FILE \
      | backup [DATA_DIR] [DEST_ROOT] [KEEP] \
      | verify-backup [--database-required] [--preview-manifest-required] DIR \
-     | web-push-keys]";
+     | web-push-keys | review-report [--days N] [DATA_DIR]]";
 
 const BACKUP_HELP: &str = "\
 usage: artifact-mcp backup [DATA_DIR] [DEST_ROOT] [KEEP]
@@ -48,6 +49,16 @@ usage: artifact-mcp web-push-keys
 Print a new VAPID key pair for Web Push reminders. Put the WEB_PUSH_VAPID_PRIVATE_KEY line in
 the server environment; the server derives the public key.";
 
+const REVIEW_REPORT_HELP: &str = "\
+usage: artifact-mcp review-report [--days N] [DATA_DIR]
+
+Print one JSON document of aggregate review metrics for the last N days. The database is
+opened read-only and never migrated, so this is safe while the server is running. The
+report contains aggregates only: no emails, names, titles, comments, or IDs.
+
+  --days N   whole number from 1 to 3650, default 30
+  DATA_DIR   default: $ARTIFACT_MCP_DATA_DIR, else ./data";
+
 /// Run an operator subcommand, or return `None` when `args` names none.
 pub async fn dispatch(args: &[OsString]) -> Option<ExitCode> {
     let (command, rest) = args.split_first()?;
@@ -55,6 +66,7 @@ pub async fn dispatch(args: &[OsString]) -> Option<ExitCode> {
         "backup" => Some(backup_command(rest).await),
         "verify-backup" => Some(verify_command(rest)),
         "web-push-keys" => Some(web_push_keys_command(rest)),
+        "review-report" => Some(review_report_command(rest)),
         _ => None,
     }
 }
@@ -295,6 +307,125 @@ fn web_push_keys_command(args: &[OsString]) -> ExitCode {
         Err(_) => {
             eprintln!("web-push-keys: the operating system random source failed");
             ExitCode::FAILURE
+        }
+    }
+}
+
+/// Parsed `review-report` arguments: `--days` may appear before or after
+/// the single optional `DATA_DIR` positional.
+struct ReviewReportRequest {
+    days: u32,
+    data_dir: Option<PathBuf>,
+}
+
+fn parse_review_report_args(args: &[OsString]) -> Result<ReviewReportRequest, ()> {
+    let mut days = review_report::DEFAULT_DAYS;
+    let mut data_dir = None;
+    let mut index = 0;
+    while index < args.len() {
+        let Some(arg) = args[index].to_str() else {
+            return Err(());
+        };
+        if arg == "--days" {
+            let Some(raw) = args.get(index + 1) else {
+                return Err(());
+            };
+            days = raw
+                .to_str()
+                .ok_or(())
+                .and_then(|raw| review_report::parse_days(raw).map_err(|_| ()))?;
+            index += 2;
+        } else if arg.starts_with('-') && arg.len() > 1 {
+            return Err(());
+        } else if data_dir.is_none() {
+            data_dir = Some(PathBuf::from(arg));
+            index += 1;
+        } else {
+            return Err(());
+        }
+    }
+    Ok(ReviewReportRequest { days, data_dir })
+}
+
+fn review_report_command(args: &[OsString]) -> ExitCode {
+    if is_help(args) {
+        println!("{REVIEW_REPORT_HELP}");
+        return ExitCode::SUCCESS;
+    }
+    let Ok(request) = parse_review_report_args(args) else {
+        return usage_error(REVIEW_REPORT_HELP);
+    };
+    let data_dir = request.data_dir.unwrap_or_else(|| {
+        PathBuf::from(
+            std::env::var_os("ARTIFACT_MCP_DATA_DIR")
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| OsString::from("./data")),
+        )
+    });
+    let now_unix_millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0);
+    match review_report::generate_report(&data_dir, request.days, now_unix_millis) {
+        Ok(report) => match serde_json::to_string_pretty(&report) {
+            Ok(document) => {
+                println!("{document}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => review_report_failure(&ReviewReportError::Io {
+                action: "serialize the review report",
+                source: std::io::Error::other(error.to_string()),
+            }),
+        },
+        Err(error) => review_report_failure(&error),
+    }
+}
+
+fn review_report_failure(error: &ReviewReportError) -> ExitCode {
+    eprintln!("review-report: {error}");
+    ExitCode::FAILURE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn os(values: &[&str]) -> Vec<OsString> {
+        values.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn review_report_defaults_to_30_days_and_no_data_dir() {
+        let request = parse_review_report_args(&os(&[])).unwrap();
+        assert_eq!(request.days, 30);
+        assert_eq!(request.data_dir, None);
+    }
+
+    #[test]
+    fn review_report_accepts_days_and_data_dir_in_either_order() {
+        let request = parse_review_report_args(&os(&["--days", "7", "./data"])).unwrap();
+        assert_eq!(request.days, 7);
+        assert_eq!(request.data_dir, Some(PathBuf::from("./data")));
+        let request = parse_review_report_args(&os(&["./data", "--days", "3650"])).unwrap();
+        assert_eq!(request.days, 3650);
+        assert_eq!(request.data_dir, Some(PathBuf::from("./data")));
+    }
+
+    #[test]
+    fn review_report_rejects_unknown_and_malformed_arguments() {
+        for args in [
+            &["--days"][..],
+            &["--days=30"][..],
+            &["--days", "0"][..],
+            &["--days", "3651"][..],
+            &["--days", "soon"][..],
+            &["--bogus"][..],
+            &["./data", "./other"][..],
+        ] {
+            assert!(
+                parse_review_report_args(&os(args)).is_err(),
+                "{args:?} must be a usage error"
+            );
         }
     }
 }

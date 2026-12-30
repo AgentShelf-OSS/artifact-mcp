@@ -28,3 +28,30 @@ After confirmation, the viewer creates a local `text/csv` Blob and releases its 
 The bridge takes no URL or binary payload and makes no network or storage requests. Raw pages,
 public share pages, and historical views have no CSV bridge. The existing Download HTML link is
 independent. Starter previews use a separate local adapter.
+
+## Text files
+
+The same broker also saves a plain text file. Send exactly these three keys from the artifact
+frame; the text is saved as it is, including for `.json`, which is not parsed.
+
+```js
+parent.postMessage({
+  type: "download:text",
+  filename: "diary.md",
+  text: "# Diary\n\nDay one.\n",
+}, "*");
+```
+
+The file name follows the CSV rules: at most 64 ASCII characters, starting with a letter or
+digit, with letters, digits, periods, underscores or hyphens, and no two consecutive periods.
+The extension decides the type and must be lowercase: `.txt` (`text/plain`), `.md`
+(`text/markdown`), or `.json` (`application/json`), all with `charset=utf-8`. `.html` and `.svg`
+are refused because a saved file opens outside the viewer's sandbox. `text` must be a non-empty
+string whose UTF-8 form is at most 1 MiB.
+
+The viewer shows the file name, the size in bytes or KB, and a preview of the first 20 lines
+and at most 2,000 characters as plain text. If the preview is cut, the dialog says so. Each
+download requires its own confirmation, one request of either kind waits at a time, and the
+same frame, navigation, and no-reply rules as CSV apply. After confirmation, the viewer creates
+a local Blob of the matching type and releases its temporary URL. Raw pages, public share pages,
+and historical views have no text bridge either.
