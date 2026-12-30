@@ -693,7 +693,7 @@ test("a constructor that throws reports unavailable, leaves no timer, and a late
   assert.deepEqual(ctx.pendingDelays(), []);
 });
 
-test("a data:hello that disables bindings cancels a pending retry timer", async () => {
+test("a data:hello that disables bindings leaves the retry timer to rebuild", async () => {
   const ctx = reconnectClient();
   await reconnectHandshake(ctx);
   ctx.subscribe("one");
@@ -704,8 +704,35 @@ test("a data:hello that disables bindings cancels a pending retry timer", async 
   await flush();
   const ready = ctx.messages.find(message => message.type === "data:ready");
   assert.ok(ready && ready.enabled === false, "expected a disabled ready message");
+  assert.deepEqual(ctx.pendingDelays(), [1000]);
+  ctx.runNextTimer();
   assert.deepEqual(ctx.pendingDelays(), []);
   assert.equal(ctx.events.length, 1);
+});
+
+test("a hello that disables then enables again still opens one source when the timer fires", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.events[0].emit("artifact-data", { binding: "reviews", subscription: "events", event: "dashboard-event", id: "7", data: { n: 1 } }, "7");
+  ctx.messages.length = 0;
+  fatal(ctx);
+  assert.deepEqual(ctx.pendingDelays(), [1000]);
+  ctx.setBindings({});
+  ctx.broker.handle({ source: ctx.frame, data: { type: "data:hello" } });
+  await flush();
+  assert.equal(ctx.messages.filter(message => message.type === "data:ready").at(-1).enabled, false);
+  assert.deepEqual(ctx.pendingDelays(), [1000]);
+  ctx.setBindings({ reviews: { subscriptions: ["events"] } });
+  ctx.broker.handle({ source: ctx.frame, data: { type: "data:hello" } });
+  await flush();
+  assert.equal(ctx.messages.filter(message => message.type === "data:ready").at(-1).enabled, true);
+  assert.deepEqual(ctx.pendingDelays(), [1000]);
+  ctx.runNextTimer();
+  assert.equal(ctx.events.length, 2);
+  assert.match(ctx.events[1].url, /cursor=7/);
+  assert.deepEqual(subscriptionsIn(ctx.events[1].url), [{ binding: "reviews", subscription: "events" }]);
+  assert.deepEqual(ctx.pendingDelays(), []);
 });
 
 test("a data:hello that stays enabled leaves a pending retry timer alone", async () => {
