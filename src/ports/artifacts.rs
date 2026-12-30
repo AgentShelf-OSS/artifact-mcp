@@ -8,13 +8,40 @@ use crate::{
     model::{
         ArchiveAction, ArtifactFile, ArtifactFilePage, ArtifactId, ArtifactMeta, ArtifactUpdate,
         ClientId, DigestBackfillReport, OrgArtifacts, OrgId, PublishArtifact, PublishedArtifact,
-        PublisherIdentity, RestoreArtifactResult, RevisionHistory, StorageAuditReport,
+        PublisherIdentity, RestoreArtifactResult, RevisionHistory, StorageAuditReport, Timestamp,
         UpdateArtifactResult,
     },
     security::{access::AuthorizedArtifact, audit::MutationAudit},
 };
 
 pub type BundleFileListing = Vec<(String, u64)>;
+
+/// One resolved visibility scope for `list_artifacts`, decided once by the caller
+/// from its credentials. Paging re-derives the same scope on every page; a cursor
+/// never carries it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ArtifactListScope {
+    /// Every artifact of one organization, whoever published it.
+    Org(OrgId),
+    /// One publisher's artifacts. `org: None` is an administrator API key, whose
+    /// client-wide rows are not org-filtered.
+    Publisher {
+        client_id: ClientId,
+        org: Option<OrgId>,
+    },
+    /// Every artifact, for a built-in administrator grant.
+    All,
+}
+
+/// The position of the last row of a `list_artifacts` page: its `created_at` and
+/// `id`, plus whether it was archived. Rows are ordered current first, then
+/// archived, each newest first with `id` descending as the tie-break.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArtifactPageCursor {
+    pub archived: bool,
+    pub created_at: Timestamp,
+    pub id: String,
+}
 
 pub trait ArtifactService: Send + Sync {
     /// Load only tenant and display metadata. Body/history/subordinate reads require a grant.
@@ -44,6 +71,25 @@ pub trait ArtifactService: Send + Sync {
         &'a self,
         publisher: &'a PublisherIdentity,
     ) -> BoxFuture<'a, Result<Vec<ArtifactMeta>, AppError>>;
+
+    /// One keyset page of a scope, at most `fetch` rows after `after` (the last
+    /// row of the previous page). Current rows come first, then archived rows
+    /// when `include_archived`, each newest first with `id` descending breaking
+    /// ties. Fetching one row beyond the page size lets the caller tell whether
+    /// another page exists.
+    fn list_artifacts_page<'a>(
+        &'a self,
+        scope: &'a ArtifactListScope,
+        include_archived: bool,
+        after: Option<&'a ArtifactPageCursor>,
+        fetch: usize,
+    ) -> BoxFuture<'a, Result<Vec<ArtifactMeta>, AppError>>;
+
+    /// Archived rows in the whole scope, for a paged answer's `archived_count`.
+    fn count_archived_artifacts<'a>(
+        &'a self,
+        scope: &'a ArtifactListScope,
+    ) -> BoxFuture<'a, Result<u64, AppError>>;
 
     fn list_org_artifacts<'a>(
         &'a self,
