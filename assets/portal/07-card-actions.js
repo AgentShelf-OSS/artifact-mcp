@@ -66,6 +66,7 @@
   var moveConfirmButton = document.getElementById("move-confirm");
   var moveError = document.getElementById("move-error");
   var pendingMove = null;
+  var moveOpening = null;
   if (moveDialog) moveDialog.addEventListener("close", function () {
     pendingMove = null;
     moveConfirmButton.disabled = false;
@@ -75,14 +76,19 @@
     var move = pendingMove;
     if (!move || !move.card || !move.card.isConnected) return;
     var card = move.card;
+    var opening = moveOpening;
     var destination = move.destination;
     var destinationCategory = card.querySelector(".category-menu").value;
     moveConfirmButton.disabled = true;
     moveConfirmButton.textContent = "Moving…";
     moveError.textContent = "";
-    requestMove(card, destination, destinationCategory).then(function () {
-      moveDialog.close("moved");
+    requestMove(card, destination, destinationCategory, opening).then(function () {
+      if (opening === moveOpening && moveDialog.open) moveDialog.close("moved");
     }).catch(function (error) {
+      if (opening !== moveOpening || !moveDialog.open) {
+        toast((error.message || "Could not move artifact") + ' — ' + card.querySelector(".card-title").textContent.trim());
+        return;
+      }
       moveConfirmButton.disabled = false;
       moveConfirmButton.textContent = "Move artifact";
       moveError.textContent = error.message || "Could not move artifact";
@@ -209,14 +215,14 @@
     });
   }
 
-  function requestMove(card, org, category) {
+  function requestMove(card, org, category, opening) {
     return jsonRequest("/" + card.dataset.id + "/move", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ org: org, category: category }),
     }).then(function () {
       toast("Artifact moved to " + org);
-      setTimeout(function () { location.reload(); }, 250);
+      if (opening === moveOpening) setTimeout(function () { location.reload(); }, 250);
     });
   }
 
@@ -269,6 +275,7 @@
     if (moveYes && moveDialog) {
       var destination = moveYes.closest(".move-confirm").dataset.destination;
       pendingMove = {card:card, destination:destination};
+      moveOpening = {};
       moveDialog.querySelector("#move-context").textContent = card.querySelector(".card-title").textContent.trim() + " · " + card.dataset.org + " → " + destination;
       moveError.textContent = "";
       moveDialog.showModal();
