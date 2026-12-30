@@ -5,6 +5,7 @@
 //! the push event store, and viewer streams. HTTP and MCP callers reach it through
 //! [`crate::ports::data::DataService`].
 mod bindings;
+mod capacity;
 mod error;
 mod events;
 pub use error::DataError;
@@ -18,6 +19,7 @@ mod transport;
 mod types;
 mod validate;
 
+pub use capacity::{CapacityLimit, StreamAdmission, StreamCapacity};
 pub use types::{
     Binding, BindingManifest, DataEnvelope, Event, ImpactArtifact, OperationConfig, ParamConfig,
     PublicSource, RequestedSubscription, SourceConfig, SourceHealth, SourceView,
@@ -32,13 +34,12 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use tokio::sync::{Mutex, OwnedSemaphorePermit, RwLock, Semaphore, mpsc};
+use tokio::sync::{Mutex, RwLock, mpsc};
 
 pub const MAX_SOURCES: usize = 32;
 pub const MAX_BINDINGS: usize = 8;
 pub const MAX_EVENTS: usize = 1000;
 const MAX_BYTES: usize = 1024 * 1024;
-pub const MAX_VIEWER_STREAMS: usize = 64;
 /// Longest quiet gap allowed between two lines of a streaming upstream.
 const STREAM_IDLE: Duration = Duration::from_secs(30);
 /// Largest serialized JSON body a POST operation may send upstream.
@@ -56,13 +57,14 @@ pub struct DataBroker {
     client: reqwest::Client,
     memory: Arc<RwLock<Memory>>,
     writes: Arc<Mutex<()>>,
-    stream_slots: Arc<Semaphore>,
+    capacity: StreamCapacity,
     pub pool: Option<DbPool>,
     health: Arc<RwLock<BTreeMap<String, SourceHealth>>>,
     audit_key: Arc<std::sync::RwLock<Option<[u8; 32]>>>,
 }
+#[derive(Debug)]
 pub struct DataStream {
-    _permit: OwnedSemaphorePermit,
+    _capacity_guard: capacity::CapacityGuard,
     pub receiver: mpsc::Receiver<DataEnvelope>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
 }
@@ -85,12 +87,25 @@ impl DataBroker {
                 .expect("HTTP client"),
             memory: Arc::new(RwLock::new(Memory::default())),
             writes: Arc::new(Mutex::new(())),
-            stream_slots: Arc::new(Semaphore::new(MAX_VIEWER_STREAMS)),
+            capacity: StreamCapacity::new(crate::config::LiveDataLimits::default()),
             pool: None,
             health: Arc::new(RwLock::new(BTreeMap::new())),
             audit_key: Arc::new(std::sync::RwLock::new(None)),
         }
     }
+    /// Apply configured live-data capacity bounds, replacing the defaults.
+    #[must_use]
+    pub fn with_live_data_limits(mut self, limits: crate::config::LiveDataLimits) -> Self {
+        self.capacity = StreamCapacity::new(limits);
+        self
+    }
+
+    /// Prometheus exposition for live-data stream admission.
+    #[must_use]
+    pub fn render_prometheus(&self) -> String {
+        self.capacity.render_prometheus()
+    }
+
     pub fn with_pool(mut self, pool: DbPool) -> Self {
         self.pool = Some(pool);
         self

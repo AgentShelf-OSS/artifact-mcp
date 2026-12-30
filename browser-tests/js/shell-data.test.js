@@ -999,6 +999,75 @@ test("CONNECTING and OPEN errors leave retry to the browser and schedule no time
   assert.equal(ctx.events.length, 1);
 });
 
+test("capacity rejection closes the source and retries once after thirty seconds with the cursor kept", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.events[0].emit("artifact-data", { binding: "reviews", subscription: "events", event: "dashboard-event", id: "7", data: { n: 1 } }, "7");
+  ctx.messages.length = 0;
+  ctx.events[0].emit("data:status", { state: "unavailable", reason: "capacity_exceeded" });
+  assert.deepEqual(ctx.messages, [{ type: "data:event", requestId: "one", binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "unavailable", reason: "capacity_exceeded" } }], "status sent once with the reason");
+  assert.equal(ctx.events[0].closed, true, "the rejected source is closed");
+  assert.deepEqual(ctx.pendingDelays(), [30000], "exactly one thirty-second retry");
+  assert.equal(ctx.events.length, 1, "no new source before the retry");
+  ctx.runNextTimer();
+  assert.equal(ctx.events.length, 2, "exactly one open EventSource after the retry");
+  assert.match(ctx.events[1].url, /cursor=7/, "cursor kept across the retry");
+  assert.deepEqual(ctx.pendingDelays(), []);
+  ctx.messages.length = 0;
+  ctx.events[1].emit("data:status", { state: "unavailable", reason: "capacity_exceeded" });
+  assert.deepEqual(ctx.pendingDelays(), [30000], "a second rejection waits thirty seconds again");
+  assert.equal(ctx.events[1].closed, true);
+});
+
+test("after a capacity retry is accepted a later fatal error waits one second again", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.events[0].emit("data:status", { state: "unavailable", reason: "capacity_exceeded" });
+  assert.deepEqual(ctx.pendingDelays(), [30000]);
+  ctx.runNextTimer();
+  ctx.current().fireOpen();
+  fatal(ctx);
+  assert.deepEqual(ctx.pendingDelays(), [1000]);
+});
+
+test("unsubscribing the last subscription cancels the capacity retry timer", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.events[0].emit("data:status", { state: "unavailable", reason: "capacity_exceeded" });
+  assert.deepEqual(ctx.pendingDelays(), [30000]);
+  ctx.unsubscribe("one");
+  assert.deepEqual(ctx.pendingDelays(), []);
+  assert.equal(ctx.events.length, 1, "no source is created for the remaining subscriptions");
+});
+
+test("subscribe and unsubscribe during a capacity wait leave one timer", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.subscribe("two");
+  ctx.current().emit("data:status", { state: "unavailable", reason: "capacity_exceeded" });
+  assert.deepEqual(ctx.pendingDelays(), [30000]);
+  ctx.subscribe("three");
+  assert.deepEqual(ctx.pendingDelays(), [], "the subscribe rebuild cancels the pending retry");
+  assert.equal(ctx.events.length, 3, "one replacement source");
+  ctx.current().emit("data:status", { state: "unavailable", reason: "capacity_exceeded" });
+  assert.deepEqual(ctx.pendingDelays(), [30000]);
+  ctx.unsubscribe("three");
+  assert.deepEqual(ctx.pendingDelays(), [], "the unsubscribe rebuild cancels the pending retry");
+  assert.equal(ctx.events.length, 4);
+});
+
+test("status reasons other than capacity_exceeded are not forwarded", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.current().emit("data:status", { state: "unavailable", reason: "some_other_detail" });
+  assert.deepEqual(ctx.messages, [{ type: "data:event", requestId: "one", binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "unavailable" } }]);
+});
+
 test("unsubscribe of one subscription cancels the retry timer and rebuilds for the rest", async () => {
   const ctx = reconnectClient();
   await reconnectHandshake(ctx);

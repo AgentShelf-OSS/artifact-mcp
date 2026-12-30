@@ -168,6 +168,7 @@ async fn metrics(State(deps): State<AppDeps>) -> Response {
     let mut metrics = deps.mcp_telemetry.render_prometheus();
     metrics.push_str(&deps.ingress.render_prometheus());
     metrics.push_str(&deps.delivery_telemetry.render_prometheus());
+    metrics.push_str(&deps.data.render_prometheus());
     metrics.push_str(&crate::integrations::discord_gateway_runtime::render_prometheus());
     metrics.push_str(
         &deps

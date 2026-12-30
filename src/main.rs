@@ -86,7 +86,9 @@ async fn bootstrap(
     observer: Arc<dyn StartupObserver>,
 ) -> Result<Bootstrapped, RuntimeError> {
     assert_ready(&config)?;
-    let data_broker = artifact_mcp::data::DataBroker::from_env().map_err(AppError::Validation)?;
+    let data_broker = artifact_mcp::data::DataBroker::from_env()
+        .map_err(AppError::Validation)?
+        .with_live_data_limits(config.live_data);
     let config = Arc::new(config);
     let protection = startup::webhook_protection(&config)?;
 

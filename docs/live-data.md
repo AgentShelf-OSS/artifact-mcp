@@ -188,6 +188,11 @@ call: local rejections are delivered asynchronously after `subscribe` returns, a
 unsubscribe function before delivery suppresses that delivery. Repeated unsubscribe calls are a
 no-op after the first. Rejection is not retried automatically; call `subscribe` again to retry.
 
+Capacity is different: when a stream is rejected because a live-data limit is reached, the
+subscription stays registered and the viewer sees `{ state: "unavailable", reason: "capacity_exceeded" }`.
+The shell retries the stream after 30 seconds and reports `connected` when a later attempt is
+admitted. Which limit was reached is never disclosed.
+
 The viewer uses `GET /:id/data` to read bindings, `POST /:id/data/query` for queries,
 `POST /:id/data/stream` for streaming operations (`{"chunk":…}` lines, then `{"done":true}` or one
 `{"error":…}` line), and
@@ -296,8 +301,12 @@ dashboard deployment requiring cookie-based login needs a server-side authentica
 - Query responses and SSE frames are bounded to one MiB. HTTP operations default to a ten-second
   timeout and can specify `max_bytes` and `timeout_ms` within the supported bounds.
 - Poll intervals are between one second and one minute.
-- The Rust server admits at most 64 live viewer streams. Slow viewers use bounded buffers;
-  upstream connections close when the viewer disconnects.
+- The Rust server admits at most `LIVE_DATA_MAX_STREAMS` live viewer streams in total, with
+  per-organization and per-viewer sub-limits (see [configuration](configuration.md)). A request
+  that would exceed a limit is rejected immediately with `capacity_exceeded`; the viewer sees
+  an `unavailable` status and the shell retries after 30 seconds, reporting `connected` when a
+  later attempt is admitted. Slow viewers use bounded buffers; upstream connections close when
+  the viewer disconnects.
 - Producer snapshots are at most 256 KiB each. Event batches contain at most 100 events and one MiB
   of data. Each push subscription retains at most 1,000 events.
 - HTML history does not preserve the current state of a remote API. Historical representations
