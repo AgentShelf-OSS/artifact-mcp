@@ -42,6 +42,7 @@ use std::{
 use rusqlite::{Connection, InterruptHandle, OpenFlags};
 use time::OffsetDateTime;
 
+pub(crate) use verify::read_only_uri;
 pub use verify::{VerifyOptions, VerifySummary, bundle_digest, verify_backup};
 
 use crate::persistence::db::DATABASE_FILE_NAME;

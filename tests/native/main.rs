@@ -14,6 +14,7 @@ mod artifact_archive;
 mod artifact_public_projection;
 mod list_artifacts_paging;
 mod mcp_collections;
+mod review_report;
 mod u02_config;
 mod u03_bootstrap;
 mod u03_migrations;
