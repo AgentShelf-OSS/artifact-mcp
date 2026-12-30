@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use browser_tests::e2e::{Case, Ctx, Identity, encode_component, now_millis, unique_suffix};
 use browser_tests::{Error, Locator, Page, Response, Role, e2e_case, expect, poll};
-use tokio::sync::watch;
 use serde_json::{Value, json};
+use tokio::sync::watch;
 
 const SPEC: &str = "01-gallery";
 
@@ -121,6 +121,11 @@ pub fn cases() -> Vec<Case> {
             "a late move succeeds after dismissal and updates its card",
             late_move_succeeds_after_dismissal
         ),
+        e2e_case!(
+            SPEC,
+            "a late move succeeds while another move request is running",
+            late_move_succeeds_while_other_running
+        ),
     ]
     .into_iter()
     .chain(workspace_cases())
@@ -141,11 +146,18 @@ async fn open_late_delete(page: &Page, id: &str) -> Result<(), Error> {
 }
 
 async fn dismiss_late_delete(page: &Page) -> Result<(), Error> {
-    page.locator("#delete-dialog .delete-cancel").click().await?;
+    page.locator("#delete-dialog .delete-cancel")
+        .click()
+        .await?;
     expect(&page.locator("#delete-dialog")).to_be_hidden().await
 }
 
-async fn open_late_move(page: &Page, id: &str, title: &str, destination: &str) -> Result<(), Error> {
+async fn open_late_move(
+    page: &Page,
+    id: &str,
+    title: &str,
+    destination: &str,
+) -> Result<(), Error> {
     let card = late_card(page, id);
     card.locator("[data-action=more]").click().await?;
     card.locator(".menu-move").click().await?;
@@ -171,9 +183,7 @@ async fn dismiss_late_move(page: &Page) -> Result<(), Error> {
         .as_bool()
         .unwrap_or(false);
     if menu_open {
-        page.locator(".card-menu[open] .menu-close")
-            .click()
-            .await?;
+        page.locator(".card-menu[open] .menu-close").click().await?;
     }
     Ok(())
 }
@@ -211,21 +221,29 @@ async fn wait_held(held: Arc<AtomicBool>) -> Result<(), Error> {
     .map(|_| ())
 }
 
-async fn hold_delete(
+/// Hold requests for exactly `method` on `path` until released, then
+/// answer with a real fetch, or with a 500 naming `error` when `fail`.
+async fn hold_request(
     page: &Page,
-    id: &str,
+    method: &str,
+    path: &str,
     fail: bool,
+    error: &str,
 ) -> Result<(Arc<AtomicBool>, watch::Sender<bool>), Error> {
     let held = Arc::new(AtomicBool::new(false));
     let (release, released) = watch::channel(false);
     let held_for_route = Arc::clone(&held);
-    let id_for_route = id.to_owned();
-    page.route_glob(&format!("**/{id}"), move |mut route| {
+    let method_for_route = method.to_owned();
+    let path_for_route = path.to_owned();
+    let error_for_route = error.to_owned();
+    page.route_glob(&format!("**{path}"), move |mut route| {
         let held = Arc::clone(&held_for_route);
         let mut released = released.clone();
-        let id = id_for_route.clone();
+        let method = method_for_route.clone();
+        let path = path_for_route.clone();
+        let error = error_for_route.clone();
         async move {
-            if route.request().method != "DELETE" || route.request().path != format!("/{id}") {
+            if route.request().method != method || route.request().path != path {
                 return route.continue_request().await;
             }
             held.store(true, Ordering::SeqCst);
@@ -236,7 +254,7 @@ async fn hold_delete(
             .await;
             if fail {
                 route
-                    .fulfill(Response::json(500, &json!({"error": "Late delete failed"})))
+                    .fulfill(Response::json(500, &json!({"error": error})))
                     .await
             } else {
                 let response = route.fetch().await?;
@@ -248,41 +266,28 @@ async fn hold_delete(
     Ok((held, release))
 }
 
-async fn hold_move(
-    page: &Page,
-    id: &str,
-    fail: bool,
-) -> Result<(Arc<AtomicBool>, watch::Sender<bool>), Error> {
-    let held = Arc::new(AtomicBool::new(false));
-    let (release, released) = watch::channel(false);
-    let held_for_route = Arc::clone(&held);
-    let id_for_route = id.to_owned();
-    page.route_glob(&format!("**/{id}/move"), move |mut route| {
-        let held = Arc::clone(&held_for_route);
-        let mut released = released.clone();
-        let id = id_for_route.clone();
-        async move {
-            if route.request().method != "POST" || route.request().path != format!("/{id}/move") {
-                return route.continue_request().await;
-            }
-            held.store(true, Ordering::SeqCst);
-            let _ = tokio::time::timeout(
-                Duration::from_secs(10),
-                released.wait_for(|released| *released),
-            )
-            .await;
-            if fail {
-                route
-                    .fulfill(Response::json(500, &json!({"error": "Late move failed"})))
-                    .await
-            } else {
-                let response = route.fetch().await?;
-                route.fulfill(response).await
-            }
-        }
-    })
-    .await?;
-    Ok((held, release))
+async fn expect_moved_card(page: &Page, destination: &str, title: &str) -> Result<(), Error> {
+    // The page is still filtered to the source organization, so the moved
+    // card is hidden rather than absent; assert its text under the
+    // destination instead of visibility.
+    expect(
+        &page
+            .locator(&format!(r#".card[data-org="{destination}"]"#))
+            .filter_has_text(title),
+    )
+    .to_contain_text(title)
+    .await
+}
+
+async fn expect_no_reload(page: &Page) -> Result<(), Error> {
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let marker = page
+        .evaluate("window.__lateMoveMarker === true")
+        .await?
+        .as_bool()
+        .unwrap_or(false);
+    assert!(marker, "page reloaded while the move dialog was open");
+    Ok(())
 }
 
 async fn late_delete_succeeds_next(t: Ctx) -> Result<(), Error> {
@@ -292,7 +297,14 @@ async fn late_delete_succeeds_next(t: Ctx) -> Result<(), Error> {
         .await?;
     expect(&late_card(&page, &a_id)).to_be_visible().await?;
     expect(&late_card(&page, &b_id)).to_be_visible().await?;
-    let (held, release) = hold_delete(&page, &a_id, false).await?;
+    let (held, release) = hold_request(
+        &page,
+        "DELETE",
+        &format!("/{a_id}"),
+        false,
+        "Late delete failed",
+    )
+    .await?;
     open_late_delete(&page, &a_id).await?;
     expect(&page.locator("#delete-title"))
         .to_have_text(format!("Delete \"{a_title}\"?"))
@@ -304,7 +316,9 @@ async fn late_delete_succeeds_next(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#delete-title"))
         .to_have_text(format!("Delete \"{b_title}\"?"))
         .await?;
-    expect(&page.locator("#delete-error")).to_have_text("").await?;
+    expect(&page.locator("#delete-error"))
+        .to_have_text("")
+        .await?;
     let _ = release.send(true);
     expect(&late_card(&page, &a_id)).to_have_count(0).await?;
     expect(&page.locator("#delete-dialog:modal"))
@@ -313,11 +327,15 @@ async fn late_delete_succeeds_next(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#delete-title"))
         .to_have_text(format!("Delete \"{b_title}\"?"))
         .await?;
-    expect(&page.locator("#delete-error")).to_have_text("").await?;
+    expect(&page.locator("#delete-error"))
+        .to_have_text("")
+        .await?;
     expect(&page.locator("#delete-confirm"))
         .to_have_text("Delete artifact")
         .await?;
-    expect(&page.locator("#delete-confirm")).to_be_enabled().await?;
+    expect(&page.locator("#delete-confirm"))
+        .to_be_enabled()
+        .await?;
     expect(&page.locator("#delete-dialog .delete-cancel"))
         .to_be_focused()
         .await
@@ -330,7 +348,14 @@ async fn late_delete_failure_next(t: Ctx) -> Result<(), Error> {
         .await?;
     expect(&late_card(&page, &a_id)).to_be_visible().await?;
     expect(&late_card(&page, &b_id)).to_be_visible().await?;
-    let (held, release) = hold_delete(&page, &a_id, true).await?;
+    let (held, release) = hold_request(
+        &page,
+        "DELETE",
+        &format!("/{a_id}"),
+        true,
+        "Late delete failed",
+    )
+    .await?;
     open_late_delete(&page, &a_id).await?;
     page.locator("#delete-confirm").click().await?;
     wait_held(held).await?;
@@ -340,7 +365,9 @@ async fn late_delete_failure_next(t: Ctx) -> Result<(), Error> {
         .to_have_text(format!("Delete \"{b_title}\"?"))
         .await?;
     let _ = release.send(true);
-    expect(&page.locator("#toast")).to_contain_text(&a_title).await?;
+    expect(&page.locator("#toast"))
+        .to_contain_text(&a_title)
+        .await?;
     expect(&page.locator("#toast"))
         .to_contain_text("Late delete failed")
         .await?;
@@ -351,11 +378,15 @@ async fn late_delete_failure_next(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#delete-title"))
         .to_have_text(format!("Delete \"{b_title}\"?"))
         .await?;
-    expect(&page.locator("#delete-error")).to_have_text("").await?;
+    expect(&page.locator("#delete-error"))
+        .to_have_text("")
+        .await?;
     expect(&page.locator("#delete-confirm"))
         .to_have_text("Delete artifact")
         .await?;
-    expect(&page.locator("#delete-confirm")).to_be_enabled().await?;
+    expect(&page.locator("#delete-confirm"))
+        .to_be_enabled()
+        .await?;
     expect(&page.locator("#delete-dialog .delete-cancel"))
         .to_be_focused()
         .await
@@ -370,7 +401,14 @@ async fn late_move_succeeds_next(t: Ctx) -> Result<(), Error> {
         .await?;
     expect(&late_card(&page, &a_id)).to_be_visible().await?;
     expect(&late_card(&page, &b_id)).to_be_visible().await?;
-    let (held, release) = hold_move(&page, &a_id, false).await?;
+    let (held, release) = hold_request(
+        &page,
+        "POST",
+        &format!("/{a_id}/move"),
+        false,
+        "Late move failed",
+    )
+    .await?;
     open_late_move(&page, &a_id, &a_title, &destination).await?;
     expect(&page.locator("#move-context"))
         .to_contain_text(&a_title)
@@ -382,6 +420,7 @@ async fn late_move_succeeds_next(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#move-context"))
         .to_contain_text(&b_title)
         .await?;
+    page.evaluate("window.__lateMoveMarker = true").await?;
     let _ = release.send(true);
     expect(&page.locator("#toast"))
         .to_contain_text(format!("Artifact moved to {destination}"))
@@ -392,14 +431,23 @@ async fn late_move_succeeds_next(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#move-context"))
         .to_contain_text(&b_title)
         .await?;
-    expect(&page.locator("#move-error")).to_have_text("").await?;
+    expect(&page.locator("#move-error"))
+        .to_have_text("")
+        .await?;
     expect(&page.locator("#move-confirm"))
         .to_have_text("Move artifact")
         .await?;
-    expect(&page.locator("#move-confirm")).to_be_enabled().await?;
+    expect(&page.locator("#move-confirm"))
+        .to_be_enabled()
+        .await?;
     expect(&page.locator("#move-dialog .move-cancel"))
         .to_be_focused()
-        .await
+        .await?;
+    // The reload is deferred while B's dialog is open, then fires once
+    // the user cancels it, updating A's card.
+    expect_no_reload(&page).await?;
+    dismiss_late_move(&page).await?;
+    expect_moved_card(&page, &destination, &a_title).await
 }
 
 async fn late_move_failure_next(t: Ctx) -> Result<(), Error> {
@@ -411,7 +459,14 @@ async fn late_move_failure_next(t: Ctx) -> Result<(), Error> {
         .await?;
     expect(&late_card(&page, &a_id)).to_be_visible().await?;
     expect(&late_card(&page, &b_id)).to_be_visible().await?;
-    let (held, release) = hold_move(&page, &a_id, true).await?;
+    let (held, release) = hold_request(
+        &page,
+        "POST",
+        &format!("/{a_id}/move"),
+        true,
+        "Late move failed",
+    )
+    .await?;
     open_late_move(&page, &a_id, &a_title, &destination).await?;
     page.locator("#move-confirm").click().await?;
     wait_held(held).await?;
@@ -421,7 +476,9 @@ async fn late_move_failure_next(t: Ctx) -> Result<(), Error> {
         .to_contain_text(&b_title)
         .await?;
     let _ = release.send(true);
-    expect(&page.locator("#toast")).to_contain_text(&a_title).await?;
+    expect(&page.locator("#toast"))
+        .to_contain_text(&a_title)
+        .await?;
     expect(&page.locator("#toast"))
         .to_contain_text("Late move failed")
         .await?;
@@ -431,11 +488,15 @@ async fn late_move_failure_next(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#move-context"))
         .to_contain_text(&b_title)
         .await?;
-    expect(&page.locator("#move-error")).to_have_text("").await?;
+    expect(&page.locator("#move-error"))
+        .to_have_text("")
+        .await?;
     expect(&page.locator("#move-confirm"))
         .to_have_text("Move artifact")
         .await?;
-    expect(&page.locator("#move-confirm")).to_be_enabled().await?;
+    expect(&page.locator("#move-confirm"))
+        .to_be_enabled()
+        .await?;
     expect(&page.locator("#move-dialog .move-cancel"))
         .to_be_focused()
         .await
@@ -452,7 +513,14 @@ async fn late_delete_same_artifact(t: Ctx) -> Result<(), Error> {
     page.goto(&format!("/?org={}", encode_component(&t.org)))
         .await?;
     expect(&late_card(&page, &id)).to_be_visible().await?;
-    let (held, release) = hold_delete(&page, &id, false).await?;
+    let (held, release) = hold_request(
+        &page,
+        "DELETE",
+        &format!("/{id}"),
+        false,
+        "Late delete failed",
+    )
+    .await?;
     open_late_delete(&page, &id).await?;
     page.locator("#delete-confirm").click().await?;
     wait_held(held).await?;
@@ -469,11 +537,15 @@ async fn late_delete_same_artifact(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#delete-title"))
         .to_have_text(format!("Delete \"{title}\"?"))
         .await?;
-    expect(&page.locator("#delete-error")).to_have_text("").await?;
+    expect(&page.locator("#delete-error"))
+        .to_have_text("")
+        .await?;
     expect(&page.locator("#delete-confirm"))
         .to_have_text("Delete artifact")
         .await?;
-    expect(&page.locator("#delete-confirm")).to_be_enabled().await?;
+    expect(&page.locator("#delete-confirm"))
+        .to_be_enabled()
+        .await?;
     expect(&page.locator("#delete-dialog .delete-cancel"))
         .to_be_focused()
         .await
@@ -492,7 +564,14 @@ async fn late_move_same_artifact(t: Ctx) -> Result<(), Error> {
     page.goto(&format!("/?org={}", encode_component(&t.org)))
         .await?;
     expect(&late_card(&page, &id)).to_be_visible().await?;
-    let (held, release) = hold_move(&page, &id, false).await?;
+    let (held, release) = hold_request(
+        &page,
+        "POST",
+        &format!("/{id}/move"),
+        false,
+        "Late move failed",
+    )
+    .await?;
     open_late_move(&page, &id, &title, &destination).await?;
     page.locator("#move-confirm").click().await?;
     wait_held(held).await?;
@@ -501,6 +580,7 @@ async fn late_move_same_artifact(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#move-context"))
         .to_contain_text(&title)
         .await?;
+    page.evaluate("window.__lateMoveMarker = true").await?;
     let _ = release.send(true);
     expect(&page.locator("#toast"))
         .to_contain_text(format!("Artifact moved to {destination}"))
@@ -511,14 +591,21 @@ async fn late_move_same_artifact(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#move-context"))
         .to_contain_text(&title)
         .await?;
-    expect(&page.locator("#move-error")).to_have_text("").await?;
+    expect(&page.locator("#move-error"))
+        .to_have_text("")
+        .await?;
     expect(&page.locator("#move-confirm"))
         .to_have_text("Move artifact")
         .await?;
-    expect(&page.locator("#move-confirm")).to_be_enabled().await?;
+    expect(&page.locator("#move-confirm"))
+        .to_be_enabled()
+        .await?;
     expect(&page.locator("#move-dialog .move-cancel"))
         .to_be_focused()
-        .await
+        .await?;
+    expect_no_reload(&page).await?;
+    dismiss_late_move(&page).await?;
+    expect_moved_card(&page, &destination, &title).await
 }
 
 async fn late_move_succeeds_after_dismissal(t: Ctx) -> Result<(), Error> {
@@ -534,7 +621,14 @@ async fn late_move_succeeds_after_dismissal(t: Ctx) -> Result<(), Error> {
     page.goto(&format!("/?org={}", encode_component(&t.org)))
         .await?;
     expect(&late_card(&page, &id)).to_be_visible().await?;
-    let (held, release) = hold_move(&page, &id, false).await?;
+    let (held, release) = hold_request(
+        &page,
+        "POST",
+        &format!("/{id}/move"),
+        false,
+        "Late move failed",
+    )
+    .await?;
     open_late_move(&page, &id, &title, &destination).await?;
     page.locator("#move-confirm").click().await?;
     wait_held(held).await?;
@@ -550,6 +644,63 @@ async fn late_move_succeeds_after_dismissal(t: Ctx) -> Result<(), Error> {
     )
     .to_contain_text(&title)
     .await?;
+    expect(&page.locator("#move-dialog")).to_be_hidden().await
+}
+
+async fn late_move_succeeds_while_other_running(t: Ctx) -> Result<(), Error> {
+    let (a_id, a_title, b_id, b_title) = publish_late_pair(&t).await?;
+    let destination = format!("{}-late-{}", t.org, unique_suffix());
+    create_org(&t, &destination).await?;
+    let page = t.page().await?;
+    page.goto(&format!("/?org={}", encode_component(&t.org)))
+        .await?;
+    expect(&late_card(&page, &a_id)).to_be_visible().await?;
+    expect(&late_card(&page, &b_id)).to_be_visible().await?;
+    let (held_a, release_a) = hold_request(
+        &page,
+        "POST",
+        &format!("/{a_id}/move"),
+        false,
+        "Late move failed",
+    )
+    .await?;
+    let (held_b, release_b) = hold_request(
+        &page,
+        "POST",
+        &format!("/{b_id}/move"),
+        false,
+        "Late move failed",
+    )
+    .await?;
+    open_late_move(&page, &a_id, &a_title, &destination).await?;
+    page.locator("#move-confirm").click().await?;
+    wait_held(held_a).await?;
+    dismiss_late_move(&page).await?;
+    open_late_move(&page, &b_id, &b_title, &destination).await?;
+    page.locator("#move-confirm").click().await?;
+    wait_held(held_b).await?;
+    // A finishes while B's own request is still running: B's dialog is
+    // untouched and still waiting, and no reload cuts B's request off.
+    let _ = release_a.send(true);
+    expect(&page.locator("#toast"))
+        .to_contain_text(format!("Artifact moved to {destination}"))
+        .await?;
+    expect(&page.locator("#move-dialog:modal"))
+        .to_be_visible()
+        .await?;
+    expect(&page.locator("#move-context"))
+        .to_contain_text(&b_title)
+        .await?;
+    expect(&page.locator("#move-error"))
+        .to_have_text("")
+        .await?;
+    expect(&page.locator("#move-confirm"))
+        .to_have_text("Moving…")
+        .await?;
+    // B finishes: both cards end up in the destination.
+    let _ = release_b.send(true);
+    expect_moved_card(&page, &destination, &a_title).await?;
+    expect_moved_card(&page, &destination, &b_title).await?;
     expect(&page.locator("#move-dialog")).to_be_hidden().await
 }
 

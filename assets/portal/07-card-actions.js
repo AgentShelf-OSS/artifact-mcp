@@ -67,10 +67,13 @@
   var moveError = document.getElementById("move-error");
   var pendingMove = null;
   var moveOpening = null;
+  var moveRequestsRunning = 0;
+  var moveReloadPending = false;
   if (moveDialog) moveDialog.addEventListener("close", function () {
     pendingMove = null;
     moveConfirmButton.disabled = false;
     moveConfirmButton.textContent = "Move artifact";
+    scheduleMoveReload();
   });
   if (moveConfirmButton) moveConfirmButton.addEventListener("click", function () {
     var move = pendingMove;
@@ -82,7 +85,7 @@
     moveConfirmButton.disabled = true;
     moveConfirmButton.textContent = "Moving…";
     moveError.textContent = "";
-    requestMove(card, destination, destinationCategory, opening).then(function () {
+    requestMove(card, destination, destinationCategory).then(function () {
       if (opening === moveOpening && moveDialog.open) moveDialog.close("moved");
     }).catch(function (error) {
       if (opening !== moveOpening || !moveDialog.open) {
@@ -215,15 +218,32 @@
     });
   }
 
-  function requestMove(card, org, category, opening) {
+  function requestMove(card, org, category) {
+    moveRequestsRunning += 1;
     return jsonRequest("/" + card.dataset.id + "/move", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ org: org, category: category }),
     }).then(function () {
+      moveRequestsRunning -= 1;
       toast("Artifact moved to " + org);
-      if (opening === moveOpening) setTimeout(function () { location.reload(); }, 250);
+      moveReloadPending = true;
+      scheduleMoveReload();
+    }).catch(function (error) {
+      moveRequestsRunning -= 1;
+      scheduleMoveReload();
+      throw error;
     });
+  }
+
+  // A successful move only needs a reload once no move dialog is open
+  // and no move request is still running, so the reload can neither
+  // close a dialog the user is working in nor cut off a request.
+  function scheduleMoveReload() {
+    if (!moveReloadPending || moveRequestsRunning > 0) return;
+    if (moveDialog && moveDialog.open) return;
+    moveReloadPending = false;
+    setTimeout(function () { location.reload(); }, 250);
   }
 
   document.addEventListener("click", function (event) {
