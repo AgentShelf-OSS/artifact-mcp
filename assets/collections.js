@@ -937,7 +937,11 @@
     else render();
   });
   document.addEventListener("gallery:cards-added", function () { if (projectionReady || projectionFailed) enhanceCanonicalCards(); });
-  document.addEventListener("artifact:updated", function () { refresh(); });
+  document.addEventListener("artifact:updated", function (event) {
+    var detail = event.detail || {};
+    if (detail.deleted && selectedArtifacts.delete(detail.id)) updateSelection();
+    refresh();
+  });
   window.ArtifactCollections = Object.freeze({
     refresh: refresh,
     syncLocation: syncLocation,
