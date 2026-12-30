@@ -605,9 +605,16 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn a_waiting_topic_is_served_after_the_queue_and_the_other_topics() {
-        const BUSY: usize = 15;
+    /// Fill the queue from `BUSY` topics that never stop, let a quiet topic wait for a place, and
+    /// count the envelopes the viewer reads before the quiet one. `slow` lets the topics run
+    /// after every read; otherwise the viewer empties the queue before any of them runs.
+    async fn envelopes_before_a_quiet_topic(slow: bool) -> usize {
+        // These tests have one thread, so a yield lets every other task run until it waits.
+        async fn let_topics_run() {
+            for _ in 0..10 {
+                tokio::task::yield_now().await;
+            }
+        }
         let (tx, mut receiver) = sender(32);
         for index in 0..BUSY {
             let tx = tx.clone();
@@ -619,20 +626,15 @@ mod tests {
                 {}
             });
         }
-        // This test has one thread, so a yield lets every other task run until it waits.
         while receiver.len() < 32 {
             tokio::task::yield_now().await;
         }
-        for _ in 0..10 {
-            tokio::task::yield_now().await;
-        }
+        let_topics_run().await;
         tokio::spawn({
             let tx = tx.clone();
             async move { emit(&tx, &topic("quiet"), "dashboard-event", "q", json!(1)).await }
         });
-        for _ in 0..10 {
-            tokio::task::yield_now().await;
-        }
+        let_topics_run().await;
         let mut before = 0;
         loop {
             let queued = tokio::time::timeout(Duration::from_secs(60), receiver.recv())
@@ -640,11 +642,30 @@ mod tests {
                 .unwrap()
                 .unwrap();
             if queued.envelope.binding == "quiet" {
-                break;
+                return before;
             }
             before += 1;
-            assert!(before <= 32 + BUSY, "the quiet topic was overtaken");
+            assert!(before < 1_000, "the quiet topic is starved");
+            if slow {
+                let_topics_run().await;
+            }
         }
+    }
+
+    const BUSY: usize = 15;
+
+    #[tokio::test]
+    async fn a_slow_viewer_gets_a_waiting_topic_after_the_queue_and_the_other_topics() {
+        // Each read frees one place, and the topic that waited longest takes it.
+        assert_eq!(envelopes_before_a_quiet_topic(true).await, 32 + BUSY);
+    }
+
+    #[tokio::test]
+    async fn a_fast_viewer_gets_a_waiting_topic_within_two_queue_lengths() {
+        // Emptying the queue at once frees more places than there are waiting topics. The first
+        // topic to run can take the spare ones, but the quiet topic already holds its place.
+        let before = envelopes_before_a_quiet_topic(false).await;
+        assert!(before <= 2 * 32, "{before} envelopes came first");
     }
 
     #[tokio::test]
