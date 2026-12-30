@@ -842,13 +842,10 @@ async fn open_two_topic_stream(broker: &DataBroker) -> artifact_mcp::data::DataS
         .unwrap()
 }
 
-// Measurement for issue #68: a noisy topic replays 1,000 retained events
-// while a quiet topic has one. Waiting senders are served in the order
-// they arrived, but a task must be scheduled before it can register as
-// a waiter, so no queue-plus-topics bound holds in practice: the first
-// run of this test measured 95 envelopes before the quiet event. This
-// test therefore only proves the quiet event eventually arrives and
-// that nothing is lost behind it; it does not claim a delivery bound.
+// Issue #68: a busy topic replays 1,000 events while a quiet topic has one. How many arrive before
+// the quiet one depends on how long the quiet topic takes to start (95 in one run), so there is no
+// number to assert here. The order of topics that already wait for a place in the queue is tested in
+// src/data/stream.rs.
 #[tokio::test]
 async fn quiet_topic_eventually_arrives_behind_noisy_replay() {
     let broker = broker().await;
@@ -872,7 +869,6 @@ async fn quiet_topic_eventually_arrives_behind_noisy_replay() {
         .unwrap();
     let mut stream = open_two_topic_stream(&broker).await;
     let deadline = std::time::Instant::now() + Duration::from_secs(60);
-    let mut before_quiet = 0_usize;
     let mut noisy = 0_usize;
     let mut quiet_seen = false;
     while !quiet_seen {
@@ -883,16 +879,10 @@ async fn quiet_topic_eventually_arrives_behind_noisy_replay() {
         let item = recv_envelope(&mut stream).await;
         if item.binding == "audit" && item.id == "q1" {
             quiet_seen = true;
-        } else {
-            before_quiet += 1;
-            if item.binding == "reviews" && item.event == "dashboard-event" {
-                noisy += 1;
-            }
+        } else if item.binding == "reviews" && item.event == "dashboard-event" {
+            noisy += 1;
         }
     }
-    eprintln!(
-        "quiet topic arrived after {before_quiet} envelopes ({noisy} noisy dashboard events)"
-    );
     // The quiet event is not starved, and nothing is lost behind it:
     // the remaining noisy events still arrive, in order.
     let mut expected = noisy;

@@ -145,10 +145,8 @@ impl DataBroker {
                     }
                     None => (0, false),
                 };
-                // One extra row beyond the count limit, so `more` is
-                // known without a second query or reading everything.
-                let fetched = read_events(&tx, &a, &b, &s, after_rowid, Some(BATCH_MAX_EVENTS + 1))?;
-                Ok(truncate_batch(fetched, gap))
+                let (events, more) = read_batch(&tx, &a, &b, &s, after_rowid)?;
+                Ok((events, gap, more))
             })
             .await;
         }
@@ -165,60 +163,69 @@ impl DataBroker {
             },
             None => (0, false),
         };
-        let end = (start + BATCH_MAX_EVENTS + 1).min(list.len());
-        Ok(truncate_batch(list[start..end].to_vec(), gap))
+        let rows = list[start..].iter().map(|event| {
+            let size = serde_json::to_string(&event.data)
+                .map_err(|error| DataError::internal("stored events", error))?
+                .len();
+            Ok((size, event))
+        });
+        let (events, more) = take_batch(rows, |event| Ok(event.clone()))?;
+        Ok((events, gap, more))
     }
 }
 
-/// Cut a fetched window (at most `BATCH_MAX_EVENTS + 1` events) to a
-/// batch, reporting whether the window held events beyond the batch.
-fn truncate_batch(fetched: Vec<Event>, gap: bool) -> (Vec<Event>, bool, bool) {
+/// Takes rows of (size, row) until a batch is full, and tells whether another row follows. The
+/// caller passes a lazy iterator: rows behind the batch are neither read nor parsed.
+fn take_batch<T>(
+    rows: impl Iterator<Item = Result<(usize, T), DataError>>,
+    event: impl Fn(T) -> Result<Event, DataError>,
+) -> Result<(Vec<Event>, bool), DataError> {
     let mut out = Vec::new();
     let mut bytes = 0;
-    for event in fetched {
-        let size = serde_json::to_vec(&event).map_or(0, |v| v.len());
+    for row in rows {
+        let (size, row) = row?;
         if !out.is_empty() && (out.len() >= BATCH_MAX_EVENTS || bytes + size > BATCH_MAX_BYTES) {
-            return (out, gap, true);
+            return Ok((out, true));
         }
         bytes += size;
-        out.push(event);
+        out.push(event(row)?);
     }
-    (out, gap, false)
+    Ok((out, false))
 }
 
-fn read_events(
+fn read_batch(
     conn: &Connection,
     artifact_id: &str,
     binding: &str,
     subscription: &str,
     after_rowid: i64,
-    limit: Option<usize>,
-) -> Result<Vec<Event>, DataError> {
-    let mut stmt = conn.prepare(&match limit {
-        Some(limit) => format!("SELECT event_id,event_name,data FROM artifact_data_events WHERE artifact_id=?1 AND binding=?2 AND subscription=?3 AND rowid>?4 ORDER BY rowid LIMIT {limit}"),
-        None => "SELECT event_id,event_name,data FROM artifact_data_events WHERE artifact_id=?1 AND binding=?2 AND subscription=?3 AND rowid>?4 ORDER BY rowid".to_owned(),
-    })
+) -> Result<(Vec<Event>, bool), DataError> {
+    let mut stmt = conn
+        .prepare("SELECT event_id,event_name,data FROM artifact_data_events WHERE artifact_id=?1 AND binding=?2 AND subscription=?3 AND rowid>?4 ORDER BY rowid LIMIT ?5")
         .map_err(|error| DataError::internal("stored events", error))?;
+    // One row more than a batch holds shows whether another batch follows.
+    let limit = BATCH_MAX_EVENTS as i64 + 1;
     let rows = stmt
-        .query_map((artifact_id, binding, subscription, after_rowid), |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        })
-        .map_err(|error| DataError::internal("stored events", error))?;
-    let mut out = Vec::new();
-    for row in rows {
-        let (id, event, raw) = row.map_err(|error| DataError::internal("stored events", error))?;
-        out.push(Event {
+        .query_map(
+            (artifact_id, binding, subscription, after_rowid, limit),
+            |row| {
+                let raw = row.get::<_, String>(2)?;
+                Ok((
+                    raw.len(),
+                    (row.get::<_, String>(0)?, row.get::<_, String>(1)?, raw),
+                ))
+            },
+        )
+        .map_err(|error| DataError::internal("stored events", error))?
+        .map(|row| row.map_err(|error| DataError::internal("stored events", error)));
+    take_batch(rows, |(id, event, raw)| {
+        Ok(Event {
             id,
             event,
             data: serde_json::from_str(&raw)
                 .map_err(|error| DataError::internal("stored events", error))?,
-        });
-    }
-    Ok(out)
+        })
+    })
 }
 
 #[cfg(test)]
@@ -473,6 +480,28 @@ mod tests {
     async fn sqlite_stored_events_batch_byte_cap_keeps_at_least_one() {
         let (_dir, broker) = sqlite_broker().await;
         assert_batch_byte_cap_keeps_at_least_one(&broker).await;
+    }
+
+    #[tokio::test]
+    async fn a_batch_does_not_read_past_its_byte_cap() {
+        let (_dir, broker) = sqlite_broker().await;
+        assert_batch_byte_cap_keeps_at_least_one(&broker).await;
+        // The third event cannot be parsed. A batch that stops after the first one does not notice.
+        interact(broker.pool.as_ref().unwrap(), |conn| {
+            conn.execute(
+                "UPDATE artifact_data_events SET data='not json' WHERE event_id='big2'",
+                [],
+            )
+            .map_err(|error| crate::error::AppError::Validation(error.to_string()))
+        })
+        .await
+        .unwrap();
+        let (events, _, more) = broker
+            .stored_events_batch("artifact", "reviews", "events", None)
+            .await
+            .unwrap();
+        assert_eq!(ids(&events), ["big0"]);
+        assert!(more);
     }
 
     async fn assert_batch_gap_returns_first_batch(broker: &DataBroker) {

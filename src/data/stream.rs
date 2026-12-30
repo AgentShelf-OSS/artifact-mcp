@@ -606,6 +606,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_waiting_topic_is_served_after_the_queue_and_the_other_topics() {
+        const BUSY: usize = 15;
+        let (tx, mut receiver) = sender(32);
+        for index in 0..BUSY {
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                let topic = topic(&format!("busy{index}"));
+                while emit(&tx, &topic, "dashboard-event", "b", json!(1))
+                    .await
+                    .is_ok()
+                {}
+            });
+        }
+        // This test has one thread, so a yield lets every other task run until it waits.
+        while receiver.len() < 32 {
+            tokio::task::yield_now().await;
+        }
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        tokio::spawn({
+            let tx = tx.clone();
+            async move { emit(&tx, &topic("quiet"), "dashboard-event", "q", json!(1)).await }
+        });
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        let mut before = 0;
+        loop {
+            let queued = tokio::time::timeout(Duration::from_secs(60), receiver.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            if queued.envelope.binding == "quiet" {
+                break;
+            }
+            before += 1;
+            assert!(before <= 32 + BUSY, "the quiet topic was overtaken");
+        }
+    }
+
+    #[tokio::test]
     async fn byte_waiters_are_served_in_wait_order() {
         let (tx, mut receiver) = sender(32);
         // Hold the whole bound, then queue two waiters, first and
