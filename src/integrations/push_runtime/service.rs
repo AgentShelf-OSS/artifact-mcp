@@ -42,6 +42,10 @@ pub const SEND_INTERVAL: Duration = Duration::from_secs(2);
 pub const NEAR_DUE_MS: i64 = 10_000;
 /// Per-request push-service timeout.
 pub const SEND_TIMEOUT: Duration = Duration::from_secs(10);
+/// Per-request timeout for the test-only origin override. Tests talk to a local
+/// mock, so a generous value keeps a loaded host from turning a slow mock into
+/// a network error; production keeps [`SEND_TIMEOUT`].
+const TEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// `TTL` header and delivery lifetime, in seconds.
 pub const PUSH_TTL_SECONDS: u32 = 1800;
 /// Retry backoff after the 1st, 2nd, 3rd, and later failures.
@@ -182,25 +186,28 @@ pub struct HttpPushTransport {
 }
 
 impl HttpPushTransport {
+    fn build_client(timeout: Duration) -> Result<reqwest::Client, AppError> {
+        reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(timeout)
+            .build()
+            .map_err(|_| AppError::Unavailable("push transport unavailable".to_owned()))
+    }
+
     /// Production transport.
     ///
     /// # Errors
     /// [`AppError::Unavailable`] when the HTTP client cannot be built.
     pub fn new() -> Result<Self, AppError> {
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(SEND_TIMEOUT)
-            .build()
-            .map_err(|_| AppError::Unavailable("push transport unavailable".to_owned()))?;
         Ok(Self {
-            client,
+            client: Self::build_client(SEND_TIMEOUT)?,
             origin_override: None,
         })
     }
 
     /// Test seam: send every request to `origin` (scheme, host, and port) while keeping the
     /// endpoint path and query. Allowlist checks still run against the real endpoint. Not
-    /// reachable from configuration.
+    /// reachable from configuration, and uses a 60-second timeout instead of [`SEND_TIMEOUT`].
     ///
     /// # Errors
     /// As [`Self::new`], or [`AppError::Validation`] for an unparsable origin.
@@ -209,8 +216,8 @@ impl HttpPushTransport {
         let origin = url::Url::parse(origin)
             .map_err(|_| AppError::Validation("bad test origin".to_owned()))?;
         Ok(Self {
+            client: Self::build_client(TEST_TIMEOUT)?,
             origin_override: Some(origin),
-            ..Self::new()?
         })
     }
 
