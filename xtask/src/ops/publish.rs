@@ -193,10 +193,12 @@ fn given(value: Option<&String>) -> Option<&str> {
     value.map(String::as_str).filter(|value| !value.is_empty())
 }
 
+/// The largest integer up to which every integer has an exact `f64` value.
+const MAX_EXACT_REVISION: u64 = 9_007_199_254_740_991;
+
 /// A canonical decimal revision: digits only, with no sign, spaces, leading zeros, fraction or
-/// exponent, in `1..=u64::MAX`. `update_artifact` accepts any finite integral JSON number of at
-/// least 1 (clamping values of at least 2^64 to `u64::MAX`), so every value accepted here is
-/// accepted by the server; the stricter form keeps the printed JSON number unambiguous.
+/// exponent, from 1 to 2^53 - 1. Numbers pass through `f64` here and in the server, so a larger
+/// value could be rounded and guard a different revision than the one the user gave.
 fn parse_expected_revision(raw: &str) -> Option<u64> {
     if raw.is_empty()
         || !raw.bytes().all(|byte| byte.is_ascii_digit())
@@ -205,7 +207,7 @@ fn parse_expected_revision(raw: &str) -> Option<u64> {
         return None;
     }
     let value: u64 = raw.parse().ok()?;
-    (value >= 1).then_some(value)
+    (1..=MAX_EXACT_REVISION).contains(&value).then_some(value)
 }
 
 /// Entry point for `cargo xtask publish-data-artifact`.
@@ -723,8 +725,8 @@ mod tests {
     fn parse_expected_revision_accepts_only_canonical_positive_integers() {
         assert_eq!(parse_expected_revision("1"), Some(1));
         assert_eq!(
-            parse_expected_revision("18446744073709551615"),
-            Some(u64::MAX)
+            parse_expected_revision("9007199254740991"),
+            Some(MAX_EXACT_REVISION)
         );
         for invalid in [
             "",
@@ -740,6 +742,7 @@ mod tests {
             "1_0",
             "0x10",
             "abc",
+            "9007199254740992",
             "18446744073709551616",
             "99999999999999999999999999999999",
         ] {

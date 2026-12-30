@@ -243,11 +243,9 @@ cargo xtask publish-data-artifact \
 
 Supply `ARTIFACT_MCP_API_KEY` through your secret manager. An admin key can use `--org` to select
 the artifact organization. Add `--artifact-id` to update an existing dashboard at the same URL.
-Add `--expected-revision N` with `--artifact-id` to send the revision the update is based on:
-the publisher rejects the update before any network call if `N` is not a positive integer, and
-if the server rejects the update (for example because the artifact has moved on), it reports
-the server's error and does not attach bindings. Without `--expected-revision`, an update
-replaces the HTML without a revision guard.
+Add `--expected-revision N` as well to update only if the artifact is still at revision `N`. If it
+has changed, the publisher shows the server's error and attaches no bindings. Without this option,
+an update replaces the HTML without a revision guard.
 The publisher checks source discovery before publishing HTML, then applies its bindings.
 If binding assignment fails, the error identifies the artifact so the operation can be retried.
 
@@ -266,9 +264,9 @@ homelab-artifact-publish --org homelab \
 Choose `agentshelf`, `trustedtech`, `cairn`, or `homelab`. This choice selects
 an existing manager reference. The launcher pins the approved MCP endpoint
 and does not pass the publisher's administrator `--org` option. It does not read
-the repository `.env` or accept inherited credentials as a fallback. The
-wrapper is maintained elsewhere; this document does not claim it forwards
-`--expected-revision`.
+the repository `.env` or accept inherited credentials as a fallback. It is
+maintained separately, so check that it accepts `--expected-revision` before you
+rely on that option.
 
 An empty manifest, `{"bindings": {}}`, is valid for static HTML. For live data,
 select sources available to the chosen organization. The publisher checks source
