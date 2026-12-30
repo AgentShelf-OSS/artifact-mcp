@@ -36,9 +36,9 @@ and a fix or mitigation will be coordinated before public disclosure.
 - **Webhooks** are validated to the Discord host (no SSRF to arbitrary hosts),
   delivered through a durable SQLite outbox with bounded retries
   (at-least-once, not exactly-once), and redirects are not followed.
-- **Not included:** content scanning and a physically separate raw-content origin.
-  Ingress rate limiting and other admission limits are enforced at the origin.
-  Run the service on a dedicated hostname.
+- **Not included:** content scanning and a physically separate raw-content origin. Run the
+  service on a dedicated hostname. Request admission limits are described in
+  [docs/ops/ingress-controls.md](docs/ops/ingress-controls.md).
 
 ## Dependencies
 

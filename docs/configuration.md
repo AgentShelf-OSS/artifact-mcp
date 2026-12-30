@@ -32,9 +32,9 @@ Generate it once and put the printed value in `.env`:
 openssl rand -base64 32
 ```
 
-Keep the key outside the database and its backups, and use the same value on every restart: a
-changed or lost key cannot verify an existing database's audit chain, and key rotation is not
-supported. See the [audit ledger protocol](security-audit-ledger.md).
+Keep the key outside the database and its backups, and never change it: with a different key, the
+server does not start on an existing database. Key rotation is not supported. See the
+[audit ledger protocol](security-audit-ledger.md).
 
 ## OAuth
 

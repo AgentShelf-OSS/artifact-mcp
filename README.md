@@ -98,7 +98,7 @@ large or ambiguous tables use a short description instead. Charts and generated 
 highlight the complete block. Controls, hidden panels, timers, and live logs are excluded.
 See [authoring readable artifacts](docs/readable-artifacts.md) for optional reading regions,
 block grouping, and visual summaries. The workspace offers Current view and contextual Read details, with scoped saved positions
-and change detection. See [authoring readable artifacts](docs/readable-artifacts.md) for the full authoring guidance.
+and change detection.
 
 ## Quick start
 
@@ -124,9 +124,9 @@ ARTIFACT_API_KEYS=agent1:local:REPLACE_WITH_LONG_RANDOM_SECRET
 AUDIT_LEDGER_HMAC_KEY=REPLACE_WITH_32_BYTE_BASE64_KEY
 ```
 
-The server refuses to start without `AUDIT_LEDGER_HMAC_KEY`. Keep the audit key outside the
-database and its backups, and use the same value on every restart: a changed or lost key cannot
-verify an existing database's audit chain, and key rotation is not supported.
+The server refuses to start without `AUDIT_LEDGER_HMAC_KEY`. Store the audit key safely, outside
+the database and its backups, and never change it: with a different key, the server does not start
+on an existing database. Key rotation is not supported.
 
 For a loopback-only local gallery, set `TRUST_ACCESS_HEADERS=1`. Never use that setting on a
 reachable origin. Then start the native server:
