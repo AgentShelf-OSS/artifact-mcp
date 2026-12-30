@@ -24,6 +24,10 @@ use crate::config::{RESERVED_ARTIFACT_IDS, StorageLimits, is_valid_artifact_id};
 use crate::error::AppError;
 use crate::model::ArtifactId;
 
+// Compatibility path: the JavaScript whitespace rule lives in `model::text`.
+// New code imports it from there.
+pub use crate::model::text::js_trim;
+
 /// The default bundle entry, checked before scanning for any `.html` file.
 pub const DEFAULT_BUNDLE_ENTRY: &str = "index.html";
 
@@ -221,34 +225,6 @@ pub fn contained_path(base: &Path, rel: &str) -> Option<PathBuf> {
 // ---------------------------------------------------------------------------
 // Body validation
 // ---------------------------------------------------------------------------
-
-/// ECMAScript `String.prototype.trim` whitespace: `WhiteSpace` + `LineTerminator`.
-///
-/// Deliberately *not* `char::is_whitespace`: Rust follows the Unicode `White_Space` property,
-/// which includes U+0085 (which JS excludes) and excludes U+FEFF (which JS includes). The
-/// difference decides whether a body counts as blank and is therefore rejected.
-const fn is_js_whitespace(value: char) -> bool {
-    matches!(
-        value,
-        '\u{9}'..='\u{d}'
-            | '\u{20}'
-            | '\u{a0}'
-            | '\u{1680}'
-            | '\u{2000}'..='\u{200a}'
-            | '\u{2028}'
-            | '\u{2029}'
-            | '\u{202f}'
-            | '\u{205f}'
-            | '\u{3000}'
-            | '\u{feff}'
-    )
-}
-
-/// `String.prototype.trim` — see `is_js_whitespace`.
-#[must_use]
-pub fn js_trim(value: &str) -> &str {
-    value.trim_matches(is_js_whitespace)
-}
 
 /// A single-file body that passed `publish`'s guards.
 #[derive(Clone, Debug, PartialEq, Eq)]

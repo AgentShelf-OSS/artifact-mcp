@@ -262,6 +262,8 @@ pub(super) struct VoicesResponse {
     pub(super) voices: Vec<Voice>,
     #[serde(rename = "maxChars")]
     pub(super) max_chars: usize,
+    #[serde(rename = "audiobookRevision", skip_serializing_if = "Option::is_none")]
+    pub(super) audiobook_revision: Option<u64>,
 }
 
 pub(super) fn client_for_voice(voice: &str) -> Option<&'static TtsClient> {

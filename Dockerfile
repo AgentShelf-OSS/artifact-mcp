@@ -20,6 +20,7 @@ COPY xtask ./xtask
 COPY src ./src
 COPY templates ./templates
 COPY assets ./assets
+COPY starters ./starters
 COPY migrations ./migrations
 COPY conformance/mcp.tool-output-schemas.json ./conformance/mcp.tool-output-schemas.json
 

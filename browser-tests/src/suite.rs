@@ -364,11 +364,15 @@ async fn check_assets_parse(page: &Page, repo_root: &Path) -> Result<Vec<String>
             broken.push(format!("{name} (ES module): {error}"));
         }
     }
-    for script in ["shell", "portal"] {
-        let name = format!("{script}/parts.txt (joined)");
-        match joined_parts(&dir, script) {
+    for (script, listing) in [
+        ("shell", "parts.txt"),
+        ("shell", "reader-parts.txt"),
+        ("portal", "parts.txt"),
+    ] {
+        let name = format!("{script}/{listing} (joined)");
+        match joined_parts(&dir, script, listing) {
             Ok(source) => {
-                let url = format!("{ORIGIN}/assets/{script}.js");
+                let url = format!("{ORIGIN}/assets/{script}/{listing}.js");
                 if let Some(error) = page.compile_script(&source, &url).await? {
                     broken.push(format!("{name} (classic script): {error}"));
                 }
@@ -389,10 +393,10 @@ async fn check_assets_parse(page: &Page, repo_root: &Path) -> Result<Vec<String>
     }
 }
 
-/// Join a script directory in its parts.txt order.
-fn joined_parts(assets: &Path, script: &str) -> std::io::Result<String> {
+/// Join the parts of a script directory that `listing` names, in its order.
+fn joined_parts(assets: &Path, script: &str, listing: &str) -> std::io::Result<String> {
     let dir = assets.join(script);
-    let listing = std::fs::read_to_string(dir.join("parts.txt"))?;
+    let listing = std::fs::read_to_string(dir.join(listing))?;
     let mut source = String::new();
     for name in listing.lines().filter(|name| !name.is_empty()) {
         source.push_str(&std::fs::read_to_string(dir.join(name))?);
@@ -406,14 +410,15 @@ mod tests {
 
     #[test]
     fn the_joined_shell_is_one_closed_closure() {
-        let shell = joined_parts(&crate::repo_root().join("assets"), "shell").unwrap();
+        let shell = joined_parts(&crate::repo_root().join("assets"), "shell", "parts.txt").unwrap();
         assert!(shell.trim_start().starts_with("(function(){"));
         assert!(shell.ends_with("})();\n"));
     }
 
     #[test]
     fn the_joined_portal_is_one_closed_closure() {
-        let portal = joined_parts(&crate::repo_root().join("assets"), "portal").unwrap();
+        let portal =
+            joined_parts(&crate::repo_root().join("assets"), "portal", "parts.txt").unwrap();
         assert!(portal.starts_with("(function () {"));
         assert!(portal.ends_with("}());\n"));
     }

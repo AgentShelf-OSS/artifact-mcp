@@ -1,0 +1,18 @@
+Build an Artifact MCP artifact using the ops-dashboard starter for “Service health”.
+
+Audience: Operations team
+Sources: Connection name, service field mapping and status thresholds
+
+Live service health, latency, uptime, and team notes from a shared dashboard.
+Use the named service-status binding and status operation. Map the approved source fields and show a disconnected state when the source is unavailable. Use stable service IDs for filters and drill-down. Store only notes and acknowledgements in one org key, notes. Merge viewer edits by item ID and keep source data read-only. Keep CSV exports to user-facing columns and require confirmation in the viewer. The standalone sample is licensed under Apache-2.0.
+
+Features to preserve:
+- Data bindings: Query named operations on a configured source through the signed-in viewer shell.
+- Shared viewer state: Store shared records through the viewer shell for signed-in viewers who can open the artifact.
+- Viewer identity: Use the opaque viewer handle for attribution. The handle grants no extra access.
+- Download bridge: Request a local CSV download through the viewer. The viewer asks for confirmation before saving.
+- CSV export: Export user-facing columns as CSV and omit private viewer handles and credentials.
+
+Store records in org state using notes with {v: 1, items: [...]} and stable item IDs. Use if_revision on every write, including revision 0 for the first edit. On conflict, re-read, recheck workflow rules, merge only the intended edit and retry at most three times. Require a signed-in viewer for shared edits. Preserve older values until they can be migrated. Convert v0 notes keyed by service into v1 items with stable service IDs. Preserve note text and acknowledgement when present.
+
+Use the modern publish tool with starter set to "ops-dashboard" when publishing is approved. Check the result at phone widths and with a keyboard. Verify the supplied facts and identify missing inputs. Show me the result before publishing or creating any public link.

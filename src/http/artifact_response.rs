@@ -12,7 +12,7 @@ use axum::{
     response::Response,
 };
 
-use crate::{error::AppError, model::ArtifactFile};
+use crate::{error::AppError, model::ArtifactFile, model::text::is_js_whitespace};
 
 /// Exact document policy fixed by ADR-0003.
 pub const DOCUMENT_SANDBOX: &str = "sandbox allow-scripts allow-popups allow-forms allow-modals; default-src 'none'; connect-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: blob: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:";
@@ -20,10 +20,17 @@ pub const DOCUMENT_SANDBOX: &str = "sandbox allow-scripts allow-popups allow-for
 /// Stable marker used to prove that anchor mode adds exactly one server-owned bridge.
 pub const ANCHOR_BRIDGE_MARKER: &str = "artifact-anchor-bridge";
 pub const READER_BRIDGE_MARKER: &str = "artifact-reader-bridge";
+/// Viewer-only guest helpers: the e-reader, the reader bridge and the view helper that keeps an
+/// ordinary document's place across Expand and Present and reports an unhandled Escape. Raw,
+/// history and public delivery never receive it.
 pub const READER_BRIDGE: &str = concat!(
     include_str!("../../assets/reader-ereader.js"),
     "\n",
-    include_str!("../../assets/reader-bridge.js")
+    include_str!("../../assets/reader-bridge.js"),
+    "\n",
+    include_str!("../../assets/viewer-frame-view.js"),
+    "\n",
+    include_str!("../../assets/viewer-frame-escape.js")
 );
 pub const DATA_CLIENT: &str = include_str!("../../assets/artifact-data-client.js");
 
@@ -55,6 +62,8 @@ pub struct ArtifactResponseOptions<'a> {
     pub anchor: bool,
     /// Add the native reader bridge to the explicit viewer representation.
     pub reader: bool,
+    /// Add only Escape forwarding to the signed-in comparison representation.
+    pub comparison: bool,
     /// Strip script blocks from HTML preview representations.
     pub preview: bool,
     /// Sanitized bundle page path supplied by the raw route.
@@ -123,8 +132,12 @@ pub fn inject_anchor_bridge(content: &[u8], page_path: Option<&str>) -> Vec<u8> 
 
 #[must_use]
 pub fn inject_reader_bridge(content: &[u8], _page_path: Option<&str>) -> Vec<u8> {
+    inject_viewer_script(content, READER_BRIDGE_MARKER, READER_BRIDGE)
+}
+
+fn inject_viewer_script(content: &[u8], marker: &str, script: &str) -> Vec<u8> {
     let html = String::from_utf8_lossy(content);
-    let bridge = format!("<script id=\"{READER_BRIDGE_MARKER}\">{READER_BRIDGE}</script>");
+    let bridge = format!("<script id=\"{marker}\">{script}</script>");
     let insertion = last_closing_tag(&html, "body").unwrap_or(html.len());
     let mut output = String::with_capacity(html.len() + bridge.len());
     output.push_str(&html[..insertion]);
@@ -219,6 +232,16 @@ pub fn artifact_response(
     }
     if options.reader && attachment_name.is_none() && html {
         content = inject_reader_bridge(&content, options.page_path);
+    } else if options.comparison
+        && attachment_name.is_none()
+        && html
+        && options.cache == RawCachePolicy::Private
+    {
+        content = inject_viewer_script(
+            &content,
+            "artifact-compare-escape",
+            include_str!("../../assets/viewer-frame-escape.js"),
+        );
     }
     if options.preview && html {
         content = strip_scripts(&content);
@@ -293,34 +316,42 @@ fn skip_js_whitespace(value: &str, mut cursor: usize) -> usize {
     cursor
 }
 
-fn is_js_whitespace(character: char) -> bool {
-    matches!(
-        character,
-        '\u{0009}'
-            | '\u{000a}'
-            | '\u{000b}'
-            | '\u{000c}'
-            | '\u{000d}'
-            | '\u{0020}'
-            | '\u{00a0}'
-            | '\u{1680}'
-            | '\u{2000}'
-            ..='\u{200a}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202f}'
-                | '\u{205f}'
-                | '\u{3000}'
-                | '\u{feff}'
-    )
-}
-
 fn find_ascii_case_insensitive(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
     haystack
         .get(from..)?
         .windows(needle.len())
         .position(|window| window.eq_ignore_ascii_case(needle))
         .map(|offset| from + offset)
+}
+
+/// Delivery for checked-in starter files. The sandbox grants script execution
+/// and keeps an opaque origin. The source expression admits only this starter's
+/// own registered files as subresources.
+pub(crate) fn starter_preview_response(
+    file: crate::starters::StarterFile,
+    source: &str,
+    inject_data: bool,
+) -> Result<Response<Body>, AppError> {
+    let mut headers = raw_artifact_headers(file.content_type, None)?;
+    let policy = format!(
+        "sandbox allow-scripts; default-src 'none'; connect-src 'none'; \
+         script-src 'unsafe-inline' {source}; style-src 'unsafe-inline' {source}; \
+         img-src data: {source}; media-src {source}; font-src {source}; \
+         form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+    );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_str(&policy)
+            .map_err(|err| crate::error::internal("starter preview policy", err))?,
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    let mut response = Response::new(if inject_data && is_html_content_type(file.content_type) {
+        Body::from(inject_data_client(file.content.as_bytes()))
+    } else {
+        Body::from(file.content)
+    });
+    *response.headers_mut() = headers;
+    Ok(response)
 }
 
 #[cfg(test)]

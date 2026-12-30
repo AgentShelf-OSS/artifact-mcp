@@ -10,6 +10,7 @@
 //! owns and edits nothing else here. Concurrent legs each produce a one-line add/add conflict; the
 //! integrator resolves it by taking the union. Keep the list alphabetical.
 
+mod artifact_archive;
 mod artifact_public_projection;
 mod mcp_collections;
 mod u02_config;
@@ -76,6 +77,8 @@ mod u81_organization_discord;
 mod u90_web_push;
 mod u91_artifact_key;
 mod u92_stale_base_guard;
+mod u93_oauth_routes;
+mod u93_oauth_server;
 mod viewer_state;
 
 /// Fails loudly if a file in `tests/native/` is not declared above.
@@ -111,3 +114,4 @@ fn every_test_file_is_registered() {
         "unregistered test modules (never compiled, never run): {missing:?}"
     );
 }
+mod viewer_appearance;

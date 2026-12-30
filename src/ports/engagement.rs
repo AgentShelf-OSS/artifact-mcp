@@ -8,8 +8,8 @@ use crate::{
     model::{
         ArtifactId, CreateShare, EmailAddress, Feedback, FeedbackId, FeedbackMutation, FeedbackRef,
         OrgId, PublicShare, PublisherIdentity, Reaction, ReactionUpdate, Sentiment, ShareGrant,
-        ShareToken, SubmitFeedback, TopViewedArtifact, ViewCounts, Viewer, ViewerNotification,
-        ViewerView,
+        ShareToken, SubmitFeedback, TopViewedArtifact, ViewCounts, ViewCountsByOrg, Viewer,
+        ViewerNotification, ViewerView,
     },
     security::{
         access::{AuthorizedArtifact, OwnedArtifact},
@@ -48,6 +48,19 @@ pub trait EngagementService: Send + Sync {
         &'a self,
         org: &'a OrgId,
     ) -> BoxFuture<'a, Result<BTreeMap<ArtifactId, ViewCounts>, AppError>>;
+    /// Load view counts for several organizations in one store operation.
+    fn view_counts_for_orgs<'a>(
+        &'a self,
+        orgs: &'a [OrgId],
+    ) -> BoxFuture<'a, Result<ViewCountsByOrg, AppError>> {
+        Box::pin(async move {
+            let mut result = BTreeMap::new();
+            for org in orgs {
+                result.insert(org.clone(), self.view_counts_for_org(org).await?);
+            }
+            Ok(result)
+        })
+    }
     fn viewers<'a>(
         &'a self,
         artifact: &'a AuthorizedArtifact,

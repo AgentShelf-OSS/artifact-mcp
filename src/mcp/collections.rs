@@ -493,7 +493,7 @@ async fn membership(
         Ok(json!({"collection_id":collection_id,"removed":removed,"already_absent":already_absent}))
     }
 }
-fn array_ids(value: Option<&OrderedJson>) -> Result<Vec<String>, McpError> {
+pub(super) fn array_ids(value: Option<&OrderedJson>) -> Result<Vec<String>, McpError> {
     let Some(value) = value else {
         return Ok(Vec::new());
     };

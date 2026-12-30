@@ -20,9 +20,10 @@ A flat drop-down with a hundred names gives no way to find a voice by gender or 
   logged and ignored, and the built-in voices stay available.
 - **Tags in the voice list.** `/:id/speech/voices` entries may carry
   `tags: {gender?, accent?, style?, source}`.
-- **Picker.** With 12 or more voices, the Listen panel shows a search box, Female, Male and Saved
-  filters, an accent menu and "Save this voice". Saved voices stay in the viewer's browser storage
-  for every artifact. The current voice always stays in the list.
+- **Picker.** Browse voices shows searchable rows, a saved-voices filter and "Save this voice".
+  Gender and accent filters appear when the catalog includes those tags. Filtering leaves the
+  active voice and the character menus unchanged. Saved voices stay in the viewer's browser
+  storage for every artifact.
 - **Worker.** The Pocket worker loads prepared voices from a manifest-driven directory
   (`ops/pocket-tts`). A voice can be loaded in the worker before the catalog exposes it, which is
   how auditions work.

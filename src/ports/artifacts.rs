@@ -1,14 +1,15 @@
 //! Owned by U01 (sol) — artifact lifecycle and authorized-read contract.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use super::{BoxFuture, PreviewService};
 use crate::{
     error::AppError,
     model::{
-        ArtifactFile, ArtifactId, ArtifactMeta, ArtifactUpdate, ClientId, DigestBackfillReport,
-        OrgArtifacts, OrgId, PublishArtifact, PublishedArtifact, PublisherIdentity,
-        RestoreArtifactResult, RevisionHistory, StorageAuditReport, UpdateArtifactResult,
+        ArchiveAction, ArtifactFile, ArtifactFilePage, ArtifactId, ArtifactMeta, ArtifactUpdate,
+        ClientId, DigestBackfillReport, OrgArtifacts, OrgId, PublishArtifact, PublishedArtifact,
+        PublisherIdentity, RestoreArtifactResult, RevisionHistory, StorageAuditReport,
+        UpdateArtifactResult,
     },
     security::{access::AuthorizedArtifact, audit::MutationAudit},
 };
@@ -55,10 +56,12 @@ pub trait ArtifactService: Send + Sync {
         include_hidden: bool,
     ) -> BoxFuture<'_, Result<Vec<OrgArtifacts>, AppError>>;
 
+    /// Either the library or, with `archived`, the archive. The two never mix.
     fn list_org_ids<'a>(
         &'a self,
         org: &'a OrgId,
         include_hidden: bool,
+        archived: bool,
     ) -> BoxFuture<'a, Result<Vec<ArtifactId>, AppError>>;
 
     fn read_body<'a>(
@@ -66,11 +69,37 @@ pub trait ArtifactService: Send + Sync {
         artifact: &'a AuthorizedArtifact,
     ) -> BoxFuture<'a, Result<Option<ArtifactFile>, AppError>>;
 
+    /// Read a bounded UTF-8-safe page from a current or retained single-file body or bundle
+    /// member. Production adapters override this to avoid loading the full body.
+    fn read_artifact_page<'a>(
+        &'a self,
+        artifact: &'a AuthorizedArtifact,
+        revision: Option<u64>,
+        relative_path: Option<&'a str>,
+        offset: u64,
+        limit: u64,
+    ) -> BoxFuture<'a, Result<Option<ArtifactFilePage>, AppError>> {
+        Box::pin(async move {
+            let file = match revision {
+                Some(revision) => {
+                    self.read_revision_body(artifact, revision, relative_path)
+                        .await?
+                }
+                None => match relative_path {
+                    Some(path) => self.read_bundle_file(artifact, path).await?,
+                    None => self.read_body(artifact).await?,
+                },
+            };
+            Ok(file.map(|file| ArtifactFilePage::from_file(file, offset, limit)))
+        })
+    }
+
     /// Recheck readiness and read a digest-addressed preview under one lifecycle read guard.
     fn read_current_thumbnail<'a>(
         &'a self,
         artifact: &'a AuthorizedArtifact,
         digest: &'a str,
+        variant: crate::ports::integrations::ThumbnailVariant,
         previews: Arc<dyn PreviewService>,
     ) -> BoxFuture<'a, Result<Option<Vec<u8>>, AppError>> {
         // Deterministic test adapters do not own a filesystem lifecycle gate. Production
@@ -81,7 +110,7 @@ pub trait ArtifactService: Send + Sync {
             if meta.body_sha256 != digest {
                 return Ok(None);
             }
-            previews.read_thumbnail_sync(&meta, &digest)
+            previews.read_thumbnail_sync(&meta, &digest, variant)
         })
     }
 
@@ -144,6 +173,17 @@ pub trait ArtifactService: Send + Sync {
         hidden: bool,
         audit: MutationAudit,
     ) -> BoxFuture<'_, Result<ArtifactMeta, AppError>>;
+
+    /// Archive or restore artifacts together (ADR-0028). Returns the ones that moved.
+    fn set_archived(
+        &self,
+        artifacts: Vec<AuthorizedArtifact>,
+        action: ArchiveAction,
+        audit: MutationAudit,
+    ) -> BoxFuture<'_, Result<Vec<ArtifactId>, AppError>>;
+
+    /// Artifacts that look finished, each with the reason to show (ADR-0028).
+    fn tidy_suggestions(&self) -> BoxFuture<'_, Result<BTreeMap<ArtifactId, String>, AppError>>;
 
     fn move_to_org(
         &self,

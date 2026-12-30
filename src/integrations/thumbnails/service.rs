@@ -102,12 +102,13 @@ impl PostCommitPreviewScheduler for PersistentThumbnailScheduler {
             })
         }));
         // Full queue pressure makes gallery preview preparation optional, never a successful
-        // mutation failure. `try_enqueue` starts the lane itself and returns without awaiting
+        // mutation failure. `enqueue_gallery` starts the lane itself and returns without awaiting
         // rendering; one post-commit call creates exactly one queued job.
-        let _ = self
-            .previews
-            .queue()
-            .try_enqueue(meta, deferred, PreviewPriority::High);
+        drop(
+            self.previews
+                .queue()
+                .enqueue_gallery(meta, deferred, PreviewPriority::High),
+        );
     }
 }
 
@@ -128,8 +129,9 @@ impl PreviewService for PreviewIntegration {
         &self,
         meta: &ArtifactMeta,
         digest: &str,
+        variant: ThumbnailVariant,
     ) -> Result<Option<Vec<u8>>, AppError> {
-        Ok(self.store.read_thumbnail_sync(meta, digest))
+        Ok(self.store.read_thumbnail_sync(meta, digest, variant))
     }
 
     fn placeholder(&self, meta: &ArtifactMeta, accent: Option<&str>) -> Vec<u8> {

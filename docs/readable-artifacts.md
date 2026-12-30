@@ -64,6 +64,17 @@ part and title, for example `Chapter Five. Victor's story.`, and the heading's m
 not read. Visible `[data-artifact-reader-intro]` elements inside the heading, such as a short
 recap, are read once after it. Both use the heading's role, normally the narrator.
 
+## Recorded audiobooks
+
+If the server has a [prepared recording](../ops/audiobook/README.md) for this
+revision, **Listen** starts with **Recorded audiobook**. Press Play on the
+cover to start the first chapter. Use the usual chapter picker, speed, sleep
+timer and resume controls. **Read from here** seeks to the selected passage.
+The recording has fixed voices and pauses. With a live worker available,
+choose **Expand → Narration → Live voices** to change them. Other reading
+scopes use live voices. If the recording fails or the chapter text has changed,
+Listen switches to live voices when available.
+
 ## Reading scopes and details
 
 The expanded Read selector offers Document / chapter, Current view, This section, selected text,

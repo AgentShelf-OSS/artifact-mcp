@@ -20,6 +20,7 @@ pub mod persistence;
 pub mod ports;
 pub mod render;
 pub mod security;
+pub mod starters;
 pub mod startup;
 
 pub use app::{AppDeps, build_router};

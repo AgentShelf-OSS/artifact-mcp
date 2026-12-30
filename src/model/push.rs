@@ -4,7 +4,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 
 use crate::{
     error::AppError,
-    model::{json::OrderedJson, state},
+    model::{json::OrderedJson, state, text::js_trim},
 };
 
 pub use crate::model::state::StateScope as ReminderScope;
@@ -88,10 +88,6 @@ impl From<AppError> for PushError {
 #[must_use]
 pub fn valid_key(key: &str) -> bool {
     state::valid_key(key)
-}
-
-fn js_trim(value: &str) -> &str {
-    value.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'))
 }
 
 fn forbidden_control(value: &str) -> bool {

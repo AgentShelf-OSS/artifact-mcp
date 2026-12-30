@@ -21,7 +21,7 @@ use artifact_mcp::integrations::thumbnails::{
 };
 use artifact_mcp::model::{ArtifactId, ArtifactMeta, ClientId, OrgId, Timestamp};
 use artifact_mcp::ports::PreviewService;
-use artifact_mcp::ports::integrations::PreviewPriority;
+use artifact_mcp::ports::integrations::{PreviewPriority, ThumbnailVariant};
 
 use crate::u03_support::TempDataDir;
 use crate::u16_support::{StubRenderer, StubReply, png_of, sample_png};
@@ -83,6 +83,100 @@ fn entries(dir: &Path) -> Vec<String> {
 // ---------------------------------------------------------------------------
 // Digest-addressed, atomic persistence
 // ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn gallery_backfills_only_the_missing_size_and_keeps_delivery_bytes() {
+    let data = TempDataDir::new("u16-card-backfill");
+    let standard = sample_png();
+    let card = png_of(91);
+    let stub = StubRenderer::rendering(card.clone());
+    let store = thumbnail_store(data.path(), stub.config());
+    let queue = ThumbnailQueue::new(store.clone());
+    let meta = single(ID, DIGEST);
+    let path = expected_path(data.path(), ID, DIGEST);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, &standard).unwrap();
+    assert!(!store.previews_present(&meta).await);
+
+    for _ in 0..2 {
+        queue
+            .enqueue_gallery(
+                meta.clone(),
+                PreviewHtml::Ready("existing".into()),
+                PreviewPriority::Low,
+            )
+            .await;
+        assert!(store.previews_present(&meta).await);
+    }
+    assert_eq!(stub.request_count(), 1);
+    let request = &stub.requests()[0];
+    assert_eq!((request.width, request.height), (720, 384));
+    assert_eq!(
+        store.read_delivery_thumbnail(&meta.id, DIGEST).await,
+        Some(standard)
+    );
+    assert_eq!(
+        store.read_thumbnail_sync(&meta, DIGEST, ThumbnailVariant::Gallery),
+        Some(card)
+    );
+    assert_eq!(
+        store.read_thumbnail_sync(&meta, OTHER_DIGEST, ThumbnailVariant::Gallery),
+        None
+    );
+
+    let index = std::collections::HashMap::from([(
+        ID.to_owned(),
+        PreviewArtifactRef {
+            is_bundle: false,
+            body_sha256: DIGEST.to_owned(),
+        },
+    )]);
+    assert!(store.audit(&index).await.is_empty());
+    assert!(store.previews_present(&meta).await);
+    store
+        .ensure_thumbnail(&single(ID, OTHER_DIGEST), Some("changed"))
+        .await;
+    assert_eq!(
+        entries(path.parent().unwrap()),
+        vec![format!("{OTHER_DIGEST}.png")]
+    );
+}
+
+#[tokio::test]
+async fn gallery_failure_preserves_the_standard_render_and_retries_independently() {
+    let data = TempDataDir::new("u16-card-failure");
+    let stub = StubRenderer::rendering(png_of(91));
+    stub.push_reply(StubReply::Png(sample_png()))
+        .push_reply(StubReply::render_failed());
+    let config = PreviewConfig {
+        viewport_width: 1100,
+        viewport_height: 650,
+        ..stub.config()
+    };
+    let store = thumbnail_store(data.path(), config);
+    let queue = ThumbnailQueue::new(store.clone());
+    let meta = single(ID, DIGEST);
+    for ready in [false, true] {
+        assert_eq!(
+            queue
+                .enqueue_gallery(
+                    meta.clone(),
+                    PreviewHtml::Ready("new".into()),
+                    PreviewPriority::High
+                )
+                .await,
+            Some(sample_png())
+        );
+        assert_eq!(store.previews_present(&meta).await, ready);
+    }
+    assert_eq!(
+        stub.requests()
+            .iter()
+            .map(|r| (r.width, r.height))
+            .collect::<Vec<_>>(),
+        [(1100, 650), (720, 384), (720, 384)]
+    );
+}
 
 #[tokio::test]
 async fn persists_at_the_digest_addressed_path_and_leaves_no_temp_file() {
@@ -553,6 +647,75 @@ async fn the_queue_is_serial_and_runs_high_priority_work_first() {
 
     assert_eq!(stub.received_html(), vec!["first", "high", "low"]);
     assert_eq!(queue.depth().high, 0);
+}
+
+#[tokio::test]
+async fn high_priority_work_runs_between_a_low_standard_and_gallery_preview() {
+    let data = TempDataDir::new("u16-queue-gallery-yield");
+    let stub = StubRenderer::rendering(sample_png());
+    stub.gate();
+    let queue = ThumbnailQueue::new(thumbnail_store(data.path(), stub.config()));
+
+    let low = queue.enqueue_gallery(
+        single("bbb222bbb222", DIGEST),
+        PreviewHtml::Ready("low backfill".to_owned()),
+        PreviewPriority::Low,
+    );
+    stub.wait_for_requests(1).await;
+    assert_eq!(stub.requests()[0].html, "low backfill");
+
+    let high = queue.enqueue(
+        single("ccc333ccc333", DIGEST),
+        PreviewHtml::Ready("interactive".to_owned()),
+        PreviewPriority::High,
+    );
+
+    stub.release(1);
+    stub.wait_for_requests(2).await;
+    let requests = stub.requests();
+    assert_eq!(requests[1].html, "interactive");
+    assert_eq!((requests[1].width, requests[1].height), (1200, 630));
+
+    stub.release(1);
+    stub.wait_for_requests(3).await;
+    let requests = stub.requests();
+    assert_eq!(requests[2].html, "low backfill");
+    assert_eq!((requests[2].width, requests[2].height), (720, 384));
+
+    stub.release(1);
+    assert!(high.await.is_some());
+    assert!(low.await.is_some());
+}
+
+#[tokio::test]
+async fn an_interactive_revision_supersedes_a_paused_gallery_backfill() {
+    let data = TempDataDir::new("u16-queue-gallery-superseded");
+    let stub = StubRenderer::rendering(sample_png());
+    stub.gate();
+    let queue = ThumbnailQueue::new(thumbnail_store(data.path(), stub.config()));
+    let backfill = queue.enqueue_gallery(
+        single(ID, DIGEST),
+        PreviewHtml::Ready("old revision".to_owned()),
+        PreviewPriority::Low,
+    );
+    stub.wait_for_requests(1).await;
+    let update = queue.enqueue_gallery(
+        single(ID, OTHER_DIGEST),
+        PreviewHtml::Ready("current revision".to_owned()),
+        PreviewPriority::High,
+    );
+    stub.release(1);
+    stub.wait_for_requests(2).await;
+    assert_eq!(queue.depth().reserved_bytes, 84);
+    stub.release(3);
+    assert!(update.await.is_some());
+    assert!(backfill.await.is_some());
+    assert_eq!(queue.depth().reserved_bytes, 0);
+    let requests = stub.requests();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(requests[1].html, "current revision");
+    assert_eq!(requests[2].html, "current revision");
+    assert_eq!(requests[2].width, 720);
 }
 
 #[tokio::test]

@@ -8,7 +8,7 @@ use crate::{
     model::{
         ArtifactId, EmailAddress, Feedback, FeedbackId, FeedbackMutation, FeedbackRef, OrgId,
         PublisherIdentity, Reaction, ReactionUpdate, Sentiment, SubmitFeedback, TopViewedArtifact,
-        ViewCounts, Viewer, ViewerNotification, ViewerView,
+        ViewCounts, ViewCountsByOrg, Viewer, ViewerNotification, ViewerView,
     },
     persistence::{
         db::{self, DbPool},
@@ -96,6 +96,9 @@ impl EngagementService for ProductionEngagement {
         let org = artifact.meta().org.clone();
         let viewer = viewer.clone();
         Box::pin(async move {
+            if viewer.is_admin {
+                return views::record_admin_open_pooled(&pool, artifact_id).await;
+            }
             if !views::should_record(&viewer) {
                 return Ok(());
             }
@@ -121,6 +124,13 @@ impl EngagementService for ProductionEngagement {
         org: &'a OrgId,
     ) -> BoxFuture<'a, Result<BTreeMap<ArtifactId, ViewCounts>, AppError>> {
         Box::pin(views::counts_for_org_pooled(&self.pool, org.clone()))
+    }
+
+    fn view_counts_for_orgs<'a>(
+        &'a self,
+        orgs: &'a [OrgId],
+    ) -> BoxFuture<'a, Result<ViewCountsByOrg, AppError>> {
+        Box::pin(views::counts_for_orgs_pooled(&self.pool, orgs.to_vec()))
     }
 
     fn viewers<'a>(

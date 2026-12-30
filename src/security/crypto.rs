@@ -42,6 +42,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 use crate::{
     config::{OsRandom, RandomSource, Secret},
     error::AppError,
+    model::text::js_trim,
     persistence::migrations::{EncryptedUrl, WebhookUrlCipher, mask_webhook_url},
 };
 
@@ -71,22 +72,6 @@ static WARNED_ABOUT_PLAINTEXT_FALLBACK: AtomicBool = AtomicBool::new(false);
 // ---------------------------------------------------------------------------
 // Key parsing
 // ---------------------------------------------------------------------------
-
-/// `String.prototype.trim`'s character set, which is **not** Rust's `char::is_whitespace`.
-///
-/// ECMA-262 trims WhiteSpace ∪ LineTerminator: TAB, VT, FF, SP, NBSP, ZWNBSP (`U+FEFF`), every
-/// `Zs`, LF, CR, LS, PS. Rust's White_Space property adds `U+0085` (NEL) and omits `U+FEFF`, so
-/// both differences are corrected here.
-#[must_use]
-const fn is_js_whitespace(value: char) -> bool {
-    matches!(value, '\u{feff}') || (value.is_whitespace() && !matches!(value, '\u{85}'))
-}
-
-/// `String.prototype.trim`
-#[must_use]
-fn js_trim(value: &str) -> &str {
-    value.trim_matches(is_js_whitespace)
-}
 
 /// Parse the optional webhook encryption key.
 ///

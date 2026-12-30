@@ -34,7 +34,7 @@ async fn heart_fires_request(t: Ctx) -> Result<(), Error> {
         .await?;
     let id = artifact["id"].as_str().unwrap_or("").to_owned();
     page.goto(&format!("/{id}")).await?;
-    let fav = page.locator(".vreact.fav");
+    let fav = page.locator(".vreview-tools .vreact.fav");
     expect(&fav)
         .to_have_attribute("aria-pressed", "false")
         .await?;
@@ -60,25 +60,28 @@ async fn votes_toggle(t: Ctx) -> Result<(), Error> {
         .await?;
     let id = artifact["id"].as_str().unwrap_or("").to_owned();
     page.goto(&format!("/{id}")).await?;
-    page.locator("#vtitle-toggle").click().await?;
+    page.locator("#vmore-toggle").click().await?;
+    page.locator("#vmore-menu [data-inspector-open=\"details\"]")
+        .click()
+        .await?;
     let react = format!("/{id}/react");
-    let up = page.locator(".vreact.up");
+    let up = page.locator("#inspector-details .vreact.up");
     let path = react.clone();
     let response = page.wait_for_response(move |response| response.url.contains(&path));
     up.click().await?;
     response.await?;
     expect(&up)
-        .to_have_attribute("aria-checked", "true")
+        .to_have_attribute("aria-pressed", "true")
         .await?;
-    let down = page.locator(".vreact.down");
+    let down = page.locator("#inspector-details .vreact.down");
     let path = react.clone();
     let response = page.wait_for_response(move |response| response.url.contains(&path));
     down.click().await?;
     response.await?;
     expect(&down)
-        .to_have_attribute("aria-checked", "true")
+        .to_have_attribute("aria-pressed", "true")
         .await?;
-    expect(&up).to_have_attribute("aria-checked", "false").await
+    expect(&up).to_have_attribute("aria-pressed", "false").await
 }
 
 async fn reaction_persists(t: Ctx) -> Result<(), Error> {
@@ -94,12 +97,12 @@ async fn reaction_persists(t: Ctx) -> Result<(), Error> {
         .await?;
     page.goto(&format!("/{}", artifact["id"].as_str().unwrap_or("")))
         .await?;
-    let fav = page.locator(".vreact.fav");
+    let fav = page.locator(".vreview-tools .vreact.fav");
     let response = page.wait_for_response(|response| response.url.contains("/react"));
     fav.click().await?;
     response.await?;
     page.reload().await?;
-    expect(&page.locator(".vreact.fav"))
+    expect(&page.locator(".vreview-tools .vreact.fav"))
         .to_have_attribute("aria-pressed", "true")
         .await
 }

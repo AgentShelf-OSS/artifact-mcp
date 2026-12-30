@@ -1,0 +1,1081 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Retro board</title>
+<style>
+/* Retro board: warm paper, three lanes, and a budget of physical vote dots. */
+:root{font:15px/1.5 ui-rounded,"Avenir Next","Segoe UI",system-ui,sans-serif;color-scheme:light dark;
+--canvas:#f5efe2;--surface:#fffdf7;--wash:#efe7d4;--ink:#2a2822;--muted:#5d5648;--line:#d8ccb4;--strong:#8a7e66;
+--primary:#2a2822;--primary-text:#fffdf7;--focus:#1d4ed8;
+--well:#2f7a52;--improve:#b4690e;--action:#4057b8;
+--me:#2a2822;--v0:#c2410c;--v1:#0e7490;--v2:#7c3aed;--v3:#be185d;--v4:#4d7c0f;--v5:#1d4ed8;
+color:var(--ink);background:var(--canvas)}
+@media(prefers-color-scheme:dark){:root{--canvas:#1a1814;--surface:#26231d;--wash:#211e19;--ink:#f3efe5;--muted:#c9c0ac;--line:#4a4436;--strong:#8f856e;
+--primary:#f3efe5;--primary-text:#1a1814;--focus:#9db8ff;
+--well:#5fc08a;--improve:#e8a04a;--action:#8fa2f0;
+--me:#f3efe5;--v0:#fb923c;--v1:#22d3ee;--v2:#a78bfa;--v3:#f472b6;--v4:#a3e635;--v5:#60a5fa}}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--canvas);color:var(--ink)}
+main{width:min(100%,74rem);margin:auto;padding:clamp(14px,3vw,36px);overflow-wrap:anywhere}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(1.6rem,3vw,2.4rem);line-height:1.15;letter-spacing:-.025em}
+h2{font-size:.82rem;letter-spacing:.09em;text-transform:uppercase}
+h3{font-size:1.02rem;line-height:1.35;font-weight:600}
+.tool-header{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;margin-bottom:12px}
+.tool-header p{color:var(--muted);margin-top:6px}
+.actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+button,input,select{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--strong);border-radius:8px;padding:7px 11px;max-width:100%}
+button{cursor:pointer;min-height:40px}
+button.primary{background:var(--primary);color:var(--primary-text);border-color:transparent;font-weight:650}
+button:disabled{cursor:default;opacity:.6}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.status{color:var(--muted);margin:6px 0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* The vote budget: a sticky tray so the dots stay in view while notes scroll. */
+.budget{position:sticky;top:0;z-index:5;display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:0 0 14px;padding:10px 12px;background:var(--surface);border:1px solid var(--strong);border-radius:12px;box-shadow:0 2px 0 var(--line)}
+.budget b{font-size:.82rem;letter-spacing:.09em;text-transform:uppercase}
+.pool{display:inline-flex;gap:8px;padding:5px 9px;border-radius:999px;background:var(--wash)}
+.pdot{width:16px;height:16px;border-radius:50%;background:var(--me);border:2px solid var(--me)}
+.pdot.spent{background:transparent;border-style:dashed;border-color:var(--strong)}
+#tool-status{margin:0;font-weight:600}
+#hint{margin:0;color:var(--muted);flex:1 1 14rem}
+
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px;align-items:start}
+.lane{background:var(--wash);padding:12px;border-radius:14px;min-width:0;border-top:5px solid var(--lane)}
+.lane[data-lane="Went well"]{--lane:var(--well)}
+.lane[data-lane="Improve"]{--lane:var(--improve)}
+.lane[data-lane="Action"]{--lane:var(--action)}
+.lane-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:10px}
+.lane-head span{color:var(--muted);font-size:.82rem}
+.item,#state-error{border:1px solid var(--line);background:var(--surface);border-radius:8px 8px 12px 12px;padding:12px;min-width:0}
+.item{border-top:4px solid var(--lane);box-shadow:0 2px 0 var(--line);position:relative}
+.item+.item{margin-top:10px}
+.item:focus{outline:none}
+.item:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.tally{display:flex;align-items:center;gap:8px;margin:8px 0;min-height:22px;color:var(--muted)}
+.dots{display:inline-flex;flex-wrap:wrap;gap:4px}
+.vdot{width:12px;height:12px;border-radius:50%;background:var(--c);display:inline-block}
+.owner{display:inline-block;margin-top:2px;padding:2px 10px;border:1px solid var(--strong);border-radius:999px;font-size:.88rem}
+.flag{display:inline-block;margin-bottom:6px;padding:1px 9px;border-radius:999px;background:var(--primary);color:var(--primary-text);font-size:.8rem}
+.item .actions{margin-top:8px}
+.vote[aria-pressed=true]{background:var(--primary);color:var(--primary-text);border-color:transparent}
+.vote::before{content:"";display:inline-block;width:10px;height:10px;margin-right:7px;border-radius:50%;background:var(--me);border:2px solid var(--me);vertical-align:-1px}
+.vote[aria-pressed=true]::before{background:transparent;border-color:var(--primary-text);border-style:dashed}
+.promote{border-color:var(--action);font-weight:650}
+.empty{color:var(--muted);padding:8px 0}
+dialog{width:min(32rem,calc(100% - 28px));max-height:calc(100% - 28px);border:1px solid var(--strong);border-radius:12px;background:var(--surface);color:var(--ink);padding:20px}
+dialog::backdrop{background:#0008}
+label{display:grid;gap:4px;font-weight:600;min-width:0}
+#editor-fields{display:grid;gap:10px;margin:14px 0}
+#state-error{margin-bottom:14px}
+#state-error ul{margin:6px 0;padding-left:20px}
+.ghost{position:fixed;left:0;top:0;z-index:50;width:14px;height:14px;border-radius:50%;background:var(--c);pointer-events:none;box-shadow:0 0 0 3px var(--surface)}
+@media(prefers-reduced-motion:no-preference){
+  /* The first free dot nudges a few times to invite the first vote. */
+  .pdot.invite{animation:nudge 1.3s ease-in-out 3}
+  .flag{animation:flag 4s linear both}
+}
+@keyframes nudge{50%{transform:scale(1.35)}}
+@keyframes flag{0%,85%{opacity:1}100%{opacity:0}}
+@media(max-width:520px){.grid{grid-template-columns:1fr}}
+</style>
+<body>
+<main>
+<header class="tool-header">
+<div><h1>Retro board</h1><p>Collect feedback, vote on ideas, and take follow-up actions.</p></div>
+<div class="actions">
+<button type="button" id="export-csv" disabled>Export CSV</button>
+<button type="button" id="new-item" class="primary" data-edit disabled>Add note</button>
+</div>
+</header>
+<p id="state-status" class="status" role="status">Connecting to shared state…</p>
+
+<section id="state-error" aria-label="Review pending edit" hidden>
+<p role="alert"></p>
+<ul id="review-edits" hidden></ul>
+<button type="button" id="review-current">Refresh and review current records</button>
+</section>
+
+<div class="budget" role="group" aria-label="Your vote budget">
+<b>Your votes</b>
+<span class="pool" id="pool" aria-hidden="true"></span>
+<p id="tool-status" role="status">Three votes per person.</p>
+<p id="hint"></p>
+</div>
+<p id="live" class="sr" role="status"></p>
+
+<div id="items" class="grid"></div>
+</main>
+<dialog id="editor" aria-labelledby="editor-title">
+<h2 id="editor-title"></h2>
+<div id="editor-fields"></div>
+<div class="actions">
+<button type="button" id="close-editor">Cancel</button>
+<button type="button" id="save-item" class="primary">Apply</button>
+</div>
+</dialog>
+<script data-starter-state-client>
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Neil Blackman
+//
+// Canonical source for standalone starters. Copy this whole file, including its
+// final LF, immediately after an opening <script data-starter-state-client> tag
+// and LF. Put the closing script tag on the next line. Keep sample functions in
+// a separate script. In each body suite, split the raw HTML on the opening tag
+// and LF, require exactly one copy, and compare the text up to the closing tag
+// with readText("starters/state-client.js"). Compare source text before parsing
+// HTML so the parser cannot normalize line endings.
+//
+// const state = StarterState.open({ key, scope, migrate, apply, onValue, onError });
+// await state.ready -> { enabled, viewer: { id, name } | null }
+// await state.load() -> { value, revision }
+// await state.mutate({ type, id, ...fields }) -> { value, revision }
+//
+// scope defaults to "org". Use "viewer" for private progress. Open each scope/key
+// once. Use ready to choose a body-owned temporary mode or a sign-in message.
+// load and mutate reject with error.reason="disabled" when the bridge is absent.
+// onValue receives each usable snapshot, including later fresh reads and saves.
+// onError receives background bridge or migration errors. Handle rejections from
+// explicit load and mutate calls in the sample's UI too. When retries run out,
+// error.reason is "conflict" and error.current holds the latest conflict payload.
+// The broker can acknowledge a recovered draft at the same revision as a new
+// write. The result may be provisional until a late conflict is replayed. Use
+// onValue for the displayed state and onError for a failed background replay.
+//
+// migrate(value) receives a detached stored value (null for an absent key).
+// Return the input reference when current, a new value for an older version, and
+// a usable empty value for absence. Throw on an unsupported newer version. The
+// client stores migrations only for existing keys. apply(value, operation, viewer)
+// finds operation.id in the latest migrated value, checks the current workflow
+// rules, and returns a new value preserving unrelated records and fields. Return
+// value unchanged for a no-op. Both functions are synchronous and deterministic.
+// Keep their inputs immutable.
+// Build stable IDs and other edit inputs once, before calling mutate. An add
+// must return the input unchanged if its ID already exists. A vote must also
+// be idempotent. When a coalesced conflict cannot be distinguished from a
+// teammate reversing a saved edit, onError receives reason "conflict", current,
+// and operations for explicit review. Without onError the pending mutation
+// rejects instead. Never automatically re-submit these operations.
+//
+// Preview parent: only answer the preview iframe. Reply to state:hello with
+// state:ready (enabled, scope:"org", scopes:["org","viewer"], synthetic viewer,
+// keys, viewerKeys). For a scoped state:get, echo scope and key in state:value
+// with {value, revision}; use null and 0 for absence. For state:set, compare
+// ifRevision with that same memory entry. On success store value, advance the
+// revision, and send state:saved with scope, key and revision. On conflict send
+// state:value with the current value, revision and conflict:true, followed by
+// state:error with the same scope and key and reason:"conflict". Reset memory
+// with the preview session. The same inline body works in the published viewer.
+(function (window) {
+  "use strict";
+
+  const parent = window.parent;
+  const lanes = new Map();
+  let handshake;
+  let finishHandshake;
+
+  function ready() {
+    if (!handshake) {
+      handshake = new Promise(resolve => {
+        const timer = window.setTimeout(() => finishHandshake({ enabled: false }), 1000);
+        finishHandshake = message => {
+          window.clearTimeout(timer);
+          finishHandshake = undefined;
+          resolve(message);
+        };
+      });
+      parent.postMessage({ type: "state:hello" }, "*");
+    }
+    return handshake;
+  }
+
+  window.addEventListener("message", event => {
+    if (parent === window || event.source !== parent) return;
+    const message = event.data;
+    if (!message || typeof message !== "object") return;
+    if (message.type === "state:ready") {
+      finishHandshake?.(message);
+      return;
+    }
+    const scope = message.scope === undefined ? "org" : message.scope;
+    if ((scope === "org" || scope === "viewer") && typeof message.key === "string") {
+      lanes.get(`${scope}:${message.key}`)?.(message);
+    }
+  });
+
+  function failure(reason, current) {
+    return Object.assign(new Error(`Starter state: ${reason}`), { reason, current });
+  }
+
+  function validRevision(revision) {
+    return Number.isSafeInteger(revision) && revision >= 0;
+  }
+
+  function open({ key, scope = "org", migrate, apply, onValue, onError }) {
+    const report = onError ?? (() => {});
+    if ((scope !== "org" && scope !== "viewer") || typeof key !== "string" ||
+        !/^[A-Za-z0-9._-]{1,64}(?![\s\S])/.test(key)) {
+      throw new TypeError("Invalid starter state scope or key");
+    }
+    const lane = `${scope}:${key}`;
+    if (lanes.has(lane)) throw new Error(`Starter state already open: ${lane}`);
+
+    let current;
+    let viewer = null;
+    let pending;
+    let conflict;
+    let lastSave;
+    let recovery;
+    let started = false;
+    let tail = Promise.resolve();
+
+    function enqueue(task) {
+      const job = tail.then(task);
+      tail = job.catch(() => {});
+      return job;
+    }
+
+    function remember(snapshot) {
+      current = snapshot;
+      if (!onValue) return;
+      let value;
+      try {
+        value = migrate(structuredClone(snapshot.value));
+      } catch (error) {
+        return { error };
+      }
+      try {
+        onValue({ value, revision: snapshot.revision });
+      } catch (error) {
+        report(error);
+      }
+    }
+
+    function request(type, fields = {}, attempt) {
+      return new Promise((resolve, reject) => {
+        pending = { type, fields, attempt, resolve, reject };
+        try {
+          parent.postMessage({ type, scope, key, ...fields }, "*");
+        } catch (error) {
+          pending = undefined;
+          reject(error);
+        }
+      });
+    }
+
+    function receive(message) {
+      if (!started) return;
+      const job = pending;
+      if (message.type === "state:value" && validRevision(message.revision) &&
+          Object.hasOwn(message, "value")) {
+        const snapshot = { value: message.value, revision: message.revision };
+        if (message.conflict === true) {
+          conflict = snapshot;
+          return;
+        }
+        // A GET may echo a queued draft with the revision of the server
+        // value underneath it. Keep a paired 409 or a fresh read at that
+        // revision as the base. The echo is evidence of pending work only.
+        const rereading = job?.type === "state:get" && job.attempt;
+        const pinned = current?.revision === snapshot.revision &&
+          (rereading || (lastSave && lastSave.revision !== snapshot.revision));
+        const invalid = !pinned && remember(snapshot);
+        if (job?.type === "state:get") {
+          pending = undefined;
+          if (invalid) job.reject(invalid.error);
+          else job.resolve(snapshot);
+        } else if (invalid) {
+          report(invalid.error);
+        } else {
+          // A cached reply can finish a read before a fresher value arrives.
+          // Check that later value for migrations on the same write queue.
+          enqueue(() => write({ operations: [], retries: 0 })).catch(report);
+        }
+      } else if (message.type === "state:saved" && job?.type === "state:set" &&
+                 message.revision === job.fields.ifRevision + 1 && validRevision(message.revision)) {
+        pending = undefined;
+        const saved = { value: job.fields.value, revision: message.revision };
+        lastSave = { attempt: job.attempt, ...saved };
+        remember(saved);
+        job.resolve(structuredClone(saved));
+      } else if (message.type === "state:error" && typeof message.reason === "string") {
+        const snapshot = message.reason === "conflict" ? conflict : undefined;
+        conflict = undefined;
+        if (snapshot) remember(snapshot);
+        const error = failure(message.reason, snapshot && structuredClone(snapshot));
+
+        if (snapshot && job?.type === "state:set" && job.fields.ifRevision === snapshot.revision) {
+          // This 409 belongs to an older PUT. The set at this very revision
+          // already includes it. Keep both intents if that set also conflicts.
+          if (lastSave) combine(job.attempt, lastSave.attempt);
+          lastSave = undefined;
+          return;
+        }
+        if (snapshot && job?.type === "state:get" && job.attempt?.previous) {
+          // Both overlapping PUTs conflicted before the reread completed.
+          job.attempt.overlap = true;
+          return;
+        }
+        if (snapshot && lastSave && job?.type !== "state:set") {
+          recovery = { attempt: lastSave.attempt, error };
+          lastSave = undefined;
+          enqueue(recover);
+          return;
+        }
+        if (!job) {
+          if (!snapshot) lastSave = undefined;
+          report(error);
+          return;
+        }
+        pending = undefined;
+        if (job.type === "state:set") {
+          if (snapshot) job.attempt.previous = lastSave;
+          lastSave = undefined;
+        }
+        job.reject(error);
+      }
+    }
+
+    function combine(attempt, earlier) {
+      attempt.operations.unshift(...earlier.operations);
+      attempt.retries = Math.max(attempt.retries, earlier.retries);
+    }
+
+    function replay(value, operations) {
+      return operations.reduce((base, op) =>
+        apply(base, structuredClone(op), structuredClone(viewer)), value);
+    }
+
+    function same(a, b) {
+      // The broker stores and echoes the JSON representation of the set.
+      return JSON.stringify(a) === JSON.stringify(b);
+    }
+
+    function draftEcho(reply, sent, server) {
+      return reply.revision === server.revision &&
+        same(reply.value, sent) && !same(reply.value, server.value);
+    }
+
+    function reviewUncertain(operations) {
+      // A single 409 without a draft echo could mean a queued edit was
+      // replaced, or a teammate undid a genuine save. Check whether the
+      // previous intent still holds without committing it a second time.
+      const base = migrate(structuredClone(current.value));
+      const error = failure("conflict", structuredClone(current));
+      try {
+        if (same(replay(base, operations), base)) return;
+      } catch (cause) {
+        // The latest workflow rules may now forbid the earlier operation.
+        error.cause = cause;
+      }
+      error.operations = structuredClone(operations);
+      if (!onError) throw error;
+      onError(error);
+    }
+
+    async function reread(attempt, error, sent) {
+      if (attempt.retries >= 3) throw error;
+      const reply = await request("state:get", {}, attempt);
+      const previous = attempt.previous;
+      attempt.previous = undefined;
+      if (previous) {
+        if (attempt.overlap || draftEcho(reply, sent, error.current)) {
+          // The broker still had our newer set queued when the older PUT
+          // conflicted. Rebuild both edits in order on the server snapshot.
+          combine(attempt, previous.attempt);
+        } else {
+          reviewUncertain(previous.attempt.operations);
+        }
+      }
+      if (attempt.retries >= 3) throw error;
+      attempt.retries++;
+    }
+
+    async function recover() {
+      const job = recovery;
+      if (!job) return;
+      recovery = undefined;
+      try {
+        await reread(job.attempt, job.error);
+        await write(job.attempt);
+      } catch (error) {
+        report(error);
+      }
+    }
+
+    async function write(attempt) {
+      if (recovery) await recover();
+      while (true) {
+        const { value, revision } = current;
+        const input = structuredClone(value);
+        const migrated = migrate(input);
+        const needsMigration = revision > 0 && migrated !== input;
+        if (lastSave && revision !== lastSave.revision && (attempt.operations.length || needsMigration)) {
+          // A refresh advanced the broker's cache while our acknowledged set
+          // might still be queued. Only a pending draft shadows that new value
+          // on a second GET. Probe before a new set can replace the queued job.
+          const prior = lastSave;
+          const reply = await request("state:get", {}, attempt);
+          if (recovery) await recover();
+          if (lastSave === prior) {
+            lastSave = undefined;
+            if (draftEcho(reply, prior.value, { revision, value })) {
+              combine(attempt, prior.attempt);
+            }
+          }
+          continue;
+        }
+        const next = replay(migrated, attempt.operations);
+        if (next === migrated && !needsMigration) {
+          return { value: next, revision };
+        }
+        try {
+          return await request("state:set", { value: next, ifRevision: revision }, attempt);
+        } catch (error) {
+          if (recovery) await recover();
+          if (error.reason !== "conflict" || !error.current) throw error;
+          await reread(attempt, error, next);
+        }
+      }
+    }
+
+    lanes.set(lane, receive);
+    const availability = ready().then(message => {
+      const scopes = Array.isArray(message.scopes) ? message.scopes : ["org"];
+      const enabled = message.enabled === true && scopes.includes(scope);
+      if (enabled && typeof message.viewer?.id === "string" && typeof message.viewer.name === "string") {
+        viewer = { id: message.viewer.id, name: message.viewer.name };
+      }
+      return Object.freeze({ enabled, viewer: structuredClone(viewer) });
+    });
+
+    function run(operation) {
+      return enqueue(async () => {
+        const { enabled } = await availability;
+        if (!enabled) throw failure("disabled");
+        started = true;
+        if (!operation || !current) await request("state:get");
+        return write({ operations: operation ? [operation] : [], retries: 0 });
+      });
+    }
+
+    return {
+      ready: availability,
+      load: () => run(),
+      async mutate(operation) {
+        if (typeof operation?.type !== "string" || typeof operation.id !== "string" || !operation.id) {
+          throw new TypeError("A starter mutation needs a type and stable item ID");
+        }
+        return run(structuredClone(operation));
+      },
+    };
+  }
+
+  window.StarterState = { open };
+})(window);
+</script>
+<script>
+"use strict";
+const KEY = "retro", VERSION = 1, SLUG = "retro-board";
+const lanes = ["Went well", "Improve", "Action"];
+const budget = 3;
+const votes = item => asArray(item?.votes);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// ---- Shared-state rules (merged by the state client on every retry) ----
+function upgrade(value) {
+  return itemIds(value.items ?? value.notes ?? []).map(note => ({
+    ...note,
+    title: text(note.title) || text(note.text),
+    lane: lanes.includes(note.lane) ? note.lane : ({ well: "Went well", improve: "Improve", action: "Action" }[note.lane] ?? "Improve"),
+    votes: [...new Set(votes(note).filter(vote => typeof vote === "string"))],
+    activity: asArray(note.activity),
+  }));
+}
+function change(value, operation, actor) {
+  const item = find(value, operation.id);
+  if (operation.type === "add") {
+    if (item) return value;
+    return add(value, { id: operation.id, ...operation.fields, author: actor, votes: [], activity: [] });
+  }
+  if (!item) throw new Error("The note is no longer on the board.");
+  if (operation.type === "promote") {
+    // The note itself becomes the action card, so it keeps its ID and votes.
+    if (item.lane === "Action") return value;
+    return replace(value, { ...item, lane: "Action", owner: item.owner || actor,
+      activity: record(item, operation, actor, "Made action") });
+  }
+  if (operation.type === "assign") {
+    if (item.lane !== "Action") throw new Error("Only action notes can be assigned.");
+    if (item.owner === actor) return value;
+    if (item.owner && item.owner !== operation.owner) throw new Error("A teammate took this action.");
+    return replace(value, { ...item, owner: actor, activity: record(item, operation, actor, "Took action") });
+  }
+  const selected = votes(item).includes(actor);
+  if (selected === operation.selected) return value;
+  if (operation.selected && value.items.filter(note => votes(note).includes(actor)).length >= budget) {
+    throw new Error("You used all three votes. Remove a vote to add another.");
+  }
+  const next = operation.selected ? [...votes(item), actor] : votes(item).filter(id => id !== actor);
+  return replace(value, { ...item, votes: next,
+    activity: record(item, operation, actor, operation.selected ? "Added vote" : "Removed vote") });
+}
+function describeOperation(operation, current) {
+  if (operation.type === "add") return `Add ${operation.fields.title} to ${operation.fields.lane}`;
+  if (operation.type === "assign") return `Take action: ${current?.title ?? "removed note"}`;
+  if (operation.type === "promote") return `Make action: ${current?.title ?? "removed note"}`;
+  const selected = votes(current).includes(viewer?.id);
+  return `${operation.selected ? "Add" : "Remove"} vote for ${current?.title ?? "removed note"} · Your current vote: ${selected ? "selected" : "none"}`;
+}
+function openItem() {
+  showEditor("Add note", [
+    fieldControl("title", "Note", ""),
+    fieldControl("lane", "Lane", lanes[1], lanes),
+  ], fields => edit({ type: "add", id: makeId(), fields }));
+}
+function csvRows(items) {
+  return [["Note", "Lane", "Votes", "Action assigned"], ...items.map(item =>
+    [text(item.title), text(item.lane), String(votes(item).length), item.owner ? "Yes" : "No"])];
+}
+
+const $ = selector => document.querySelector(selector);
+const node = (tag, text, className) => {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+};
+const action = (label, fn) => {
+  const button = node("button", label);
+  button.type = "button";
+  button.addEventListener("click", fn);
+  return button;
+};
+const makeId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, "0")).join("");
+const text = value => typeof value === "string" ? value : "";
+const validItem = item => item && typeof item === "object" && !Array.isArray(item);
+function itemIds(records) {
+  if (!Array.isArray(records) || !records.every(validItem)) throw new Error("The saved records have an unsupported format.");
+  const existing = records.map(item => text(item.id)).filter(Boolean);
+  const ids = new Set(existing);
+  if (ids.size !== existing.length) throw new Error("The saved records contain duplicate IDs.");
+  return records.map((item, index) => {
+    if (text(item.id)) return item;
+    let id = `legacy-${index + 1}`;
+    while (ids.has(id)) id += "-";
+    ids.add(id);
+    return { ...item, id };
+  });
+}
+const asArray = value => Array.isArray(value) ? value : [];
+const find = (value, id) => value.items.find(item => item.id === id);
+const replace = (value, item) => ({ ...value, items: value.items.map(old => old.id === item.id ? item : old) });
+const add = (value, item) => ({ ...value, items: [...value.items, item] });
+
+let snapshot = { v: VERSION, items: [] };
+let viewer;
+let recovery;
+let pending = false;
+let editable = false;
+
+function migrate(value) {
+  if (value === null) return { v: VERSION, items: [] };
+  if (!validItem(value)) throw new Error("The saved data has an unsupported format.");
+  if (value.v === VERSION && Array.isArray(value.items)) {
+    if (!value.items.every(item => validItem(item) && text(item.id)) ||
+        new Set(value.items.map(item => item.id)).size !== value.items.length) {
+      throw new Error("The saved records need unique item IDs.");
+    }
+    return value;
+  }
+  if (value.v !== 0 && !(VERSION === 2 && value.v === 1)) {
+    throw new Error("This data version needs a compatible starter. Existing records were kept.");
+  }
+  return { v: VERSION, items: itemIds(upgrade(value)) };
+}
+
+function apply(value, operation, actor) {
+  if (!actor?.id) throw new Error("A signed-in viewer is required.");
+  return change(value, operation, actor.id);
+}
+
+function record(item, operation, actor, label) {
+  return [...asArray(item.activity), { id: operation.editId, actor, label, at: operation.at }].slice(-8);
+}
+
+function showError(error) {
+  const message = error.reason === "conflict"
+    ? "Shared records changed while an edit was pending. Review the current values before entering it again."
+    : error.reason ? `The edit could not be completed (${error.reason}).` : error.message;
+  $("#state-error").hidden = false;
+  $("#state-error p").textContent = message;
+  recovery = error.reason === "conflict" ? error : recovery;
+  renderRecovery();
+  syncControls();
+}
+
+function renderRecovery() {
+  const output = $("#review-edits");
+  output.hidden = !recovery;
+  if (!recovery) return;
+  const items = asArray(recovery.current?.value?.items);
+  output.replaceChildren();
+  for (const operation of recovery.operations || []) {
+    const current = items.find(item => item.id === operation.id);
+    const entry = node("li", describeOperation(operation, current));
+    output.append(entry);
+  }
+}
+
+function syncControls() {
+  for (const control of document.querySelectorAll("[data-edit]")) control.disabled = !editable || pending || Boolean(recovery);
+  // Votes are queued by the state client, so they stay live while a save is in
+  // flight. When the budget is spent only the notes you voted for stay active.
+  for (const control of document.querySelectorAll("[data-vote]")) {
+    control.disabled = !editable || Boolean(recovery) || (control.dataset.lock === "1" && control.getAttribute("aria-pressed") !== "true");
+  }
+}
+
+async function edit(operation) {
+  if (!editable || pending || recovery) return;
+  pending = true;
+  syncControls();
+  try {
+    await state.mutate({ ...operation, editId: makeId(), at: new Date().toISOString() });
+  } catch (error) {
+    showError(error);
+    render(true);
+  } finally {
+    pending = false;
+    syncControls();
+  }
+}
+
+function editButton(label, callback) {
+  const button = action(label, callback);
+  button.dataset.edit = "";
+  return button;
+}
+
+function fieldControl(name, label, current, options) {
+  const wrapper = node("label", label);
+  const input = node(options ? "select" : "input");
+  input.name = name;
+  if (options) {
+    for (const option of options) input.append(new Option(option, option));
+  } else {
+    input.maxLength = 160;
+    if (name === "due") input.type = "date";
+  }
+  input.value = text(current);
+  wrapper.append(input);
+  return wrapper;
+}
+
+function showEditor(title, fields, submit) {
+  const dialog = $("#editor");
+  const group = $("#editor-fields");
+  const returnTo = document.activeElement;
+  $("#editor-title").textContent = title;
+  group.replaceChildren(...fields);
+  dialog.onclose = () => {
+    (returnTo.isConnected ? returnTo : $("#new-item")).focus();
+  };
+  $("#save-item").onclick = () => {
+    const controls = Array.from(group.querySelectorAll("input, select"));
+    for (const input of controls) {
+      if (input.name === "title") input.required = true;
+      if (input.required && !input.value.trim()) input.value = "";
+      if (!input.reportValidity()) return;
+    }
+    const values = Object.fromEntries(controls.map(input => [input.name, input.value.trim()]));
+    dialog.close();
+    submit(values);
+  };
+  dialog.showModal();
+  group.querySelector("input, select")?.focus();
+}
+
+// ---- Votes: local intent over the saved snapshot ----
+// A vote shows at once. `intent` holds what this viewer asked for per note until
+// the save settles, so a quick vote / unvote / vote never flickers back to a
+// stale snapshot. The state client queues the writes and replays each one on the
+// latest board, so the budget is rechecked there too.
+const intent = new Map();
+let intentSeq = 0;
+const mine = () => viewer?.id;
+function viewItems() {
+  return snapshot.items.map(item => {
+    const want = intent.get(item.id)?.want;
+    if (want === undefined || !mine()) return item;
+    const rest = votes(item).filter(id => id !== mine());
+    return { ...item, votes: want ? [...rest, mine()] : rest };
+  });
+}
+async function castVote(id) {
+  const item = viewItems().find(note => note.id === id);
+  if (!editable || recovery || !item) return;
+  const want = !votes(item).includes(mine());
+  if (want && viewItems().filter(note => votes(note).includes(mine())).length >= budget) return;
+  const entry = { want, seq: ++intentSeq };
+  intent.set(id, entry);
+  render();
+  try {
+    await state.mutate({ type: "vote", id, selected: want, editId: makeId(), at: new Date().toISOString() });
+  } catch (error) {
+    if (intent.get(id) === entry) intent.delete(id);
+    showError(error);
+    render(true);
+    return;
+  }
+  if (intent.get(id) === entry) { intent.delete(id); render(); }
+}
+
+// ---- Motion: every cue is derived from a diff of the rendered board ----
+const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches || !Element.prototype.animate;
+const palette = handle => handle === mine() ? "var(--me)"
+  : `var(--v${[...handle].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) >>> 0, 7) % 6})`;
+const center = rect => ({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+const ghosts = new Map();
+const flips = new WeakMap();
+let previous = null;     // last rendered view items
+let signature = "";
+let flagTimer;
+const flags = new Map(); // note ID -> { label, until }
+let revealed = null;     // note ID that currently shows "→ action"
+
+// Move-vs-copy: the real dot and count are already in the DOM. The ghost is a
+// disposable, non-interactive copy that travels between the pool and the note.
+// A second move for the same vote restarts from where the ghost is right now.
+function fly(key, handle, from, to, land) {
+  const old = ghosts.get(key);
+  if (old) {
+    const here = old.el.getBoundingClientRect();
+    from = center(here);
+    old.anim.cancel();
+    old.el.remove();
+    ghosts.delete(key);
+  }
+  const el = node("span", undefined, "ghost");
+  el.setAttribute("aria-hidden", "true");
+  el.style.setProperty("--c", palette(handle));
+  document.body.append(el);
+  const at = (p, s) => `translate(${p.x - 7}px,${p.y - 7}px) scale(${s})`;
+  const mid = { x: (from.x + to.x) / 2, y: Math.min(from.y, to.y) - 24 };
+  const anim = el.animate([
+    { transform: at(from, 1) },
+    { transform: at(mid, 1.3), offset: .5 },
+    { transform: at(to, 1) },
+  ], { duration: 460, easing: "cubic-bezier(.3,.7,.2,1)", fill: "forwards" });
+  const token = { el, anim };
+  ghosts.set(key, token);
+  anim.onfinish = () => {
+    if (ghosts.get(key) === token) ghosts.delete(key);
+    el.remove();
+    land?.();
+  };
+  anim.oncancel = () => el.remove();
+}
+function pop(element) {
+  if (!element?.isConnected || reduced()) return;
+  flips.get(element)?.cancel();
+  flips.set(element, element.animate(
+    [{ transform: "scale(.4)", opacity: .4 }, { transform: "scale(1.5)", opacity: 1, offset: .55 }, { transform: "scale(1)", opacity: 1 }],
+    { duration: 380, easing: "ease-out" }));
+}
+const dotOf = (id, handle) => Array.from(document.querySelectorAll(`[data-item="${CSS.escape(id)}"] .vdot`))
+  .find(dot => dot.dataset.voter === handle);
+
+function measure() {
+  const cards = new Map();
+  for (const card of document.querySelectorAll("[data-item]")) cards.set(card.dataset.item, card.getBoundingClientRect());
+  const dots = new Map();
+  for (const dot of document.querySelectorAll(".vdot")) dots.set(`${dot.closest("[data-item]").dataset.item}|${dot.dataset.voter}`, center(dot.getBoundingClientRect()));
+  return { cards, dots, pool: Array.from(document.querySelectorAll(".pdot"), dot => center(dot.getBoundingClientRect())) };
+}
+
+// Attribute teammates' changes before the DOM is built, so a note can carry a
+// short "priya voted" chip. Only changes made by someone else are flagged.
+function detectForeign(items) {
+  if (!previous) return;
+  const announce = [];
+  const old = new Map(previous.map(note => [note.id, note]));
+  for (const note of items) {
+    const prior = old.get(note.id);
+    if (!prior) continue;
+    const had = new Set(votes(prior));
+    for (const handle of votes(note)) {
+      if (had.has(handle) || handle === mine()) continue;
+      flags.set(note.id, { label: `${handle} voted`, until: Date.now() + 4000 });
+      announce.push(`${handle} voted for “${note.title}”`);
+    }
+    if (prior.lane !== note.lane && note.lane === "Action") {
+      const actor = text(asArray(note.activity).at(-1)?.actor);
+      if (actor && actor !== mine()) {
+        flags.set(note.id, { label: `${actor} made this an action`, until: Date.now() + 4000 });
+        announce.push(`${actor} made “${note.title}” an action`);
+      }
+    }
+  }
+  if (announce.length) $("#live").textContent = announce.join(". ");
+}
+
+function animateChanges(before, items, usedBefore) {
+  const old = new Map(previous.map(note => [note.id, note]));
+  let used = usedBefore;
+  for (const note of items) {
+    const prior = old.get(note.id);
+    if (!prior) continue;
+    const had = new Set(votes(prior)), has = new Set(votes(note));
+    for (const handle of has) {
+      if (had.has(handle)) continue;
+      if (handle === mine()) {
+        // Spend: the last free dot leaves the pool and lands on the note.
+        used += 1;
+        const from = before.pool[Math.max(0, budget - used)] ?? before.pool[0];
+        const target = dotOf(note.id, handle);
+        if (from && target && !reduced()) fly(`${note.id}|${handle}`, handle, from, center(target.getBoundingClientRect()), () => pop(dotOf(note.id, handle)));
+      } else {
+        pop(dotOf(note.id, handle));
+      }
+    }
+    for (const handle of had) {
+      if (has.has(handle)) continue;
+      if (handle === mine()) {
+        // Return: the dot leaves the note and goes back to the pool.
+        used -= 1;
+        const from = before.dots.get(`${note.id}|${handle}`);
+        const slot = document.querySelectorAll(".pdot")[Math.max(0, budget - used - 1)];
+        if (from && slot && !reduced()) fly(`${note.id}|${handle}`, handle, from, center(slot.getBoundingClientRect()), () => pop(slot));
+      }
+    }
+  }
+}
+
+// FLIP keyed by note ID. `before` was measured while any earlier move was still
+// in flight, so each new move starts from where the card visibly is.
+function flip(before) {
+  if (reduced()) return;
+  for (const card of document.querySelectorAll("[data-item]")) {
+    const first = before.cards.get(card.dataset.item);
+    flips.get(card)?.cancel();
+    let frames, options = { duration: 320, easing: "cubic-bezier(.2,.7,.2,1)" };
+    if (first) {
+      const last = card.getBoundingClientRect();
+      const dx = first.left - last.left, dy = first.top - last.top;
+      if (!dx && !dy) continue;
+      frames = [{ transform: `translate(${dx}px,${dy}px)` }, { transform: "none" }];
+    } else {
+      frames = [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }];
+      options = { duration: 240, easing: "ease-out" };
+    }
+    flips.set(card, card.animate(frames, options));
+  }
+}
+
+function captureFocus() {
+  const active = document.activeElement;
+  const card = active?.closest?.("[data-item]");
+  return card ? { id: card.dataset.item, act: active.dataset.act } : null;
+}
+function restoreFocus(focus) {
+  if (!focus) return;
+  const card = document.querySelector(`[data-item="${CSS.escape(focus.id)}"]`);
+  const target = (focus.act && card?.querySelector(`[data-act="${focus.act}"]:not(:disabled)`)) || card;
+  target?.focus({ preventScroll: true });
+}
+
+function render(force) {
+  const items = viewItems();
+  const sig = JSON.stringify([items.map(({ id, title, lane, owner, votes: v }) => [id, title, lane, owner, v]), mine(), editable, Boolean(recovery)]);
+  if (!force && sig === signature) return;
+  signature = sig;
+  const used = items.filter(note => votes(note).includes(mine())).length;
+  const usedBefore = previous ? previous.filter(note => votes(note).includes(mine())).length : used;
+  const before = previous ? measure() : null;
+  detectForeign(items);
+  const focus = captureFocus();
+  const spent = used >= budget;
+  // After the budget is spent, the top-voted note outside Action offers "→ action".
+  const ranked = [...items].filter(note => note.lane !== "Action").sort((a, b) => votes(b).length - votes(a).length);
+  const topId = editable && spent && ranked[0] && votes(ranked[0]).length ? ranked[0].id : null;
+
+  $("#tool-status").textContent = `${used} of ${budget} votes used`;
+  $("#hint").textContent = !editable ? ""
+    : used === 0 ? "Vote on a note to send one of your dots to it."
+    : spent ? "All votes spent. Remove one to move a dot back. Your top note can become an action."
+    : `${plural(budget - used, "dot", "dots")} left.`;
+  $("#pool").replaceChildren(...Array.from({ length: budget }, (_, index) => {
+    const dot = node("span", undefined, "pdot");
+    if (index >= budget - used) dot.classList.add("spent");
+    else if (index === 0 && used === 0 && editable) dot.classList.add("invite");
+    return dot;
+  }));
+
+  $("#items").replaceChildren(...lanes.map(lane => {
+    const group = node("section", undefined, "lane");
+    group.dataset.lane = lane;
+    const notes = items.filter(item => item.lane === lane).sort((a, b) => votes(b).length - votes(a).length);
+    const head = node("div", undefined, "lane-head");
+    head.append(node("h2", lane), node("span", plural(notes.length, "note", "notes")));
+    group.append(head);
+    if (!notes.length) group.append(node("p", "No notes", "empty"));
+    for (const note of notes) {
+      const article = node("article", undefined, "item");
+      article.dataset.item = note.id;
+      article.tabIndex = -1;
+      const selected = votes(note).includes(mine());
+      const flag = flags.get(note.id);
+      if (flag && flag.until > Date.now()) {
+        const chip = node("span", flag.label, "flag");
+        chip.style.animationDelay = `-${4000 - (flag.until - Date.now())}ms`;
+        article.append(chip);
+      }
+      const vote = node("button", selected ? "Remove vote" : "Vote", "vote");
+      vote.type = "button";
+      vote.dataset.vote = "";
+      vote.dataset.act = "vote";
+      vote.dataset.lock = spent ? "1" : "0";
+      vote.setAttribute("aria-pressed", String(selected));
+      vote.addEventListener("click", () => castVote(note.id));
+      const tally = node("div", undefined, "tally");
+      const dots = node("span", undefined, "dots");
+      dots.setAttribute("aria-hidden", "true");
+      for (const handle of votes(note)) {
+        const dot = node("span", undefined, "vdot");
+        dot.dataset.voter = handle;
+        dot.style.setProperty("--c", palette(handle));
+        dots.append(dot);
+      }
+      tally.append(dots, node("span", plural(votes(note).length, "vote", "votes"), "count"));
+      article.append(node("h3", note.title), tally);
+      const row = node("div", undefined, "actions");
+      row.append(vote);
+      if (note.id === topId) {
+        const promote = editButton("→ action", () => edit({ type: "promote", id: note.id }));
+        promote.classList.add("promote");
+        promote.dataset.act = "promote";
+        promote.append(node("span", ` for “${note.title}”`, "sr"));
+        row.append(promote);
+        if (revealed !== note.id && previous && !reduced()) {
+          promote.animate([{ opacity: 0, transform: "translateX(-8px)" }, { opacity: 1, transform: "none" }], { duration: 360, easing: "ease-out" });
+        }
+      }
+      if (lane === "Action") {
+        if (note.owner) article.append(node("p", note.owner === mine() ? "Assigned to you" : `Assigned to ${note.owner}`, "owner"));
+        else row.append(editButton("Take action", () => edit({ type: "assign", id: note.id, owner: null })));
+      }
+      article.append(row);
+      group.append(article);
+    }
+    return group;
+  }));
+  revealed = topId;
+  restoreFocus(focus);
+  if (before) {
+    animateChanges(before, items, usedBefore);
+    flip(before);
+  }
+  previous = items;
+  syncControls();
+  clearTimeout(flagTimer);
+  const next = Math.min(...[...flags.values()].map(flag => flag.until).filter(until => until > Date.now()), Infinity);
+  if (next !== Infinity) flagTimer = setTimeout(() => render(true), next - Date.now() + 20);
+}
+
+function refreshScreen() {
+  render();
+  syncControls();
+}
+
+const state = StarterState.open({
+  key: KEY,
+  scope: "org",
+  migrate,
+  apply,
+  onValue({ value, revision }) {
+    // Background re-reads repeat unchanged snapshots. Skip them so focus,
+    // open menus and in-flight cues stay where they are.
+    if (String(revision) === document.body.dataset.revision &&
+        JSON.stringify(value) === JSON.stringify(snapshot)) return;
+    snapshot = value;
+    document.body.dataset.revision = revision;
+    refreshScreen();
+  },
+  onError(error) {
+    // A failed background replay can leave a stale intent. Drop it so the
+    // board shows the saved votes, then ask for review.
+    intent.clear();
+    showError(error);
+    render(true);
+  },
+});
+
+$("#close-editor").onclick = () => $("#editor").close();
+$("#new-item").onclick = () => openItem();
+$("#review-current").onclick = async () => {
+  try {
+    await state.load();
+    recovery = undefined;
+    $("#state-error").hidden = true;
+    refreshScreen();
+    $("#new-item").focus();
+  } catch (error) {
+    showError(error);
+  }
+};
+$("#export-csv").onclick = () => {
+  if (!editable) return;
+  parent.postMessage({ type: "download:csv", filename: `${SLUG}.csv`, rows: csvRows(snapshot.items) }, "*");
+};
+
+(async () => {
+  try {
+    const ready = await state.ready;
+    viewer = ready.viewer;
+    if (!ready.enabled || !viewer) {
+      $("#state-status").textContent = "Open the signed-in viewer to edit shared records.";
+      refreshScreen();
+      return;
+    }
+    await state.load();
+    editable = true;
+    $("#state-status").textContent = `Shared workspace · ${viewer.name}`;
+    $("#export-csv").disabled = false;
+    refreshScreen();
+  } catch (error) {
+    $("#state-status").textContent = "Shared records are unavailable.";
+    showError(error);
+  }
+})();
+
+// Shared state has no server push yet, so re-read while the page is visible:
+// when the tab returns, every 20 seconds, and when the preview reports a
+// teammate edit. load() queues behind any save, and unchanged snapshots are
+// skipped in onValue.
+const REFRESH_MS = 20000;
+let refreshing = false;
+async function refreshShared() {
+  if (!editable || refreshing || document.hidden || document.querySelector("dialog[open]")) return;
+  refreshing = true;
+  try {
+    await state.load();
+  } catch {
+    // A failed background read leaves the current view in place. The next
+    // explicit action reports the problem.
+  } finally {
+    refreshing = false;
+  }
+}
+setInterval(refreshShared, REFRESH_MS);
+document.addEventListener("visibilitychange", refreshShared);
+addEventListener("message", ({ source, data }) => {
+  if (source === parent && data?.type === "starter:stale") refreshShared();
+});
+
+</script>
+</body>
+</html>

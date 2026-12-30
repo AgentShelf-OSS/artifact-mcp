@@ -391,3 +391,34 @@ fn download_names_match_the_frozen_node_output() {
         );
     }
 }
+
+#[tokio::test]
+async fn comparison_adds_only_escape_forwarding_to_private_html() {
+    for (cache, mime, download, expected) in [
+        (RawCachePolicy::Private, "text/html", None, true),
+        (RawCachePolicy::Private, "text/html", Some("raw"), false),
+        (RawCachePolicy::Private, "image/svg+xml", None, false),
+        (RawCachePolicy::PublicShare, "text/html", None, false),
+    ] {
+        let response = artifact_response(
+            file(mime, b"<body>Earlier</body>"),
+            ArtifactResponseOptions {
+                comparison: true,
+                cache,
+                download_title: download,
+                ..ArtifactResponseOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            response.headers()[header::CONTENT_SECURITY_POLICY],
+            DOCUMENT_SANDBOX
+        );
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let text = String::from_utf8(bytes.to_vec()).unwrap();
+        assert_eq!(text.contains("view:escape"), expected);
+        assert!(!text.contains("reader:next"));
+        assert!(!text.contains("view:position"));
+        assert!(!text.contains("artifact-anchor-bridge"));
+    }
+}
