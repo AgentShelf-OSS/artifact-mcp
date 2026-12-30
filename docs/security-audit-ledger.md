@@ -85,7 +85,8 @@ trusted checkpoint/head anchor and alert if the observed head moves backward; th
 be restored from the same SQLite snapshot.
 
 `AUDIT_LEDGER_HMAC_KEY` is a required canonical base64 value decoding to exactly 32 bytes. The
-server refuses to serve mutations without it; fixtures supply a deterministic key.
+server refuses to start without it, or with a key that does not match an existing ledger; fixtures
+supply a deterministic key.
 
 ## Signals
 
