@@ -330,8 +330,15 @@ dashboard deployment requiring cookie-based login needs a server-side authentica
   per-organization and per-viewer sub-limits (see [configuration](configuration.md)). A request
   that would exceed a limit is rejected immediately with `capacity_exceeded`; the viewer sees
   an `unavailable` status and the shell retries after 30 seconds, reporting `connected` when a
-  later attempt is admitted. Slow viewers use bounded buffers; upstream connections close when
-  the viewer disconnects.
+  later attempt is admitted. Upstream connections close when the viewer disconnects.
+- One viewer stream holds at most 32 queued envelopes and at most 4 MiB of queued envelope JSON,
+  whichever comes first; a larger envelope counts as the whole 4 MiB and is sent alone. A slow
+  viewer makes the server wait rather than drop events. Topics that wait for a place are served in
+  turn, so a busy topic cannot hold back a quiet one for long. Events are lost only when the viewer's cursor
+  falls out of the 1,000 retained events for a topic; then the viewer gets one `data:resync` for
+  that topic and the retained events replay from the oldest retained event. Delivery to the
+  browser does not prove the artifact has handled an event: the cursor advances when the server
+  takes an envelope from its queue, not when artifact code runs.
 - Producer snapshots are at most 256 KiB each. Event batches contain at most 100 events and one MiB
   of data. Each push subscription retains at most 1,000 events.
 - HTML history does not preserve the current state of a remote API. Historical representations

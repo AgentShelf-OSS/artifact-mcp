@@ -5,6 +5,12 @@ use super::{DataBroker, Event, MAX_BYTES, MAX_EVENTS, validate::valid_event_text
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 
+/// Largest number of events one push replay batch returns.
+const BATCH_MAX_EVENTS: usize = 100;
+/// Largest amount of serialized JSON one push replay batch returns.
+/// A batch always holds at least one event, however large.
+const BATCH_MAX_BYTES: usize = 1024 * 1024;
+
 impl DataBroker {
     pub async fn set_snapshot(
         &self,
@@ -99,31 +105,29 @@ impl DataBroker {
         }
         Ok((accepted, items.len() - accepted))
     }
-    /// Events after `cursor`, in `rowid` order, with whether the cursor is a
-    /// gap: a cursor was given but no retained event has that id. A gap
-    /// returns every retained event, as does no cursor.
-    pub(super) async fn stored_events_after(
+    /// One bounded batch after `cursor`: at most `BATCH_MAX_EVENTS`
+    /// events and about `BATCH_MAX_BYTES` of JSON, always at least one
+    /// event. `more` says another batch may follow at once, because
+    /// the batch stopped on a limit rather than at the last retained
+    /// event; when `more` is false the caller waits its usual poll
+    /// interval. A gap (a cursor with no retained event) returns the
+    /// first batch of retained events.
+    pub(super) async fn stored_events_batch(
         &self,
         id: &str,
         binding: &str,
         sub: &str,
         cursor: Option<&str>,
-    ) -> Result<(Vec<Event>, bool), DataError> {
+    ) -> Result<(Vec<Event>, bool, bool), DataError> {
         if let Some(pool) = &self.pool {
             let a = id.to_owned();
             let b = binding.to_owned();
             let s = sub.to_owned();
             let cursor = cursor.map(str::to_owned);
             return interact(pool, move |c| {
-                // A deferred read transaction pins one WAL snapshot, so the
-                // cursor lookup and the following read cannot straddle an
-                // append or a retention prune by another writer.
                 let tx = c
                     .transaction()
                     .map_err(|error| DataError::internal("stored events", error))?;
-                // Rowids start at 1, so 0 means "from the start": used for
-                // no cursor and for a gap, which both return every retained
-                // event.
                 let (after_rowid, gap) = match &cursor {
                     Some(cursor_id) => {
                         let rowid = tx
@@ -141,56 +145,87 @@ impl DataBroker {
                     }
                     None => (0, false),
                 };
-                Ok((read_events(&tx, &a, &b, &s, after_rowid)?, gap))
+                let (events, more) = read_batch(&tx, &a, &b, &s, after_rowid)?;
+                Ok((events, gap, more))
             })
             .await;
         }
-        // Hold the read lock across the position search and the slice, so an
-        // append cannot change the list between the two.
+        // Hold the read lock across the position search and the slice,
+        // so an append cannot change the list between the two.
         let memory = self.memory.read().await;
         let Some(list) = memory.events.get(&(id.into(), binding.into(), sub.into())) else {
-            return Ok((Vec::new(), cursor.is_some()));
+            return Ok((Vec::new(), cursor.is_some(), false));
         };
-        Ok(match cursor {
+        let (start, gap) = match cursor {
             Some(previous) => match list.iter().position(|e| e.id.as_str() == previous) {
-                Some(pos) => (list[pos + 1..].to_vec(), false),
-                None => (list.clone(), true),
+                Some(pos) => (pos + 1, false),
+                None => (0, true),
             },
-            None => (list.clone(), false),
-        })
+            None => (0, false),
+        };
+        let rows = list[start..].iter().map(|event| {
+            let size = serde_json::to_string(&event.data)
+                .map_err(|error| DataError::internal("stored events", error))?
+                .len();
+            Ok((size, event))
+        });
+        let (events, more) = take_batch(rows, |event| Ok(event.clone()))?;
+        Ok((events, gap, more))
     }
 }
 
-fn read_events(
+/// Takes rows of (size, row) until a batch is full, and tells whether another row follows. The
+/// caller passes a lazy iterator: rows behind the batch are neither read nor parsed.
+fn take_batch<T>(
+    rows: impl Iterator<Item = Result<(usize, T), DataError>>,
+    event: impl Fn(T) -> Result<Event, DataError>,
+) -> Result<(Vec<Event>, bool), DataError> {
+    let mut out = Vec::new();
+    let mut bytes = 0;
+    for row in rows {
+        let (size, row) = row?;
+        if !out.is_empty() && (out.len() >= BATCH_MAX_EVENTS || bytes + size > BATCH_MAX_BYTES) {
+            return Ok((out, true));
+        }
+        bytes += size;
+        out.push(event(row)?);
+    }
+    Ok((out, false))
+}
+
+fn read_batch(
     conn: &Connection,
     artifact_id: &str,
     binding: &str,
     subscription: &str,
     after_rowid: i64,
-) -> Result<Vec<Event>, DataError> {
+) -> Result<(Vec<Event>, bool), DataError> {
     let mut stmt = conn
-        .prepare("SELECT event_id,event_name,data FROM artifact_data_events WHERE artifact_id=?1 AND binding=?2 AND subscription=?3 AND rowid>?4 ORDER BY rowid")
+        .prepare("SELECT event_id,event_name,data FROM artifact_data_events WHERE artifact_id=?1 AND binding=?2 AND subscription=?3 AND rowid>?4 ORDER BY rowid LIMIT ?5")
         .map_err(|error| DataError::internal("stored events", error))?;
+    // One row more than a batch holds shows whether another batch follows.
+    let limit = BATCH_MAX_EVENTS as i64 + 1;
     let rows = stmt
-        .query_map((artifact_id, binding, subscription, after_rowid), |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        })
-        .map_err(|error| DataError::internal("stored events", error))?;
-    let mut out = Vec::new();
-    for row in rows {
-        let (id, event, raw) = row.map_err(|error| DataError::internal("stored events", error))?;
-        out.push(Event {
+        .query_map(
+            (artifact_id, binding, subscription, after_rowid, limit),
+            |row| {
+                let raw = row.get::<_, String>(2)?;
+                Ok((
+                    raw.len(),
+                    (row.get::<_, String>(0)?, row.get::<_, String>(1)?, raw),
+                ))
+            },
+        )
+        .map_err(|error| DataError::internal("stored events", error))?
+        .map(|row| row.map_err(|error| DataError::internal("stored events", error)));
+    take_batch(rows, |(id, event, raw)| {
+        Ok(Event {
             id,
             event,
             data: serde_json::from_str(&raw)
                 .map_err(|error| DataError::internal("stored events", error))?,
-        });
-    }
-    Ok(out)
+        })
+    })
 }
 
 #[cfg(test)]
@@ -297,81 +332,12 @@ mod tests {
             .unwrap();
     }
 
-    async fn assert_cursor_cases(broker: &DataBroker) {
-        // An unbound topic is empty either way: no cursor is not a gap, a
-        // cursor on an empty topic is.
-        let (events, gap) = broker
-            .stored_events_after("artifact", "never", "events", None)
-            .await
-            .unwrap();
-        assert!(events.is_empty());
-        assert!(!gap);
-        let (events, gap) = broker
-            .stored_events_after("artifact", "never", "events", Some("missing"))
-            .await
-            .unwrap();
-        assert!(events.is_empty());
-        assert!(gap);
+    async fn assert_batch_limits(broker: &DataBroker) {
         seed_three(broker).await;
-        let (events, gap) = broker
-            .stored_events_after("artifact", "reviews", "events", None)
-            .await
-            .unwrap();
-        assert_eq!(ids(&events), ["e1", "e2", "e3"]);
-        assert!(!gap);
-        let (events, gap) = broker
-            .stored_events_after("artifact", "reviews", "events", Some("e1"))
-            .await
-            .unwrap();
-        assert_eq!(ids(&events), ["e2", "e3"]);
-        assert!(!gap);
-        let (events, gap) = broker
-            .stored_events_after("artifact", "reviews", "events", Some("missing"))
-            .await
-            .unwrap();
-        assert_eq!(ids(&events), ["e1", "e2", "e3"]);
-        assert!(gap);
-        // A later append shows up after the cursor; a duplicate append of an
-        // earlier id changes neither order nor data.
-        broker
-            .append_events("artifact", "reviews", "events", vec![test_event("e4", 4)])
-            .await
-            .unwrap();
-        assert_eq!(
-            broker
-                .append_events("artifact", "reviews", "events", vec![test_event("e2", 99)])
-                .await
-                .unwrap(),
-            (0, 1)
-        );
-        let (events, gap) = broker
-            .stored_events_after("artifact", "reviews", "events", Some("e3"))
-            .await
-            .unwrap();
-        assert_eq!(ids(&events), ["e4"]);
-        assert!(!gap);
-        let (events, gap) = broker
-            .stored_events_after("artifact", "reviews", "events", Some("e1"))
-            .await
-            .unwrap();
-        assert_eq!(ids(&events), ["e2", "e3", "e4"]);
-        assert_eq!(events[0].data, json!(2));
-        assert!(!gap);
-    }
-
-    async fn assert_idle_pass(broker: &DataBroker) {
-        seed_three(broker).await;
-        // A cursor at the newest event is an idle pass: no rows, no gap.
-        let (events, gap) = broker
-            .stored_events_after("artifact", "reviews", "events", Some("e3"))
-            .await
-            .unwrap();
-        assert!(events.is_empty());
-        assert!(!gap);
-    }
-
-    async fn assert_pruned_cursor(broker: &DataBroker) {
-        seed_three(broker).await;
+        // Retention keeps only the last 1,000 events, so the three
+        // seed events are pruned. A batch takes at most 100 events;
+        // the first nine batches are full and report more, the last
+        // is not.
         for start in (0..1000_u64).step_by(100) {
             broker
                 .append_events(
@@ -385,55 +351,178 @@ mod tests {
                 .await
                 .unwrap();
         }
-        // 1,003 events were appended in total and retention keeps the
-        // newest 1,000, so e1 to e3 are gone.
-        let (events, gap) = broker
-            .stored_events_after("artifact", "reviews", "events", Some("e1"))
+        let mut cursor: Option<String> = None;
+        let mut seen = Vec::new();
+        let mut batches = 0;
+        loop {
+            let (events, gap, more) = broker
+                .stored_events_batch("artifact", "reviews", "events", cursor.as_deref())
+                .await
+                .unwrap();
+            assert!(!gap);
+            assert!(!events.is_empty());
+            assert!(events.len() <= 100, "batch of {} events", events.len());
+            batches += 1;
+            if let Some(last) = events.last() {
+                cursor = Some(last.id.clone());
+            }
+            seen.extend(events.into_iter().map(|e| e.id));
+            if !more {
+                break;
+            }
+            assert!(batches < 20, "batch loop did not terminate");
+        }
+        assert_eq!(seen.len(), 1000);
+        assert_eq!(seen.first().unwrap(), "r0000");
+        assert_eq!(seen.last().unwrap(), "r0999");
+    }
+
+    #[tokio::test]
+    async fn memory_stored_events_batch_limits_to_100_and_reports_more() {
+        assert_batch_limits(&memory_broker()).await;
+    }
+
+    #[tokio::test]
+    async fn sqlite_stored_events_batch_limits_to_100_and_reports_more() {
+        let (_dir, broker) = sqlite_broker().await;
+        assert_batch_limits(&broker).await;
+    }
+
+    async fn assert_batch_exact_end_is_not_more(broker: &DataBroker) {
+        broker
+            .set_bindings("artifact", manifest(), "acme")
+            .await
+            .unwrap();
+        // Exactly 100 events: the batch is full by count but nothing
+        // follows, so the caller must wait instead of reading again.
+        broker
+            .append_events(
+                "artifact",
+                "reviews",
+                "events",
+                (0..100_u64)
+                    .map(|n| test_event(&format!("x{n:03}"), n))
+                    .collect(),
+            )
+            .await
+            .unwrap();
+        let (events, gap, more) = broker
+            .stored_events_batch("artifact", "reviews", "events", None)
+            .await
+            .unwrap();
+        assert_eq!(events.len(), 100);
+        assert!(!gap);
+        assert!(!more, "batch ending exactly at the last event");
+        let (events, gap, more) = broker
+            .stored_events_batch("artifact", "reviews", "events", Some("x099"))
+            .await
+            .unwrap();
+        assert!(events.is_empty());
+        assert!(!gap);
+        assert!(!more);
+    }
+
+    #[tokio::test]
+    async fn memory_stored_events_batch_exact_end_is_not_more() {
+        assert_batch_exact_end_is_not_more(&memory_broker()).await;
+    }
+
+    #[tokio::test]
+    async fn sqlite_stored_events_batch_exact_end_is_not_more() {
+        let (_dir, broker) = sqlite_broker().await;
+        assert_batch_exact_end_is_not_more(&broker).await;
+    }
+
+    async fn assert_batch_byte_cap_keeps_at_least_one(broker: &DataBroker) {
+        broker
+            .set_bindings("artifact", manifest(), "acme")
+            .await
+            .unwrap();
+        // Each event is about 600 KiB, so a 1 MiB batch holds one.
+        let big = json!("z".repeat(600_000));
+        for n in 0..3_u64 {
+            broker
+                .append_events(
+                    "artifact",
+                    "reviews",
+                    "events",
+                    vec![Event {
+                        id: format!("big{n}"),
+                        event: "dashboard-event".into(),
+                        data: big.clone(),
+                    }],
+                )
+                .await
+                .unwrap();
+        }
+        let mut cursor: Option<String> = None;
+        let mut ids = Vec::new();
+        for _ in 0..3 {
+            let (events, gap, more) = broker
+                .stored_events_batch("artifact", "reviews", "events", cursor.as_deref())
+                .await
+                .unwrap();
+            assert!(!gap);
+            assert_eq!(events.len(), 1, "byte cap must keep at least one event");
+            assert_eq!(more, ids.len() + 1 < 3);
+            cursor = Some(events[0].id.clone());
+            ids.push(events[0].id.clone());
+        }
+        assert_eq!(ids, ["big0", "big1", "big2"]);
+    }
+
+    #[tokio::test]
+    async fn memory_stored_events_batch_byte_cap_keeps_at_least_one() {
+        assert_batch_byte_cap_keeps_at_least_one(&memory_broker()).await;
+    }
+
+    #[tokio::test]
+    async fn sqlite_stored_events_batch_byte_cap_keeps_at_least_one() {
+        let (_dir, broker) = sqlite_broker().await;
+        assert_batch_byte_cap_keeps_at_least_one(&broker).await;
+    }
+
+    #[tokio::test]
+    async fn a_batch_does_not_read_past_its_byte_cap() {
+        let (_dir, broker) = sqlite_broker().await;
+        assert_batch_byte_cap_keeps_at_least_one(&broker).await;
+        // The third event cannot be parsed. A batch that stops after the first one does not notice.
+        interact(broker.pool.as_ref().unwrap(), |conn| {
+            conn.execute(
+                "UPDATE artifact_data_events SET data='not json' WHERE event_id='big2'",
+                [],
+            )
+            .map_err(|error| crate::error::AppError::Validation(error.to_string()))
+        })
+        .await
+        .unwrap();
+        let (events, _, more) = broker
+            .stored_events_batch("artifact", "reviews", "events", None)
+            .await
+            .unwrap();
+        assert_eq!(ids(&events), ["big0"]);
+        assert!(more);
+    }
+
+    async fn assert_batch_gap_returns_first_batch(broker: &DataBroker) {
+        seed_three(broker).await;
+        let (events, gap, more) = broker
+            .stored_events_batch("artifact", "reviews", "events", Some("missing"))
             .await
             .unwrap();
         assert!(gap);
-        assert_eq!(events.len(), 1000);
-        assert_eq!(events.first().unwrap().id, "r0000");
-        assert_eq!(events.last().unwrap().id, "r0999");
-        let (events, gap) = broker
-            .stored_events_after("artifact", "reviews", "events", Some("r0000"))
-            .await
-            .unwrap();
-        assert!(!gap);
-        assert_eq!(events.len(), 999);
-        assert_eq!(events.first().unwrap().id, "r0001");
+        assert_eq!(ids(&events), ["e1", "e2", "e3"]);
+        assert!(!more);
     }
 
     #[tokio::test]
-    async fn memory_stored_events_after_follows_cursor() {
-        assert_cursor_cases(&memory_broker()).await;
+    async fn memory_stored_events_batch_gap_returns_first_batch() {
+        assert_batch_gap_returns_first_batch(&memory_broker()).await;
     }
 
     #[tokio::test]
-    async fn sqlite_stored_events_after_follows_cursor() {
+    async fn sqlite_stored_events_batch_gap_returns_first_batch() {
         let (_dir, broker) = sqlite_broker().await;
-        assert_cursor_cases(&broker).await;
-    }
-
-    #[tokio::test]
-    async fn memory_stored_events_after_idle_pass_returns_no_events() {
-        assert_idle_pass(&memory_broker()).await;
-    }
-
-    #[tokio::test]
-    async fn sqlite_stored_events_after_idle_pass_returns_no_events() {
-        let (_dir, broker) = sqlite_broker().await;
-        assert_idle_pass(&broker).await;
-    }
-
-    #[tokio::test]
-    async fn memory_stored_events_after_pruned_cursor_is_a_gap() {
-        assert_pruned_cursor(&memory_broker()).await;
-    }
-
-    #[tokio::test]
-    async fn sqlite_stored_events_after_pruned_cursor_is_a_gap() {
-        let (_dir, broker) = sqlite_broker().await;
-        assert_pruned_cursor(&broker).await;
+        assert_batch_gap_returns_first_batch(&broker).await;
     }
 }

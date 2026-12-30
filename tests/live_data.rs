@@ -95,6 +95,7 @@ async fn recv_envelope(
         .await
         .unwrap()
         .unwrap()
+        .envelope
 }
 
 // Collect `count` dashboard events (plus, when `expect_resync`, a `data:resync`).
@@ -494,7 +495,8 @@ async fn push_stream_delivers_two_topics_and_replays_gap() {
         let item = timeout(Duration::from_secs(2), stream.receiver.recv())
             .await
             .unwrap()
-            .unwrap();
+            .unwrap()
+            .envelope;
         if item.event == "dashboard-event" {
             saw.push((item.binding, item.id));
         }
@@ -522,7 +524,8 @@ async fn push_stream_delivers_two_topics_and_replays_gap() {
         let item = timeout(Duration::from_secs(2), replay.receiver.recv())
             .await
             .unwrap()
-            .unwrap();
+            .unwrap()
+            .envelope;
         resync |= item.event == "data:resync";
         replayed |= item.event == "dashboard-event" && item.id == "r1";
     }
@@ -798,6 +801,397 @@ async fn push_stream_cursor_after_binding_replacement_resyncs() {
     }
 }
 
+// Seed `count` small events named `prefix`+NNNN, in append batches of 100.
+async fn seed_many(broker: &DataBroker, binding: &str, prefix: &str, count: u64) {
+    let mut start = 0;
+    while start < count {
+        let end = (start + 100).min(count);
+        broker
+            .append_events(
+                "artifact",
+                binding,
+                "events",
+                (start..end)
+                    .map(|n| cursor_event(&format!("{prefix}{n:04}"), n))
+                    .collect(),
+            )
+            .await
+            .unwrap();
+        start = end;
+    }
+}
+
+async fn open_two_topic_stream(broker: &DataBroker) -> artifact_mcp::data::DataStream {
+    broker
+        .stream(
+            "artifact",
+            vec![
+                RequestedSubscription {
+                    binding: "reviews".into(),
+                    subscription: "events".into(),
+                },
+                RequestedSubscription {
+                    binding: "audit".into(),
+                    subscription: "events".into(),
+                },
+            ],
+            BTreeMap::new(),
+            StreamAdmission::new("acme", None),
+        )
+        .await
+        .unwrap()
+}
+
+// Issue #68: a busy topic replays 1,000 events while a quiet topic has one. How many arrive before
+// the quiet one depends on how long the quiet topic takes to start (95 in one run), so there is no
+// number to assert here. The order of topics that already wait for a place in the queue is tested in
+// src/data/stream.rs.
+#[tokio::test]
+async fn quiet_topic_eventually_arrives_behind_noisy_replay() {
+    let broker = broker().await;
+    let mut bindings = manifest("push", "reviews");
+    bindings.bindings.insert(
+        "audit".into(),
+        Binding {
+            source: "push".into(),
+            operations: vec!["status".into()],
+            subscriptions: vec!["events".into()],
+        },
+    );
+    broker
+        .set_bindings("artifact", bindings, "acme")
+        .await
+        .unwrap();
+    seed_many(&broker, "reviews", "n", 1000).await;
+    broker
+        .append_events("artifact", "audit", "events", vec![cursor_event("q1", 1)])
+        .await
+        .unwrap();
+    let mut stream = open_two_topic_stream(&broker).await;
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    let mut noisy = 0_usize;
+    let mut quiet_seen = false;
+    while !quiet_seen {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "quiet event never arrived"
+        );
+        let item = recv_envelope(&mut stream).await;
+        if item.binding == "audit" && item.id == "q1" {
+            quiet_seen = true;
+        } else if item.binding == "reviews" && item.event == "dashboard-event" {
+            noisy += 1;
+        }
+    }
+    // The quiet event is not starved, and nothing is lost behind it:
+    // the remaining noisy events still arrive, in order.
+    let mut expected = noisy;
+    while expected < 1000 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "noisy replay did not finish"
+        );
+        let item = recv_envelope(&mut stream).await;
+        if item.binding == "reviews" && item.event == "dashboard-event" {
+            assert_eq!(item.id, format!("n{expected:04}"), "noisy order");
+            expected += 1;
+        }
+    }
+}
+
+// A receiver that takes nothing must not let one stream hold more than
+// 4 MiB of queued JSON. Each envelope here is about 250 KiB of JSON, so
+// at most 16 large envelopes fit in 4 MiB (plus one small status
+// envelope per topic); the 32-envelope count bound alone would hold
+// 32 of them, about 8 MiB. The queue length is the measurement: it is
+// the number of envelopes the sender has accepted into the channel
+// while the receiver is not draining.
+#[tokio::test]
+async fn byte_bound_holds_for_large_events_from_several_topics() {
+    let broker = broker().await;
+    let mut bindings = manifest("push", "reviews");
+    for (binding, source) in [("audit", "push"), ("other", "other")] {
+        bindings.bindings.insert(
+            binding.into(),
+            Binding {
+                source: source.into(),
+                operations: vec!["status".into()],
+                subscriptions: vec!["events".into()],
+            },
+        );
+    }
+    broker
+        .set_bindings("artifact", bindings, "acme")
+        .await
+        .unwrap();
+    let large = json!("x".repeat(250_000));
+    for binding in ["reviews", "audit", "other"] {
+        for start in (0..32_u64).step_by(4) {
+            broker
+                .append_events(
+                    "artifact",
+                    binding,
+                    "events",
+                    (start..start + 4)
+                        .map(|n| Event {
+                            id: format!("{binding}{n}"),
+                            event: "dashboard-event".into(),
+                            data: large.clone(),
+                        })
+                        .collect(),
+                )
+                .await
+                .unwrap();
+        }
+    }
+    let mut stream = broker
+        .stream(
+            "artifact",
+            vec![
+                RequestedSubscription {
+                    binding: "reviews".into(),
+                    subscription: "events".into(),
+                },
+                RequestedSubscription {
+                    binding: "audit".into(),
+                    subscription: "events".into(),
+                },
+                RequestedSubscription {
+                    binding: "other".into(),
+                    subscription: "events".into(),
+                },
+            ],
+            BTreeMap::new(),
+            StreamAdmission::new("acme", None),
+        )
+        .await
+        .unwrap();
+    // Wait, by condition and not by a fixed delay, until the queue has
+    // filled and stopped growing: at least 10 envelopes held and the
+    // length unchanged for a second.
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    let mut last_len = 0_usize;
+    let mut stable_since: Option<std::time::Instant> = None;
+    loop {
+        assert!(std::time::Instant::now() < deadline, "queue never filled");
+        let len = stream.receiver.len();
+        if len >= 10 {
+            if len != last_len {
+                last_len = len;
+                stable_since = Some(std::time::Instant::now());
+            } else if stable_since.is_some_and(|since| since.elapsed() >= Duration::from_secs(1)) {
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(
+        last_len <= 19,
+        "receiver taking nothing held {last_len} envelopes; 4 MiB allows at most 16 large plus 3 status envelopes"
+    );
+    // Draining must still deliver every event, in per-topic order.
+    let mut seen: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    while seen.values().map(Vec::len).sum::<usize>() < 96 {
+        assert!(std::time::Instant::now() < deadline, "drain did not finish");
+        let item = recv_envelope(&mut stream).await;
+        if item.event == "dashboard-event" {
+            seen.entry(item.binding.clone()).or_default().push(item.id);
+        }
+    }
+    for (binding, ids) in &seen {
+        assert_eq!(
+            ids,
+            &(0..32).map(|n| format!("{binding}{n}")).collect::<Vec<_>>(),
+            "{binding} order"
+        );
+    }
+}
+
+#[tokio::test]
+async fn push_stream_replays_a_thousand_small_events_in_order() {
+    for kind in [StoreKind::Memory, StoreKind::Sqlite] {
+        let fixture = store_fixture(kind).await;
+        let broker = &fixture.broker;
+        broker
+            .set_bindings("artifact", manifest("push", "reviews"), "acme")
+            .await
+            .unwrap();
+        seed_many(broker, "reviews", "n", 1000).await;
+        let mut stream = broker
+            .stream(
+                "artifact",
+                vec![RequestedSubscription {
+                    binding: "reviews".into(),
+                    subscription: "events".into(),
+                }],
+                BTreeMap::new(),
+                StreamAdmission::new("acme", None),
+            )
+            .await
+            .unwrap();
+        let (dashboard, _) = collect_dashboard(&mut stream, 1000, false).await;
+        assert_eq!(
+            dashboard.iter().map(|e| e.id.clone()).collect::<Vec<_>>(),
+            (0..1000).map(|n| format!("n{n:04}")).collect::<Vec<_>>(),
+            "{kind:?} thousand-event replay"
+        );
+    }
+}
+
+#[tokio::test]
+async fn push_stream_replays_large_events_in_order() {
+    for kind in [StoreKind::Memory, StoreKind::Sqlite] {
+        let fixture = store_fixture(kind).await;
+        let broker = &fixture.broker;
+        broker
+            .set_bindings("artifact", manifest("push", "reviews"), "acme")
+            .await
+            .unwrap();
+        let large = json!("y".repeat(20_000));
+        broker
+            .append_events(
+                "artifact",
+                "reviews",
+                "events",
+                (0..50_u64)
+                    .map(|n| Event {
+                        id: format!("L{n:02}"),
+                        event: "dashboard-event".into(),
+                        data: large.clone(),
+                    })
+                    .collect(),
+            )
+            .await
+            .unwrap();
+        let mut stream = broker
+            .stream(
+                "artifact",
+                vec![RequestedSubscription {
+                    binding: "reviews".into(),
+                    subscription: "events".into(),
+                }],
+                BTreeMap::new(),
+                StreamAdmission::new("acme", None),
+            )
+            .await
+            .unwrap();
+        let (dashboard, _) = collect_dashboard(&mut stream, 50, false).await;
+        assert_eq!(
+            dashboard.iter().map(|e| e.id.clone()).collect::<Vec<_>>(),
+            (0..50).map(|n| format!("L{n:02}")).collect::<Vec<_>>(),
+            "{kind:?} large-event replay"
+        );
+    }
+}
+
+// An event appended while a batch is being sent is picked up by the
+// next batch, after the cursor, without replaying the batch.
+#[tokio::test]
+async fn push_stream_picks_up_event_appended_during_replay() {
+    for kind in [StoreKind::Memory, StoreKind::Sqlite] {
+        let fixture = store_fixture(kind).await;
+        let broker = &fixture.broker;
+        broker
+            .set_bindings("artifact", manifest("push", "reviews"), "acme")
+            .await
+            .unwrap();
+        seed_many(broker, "reviews", "n", 150).await;
+        let mut stream = broker
+            .stream(
+                "artifact",
+                vec![RequestedSubscription {
+                    binding: "reviews".into(),
+                    subscription: "events".into(),
+                }],
+                BTreeMap::new(),
+                StreamAdmission::new("acme", None),
+            )
+            .await
+            .unwrap();
+        broker
+            .append_events(
+                "artifact",
+                "reviews",
+                "events",
+                vec![cursor_event("n0150", 150)],
+            )
+            .await
+            .unwrap();
+        let (dashboard, _) = collect_dashboard(&mut stream, 151, false).await;
+        assert_eq!(
+            dashboard.iter().map(|e| e.id.clone()).collect::<Vec<_>>(),
+            (0..151).map(|n| format!("n{n:04}")).collect::<Vec<_>>(),
+            "{kind:?} append during replay"
+        );
+    }
+}
+
+// Pruning between two batches: the stream is blocked with a full queue
+// holding the first batch, then 1,000 events prune the cursor. The next
+// batch must resync once, for that topic only, and replay the retained
+// events; the quiet topic is unaffected.
+#[tokio::test]
+async fn push_stream_resyncs_once_when_pruned_between_batches() {
+    let broker = broker().await;
+    let mut bindings = manifest("push", "reviews");
+    bindings.bindings.insert(
+        "audit".into(),
+        Binding {
+            source: "push".into(),
+            operations: vec!["status".into()],
+            subscriptions: vec!["events".into()],
+        },
+    );
+    broker
+        .set_bindings("artifact", bindings, "acme")
+        .await
+        .unwrap();
+    seed_many(&broker, "reviews", "n", 100).await;
+    broker
+        .append_events("artifact", "audit", "events", vec![cursor_event("q1", 1)])
+        .await
+        .unwrap();
+    let mut stream = open_two_topic_stream(&broker).await;
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    // Wait until the first batch is blocked in a full queue, so the
+    // append below lands between batches rather than before the first.
+    while stream.receiver.len() < 32 {
+        assert!(std::time::Instant::now() < deadline, "queue never filled");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    seed_many(&broker, "reviews", "r", 1000).await;
+    let mut resyncs = 0_usize;
+    let mut audit_resyncs = 0_usize;
+    let mut reviews = Vec::new();
+    let mut audit = Vec::new();
+    while reviews.len() < 1100 || audit.is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "pruned replay did not finish"
+        );
+        let item = recv_envelope(&mut stream).await;
+        if item.event == "data:resync" {
+            if item.binding == "audit" {
+                audit_resyncs += 1;
+            } else {
+                resyncs += 1;
+            }
+        } else if item.event == "dashboard-event" {
+            if item.binding == "reviews" {
+                reviews.push(item.id);
+            } else if item.binding == "audit" {
+                audit.push(item.id);
+            }
+        }
+    }
+    assert_eq!(resyncs, 1, "exactly one resync for the pruned topic");
+    assert_eq!(audit_resyncs, 0, "other topic must not resync");
+    assert_eq!(audit, ["q1"]);
+    let mut expected: Vec<String> = (0..100).map(|n| format!("n{n:04}")).collect();
+    expected.extend((0..1000).map(|n| format!("r{n:04}")));
+    assert_eq!(reviews, expected);
+}
+
 #[tokio::test]
 async fn http_queries_bound_responses_and_encode_paths_and_queries() {
     let (base_url, mut requests, server) = start_http_source().await;
@@ -945,7 +1339,8 @@ async fn sse_named_events_report_independent_source_failure_and_drop_cleanup() {
         let item = timeout(Duration::from_secs(4), stream.receiver.recv())
             .await
             .unwrap()
-            .unwrap();
+            .unwrap()
+            .envelope;
         if item.binding == "good"
             && item.event == "data:status"
             && item.data["state"] == "connected"
@@ -1067,7 +1462,8 @@ async fn persisted_events_and_mapped_snapshot_keys_are_tenant_scoped() {
         let event = timeout(Duration::from_secs(2), stream.receiver.recv())
             .await
             .unwrap()
-            .unwrap();
+            .unwrap()
+            .envelope;
         if event.event == "deployment" {
             assert_eq!(event.id, "one");
             assert_eq!(event.data, json!({"version":1}));

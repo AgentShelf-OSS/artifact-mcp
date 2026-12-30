@@ -258,7 +258,12 @@ async fn events(State(deps): State<AppDeps>, Path(id): Path<String>, request: Re
     };
     let events =
         futures_util::stream::unfold((stream, cursor), |(mut stream, mut cursor)| async move {
-            let envelope = stream.receiver.recv().await?;
+            let queued = stream.receiver.recv().await?;
+            let crate::data::QueuedEnvelope {
+                envelope,
+                json,
+                permits,
+            } = queued;
             let key = format!("{}:{}", envelope.binding, envelope.subscription);
             if envelope.event == "data:resync" {
                 cursor.remove(&key);
@@ -269,8 +274,11 @@ async fn events(State(deps): State<AppDeps>, Path(id): Path<String>, request: Re
             let event = Event::default()
                 .event("artifact-data")
                 .id(encoded)
-                .json_data(&envelope)
-                .expect("data envelope JSON");
+                .data(json);
+            // The event is built from the envelope's JSON, so its
+            // bytes are free again here, before the next envelope
+            // is taken from the queue.
+            drop(permits);
             Some((Ok::<_, Infallible>(event), (stream, cursor)))
         });
     (
