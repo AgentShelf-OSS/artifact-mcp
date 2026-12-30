@@ -14,6 +14,12 @@ An unset value leaves sources disabled. Invalid configuration prevents startup. 
 source definitions and references to credential environment variables, never resolved credentials.
 See [live-data setup](live-data.md) and the [PR Watch example](../ops/data-sources.pr-watch.example.json).
 
+Live viewer streams are capacity-bounded with three positive-integer settings, each at most
+1024: `LIVE_DATA_MAX_STREAMS` (default 64), `LIVE_DATA_MAX_STREAMS_PER_ORG` (default 16),
+and `LIVE_DATA_MAX_STREAMS_PER_VIEWER` (default 4). A per-organization value cannot exceed the
+total and a per-viewer value cannot exceed the per-organization value. Setting one explicitly
+above its parent prevents startup; a default above its parent is lowered to the parent instead.
+
 | Variable | Purpose |
 |---|---|
 | `ARTIFACT_API_KEYS` | Bootstrap keys in comma-separated `clientId:org:secret` form. SQLite becomes authoritative after the first boot. |

@@ -13,7 +13,7 @@ test('browser permission remains separate from per-artifact location and reminde
     native: { available: false, capabilities: [] },
     csv: { pending: false },
   });
-  assert.equal(status.geo, 'Remembered for this artifact');
+  assert.equal(status.geo, 'Remembered for this version');
   assert.equal(status['geo-browser'], 'Blocked');
   assert.equal(status.push, 'Off for this artifact');
   assert.equal(status['push-browser'], 'Allowed');
@@ -32,7 +32,7 @@ test('capabilities, native consent, an active CSV request and cast retry come fr
   });
   assert.equal(status.native, 'Connected to the Android app');
   assert.equal(status.car, 'Available in the app');
-  assert.equal(status.background, 'Remembered for this artifact');
+  assert.equal(status.background, 'Remembered for this version');
   assert.equal(status.geotrigger, 'Unavailable');
   assert.equal(status.notify, 'Ask when requested');
   assert.equal(status.push, 'Requires Home Screen installation');

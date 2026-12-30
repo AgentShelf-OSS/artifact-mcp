@@ -109,6 +109,13 @@ pub const SEED_KEY_SECRET_WARN_BYTES: usize = 20;
 /// Back-compat org for a two-part `ARTIFACT_API_KEYS` entry
 pub const DEFAULT_SEED_KEY_ORG: &str = "default";
 
+/// Default simultaneous live-data viewer streams in total.
+pub const DEFAULT_LIVE_DATA_MAX_STREAMS: u64 = 64;
+/// Default simultaneous live-data viewer streams per organization.
+pub const DEFAULT_LIVE_DATA_MAX_STREAMS_PER_ORG: u64 = 16;
+/// Default simultaneous live-data viewer streams per viewer.
+pub const DEFAULT_LIVE_DATA_MAX_STREAMS_PER_VIEWER: u64 = 4;
+
 /// Compute the MCP JSON envelope limit from the bundle byte limit.
 ///
 /// A one-byte control character expands to a six-byte `\u00XX` JSON escape, plus a fixed

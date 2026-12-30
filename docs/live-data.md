@@ -2,8 +2,10 @@
 
 Publish HTML once, then deliver current JSON data without rewriting the artifact. An artifact can
 combine several APIs through named bindings. The authenticated viewer shell owns one event stream
-and passes data into its sandboxed iframe. Artifact code keeps its opaque origin and has no network
-access. See [ADR-0009](adr/0009-live-data-via-named-sources-and-shell-broker.md) and
+and passes data into its sandboxed iframe. Artifact code keeps its opaque origin and cannot call
+`fetch`, XHR or WebSocket. It can still send data out in other ways (see the 2026-11-22 amendment to
+[ADR-0003](adr/0003-sandbox-untrusted-artifact-html.md)), so bind a source to an artifact only when
+its publisher may see that data. See [ADR-0009](adr/0009-live-data-via-named-sources-and-shell-broker.md) and
 [issue #58](https://github.com/AgentShelf-OSS/artifact-mcp/issues/58).
 
 ```mermaid
@@ -186,6 +188,11 @@ call: local rejections are delivered asynchronously after `subscribe` returns, a
 unsubscribe function before delivery suppresses that delivery. Repeated unsubscribe calls are a
 no-op after the first. Rejection is not retried automatically; call `subscribe` again to retry.
 
+Capacity is different: when a stream is rejected because a live-data limit is reached, the
+subscription stays registered and the viewer sees `{ state: "unavailable", reason: "capacity_exceeded" }`.
+The shell retries the stream after 30 seconds and reports `connected` when a later attempt is
+admitted. Which limit was reached is never disclosed.
+
 The viewer uses `GET /:id/data` to read bindings, `POST /:id/data/query` for queries,
 `POST /:id/data/stream` for streaming operations (`{"chunk":…}` lines, then `{"done":true}` or one
 `{"error":…}` line), and
@@ -294,8 +301,12 @@ dashboard deployment requiring cookie-based login needs a server-side authentica
 - Query responses and SSE frames are bounded to one MiB. HTTP operations default to a ten-second
   timeout and can specify `max_bytes` and `timeout_ms` within the supported bounds.
 - Poll intervals are between one second and one minute.
-- The Rust server admits at most 64 live viewer streams. Slow viewers use bounded buffers;
-  upstream connections close when the viewer disconnects.
+- The Rust server admits at most `LIVE_DATA_MAX_STREAMS` live viewer streams in total, with
+  per-organization and per-viewer sub-limits (see [configuration](configuration.md)). A request
+  that would exceed a limit is rejected immediately with `capacity_exceeded`; the viewer sees
+  an `unavailable` status and the shell retries after 30 seconds, reporting `connected` when a
+  later attempt is admitted. Slow viewers use bounded buffers; upstream connections close when
+  the viewer disconnects.
 - Producer snapshots are at most 256 KiB each. Event batches contain at most 100 events and one MiB
   of data. Each push subscription retains at most 1,000 events.
 - HTML history does not preserve the current state of a remote API. Historical representations

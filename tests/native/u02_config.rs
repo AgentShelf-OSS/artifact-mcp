@@ -1213,3 +1213,119 @@ fn pocket_extra_voices_validate_at_startup() {
     let env = MapEnv::empty().with("POCKET_TTS_EXTRA_VOICES", &too_many);
     assert!(AppConfig::from_source(&env).is_err());
 }
+
+fn live_data_limits(pairs: &[(&str, &str)]) -> Result<(usize, usize, usize), String> {
+    parse(pairs)
+        .map(|config| {
+            (
+                config.live_data.max_streams,
+                config.live_data.max_streams_per_org,
+                config.live_data.max_streams_per_viewer,
+            )
+        })
+        .map_err(|error| error.to_string())
+}
+
+#[test]
+fn live_data_limits_default_to_64_16_4() {
+    assert_eq!(live_data_limits(&[]).unwrap(), (64, 16, 4));
+    assert_eq!(
+        live_data_limits(&[("LIVE_DATA_MAX_STREAMS", "")]).unwrap(),
+        (64, 16, 4)
+    );
+}
+
+#[test]
+fn live_data_limits_accept_explicit_values_up_to_1024() {
+    assert_eq!(
+        live_data_limits(&[
+            ("LIVE_DATA_MAX_STREAMS", "1024"),
+            ("LIVE_DATA_MAX_STREAMS_PER_ORG", "1024"),
+            ("LIVE_DATA_MAX_STREAMS_PER_VIEWER", "1024"),
+        ])
+        .unwrap(),
+        (1024, 1024, 1024)
+    );
+    assert_eq!(
+        live_data_limits(&[
+            ("LIVE_DATA_MAX_STREAMS", "32"),
+            ("LIVE_DATA_MAX_STREAMS_PER_ORG", "8"),
+            ("LIVE_DATA_MAX_STREAMS_PER_VIEWER", "2"),
+        ])
+        .unwrap(),
+        (32, 8, 2)
+    );
+}
+
+#[test]
+fn live_data_limits_reject_non_positive_or_above_1024() {
+    for key in [
+        "LIVE_DATA_MAX_STREAMS",
+        "LIVE_DATA_MAX_STREAMS_PER_ORG",
+        "LIVE_DATA_MAX_STREAMS_PER_VIEWER",
+    ] {
+        for value in ["0", "-1", "abc", "1025", "999999"] {
+            let error = live_data_limits(&[(key, value)])
+                .expect_err("invalid live-data limit must fail startup");
+            assert!(error.contains(key), "{key}={value}: {error}");
+        }
+    }
+}
+
+#[test]
+fn live_data_limits_reject_explicit_values_above_parent() {
+    let error = live_data_limits(&[
+        ("LIVE_DATA_MAX_STREAMS", "8"),
+        ("LIVE_DATA_MAX_STREAMS_PER_ORG", "9"),
+    ])
+    .expect_err("explicit per-org limit above the total must fail");
+    assert!(error.contains("LIVE_DATA_MAX_STREAMS_PER_ORG"), "{error}");
+    let error = live_data_limits(&[
+        ("LIVE_DATA_MAX_STREAMS_PER_ORG", "2"),
+        ("LIVE_DATA_MAX_STREAMS_PER_VIEWER", "3"),
+    ])
+    .expect_err("explicit per-viewer limit above the per-org limit must fail");
+    assert!(
+        error.contains("LIVE_DATA_MAX_STREAMS_PER_VIEWER"),
+        "{error}"
+    );
+    // The default per-org limit is lowered to a small total, so an explicit
+    // per-viewer limit above that lowered value is above its parent too.
+    let error = live_data_limits(&[
+        ("LIVE_DATA_MAX_STREAMS", "2"),
+        ("LIVE_DATA_MAX_STREAMS_PER_VIEWER", "3"),
+    ])
+    .expect_err("explicit per-viewer limit above the lowered per-org limit must fail");
+    assert!(
+        error.contains("LIVE_DATA_MAX_STREAMS_PER_VIEWER"),
+        "{error}"
+    );
+}
+
+#[test]
+fn live_data_limits_lower_defaults_above_parent() {
+    assert_eq!(
+        live_data_limits(&[("LIVE_DATA_MAX_STREAMS", "8")]).unwrap(),
+        (8, 8, 4)
+    );
+    assert_eq!(
+        live_data_limits(&[("LIVE_DATA_MAX_STREAMS", "3")]).unwrap(),
+        (3, 3, 3)
+    );
+    assert_eq!(
+        live_data_limits(&[("LIVE_DATA_MAX_STREAMS", "1")]).unwrap(),
+        (1, 1, 1)
+    );
+    assert_eq!(
+        live_data_limits(&[("LIVE_DATA_MAX_STREAMS_PER_ORG", "2")]).unwrap(),
+        (64, 2, 2)
+    );
+    assert_eq!(
+        live_data_limits(&[
+            ("LIVE_DATA_MAX_STREAMS", "2"),
+            ("LIVE_DATA_MAX_STREAMS_PER_VIEWER", "2"),
+        ])
+        .unwrap(),
+        (2, 2, 2)
+    );
+}
