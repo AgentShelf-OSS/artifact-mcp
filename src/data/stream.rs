@@ -1,17 +1,28 @@
 //! Viewer subscription streams over push, poll, and SSE transports.
 use super::DataError;
 use super::{
-    Binding, DataBroker, DataEnvelope, DataStream, MAX_BYTES, RequestedSubscription, SourceConfig,
-    StreamAdmission, SubscriptionConfig,
+    Binding, DataBroker, DataEnvelope, DataStream, MAX_BYTES, MAX_STREAM_BYTES, QueuedEnvelope,
+    RequestedSubscription, SourceConfig, StreamAdmission, SubscriptionConfig,
     validate::{valid_event_text, valid_name},
 };
 use reqwest::Url;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashSet},
+    sync::Arc,
     time::Duration,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{Semaphore, mpsc};
+
+/// A sender for one viewer stream: the 32-envelope queue, plus a
+/// semaphore holding [`MAX_STREAM_BYTES`] of queued JSON. Envelopes
+/// carry their owned permits into the queue, so the bytes are freed
+/// when the envelope is dropped after the route writes it.
+#[derive(Clone)]
+pub(super) struct StreamSender {
+    tx: mpsc::Sender<QueuedEnvelope>,
+    bytes: Arc<Semaphore>,
+}
 
 /// One resolved subscription and its cancellation channel for the reconnect loop.
 pub(super) struct SubscriptionRun {
@@ -21,7 +32,7 @@ pub(super) struct SubscriptionRun {
     source: SourceConfig,
     sub: SubscriptionConfig,
     cursor: Option<String>,
-    tx: mpsc::Sender<DataEnvelope>,
+    tx: StreamSender,
 }
 
 impl DataBroker {
@@ -71,6 +82,10 @@ impl DataBroker {
             DataError::CapacityExceeded
         })?;
         let (tx, receiver) = mpsc::channel(32);
+        let tx = StreamSender {
+            tx,
+            bytes: Arc::new(Semaphore::new(MAX_STREAM_BYTES)),
+        };
         let mut tasks = Vec::new();
         for (topic, binding, source, sub) in selected {
             let broker = self.clone();
@@ -150,7 +165,7 @@ impl DataBroker {
         } = run;
         let mut backoff = 1;
         loop {
-            if tx.is_closed() || !self.current_binding(&id, &topic, &binding).await {
+            if tx.tx.is_closed() || !self.current_binding(&id, &topic, &binding).await {
                 break;
             }
             if let Ok((_, enabled, _, _)) = self.source_record(&binding.source).await
@@ -162,7 +177,7 @@ impl DataBroker {
                 {
                     break;
                 }
-                tokio::select! { _=tx.closed()=>break, _=tokio::time::sleep(Duration::from_secs(2))=>{} }
+                tokio::select! { _=tx.tx.closed()=>break, _=tokio::time::sleep(Duration::from_secs(2))=>{} }
                 continue;
             }
             if let Some((changed_source, changed_sub)) = self
@@ -204,7 +219,7 @@ impl DataBroker {
             {
                 self.record_event_health(&binding.source, Err(error)).await;
             }
-            if tx.is_closed() || !self.current_binding(&id, &topic, &binding).await {
+            if tx.tx.is_closed() || !self.current_binding(&id, &topic, &binding).await {
                 break;
             }
             let state = if result.is_err() {
@@ -218,7 +233,7 @@ impl DataBroker {
             {
                 break;
             }
-            tokio::select! { _=tx.closed()=>break, _=tokio::time::sleep(Duration::from_secs(backoff))=>{} }
+            tokio::select! { _=tx.tx.closed()=>break, _=tokio::time::sleep(Duration::from_secs(backoff))=>{} }
             backoff = (backoff * 2).min(30);
         }
     }
@@ -228,7 +243,7 @@ impl DataBroker {
         topic: &RequestedSubscription,
         binding: &Binding,
         cursor: &mut Option<String>,
-        tx: &mpsc::Sender<DataEnvelope>,
+        tx: &StreamSender,
     ) -> Result<(), DataError> {
         emit(tx, topic, "data:status", "", json!({"state":"connected"})).await?;
         loop {
@@ -242,8 +257,8 @@ impl DataBroker {
             {
                 return Ok(());
             }
-            let (events, gap) = self
-                .stored_events_after(id, &topic.binding, &topic.subscription, cursor.as_deref())
+            let (events, gap, more) = self
+                .stored_events_batch(id, &topic.binding, &topic.subscription, cursor.as_deref())
                 .await?;
             if gap {
                 emit(tx, topic, "data:resync", "", json!({"reason":"gap"})).await?;
@@ -254,7 +269,11 @@ impl DataBroker {
                 emit(tx, topic, &e.event, &e.id, e.data).await?;
                 *cursor = Some(e.id);
             }
-            tokio::select! { _=tx.closed()=>return Ok(()), _=tokio::time::sleep(Duration::from_millis(250))=>{} }
+            // A full batch goes on to the next batch at once; only a
+            // batch that reached the last retained event waits.
+            if !more {
+                tokio::select! { _=tx.tx.closed()=>return Ok(()), _=tokio::time::sleep(Duration::from_millis(250))=>{} }
+            }
         }
     }
     pub(super) async fn poll_stream(
@@ -264,7 +283,7 @@ impl DataBroker {
         binding: &Binding,
         source: &SourceConfig,
         sub: &SubscriptionConfig,
-        tx: &mpsc::Sender<DataEnvelope>,
+        tx: &StreamSender,
     ) -> Result<(), DataError> {
         let operation = source
             .operations
@@ -288,7 +307,7 @@ impl DataBroker {
             emit(tx, topic, "data:status", "", json!({"state":"connected"})).await?;
             self.record_event_health(&binding.source, Ok(())).await;
             emit(tx, topic, "message", "", value).await?;
-            tokio::select! { _=tx.closed()=>return Ok(()), _=tokio::time::sleep(Duration::from_millis(sub.interval_ms))=>{} }
+            tokio::select! { _=tx.tx.closed()=>return Ok(()), _=tokio::time::sleep(Duration::from_millis(sub.interval_ms))=>{} }
         }
     }
     #[expect(
@@ -303,7 +322,7 @@ impl DataBroker {
         source: &SourceConfig,
         sub: &SubscriptionConfig,
         cursor: &mut Option<String>,
-        tx: &mpsc::Sender<DataEnvelope>,
+        tx: &StreamSender,
     ) -> Result<(), DataError> {
         let mut url = Url::parse(source.base_url.as_deref().ok_or(DataError::Unavailable)?)
             .map_err(|error| DataError::internal("sse stream", error))?;
@@ -343,7 +362,7 @@ impl DataBroker {
         let mut check = tokio::time::interval(Duration::from_secs(2));
         loop {
             let chunk = tokio::select! {
-                _=tx.closed()=>return Ok(()),
+                _=tx.tx.closed()=>return Ok(()),
                 _=check.tick()=>{if !self.current_binding(id,topic,binding).await || !self.source_record(&binding.source).await.is_ok_and(|(_, enabled, _, _)| enabled) {return Ok(())}
                     if self.current_source(id,binding,&topic.subscription,source).await.is_some() {return Ok(())}
                     if activity.elapsed()>Duration::from_secs(45){return Err(DataError::Unavailable)}continue;},
@@ -401,19 +420,229 @@ impl DataBroker {
     }
 }
 pub(super) async fn emit(
-    tx: &mpsc::Sender<DataEnvelope>,
+    tx: &StreamSender,
     topic: &RequestedSubscription,
     event: &str,
     id: &str,
     data: Value,
 ) -> Result<(), DataError> {
-    tx.send(DataEnvelope {
+    let envelope = DataEnvelope {
         binding: topic.binding.clone(),
         subscription: topic.subscription.clone(),
         event: event.into(),
         id: id.into(),
         data,
-    })
-    .await
-    .map_err(|error| DataError::internal("emit", error))
+    };
+    // One serialization here measures the envelope and is reused by
+    // the route; the semaphore is fair, so topics that wait for
+    // bytes are served in the order they arrived.
+    let json =
+        serde_json::to_string(&envelope).map_err(|error| DataError::internal("emit", error))?;
+    // An envelope larger than the bound counts as the whole bound, so
+    // it can still be sent alone and the request never exceeds the
+    // semaphore's total.
+    let cost = json.len().min(MAX_STREAM_BYTES) as u32;
+    let bytes = Arc::clone(&tx.bytes);
+    let acquired = tokio::select! {
+        acquired = bytes.acquire_many_owned(cost) => acquired,
+        _ = tx.tx.closed() => return Err(DataError::Unavailable),
+    };
+    let permits = acquired.map_err(|error| DataError::internal("emit", error))?;
+    tx.tx
+        .send(QueuedEnvelope {
+            envelope,
+            json,
+            permits,
+        })
+        .await
+        .map_err(|error| DataError::internal("emit", error))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::sync::Arc;
+
+    fn topic(binding: &str) -> RequestedSubscription {
+        RequestedSubscription {
+            binding: binding.into(),
+            subscription: "events".into(),
+        }
+    }
+
+    fn sender(capacity: usize) -> (StreamSender, mpsc::Receiver<QueuedEnvelope>) {
+        let (tx, receiver) = mpsc::channel(capacity);
+        (
+            StreamSender {
+                tx,
+                bytes: Arc::new(Semaphore::new(MAX_STREAM_BYTES)),
+            },
+            receiver,
+        )
+    }
+
+    fn large(text_len: usize) -> Value {
+        json!("x".repeat(text_len))
+    }
+
+    #[tokio::test]
+    async fn emit_holds_bytes_until_envelope_is_dropped() {
+        let (tx, mut receiver) = sender(32);
+        let before = tx.bytes.available_permits();
+        emit(
+            &tx,
+            &topic("reviews"),
+            "dashboard-event",
+            "e1",
+            large(250_000),
+        )
+        .await
+        .unwrap();
+        let held = tx.bytes.available_permits();
+        assert!(held < before, "envelope must hold its JSON bytes");
+        let queued = tokio::time::timeout(Duration::from_secs(10), receiver.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            tx.bytes.available_permits(),
+            held,
+            "recv alone frees nothing"
+        );
+        drop(queued);
+        assert_eq!(
+            tx.bytes.available_permits(),
+            before,
+            "dropping the envelope frees its bytes"
+        );
+    }
+
+    #[tokio::test]
+    async fn emit_of_event_larger_than_bound_sends_alone() {
+        let (tx, mut receiver) = sender(32);
+        // Larger than the 4 MiB bound: the cost is capped at the whole
+        // bound, so the envelope can still go when the bound is free
+        // and the semaphore does not panic on an over-total request.
+        emit(
+            &tx,
+            &topic("reviews"),
+            "dashboard-event",
+            "big",
+            large(5_000_000),
+        )
+        .await
+        .unwrap();
+        assert_eq!(tx.bytes.available_permits(), 0);
+        let queued = tokio::time::timeout(Duration::from_secs(10), receiver.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(queued.envelope.id, "big");
+        drop(queued);
+        assert_eq!(tx.bytes.available_permits(), MAX_STREAM_BYTES);
+    }
+
+    #[tokio::test]
+    async fn emit_waits_for_bytes_and_ends_when_receiver_drops() {
+        let (tx, receiver) = sender(32);
+        // Fill the byte bound with one oversized envelope.
+        emit(
+            &tx,
+            &topic("reviews"),
+            "dashboard-event",
+            "big",
+            large(5_000_000),
+        )
+        .await
+        .unwrap();
+        let waiting = tokio::spawn({
+            let tx = tx.clone();
+            async move { emit(&tx, &topic("audit"), "dashboard-event", "q1", large(10)).await }
+        });
+        // Let the spawned task register as a byte waiter before the
+        // disconnect; on the current-thread runtime a yield runs it
+        // until it blocks on the semaphore.
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        drop(receiver);
+        let result = tokio::time::timeout(Duration::from_secs(10), waiting)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(result.is_err(), "byte wait must end on disconnect");
+        assert_eq!(
+            tx.bytes.available_permits(),
+            MAX_STREAM_BYTES,
+            "dropping the receiver drops queued envelopes and frees their bytes"
+        );
+    }
+
+    #[tokio::test]
+    async fn emit_waits_for_queue_place_and_ends_when_receiver_drops() {
+        let (tx, receiver) = sender(1);
+        emit(&tx, &topic("reviews"), "dashboard-event", "e1", json!(1))
+            .await
+            .unwrap();
+        let waiting = tokio::spawn({
+            let tx = tx.clone();
+            async move { emit(&tx, &topic("audit"), "dashboard-event", "q1", json!(2)).await }
+        });
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        drop(receiver);
+        let result = tokio::time::timeout(Duration::from_secs(10), waiting)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(result.is_err(), "queue wait must end on disconnect");
+        assert_eq!(
+            tx.bytes.available_permits(),
+            MAX_STREAM_BYTES,
+            "dropping the receiver drops the queued envelope and frees the failed send's permits"
+        );
+    }
+
+    #[tokio::test]
+    async fn byte_waiters_are_served_in_wait_order() {
+        let (tx, mut receiver) = sender(32);
+        // Hold the whole bound, then queue two waiters, first and
+        // second. The semaphore serves waiting tasks in the order
+        // they arrived, so `first` must be delivered before `second`
+        // once the bound is released.
+        let held = tx
+            .bytes
+            .clone()
+            .acquire_many_owned(MAX_STREAM_BYTES as u32)
+            .await;
+        let first = tokio::spawn({
+            let tx = tx.clone();
+            async move { emit(&tx, &topic("first"), "dashboard-event", "f1", json!(1)).await }
+        });
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        let second = tokio::spawn({
+            let tx = tx.clone();
+            async move { emit(&tx, &topic("second"), "dashboard-event", "s1", json!(2)).await }
+        });
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        drop(held);
+        let first_queued = tokio::time::timeout(Duration::from_secs(10), receiver.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(first_queued.envelope.binding, "first");
+        let second_queued = tokio::time::timeout(Duration::from_secs(10), receiver.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(second_queued.envelope.binding, "second");
+        first.await.unwrap().unwrap();
+        second.await.unwrap().unwrap();
+    }
 }

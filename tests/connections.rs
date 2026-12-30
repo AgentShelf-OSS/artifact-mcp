@@ -226,8 +226,8 @@ async fn source_edit_disable_reenable_restarts_only_affected_long_sse() {
     let mut saw_event = false;
     timeout(Duration::from_secs(3), async {
         while !saw_event {
-            if let Some(envelope) = data.receiver.recv().await {
-                saw_event |= envelope.event == "message";
+            if let Some(queued) = data.receiver.recv().await {
+                saw_event |= queued.envelope.event == "message";
             }
         }
     })

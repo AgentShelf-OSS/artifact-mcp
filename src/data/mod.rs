@@ -40,6 +40,10 @@ pub const MAX_SOURCES: usize = 32;
 pub const MAX_BINDINGS: usize = 8;
 pub const MAX_EVENTS: usize = 1000;
 const MAX_BYTES: usize = 1024 * 1024;
+/// Largest amount of queued JSON, in bytes, one viewer stream may hold,
+/// alongside the 32-envelope queue bound in `stream`. An envelope whose
+/// JSON is larger than this counts as the whole bound and is sent alone.
+pub const MAX_STREAM_BYTES: usize = 4 * 1024 * 1024;
 /// Longest quiet gap allowed between two lines of a streaming upstream.
 const STREAM_IDLE: Duration = Duration::from_secs(30);
 /// Largest serialized JSON body a POST operation may send upstream.
@@ -62,11 +66,25 @@ pub struct DataBroker {
     health: Arc<RwLock<BTreeMap<String, SourceHealth>>>,
     audit_key: Arc<std::sync::RwLock<Option<[u8; 32]>>>,
 }
-#[derive(Debug)]
+/// One envelope waiting in a viewer stream's queue. The owned
+/// semaphore permits hold this envelope's share of
+/// [`MAX_STREAM_BYTES`] until the envelope is dropped, and `json` is
+/// its serialized form, so the route writes it without serializing
+/// the envelope a second time.
+pub struct QueuedEnvelope {
+    pub envelope: DataEnvelope,
+    pub json: String,
+    pub permits: tokio::sync::OwnedSemaphorePermit,
+}
 pub struct DataStream {
     _capacity_guard: capacity::CapacityGuard,
-    pub receiver: mpsc::Receiver<DataEnvelope>,
+    pub receiver: mpsc::Receiver<QueuedEnvelope>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
+}
+impl std::fmt::Debug for DataStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DataStream").finish_non_exhaustive()
+    }
 }
 impl Drop for DataStream {
     fn drop(&mut self) {
