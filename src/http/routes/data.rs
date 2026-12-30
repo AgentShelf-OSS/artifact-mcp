@@ -175,7 +175,8 @@ fn parse_cursor(raw: &str) -> Result<BTreeMap<String, String>, DataError> {
 /// Capacity rejection as a single `data:status` event on a 200 stream.
 /// EventSource cannot read a failed response's body, so a non-200 here
 /// would look like a network drop and hide the reason. The `retry` field
-/// tells the browser to try again after 30 seconds on its own.
+/// still tells shells loaded before the shell took over retrying to try
+/// again after 30 seconds on their own.
 fn capacity_rejection_response() -> Response {
     let event = Event::default()
         .retry(Duration::from_secs(30))
@@ -183,7 +184,10 @@ fn capacity_rejection_response() -> Response {
         .json_data(json!({"state": "unavailable", "reason": "capacity_exceeded"}))
         .expect("capacity status event JSON");
     (
-        [(header::CONTENT_TYPE, "text/event-stream")],
+        [
+            (header::CACHE_CONTROL, "no-store"),
+            (header::HeaderName::from_static("x-accel-buffering"), "no"),
+        ],
         Sse::new(futures_util::stream::once(std::future::ready(Ok::<
             _,
             Infallible,
@@ -318,6 +322,12 @@ mod tests {
                 .unwrap()
                 .starts_with("text/event-stream"),
             "EventSource cannot read a failed response body"
+        );
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(
+            response.headers()["x-accel-buffering"],
+            "no",
+            "same buffering headers as the normal stream"
         );
         let bytes = axum::body::to_bytes(response.into_body(), 4096)
             .await

@@ -1,5 +1,5 @@
 use artifact_mcp::data::DataBroker;
-use artifact_mcp::data::{Binding, BindingManifest, RequestedSubscription};
+use artifact_mcp::data::{Binding, BindingManifest, RequestedSubscription, StreamAdmission};
 use artifact_mcp::model::{ClientId, OrgId, PublisherIdentity};
 use artifact_mcp::security::audit::MutationAudit;
 use axum::body::Bytes;
@@ -210,6 +210,7 @@ async fn source_edit_disable_reenable_restarts_only_affected_long_sse() {
                 },
             ],
             BTreeMap::new(),
+            StreamAdmission::new("acme", None),
         )
         .await
         .unwrap();

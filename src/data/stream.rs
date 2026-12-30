@@ -25,31 +25,15 @@ pub(super) struct SubscriptionRun {
 }
 
 impl DataBroker {
+    /// Open a stream, admitting it under `admission`: the artifact's current
+    /// owner organization and the verified viewer's email, when known.
+    /// Every caller must supply it; there is no fallback identity.
     pub async fn stream(
         &self,
         id: &str,
         topics: Vec<RequestedSubscription>,
         cursor: BTreeMap<String, String>,
-    ) -> Result<DataStream, DataError> {
-        self.stream_inner(id, topics, cursor, None).await
-    }
-
-    pub async fn stream_for(
-        &self,
-        id: &str,
-        topics: Vec<RequestedSubscription>,
-        cursor: BTreeMap<String, String>,
         admission: StreamAdmission,
-    ) -> Result<DataStream, DataError> {
-        self.stream_inner(id, topics, cursor, Some(admission)).await
-    }
-
-    async fn stream_inner(
-        &self,
-        id: &str,
-        topics: Vec<RequestedSubscription>,
-        cursor: BTreeMap<String, String>,
-        admission: Option<StreamAdmission>,
     ) -> Result<DataStream, DataError> {
         if topics.is_empty() || topics.len() > 16 {
             return Err(DataError::BadParams);
@@ -77,14 +61,13 @@ impl DataBroker {
         // Validation above has passed, so a capacity rejection here takes
         // no slot. The guard is held by the returned stream and releases the
         // slots captured at admission when the stream ends, whatever the
-        // reason. A limit rejection is not an error and is not logged.
-        // Callers without an explicit admission (internal tests and tools)
-        // are admitted under the first resolved source's organization, which
-        // `binding_source` has checked against the artifact's organization.
-        let admission =
-            admission.unwrap_or_else(|| StreamAdmission::org_only(selected[0].2.org.clone()));
-        let capacity_guard = self.capacity.acquire(&admission).map_err(|_| {
-            tracing::debug!(org = %admission.org, "live-data stream rejected by capacity");
+        // reason. A limit rejection is not an error and is not logged at
+        // error level; only which limit was reached is recorded.
+        let capacity_guard = self.capacity.acquire(&admission).map_err(|limit| {
+            tracing::debug!(
+                limit = limit.label(),
+                "live-data stream rejected by capacity"
+            );
             DataError::CapacityExceeded
         })?;
         let (tx, receiver) = mpsc::channel(32);

@@ -37,6 +37,11 @@ curl --fail --silent --show-error http://127.0.0.1:3480/metrics
 Load `ops/prometheus/artifact-mcp-alerts.yml` into the Prometheus rule paths and validate it with
 the deployment's `promtool check rules` command before reloading Prometheus.
 
+Live-data stream capacity is exposed as `artifact_mcp_live_data_streams_active` (gauge),
+`artifact_mcp_live_data_streams_admitted_total` and `artifact_mcp_live_data_streams_released_total`
+(counters), and `artifact_mcp_live_data_streams_rejected_total{limit="total"|"org"|"viewer"}`.
+Labels carry no organization, viewer, or email.
+
 ## Authentication failures
 
 Check whether failures began after credential rotation, authorization-server maintenance, issuer

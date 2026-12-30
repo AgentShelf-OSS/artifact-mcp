@@ -24,8 +24,8 @@ use crate::config::LiveDataLimits;
 /// Both come from authorization, never from request headers or query data.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StreamAdmission {
-    pub org: String,
-    pub viewer: Option<String>,
+    org: String,
+    viewer: Option<String>,
 }
 
 impl StreamAdmission {
@@ -33,13 +33,6 @@ impl StreamAdmission {
         Self {
             org: org.into(),
             viewer: viewer.and_then(normalize_viewer),
-        }
-    }
-
-    pub fn org_only(org: impl Into<String>) -> Self {
-        Self {
-            org: org.into(),
-            viewer: None,
         }
     }
 }
@@ -112,7 +105,7 @@ impl StreamCapacity {
     /// Take all slots for `admission`, or none. Checking viewer, then
     /// organization, then total reports the most specific limit reached.
     pub fn acquire(&self, admission: &StreamAdmission) -> Result<CapacityGuard, CapacityLimit> {
-        let viewer = admission.viewer.clone().and_then(normalize_viewer);
+        let viewer = admission.viewer.clone();
         let mut counts = lock(&self.shared.counts);
         let rejected = if viewer.as_ref().is_some_and(|viewer| {
             counts.viewers.get(viewer).copied().unwrap_or_default()

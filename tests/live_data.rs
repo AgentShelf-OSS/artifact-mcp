@@ -1,4 +1,6 @@
-use artifact_mcp::data::{Binding, BindingManifest, DataBroker, Event, RequestedSubscription};
+use artifact_mcp::data::{
+    Binding, BindingManifest, DataBroker, Event, RequestedSubscription, StreamAdmission,
+};
 use axum::{
     Router,
     body::Body,
@@ -483,6 +485,7 @@ async fn push_stream_delivers_two_topics_and_replays_gap() {
                 },
             ],
             BTreeMap::new(),
+            StreamAdmission::new("acme", None),
         )
         .await
         .unwrap();
@@ -509,6 +512,7 @@ async fn push_stream_delivers_two_topics_and_replays_gap() {
                 subscription: "events".into(),
             }],
             cursor,
+            StreamAdmission::new("acme", None),
         )
         .await
         .unwrap();
@@ -555,6 +559,7 @@ async fn push_stream_no_cursor_replays_all_events() {
                     subscription: "events".into(),
                 }],
                 BTreeMap::new(),
+                StreamAdmission::new("acme", None),
             )
             .await
             .unwrap();
@@ -594,6 +599,7 @@ async fn push_stream_cursor_in_middle_delivers_only_later_events() {
                     subscription: "events".into(),
                 }],
                 cursor_for("reviews", "e1"),
+                StreamAdmission::new("acme", None),
             )
             .await
             .unwrap();
@@ -639,6 +645,7 @@ async fn push_stream_cursor_at_newest_delivers_only_new_events() {
                     subscription: "events".into(),
                 }],
                 cursor_for("reviews", "e3"),
+                StreamAdmission::new("acme", None),
             )
             .await
             .unwrap();
@@ -682,6 +689,7 @@ async fn push_stream_cursor_removed_by_retention_resyncs_and_replays_retained() 
                     subscription: "events".into(),
                 }],
                 cursor_for("reviews", "r0000"),
+                StreamAdmission::new("acme", None),
             )
             .await
             .unwrap();
@@ -732,6 +740,7 @@ async fn push_stream_cursor_from_other_topic_resyncs() {
                     subscription: "events".into(),
                 }],
                 cursor_for("reviews", "a1"),
+                StreamAdmission::new("acme", None),
             )
             .await
             .unwrap();
@@ -775,6 +784,7 @@ async fn push_stream_cursor_after_binding_replacement_resyncs() {
                     subscription: "events".into(),
                 }],
                 cursor_for("reviews", "e1"),
+                StreamAdmission::new("acme", None),
             )
             .await
             .unwrap();
@@ -924,6 +934,7 @@ async fn sse_named_events_report_independent_source_failure_and_drop_cleanup() {
                 },
             ],
             BTreeMap::new(),
+            StreamAdmission::new("acme", None),
         )
         .await
         .unwrap();
@@ -1048,6 +1059,7 @@ async fn persisted_events_and_mapped_snapshot_keys_are_tenant_scoped() {
                 subscription: "events".into(),
             }],
             BTreeMap::new(),
+            StreamAdmission::new("acme", None),
         )
         .await
         .unwrap();
@@ -1132,7 +1144,7 @@ async fn open_capacity_stream(
     viewer: Option<&str>,
 ) -> Result<artifact_mcp::data::DataStream, artifact_mcp::data::DataError> {
     broker
-        .stream_for(
+        .stream(
             id,
             vec![RequestedSubscription {
                 binding: "reviews".into(),
@@ -1400,7 +1412,7 @@ async fn no_valid_binding_takes_no_slot() {
     let broker = limited_broker(&config(), 1, 10, 10);
     bind_reviews(&broker, "artifact", "push", "acme").await;
     let error = broker
-        .stream_for(
+        .stream(
             "artifact",
             vec![RequestedSubscription {
                 binding: "missing".into(),

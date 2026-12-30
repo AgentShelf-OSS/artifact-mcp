@@ -20,20 +20,15 @@ use std::{
 impl DataBroker {
     // Startup's composition entrypoint still accepts reason strings outside this port.
     pub fn from_env() -> Result<Self, String> {
-        // Validate the capacity bounds even when no sources file is set, so
-        // an invalid limit fails startup through this entrypoint too, with
-        // the configuration error intact.
-        let limits = crate::config::LiveDataLimits::from_source(&crate::config::SystemEnv)
-            .map_err(|error| error.to_string())?;
+        Self::load_from_env().map_err(|error| error.to_string())
+    }
+    fn load_from_env() -> Result<Self, DataError> {
         let Some(path) = std::env::var_os("ARTIFACT_DATA_SOURCES_FILE").filter(|p| !p.is_empty())
         else {
-            return Ok(Self::empty().with_live_data_limits(limits));
+            return Ok(Self::empty());
         };
-        let raw =
-            std::fs::read_to_string(path).map_err(|_| DataError::InvalidDataSources.to_string())?;
-        Ok(Self::from_json(&raw)
-            .map_err(|error| error.to_string())?
-            .with_live_data_limits(limits))
+        let raw = std::fs::read_to_string(path).map_err(|_| DataError::InvalidDataSources)?;
+        Self::from_json(&raw)
     }
     pub fn from_json(raw: &str) -> Result<Self, DataError> {
         #[derive(Deserialize)]

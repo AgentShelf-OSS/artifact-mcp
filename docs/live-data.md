@@ -176,8 +176,8 @@ independent ID for each subscription. A replay gap tells the client to reload au
 
 A rejected subscription is reported through the same callback, exactly once, as a status
 envelope: `{ binding, subscription, event: "data:status", id: "", data: { state: "unavailable", reason } }`.
-`reason` is always one of `bad_params`, `not_found`, `data_unavailable`, or `capacity_exceeded`;
-upstream detail is never forwarded. The shell is the authority for the sixteen unique-topic and sixty-four request
+`reason` is always one of `bad_params`, `not_found`, or `data_unavailable`; upstream detail is
+never forwarded. The shell is the authority for the sixteen unique-topic and sixty-four request
 limits, and the client also reports a rejection locally for invalid names, its own
 sixty-four-request bound, or when live data is disabled. A failed subscription is removed and
 receives no later events, while other subscriptions are unaffected. A non-function `callback`
@@ -185,6 +185,11 @@ throws a `TypeError` synchronously. The unsubscribe function is still returned f
 call: local rejections are delivered asynchronously after `subscribe` returns, and calling the
 unsubscribe function before delivery suppresses that delivery. Repeated unsubscribe calls are a
 no-op after the first. Rejection is not retried automatically; call `subscribe` again to retry.
+
+Capacity is different: when a stream is rejected because a live-data limit is reached, the
+subscription stays registered and the viewer sees `{ state: "unavailable", reason: "capacity_exceeded" }`.
+The shell retries the stream after 30 seconds and reports `connected` when a later attempt is
+admitted. Which limit was reached is never disclosed.
 
 The viewer uses `GET /:id/data` to read bindings, `POST /:id/data/query` for queries,
 `POST /:id/data/stream` for streaming operations (`{"chunk":…}` lines, then `{"done":true}` or one
@@ -297,9 +302,9 @@ dashboard deployment requiring cookie-based login needs a server-side authentica
 - The Rust server admits at most `LIVE_DATA_MAX_STREAMS` live viewer streams in total, with
   per-organization and per-viewer sub-limits (see [configuration](configuration.md)). A request
   that would exceed a limit is rejected immediately with `capacity_exceeded`; the viewer sees
-  an `unavailable` status and the browser retries on its own after 30 seconds, reporting
-  `connected` when a later attempt is admitted. Slow viewers use bounded buffers; upstream
-  connections close when the viewer disconnects.
+  an `unavailable` status and the shell retries after 30 seconds, reporting `connected` when a
+  later attempt is admitted. Slow viewers use bounded buffers; upstream connections close when
+  the viewer disconnects.
 - Producer snapshots are at most 256 KiB each. Event batches contain at most 100 events and one MiB
   of data. Each push subscription retains at most 1,000 events.
 - HTML history does not preserve the current state of a remote API. Historical representations
