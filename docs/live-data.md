@@ -197,7 +197,7 @@ admitted. Which limit was reached is never disclosed.
 
 ### Pausing while hidden
 
-When the viewer page becomes hidden, the shell waits 30 seconds before pausing the event
+When the viewer page becomes hidden, or opens in a background tab, the shell waits 30 seconds before pausing the event
 stream. Coming back to the page before that wait ends changes nothing. When the wait ends,
 the shell closes the stream, cancels a waiting retry, keeps the subscriptions and the
 cursor, and sends each subscription one `data:status` envelope with state `paused` (a

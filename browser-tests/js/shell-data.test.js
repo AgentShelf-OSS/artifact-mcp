@@ -927,8 +927,7 @@ function reconnectClient(initialBindings = { reviews: { subscriptions: ["events"
     },
     hide() { broker.hide(); },
     show() { broker.show(); },
-    pauseImmediately() { broker.pauseImmediately(); },
-    restore(visible) { broker.restore(visible); },
+    pause() { broker.pause(); },
     current() { return events.at(-1); },
   };
 }
@@ -1239,7 +1238,8 @@ test("a data:hello that stays enabled leaves a pending retry timer alone", async
 // and without a hidden event; pageshow while still hidden; several quick
 // changes; a late event from the closed stream. A hide after close cannot
 // happen through the wiring (close is terminal), so only close cancelling a
-// pending pause timer is asserted. Queries are not paused in the broker:
+// pending pause timer is asserted. The browser events that call the broker are
+// covered in browser-tests/tests/e2e/s23_live_data_pause.rs. Queries are not paused in the broker:
 // pause closes only the EventSource, so query handling is untouched and is
 // covered by the pre-existing query tests.
 
@@ -1415,11 +1415,11 @@ test("persisted pagehide pauses at once without the thirty second wait", async (
   ctx.subscribe("one");
   ctx.events[0].emit("artifact-data", { binding: "reviews", subscription: "events", event: "dashboard-event", id: "7", data: { n: 1 } }, "7");
   ctx.messages.length = 0;
-  ctx.pauseImmediately();
+  ctx.pause();
   assert.deepEqual(ctx.pendingDelays(), []);
   assert.equal(ctx.events[0].closed, true);
   assert.deepEqual(ctx.messages, [{ type: "data:event", requestId: "one", binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "paused" } }]);
-  ctx.restore(true);
+  ctx.show();
   assert.equal(ctx.events.length, 2);
   assert.match(ctx.events[1].url, /cursor=7/);
 });
@@ -1431,23 +1431,11 @@ test("persisted pagehide after a hidden event cancels the pause timer and pauses
   ctx.hide();
   assert.deepEqual(ctx.pendingDelays(), [30000]);
   ctx.messages.length = 0;
-  ctx.pauseImmediately();
+  ctx.pause();
   assert.deepEqual(ctx.pendingDelays(), []);
   assert.equal(ctx.messages.filter(message => message.data && message.data.state === "paused").length, 1);
-  ctx.pauseImmediately();
+  ctx.pause();
   assert.equal(ctx.messages.filter(message => message.data && message.data.state === "paused").length, 1, "a second immediate pause does not repeat the status");
-});
-
-test("pageshow while still hidden does not open the stream; a visible pageshow resumes", async () => {
-  const ctx = reconnectClient();
-  await reconnectHandshake(ctx);
-  ctx.subscribe("one");
-  ctx.pauseImmediately();
-  ctx.restore(false);
-  assert.equal(ctx.events.length, 1);
-  assert.deepEqual(ctx.pendingDelays(), []);
-  ctx.restore(true);
-  assert.equal(ctx.events.length, 2);
 });
 
 test("several quick hide and show changes keep at most one timer and one stream", async () => {
