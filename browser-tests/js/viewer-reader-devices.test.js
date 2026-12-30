@@ -11,23 +11,23 @@ test('browser permission remains separate from per-artifact location and reminde
     geoPermission: 'denied',
     push: { enabled: true, optedIn: false, permission: 'granted' },
     native: { available: false, capabilities: [] },
-    csv: { pending: false },
+    download: { pending: false },
   });
   assert.equal(status.geo, 'Remembered for this version');
   assert.equal(status['geo-browser'], 'Blocked');
   assert.equal(status.push, 'Off for this artifact');
   assert.equal(status['push-browser'], 'Allowed');
-  assert.equal(status.csv, 'No download requested');
+  assert.equal(status.download, 'No download requested');
   assert.equal(status.cast, 'Unavailable for this artifact');
 });
 
-test('capabilities, native consent, an active CSV request and cast retry come from their owners', () => {
+test('capabilities, native consent, an active download request and cast retry come from their owners', () => {
   const status = labels({
     geo: { available: false, remembered: false },
     geoPermission: 'unknown',
     push: { enabled: false, optedIn: false, needsInstall: true, permission: 'unsupported' },
     native: { available: true, capabilities: ['media.mirror', 'geo.watch', 'notify'], location: true, notifications: false },
-    csv: { pending: true },
+    download: { pending: true },
     cast: { state: 'ended', detail: 'The stream disconnected. Pair the Roku again to retry.' },
   });
   assert.equal(status.native, 'Connected to the Android app');
@@ -36,7 +36,7 @@ test('capabilities, native consent, an active CSV request and cast retry come fr
   assert.equal(status.geotrigger, 'Unavailable');
   assert.equal(status.notify, 'Ask when requested');
   assert.equal(status.push, 'Requires Home Screen installation');
-  assert.equal(status.csv, 'Waiting for your download confirmation');
+  assert.equal(status.download, 'Waiting for your download confirmation');
   assert.match(status.cast, /Pair the Roku again to retry/);
 });
 

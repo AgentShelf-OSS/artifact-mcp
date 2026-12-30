@@ -52,6 +52,12 @@ fixed server-owned bridge injected only into the `?anchor=1` representation. The
 the sending frame and a message type allowlist, then treats all anchor data as untrusted. Ordinary
 raw bodies and downloads remain byte-for-byte unchanged.
 
+The download bridge (`download:csv` and `download:text`) runs the other way and only in the
+signed-in current viewer. The viewer confirms each request from the active sandbox frame before
+creating a local Blob, sends no reply, and refuses file names whose extension would open active
+content outside the sandbox, such as `.html` and `.svg`; text files are limited to
+`.txt`, `.md` and `.json` and 1 MiB of UTF-8.
+
 ## Browser mutations
 
 Cloudflare Access authenticates the browser, but the application still checks mutation origin.
