@@ -160,7 +160,12 @@
   if(pendingStateHello&&frame)stateBroker.handle({source:frame.contentWindow,data:pendingStateHello});
   // The iframe can finish before deferred application scripts bind their listeners.
   postToFrame('anchor:hello');
-  window.addEventListener('pagehide',function(){dataBroker.close();});
+  // A page that opens in a background tab is hidden from the start and sends no visibilitychange.
+  function followVisibility(){if(document.visibilityState==='hidden')dataBroker.hide();else dataBroker.show();}
+  document.addEventListener('visibilitychange',followVisibility);
+  followVisibility();
+  window.addEventListener('pagehide',function(event){if(event.persisted)dataBroker.pause();else dataBroker.close();});
+  window.addEventListener('pageshow',function(event){if(event.persisted)followVisibility();});
   if(window.__artifactMcpTestHooks){window.__artifactMcpTestHooks.buildAnchorPrompt=buildAnchorPrompt;window.__artifactMcpTestHooks.markerPreviewPlacement=markerPreviewPlacement;window.__artifactMcpTestHooks.relativeAge=relativeAge;window.__artifactMcpTestHooks.draftAnchorFromSelection=draftAnchorFromSelection;window.__artifactMcpTestHooks.feedbackPayload=feedbackPayload;window.__artifactMcpTestHooks.requestRepaint=requestRepaint;window.__artifactMcpTestHooks.loadDiscussion=loadDiscussion;}
   if(composerDismiss)composerDismiss.addEventListener('click',function(){closeComposer(true);});
   if(composer)composer.addEventListener('cancel',function(event){event.preventDefault();closeComposer(true);});

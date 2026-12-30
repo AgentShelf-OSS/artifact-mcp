@@ -919,6 +919,15 @@ function reconnectClient(initialBindings = { reviews: { subscriptions: ["events"
       timers.delete(first.value[0]);
       first.value[1].fn();
     },
+    runDelay(ms) {
+      for (const [id, timer] of timers) {
+        if (timer.ms === ms) { timers.delete(id); timer.fn(); return; }
+      }
+      assert.fail("expected a pending timer of " + ms + " ms, got " + JSON.stringify([...timers.values()].map(timer => timer.ms)));
+    },
+    hide() { broker.hide(); },
+    show() { broker.show(); },
+    pause() { broker.pause(); },
     current() { return events.at(-1); },
   };
 }
@@ -1217,4 +1226,335 @@ test("a data:hello that stays enabled leaves a pending retry timer alone", async
   assert.deepEqual(ctx.pendingDelays(), [1000]);
   ctx.runNextTimer();
   assert.equal(ctx.events.length, 2);
+});
+
+// Issue #65: pause live-data streams while the viewer page is hidden.
+
+// Case list (each is covered by a test below unless noted as impossible or
+// already covered): hidden then visible within 30 s; hidden for longer;
+// hidden while a retry is waiting; hidden while the capacity wait runs;
+// visible before that wait ends; subscribe / unsubscribe / unsubscribe of
+// the last while paused; data:hello while paused; persisted pagehide with
+// and without a hidden event; pageshow while still hidden; several quick
+// changes; a late event from the closed stream. A hide after close cannot
+// happen through the wiring (close is terminal), so only close cancelling a
+// pending pause timer is asserted. The browser events that call the broker are
+// covered in browser-tests/tests/e2e/s23_live_data_pause.rs. Queries are not paused in the broker:
+// pause closes only the EventSource, so query handling is untouched and is
+// covered by the pre-existing query tests.
+
+test("hidden then visible within thirty seconds leaves the stream untouched", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  fatal(ctx);
+  ctx.runNextTimer();
+  fatal(ctx);
+  assert.deepEqual(ctx.pendingDelays(), [2000]);
+  ctx.hide();
+  assert.deepEqual(ctx.pendingDelays(), [2000, 30000]);
+  assert.equal(ctx.events.length, 2);
+  ctx.show();
+  assert.deepEqual(ctx.pendingDelays(), [2000], "the pause timer is cancelled, the retry is left alone");
+  assert.equal(ctx.events.length, 2);
+  assert.equal(ctx.events[1].closed, false);
+  ctx.runNextTimer();
+  assert.equal(ctx.events.length, 3);
+  fatal(ctx);
+  assert.deepEqual(ctx.pendingDelays(), [4000], "the doubled delay survives a short hide");
+});
+
+test("hidden for thirty seconds pauses, keeps the cursor, and resumes with a reset delay", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.subscribe("two");
+  ctx.current().emit("artifact-data", { binding: "reviews", subscription: "events", event: "dashboard-event", id: "7", data: { n: 1 } }, "7");
+  fatal(ctx);
+  ctx.runNextTimer();
+  fatal(ctx);
+  assert.deepEqual(ctx.pendingDelays(), [2000]);
+  ctx.messages.length = 0;
+  ctx.hide();
+  assert.deepEqual(ctx.pendingDelays(), [2000, 30000]);
+  ctx.runDelay(30000);
+  assert.deepEqual(ctx.pendingDelays(), [], "the pause cancels the waiting retry");
+  assert.equal(ctx.events.length, 3, "the pause opens no replacement stream");
+  assert.deepEqual(ctx.messages.filter(message => message.event === "data:status").map(message => [message.requestId, message.data]), [
+    ["one", { state: "paused" }], ["two", { state: "paused" }],
+  ]);
+  ctx.messages.length = 0;
+  ctx.show();
+  assert.equal(ctx.events.length, 4);
+  assert.match(ctx.events[3].url, /cursor=7/, "the cursor is kept across the pause");
+  assert.deepEqual(ctx.messages, [], "resume sends no extra status; connected follows from the server");
+  fatal(ctx);
+  assert.deepEqual(ctx.pendingDelays(), [1000], "resume restarts the retry delay at one second");
+});
+
+test("hidden while a retry is waiting pauses instead of opening the stream", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  fatal(ctx);
+  assert.deepEqual(ctx.pendingDelays(), [1000]);
+  ctx.hide();
+  ctx.runDelay(30000);
+  assert.deepEqual(ctx.pendingDelays(), []);
+  assert.equal(ctx.events.length, 1, "the cancelled retry opened no stream");
+  assert.equal(ctx.messages.at(-1).data.state, "paused");
+  ctx.show();
+  assert.equal(ctx.events.length, 2);
+});
+
+test("hidden while the capacity wait runs pauses after both timers fire and resumes once", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.current().emit("data:status", { state: "unavailable", reason: "capacity_exceeded" });
+  assert.deepEqual(ctx.pendingDelays(), [30000]);
+  ctx.hide();
+  assert.deepEqual(ctx.pendingDelays(), [30000, 30000], "the retry and the pause timer are distinct");
+  ctx.runNextTimer();
+  ctx.runNextTimer();
+  assert.deepEqual(ctx.pendingDelays(), []);
+  assert.equal(ctx.events.length, 2, "the retry opened a stream before the pause fired");
+  assert.equal(ctx.events[1].closed, true, "the pause closed it again");
+  assert.equal(ctx.messages.at(-1).data.state, "paused");
+  ctx.show();
+  assert.equal(ctx.events.length, 3);
+  assert.deepEqual(ctx.pendingDelays(), []);
+});
+
+test("visible before the capacity wait ends cancels only the pause timer", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.current().emit("data:status", { state: "unavailable", reason: "capacity_exceeded" });
+  ctx.hide();
+  assert.deepEqual(ctx.pendingDelays(), [30000, 30000]);
+  ctx.show();
+  assert.deepEqual(ctx.pendingDelays(), [30000], "the capacity retry survives");
+  assert.equal(ctx.events.length, 1);
+  ctx.runNextTimer();
+  assert.equal(ctx.events.length, 2);
+});
+
+test("subscribe while paused is accepted, gets paused, and is included on resume", async () => {
+  const ctx = reconnectClient({ reviews: { subscriptions: ["events"] }, metrics: { subscriptions: ["summary"] } });
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one", "reviews", "events");
+  ctx.hide();
+  ctx.runDelay(30000);
+  ctx.messages.length = 0;
+  ctx.subscribe("two", "metrics", "summary");
+  assert.deepEqual(ctx.messages, [{ type: "data:event", requestId: "two", binding: "metrics", subscription: "summary", event: "data:status", id: "", data: { state: "paused" } }]);
+  assert.equal(ctx.events.length, 1, "nothing opens while paused");
+  assert.deepEqual(ctx.pendingDelays(), []);
+  ctx.show();
+  assert.equal(ctx.events.length, 2);
+  assert.deepEqual(subscriptionsIn(ctx.events[1].url), [
+    { binding: "reviews", subscription: "events" }, { binding: "metrics", subscription: "summary" },
+  ]);
+  ctx.messages.length = 0;
+  ctx.events[1].emit("artifact-data", { binding: "metrics", subscription: "summary", event: "dashboard-event", id: "3", data: {} }, "3");
+  assert.deepEqual(ctx.messages.filter(message => message.type === "data:event").map(message => message.requestId), ["two"]);
+});
+
+test("unsubscribe while paused removes the subscription and resuming with none opens no stream", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.subscribe("two");
+  ctx.hide();
+  ctx.runDelay(30000);
+  const pausedSources = ctx.events.length;
+  ctx.unsubscribe("two");
+  assert.equal(ctx.events.length, pausedSources);
+  assert.deepEqual(ctx.pendingDelays(), []);
+  ctx.unsubscribe("one");
+  ctx.show();
+  assert.equal(ctx.events.length, pausedSources, "no subscription is left to resume");
+  assert.deepEqual(ctx.pendingDelays(), []);
+});
+
+test("unsubscribing one while paused resumes only the remaining subscription", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.subscribe("two");
+  ctx.hide();
+  ctx.runDelay(30000);
+  const pausedSources = ctx.events.length;
+  ctx.unsubscribe("one");
+  ctx.show();
+  assert.equal(ctx.events.length, pausedSources + 1);
+  ctx.events.at(-1).emit("artifact-data", { binding: "reviews", subscription: "events", event: "dashboard-event", id: "5", data: {} }, "5");
+  assert.deepEqual(ctx.messages.filter(message => message.type === "data:event" && message.id === "5").map(message => message.requestId), ["two"]);
+});
+
+test("data:hello while paused still answers ready but opens no stream", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.hide();
+  ctx.runDelay(30000);
+  ctx.messages.length = 0;
+  ctx.broker.handle({ source: ctx.frame, data: { type: "data:hello" } });
+  await flush();
+  assert.deepEqual(ctx.messages.filter(message => message.type === "data:ready"), [{ type: "data:ready", enabled: true, bindings: { reviews: { subscriptions: ["events"] } } }]);
+  assert.equal(ctx.events.length, 1);
+  assert.deepEqual(ctx.pendingDelays(), []);
+  ctx.show();
+  assert.equal(ctx.events.length, 2);
+});
+
+test("persisted pagehide pauses at once without the thirty second wait", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.events[0].emit("artifact-data", { binding: "reviews", subscription: "events", event: "dashboard-event", id: "7", data: { n: 1 } }, "7");
+  ctx.messages.length = 0;
+  ctx.pause();
+  assert.deepEqual(ctx.pendingDelays(), []);
+  assert.equal(ctx.events[0].closed, true);
+  assert.deepEqual(ctx.messages, [{ type: "data:event", requestId: "one", binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "paused" } }]);
+  ctx.show();
+  assert.equal(ctx.events.length, 2);
+  assert.match(ctx.events[1].url, /cursor=7/);
+});
+
+test("persisted pagehide after a hidden event cancels the pause timer and pauses once", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.hide();
+  assert.deepEqual(ctx.pendingDelays(), [30000]);
+  ctx.messages.length = 0;
+  ctx.pause();
+  assert.deepEqual(ctx.pendingDelays(), []);
+  assert.equal(ctx.messages.filter(message => message.data && message.data.state === "paused").length, 1);
+  ctx.pause();
+  assert.equal(ctx.messages.filter(message => message.data && message.data.state === "paused").length, 1, "a second immediate pause does not repeat the status");
+});
+
+test("several quick hide and show changes keep at most one timer and one stream", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.hide();
+  assert.deepEqual(ctx.pendingDelays(), [30000]);
+  ctx.hide();
+  assert.deepEqual(ctx.pendingDelays(), [30000], "a duplicate hide adds no second timer");
+  ctx.show();
+  assert.deepEqual(ctx.pendingDelays(), []);
+  ctx.hide();
+  ctx.show();
+  ctx.hide();
+  assert.deepEqual(ctx.pendingDelays(), [30000]);
+  ctx.runDelay(30000);
+  assert.equal(ctx.events.length, 1, "the first hide never paused");
+  ctx.hide();
+  assert.deepEqual(ctx.pendingDelays(), [], "a hide while paused adds no timer");
+  ctx.show();
+  ctx.show();
+  assert.equal(ctx.events.length, 2, "a duplicate show opens no second stream");
+  assert.equal(ctx.messages.filter(message => message.data && message.data.state === "paused").length, 1);
+});
+
+test("late events from the paused stream are ignored", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.hide();
+  ctx.runDelay(30000);
+  ctx.messages.length = 0;
+  const closed = ctx.events[0];
+  closed.emit("artifact-data", { binding: "reviews", subscription: "events", event: "dashboard-event", id: "9", data: {} }, "9");
+  closed.emit("data:status", { state: "connected" });
+  closed.readyState = 2;
+  closed.fireError();
+  assert.deepEqual(ctx.messages, []);
+  assert.deepEqual(ctx.pendingDelays(), []);
+  assert.equal(ctx.events.length, 1);
+});
+
+test("close cancels a pending pause timer", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.hide();
+  assert.deepEqual(ctx.pendingDelays(), [30000]);
+  ctx.broker.close();
+  assert.deepEqual(ctx.pendingDelays(), []);
+});
+
+test("persisted pagehide keeps client subscriptions and rejects running and waiting queries", async () => {
+  const h = harness();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  const received = [];
+  h.window.artifact.data.subscribe("reviews", "events", value => received.push(value));
+  await flush();
+  const requestId = h.messages.filter(message => message.type === "data:subscribe").at(-1).requestId;
+  let outcome;
+  const result = h.window.artifact.data.query("reviews", "status", {});
+  result.then(() => { outcome = "resolved"; }, error => { outcome = error; });
+  await flush();
+  const queryId = h.messages.filter(message => message.type === "data:query").at(-1).requestId;
+  h.fire("pagehide", { persisted: true });
+  await flush();
+  assert.ok(outcome instanceof Error && outcome.name === "AbortError", "a running query is aborted on persisted pagehide");
+  assert.ok(h.messages.some(message => message.type === "data:cancel" && message.requestId === queryId), "the running query is cancelled with the shell");
+  assert.equal(h.messages.filter(message => message.type === "data:unsubscribe").length, 0, "the subscription is kept, not unsubscribed");
+  h.fire("pageshow", { persisted: true });
+  h.receive({ type: "data:event", requestId, binding: "reviews", subscription: "events", event: "dashboard-event", id: "1", data: {} });
+  assert.deepEqual(JSON.parse(JSON.stringify(received)), [{ binding: "reviews", subscription: "events", event: "dashboard-event", id: "1", data: {} }]);
+});
+
+test("persisted pagehide while connecting keeps the subscription and restarts hello on pageshow", async () => {
+  const h = harness();
+  const { statuses } = collectStatuses(h);
+  h.window.artifact.data.subscribe("reviews", "events", () => {});
+  let outcome;
+  const result = h.window.artifact.data.query("reviews", "status", {});
+  result.then(() => { outcome = "resolved"; }, error => { outcome = error; });
+  fireTimers(h, 100);
+  const hellosBeforeHide = helloCount(h);
+  h.fire("pagehide", { persisted: true });
+  await flush();
+  assert.ok(outcome instanceof Error && outcome.name === "AbortError", "a waiting query is aborted on persisted pagehide");
+  fireTimers(h, 100);
+  assert.equal(helloCount(h), hellosBeforeHide, "the hello loop stops while hidden");
+  h.fire("pageshow", { persisted: true });
+  assert.equal(helloCount(h), hellosBeforeHide + 1, "the hello loop runs again on restore");
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await flush();
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").length, 1, "the kept subscription starts on ready");
+  assert.deepEqual(statuses, [
+    { state: "connecting", enabled: false, bindings: {} },
+    { state: "enabled", enabled: true, bindings: {} },
+  ]);
+});
+
+test("explicit stop between persisted pagehide and pageshow is final", async () => {
+  const h = harness();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  const first = [], second = [];
+  const stopFirst = h.window.artifact.data.subscribe("reviews", "events", value => first.push(value));
+  h.window.artifact.data.subscribe("reviews", "events", value => second.push(value));
+  await flush();
+  const requests = h.messages.filter(message => message.type === "data:subscribe");
+  h.fire("pagehide", { persisted: true });
+  stopFirst();
+  assert.deepEqual(h.messages.filter(message => message.type === "data:unsubscribe").map(message => message.requestId), [requests[0].requestId]);
+  const postedBeforeShow = h.messages.length;
+  h.fire("pageshow", { persisted: true });
+  await flush();
+  assert.equal(h.messages.length, postedBeforeShow, "pageshow re-posts nothing; the stopped subscription stays stopped");
+  h.receive({ type: "data:event", requestId: requests[0].requestId, binding: "reviews", subscription: "events", event: "dashboard-event", id: "1", data: {} });
+  h.receive({ type: "data:event", requestId: requests[1].requestId, binding: "reviews", subscription: "events", event: "dashboard-event", id: "2", data: {} });
+  assert.deepEqual(first, []);
+  assert.deepEqual(second.map(value => value.id), ["2"]);
 });
