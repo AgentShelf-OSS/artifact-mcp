@@ -10,7 +10,7 @@
     closeMenu(trigger.closest(".card-menu"), true);
     shareTitle.textContent = "Share " + card.querySelector(".card-title").textContent.trim();
     shareDialog.showModal();
-    sharePanel.open(card.dataset.id);
+    sharePanel.open(card.dataset.id, !!card.querySelector(".card-menu[data-can-manage]"));
   }
 
   if (shareDialog) {

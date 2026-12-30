@@ -1,6 +1,6 @@
   // Viewer-safe discussion status loads independently so a transient status failure never
   // blocks the artifact shell. Only the server-rendered management capability gets controls.
-  var discussion=document.getElementById('vdiscussion'),discussionState=document.getElementById('vdiscussion-state'),discussionCopy=document.getElementById('vdiscussion-copy'),discussionActions=document.getElementById('vdiscussion-actions'),discussionStatus=document.getElementById('vdiscussion-status'),canManageDiscussion=shellConfig.canManageDiscussion==='1',discussionLoaded=false,discussionLoading=false;
+  var discussion=document.getElementById('vdiscussion'),discussionState=document.getElementById('vdiscussion-state'),discussionCopy=document.getElementById('vdiscussion-copy'),discussionActions=document.getElementById('vdiscussion-actions'),discussionStatus=document.getElementById('vdiscussion-status'),canManageDiscussion=shellConfig.canManage==='1',discussionLoaded=false,discussionLoading=false;
   var discussionStates={
     local:{label:'Artifact MCP only',copy:'Discussion is kept in Artifact MCP.'},
     recovering:{label:'Recovering notification',copy:'Artifact MCP is looking for the original notification using the selected webhook and exact canonical URL.'},

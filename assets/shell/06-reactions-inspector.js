@@ -69,7 +69,7 @@
     var wasOpen=inspector.classList.contains('open');
     closeShellMenus();
     if(sharePanel&&activeInspector==='share'&&mode!=='share')sharePanel.close();
-    if(sharePanel&&activeInspector!=='share'&&mode==='share')sharePanel.open(artifactId);
+    if(sharePanel&&activeInspector!=='share'&&mode==='share')sharePanel.open(artifactId,shellConfig.canManage==='1');
     if(!wasOpen)lastInspectorFocus=source||document.activeElement;
     var view=document.documentElement.dataset.viewerView;
     var modal=view==='expanded'||(view==='review' && !(docked ?? (wasOpen && !inspector.classList.contains('is-sheet'))));

@@ -7,7 +7,7 @@
       <button type="button" data-share-copy aria-label="Copy internal link">Copy</button>
     </div>
   </section>
-  <section class="artifact-share-section">
+  <section class="artifact-share-section" data-share-public hidden>
     <h3>Public links</h3>
     <p>Anyone with a public link can open this artifact. Hiding the artifact leaves its public links active.</p>
     <ul class="artifact-share-links" data-share-list role="list" aria-label="Active public links"></ul>
@@ -25,6 +25,6 @@
       <label data-share-date hidden>Share expiration date <input name="date" type="date"></label>
       <button type="submit" class="artifact-share-create" disabled>Create public link</button>
     </form>
-    <p class="artifact-share-status" data-share-status role="status"></p>
   </section>
+  <p class="artifact-share-status" data-share-status role="status"></p>
 </div>

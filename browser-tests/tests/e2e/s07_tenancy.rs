@@ -394,6 +394,47 @@ fn card<'p>(page: &'p Page, id: &str) -> Locator<'p> {
     page.locator(&format!(r#"[data-id="{id}"]"#))
 }
 
+/// Open Share in the viewer and on the gallery card. Both show the internal link, and only a
+/// viewer who can manage the artifact sees the public link controls or requests the links.
+/// Ends on the gallery with the dialog closed.
+async fn check_share_panels(page: &Page, id: &str, can_manage: bool) -> Result<(), Error> {
+    let list_path = format!("/{id}/shares");
+    let list_requests = || {
+        page.requests()
+            .iter()
+            .filter(|request| request.method == "GET" && request.url.ends_with(&list_path))
+            .count()
+    };
+    let before = list_requests();
+    page.goto(&format!("/{id}?panel=share")).await?;
+    check_share_panel(&page.locator("#inspector-share"), id, can_manage).await?;
+    page.goto("/").await?;
+    let dialog = page.locator("#share-dialog");
+    card(page, id)
+        .locator(r#"[data-action="share"]"#)
+        .click()
+        .await?;
+    check_share_panel(&dialog, id, can_manage).await?;
+    assert_eq!(list_requests() - before, if can_manage { 2 } else { 0 });
+    page.keyboard().press("Escape").await?;
+    expect(&dialog).to_be_hidden().await
+}
+
+async fn check_share_panel(panel: &Locator<'_>, id: &str, can_manage: bool) -> Result<(), Error> {
+    expect(&panel.locator("[data-share-internal]"))
+        .to_have_value(regex(format!("/{id}$"), ""))
+        .await?;
+    let public_links = panel.locator("[data-share-public]");
+    if can_manage {
+        expect(&public_links).to_be_visible().await?;
+        expect(&panel.locator("[data-share-list-state]"))
+            .to_have_text("No active public links.")
+            .await
+    } else {
+        expect(&public_links).to_be_hidden().await
+    }
+}
+
 async fn owner_controls(t: Ctx) -> Result<(), Error> {
     let org = &t.org;
     let suffix = unique_suffix();
@@ -459,6 +500,8 @@ async fn owner_controls(t: Ctx) -> Result<(), Error> {
     expect(&owner_card)
         .to_have_attribute("data-owned", "1")
         .await?;
+    // Public links follow the Hide/Delete policy: the owner can manage them.
+    check_share_panels(&owner, &id, true).await?;
     // Hide and Show live in the card's More menu.
     expect(&owner_card.locator(r#"[data-action="visibility"]"#))
         .to_have_count(0)
@@ -538,6 +581,8 @@ async fn owner_controls(t: Ctx) -> Result<(), Error> {
     expect(&non_owner_card)
         .to_have_attribute("data-owned", "0")
         .await?;
+    // Another member can copy the internal link, but gets no public link controls.
+    check_share_panels(&non_owner, &id, false).await?;
     non_owner_card
         .locator(r#"[data-action="more"]"#)
         .click()
@@ -562,6 +607,26 @@ async fn owner_controls(t: Ctx) -> Result<(), Error> {
         )
         .await?;
     assert_eq!(denied.status, 403);
+    // The share routes refuse that member too.
+    let member_request = t.request_as(&Identity::email(&member_email));
+    let mutation_headers = [
+        ("content-type", "application/json"),
+        ("X-Artifact-Mutation", "1"),
+        ("Sec-Fetch-Site", "same-origin"),
+    ];
+    let share_denied = member_request
+        .send(
+            "POST",
+            &format!("{}/{id}/share", t.base_url()),
+            Some(Body::Json(json!({"expires": "never"}))),
+            &mutation_headers,
+        )
+        .await?;
+    assert_eq!(share_denied.status, 403, "{}", share_denied.text());
+    let list_denied = member_request
+        .get(&format!("{}/{id}/shares", t.base_url()))
+        .await?;
+    assert_eq!(list_denied.status, 403);
     non_owner.close().await;
     owner.close().await;
 

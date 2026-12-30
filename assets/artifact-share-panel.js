@@ -44,9 +44,11 @@
 
   // Include artifact-share-panel.html and pass the page's mutation-aware Fetch function.
   // Open with an authorized artifact ID when the panel is shown; close when it is dismissed.
+  // Only the owner or an administrator may see or change public links; the server refuses others.
   function mount(root, { publicBaseUrl, fetch: request }) {
     const base = publicBaseUrl.replace(/\/+$/, "");
     const internal = root.querySelector("[data-share-internal]");
+    const publicLinks = root.querySelector("[data-share-public]");
     const list = root.querySelector("[data-share-list]");
     const listState = root.querySelector("[data-share-list-state]");
     const form = root.querySelector("[data-share-form]");
@@ -152,17 +154,19 @@
       paintEmpty();
     }
 
-    async function open(artifactId) {
+    async function open(artifactId, canManage) {
       const view = { path: "/" + encodeURIComponent(artifactId), busy: false };
       active = view;
       setBusy(view, true);
-      create.disabled = false;
+      publicLinks.hidden = !canManage;
+      create.disabled = !canManage;
       form.reset();
       dateField.hidden = true;
       internal.value = base + view.path;
       list.replaceChildren();
-      listState.textContent = "Loading public links…";
+      listState.textContent = canManage ? "Loading public links…" : "";
       announce("");
+      if (!canManage) return;
       try {
         const pending = pendingWrites.get(view.path);
         if (pending) await pending.catch(() => {});

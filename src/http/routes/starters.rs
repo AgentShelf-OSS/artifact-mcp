@@ -519,7 +519,7 @@ mod tests {
         let denied_key = request(&router, Method::GET, state_paths[1], OTHER_TENANT, "").await;
 
         let listed = request(&router, Method::GET, "/starters/state", MEMBER, "").await;
-        let shares = request(&router, Method::GET, "/starters/shares", MEMBER, "").await;
+        let shares = request(&router, Method::GET, "/starters/shares", ADMIN, "").await;
         let feedback = request(&router, Method::GET, "/starters/feedback", MEMBER, "").await;
         let history = request(&router, Method::GET, "/starters/history", MEMBER, "").await;
         let reacted = request(

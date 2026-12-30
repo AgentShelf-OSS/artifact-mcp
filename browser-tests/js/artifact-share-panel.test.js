@@ -33,7 +33,7 @@ test("uses the configured base and stored timestamps and exposes a manual copy f
     assert.equal(method, undefined);
     return reply({ shares: [grant, { ...grant, token: "never", expires_at: null }] });
   }, async (controller, query) => {
-    await controller.open("guide");
+    await controller.open("guide", true);
     const internal = query("[data-share-internal]");
     assert.equal(internal.value, base + "/guide");
     const row = query("[data-share-token=fixture-public]");
@@ -78,7 +78,7 @@ test("creates through the singular route and preserves all five expiry choices",
     writes.push(JSON.parse(init.body).expires);
     return reply({ ...grant, url: "https://wrong.example.test/s/fixture-public" });
   }, async (controller, query) => {
-    await controller.open("guide");
+    await controller.open("guide", true);
     const select = query("select");
     const custom = query('input[type="date"]');
     const submit = query('button[type="submit"]');
@@ -109,7 +109,7 @@ test("keeps a failed revocation visible and restores focus after a retry", async
     }
     return reply({ shares: [grant] });
   }, async (controller, query) => {
-    await controller.open("guide");
+    await controller.open("guide", true);
     const revoke = query(".artifact-share-revoke");
     for (let attempt = 0; attempt < 2; attempt++) {
       revoke.click();
@@ -143,20 +143,46 @@ test("drops delayed lists and creation results after a gallery dialog changes ar
     if (method === "POST") return new Promise(resolve => { finishCreate = resolve; });
     return Promise.resolve(reply({ shares: [] }));
   }, async (controller, query) => {
-    const slow = controller.open("slow");
-    await controller.open("first");
+    const slow = controller.open("slow", true);
+    await controller.open("first", true);
     finishList(reply({ shares: [grant] }));
     await slow;
     assert.equal(query("[data-share-list]").childElementCount, 0);
 
     query('button[type="submit"]').click();
     controller.close();
-    await controller.open("second");
+    await controller.open("second", true);
     finishCreate(reply(grant));
     await tick();
     assert.equal(query("[data-share-internal]").value, base + "/second");
     assert.equal(query("[data-share-list]").childElementCount, 0);
     assert.equal(query("[data-share-status]").textContent, "");
     assert.deepEqual(paths, ["/slow/shares", "/first/shares", "/first/share", "/second/shares"]);
+  });
+});
+
+test("shows only the internal link to a member who cannot manage the artifact", async () => {
+  const paths = [];
+  await panel(async path => {
+    paths.push(path);
+    return reply({ shares: [grant] });
+  }, async (controller, query) => {
+    const publicLinks = query("[data-share-public]");
+    assert.equal(publicLinks.hidden, true);
+    await controller.open("guide", true);
+    assert.equal(publicLinks.hidden, false);
+    assert.equal(query("[data-share-list]").childElementCount, 1);
+
+    // The gallery reuses one panel, so nothing of the previous artifact may remain.
+    controller.close();
+    await controller.open("other", false);
+    assert.equal(query("[data-share-internal]").value, base + "/other");
+    assert.equal(publicLinks.hidden, true);
+    assert.equal(query("[data-share-list]").childElementCount, 0);
+    assert.equal(query('button[type="submit"]').disabled, true);
+    assert.deepEqual(paths, ["/guide/shares"]);
+
+    // The copy result must stay visible while the public links are hidden.
+    assert.equal(publicLinks.contains(query("[data-share-status]")), false);
   });
 });
