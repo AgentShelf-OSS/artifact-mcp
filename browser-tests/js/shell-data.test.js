@@ -138,8 +138,8 @@ test("real shell broker multiplexes callbacks, cursors, status, and source check
   events[1].emit("artifact-data", { binding: "reviews", subscription: "events", event: "dashboard-event", id: "7", data: { n: 1 } }, "7");
   assert.deepEqual(messages.filter(message => message.type === "data:event").map(message => message.requestId), ["one", "two"]);
   broker.handle({ source: frame, data: { type: "data:unsubscribe", requestId: "one", binding: "reviews", subscription: "events" } });
-  events[1].emit("data:status", { state: "reconnecting" });
-  events[1].emit("data:resync", { reason: "gap" });
+  events[2].emit("data:status", { state: "reconnecting" });
+  events[2].emit("data:resync", { reason: "gap" });
   const tail = messages.slice(-2);
   assert.deepEqual(tail.map(message => [message.requestId, message.event, message.data]), [["two", "data:status", { state: "reconnecting" }], ["two", "data:resync", { reason: "gap" }]]);
   broker.handle({ source: frame, data: { type: "data:subscribe", requestId: "three", binding: "reviews", subscription: "events" } });
@@ -472,4 +472,251 @@ test("real shell broker rejects a duplicate requestId and keeps the first subscr
   ctx.brokerMessages.length = 0;
   ctx.events.at(-1).emit("artifact-data", { binding: "reviews", subscription: "events", event: "dashboard-event", id: "7", data: { n: 1 } }, "7");
   assert.deepEqual(JSON.parse(JSON.stringify(ctx.brokerMessages)), [{ type: "data:event", requestId: "dup", binding: "reviews", subscription: "events", event: "dashboard-event", id: "7", data: { n: 1 } }]);
+});
+
+// Issue #214: reconnect the live-data stream after a fatal EventSource error.
+
+function reconnectClient(initialBindings = { reviews: { subscriptions: ["events"] } }) {
+  const messages = [], events = [], timers = new Map(), scheduled = [];
+  let nextTimer = 1, bindings = initialBindings, throwing = false;
+  const setTimer = (fn, ms) => { const id = nextTimer++; timers.set(id, { fn, ms }); scheduled.push(ms); return id; };
+  const clearTimer = (id) => { timers.delete(id); };
+  class FakeEventSource {
+    constructor(url) {
+      if (throwing) throw new Error("event source unavailable");
+      this.url = url; this.handlers = {}; this.closed = false; this.readyState = 0; events.push(this);
+    }
+    addEventListener(type, callback) { (this.handlers[type] ||= []).push(callback); }
+    close() { this.closed = true; this.readyState = 2; }
+    emit(type, value, lastEventId = "") { (this.handlers[type] || []).forEach(callback => callback({ data: JSON.stringify(value), lastEventId })); }
+    fireError() { if (this.onerror) this.onerror.call(this); }
+    fireOpen() { this.emit("open", {}); }
+  }
+  brokerFetch = () => Promise.resolve({ ok: true, json: async () => ({ bindings }) });
+  brokerContext.EventSource = FakeEventSource;
+  const frame = {};
+  const broker = createDataBroker({
+    enabled: true, artifactId: "artifact", frame: () => frame,
+    post: message => messages.push(JSON.parse(JSON.stringify(message))),
+    setTimer, clearTimer,
+  });
+  return {
+    broker, messages, events, timers, scheduled, frame,
+    setBindings(next) { bindings = next; },
+    setThrowing(value) { throwing = value; },
+    subscribe(requestId, binding = "reviews", subscription = "events") {
+      broker.handle({ source: frame, data: { type: "data:subscribe", requestId, binding, subscription } });
+    },
+    unsubscribe(requestId, binding = "reviews", subscription = "events") {
+      broker.handle({ source: frame, data: { type: "data:unsubscribe", requestId, binding, subscription } });
+    },
+    pendingDelays() { return [...timers.values()].map(timer => timer.ms); },
+    runNextTimer() {
+      const first = timers.entries().next();
+      assert.ok(!first.done, "expected a pending retry timer");
+      timers.delete(first.value[0]);
+      first.value[1].fn();
+    },
+    current() { return events.at(-1); },
+  };
+}
+
+async function reconnectHandshake(ctx) {
+  ctx.broker.handle({ source: ctx.frame, data: { type: "data:hello" } });
+  await flush();
+  const ready = ctx.messages.find(message => message.type === "data:ready");
+  assert.ok(ready && ready.enabled === true, "expected a ready message from the broker");
+  ctx.messages.length = 0;
+}
+
+function fatal(ctx, source = ctx.current()) { source.readyState = 2; source.fireError(); }
+
+function subscriptionsIn(url) {
+  return JSON.parse(decodeURIComponent(url.split("subscriptions=")[1].split("&")[0]));
+}
+
+test("fatal error reconnects after one second with the cursor preserved", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.events[0].emit("artifact-data", { binding: "reviews", subscription: "events", event: "dashboard-event", id: "7", data: { n: 1 } }, "7");
+  assert.deepEqual(ctx.messages.filter(message => message.type === "data:event").map(message => message.requestId), ["one"]);
+  ctx.messages.length = 0;
+  fatal(ctx);
+  assert.deepEqual(ctx.messages, [{ type: "data:event", requestId: "one", binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "reconnecting" } }]);
+  assert.deepEqual(ctx.pendingDelays(), [1000]);
+  assert.equal(ctx.events.length, 1);
+  ctx.runNextTimer();
+  assert.equal(ctx.events.length, 2);
+  assert.match(ctx.events[1].url, /cursor=7/);
+  assert.deepEqual(subscriptionsIn(ctx.events[1].url), [{ binding: "reviews", subscription: "events" }]);
+  assert.deepEqual(ctx.pendingDelays(), []);
+  ctx.messages.length = 0;
+  ctx.events[1].emit("artifact-data", { binding: "reviews", subscription: "events", event: "dashboard-event", id: "8", data: { n: 2 } }, "8");
+  assert.deepEqual(ctx.messages.filter(message => message.type === "data:event").map(message => message.id), ["8"]);
+});
+
+test("repeated fatal errors double the delay and cap at thirty seconds", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  const expected = [1000, 2000, 4000, 8000, 16000, 30000, 30000];
+  for (const delay of expected) {
+    fatal(ctx);
+    assert.deepEqual(ctx.pendingDelays(), [delay]);
+    ctx.runNextTimer();
+  }
+  assert.deepEqual(ctx.scheduled, expected);
+});
+
+test("a successful open resets the reconnect delay", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  fatal(ctx);
+  assert.deepEqual(ctx.pendingDelays(), [1000]);
+  ctx.runNextTimer();
+  fatal(ctx);
+  assert.deepEqual(ctx.pendingDelays(), [2000]);
+  ctx.runNextTimer();
+  ctx.current().fireOpen();
+  fatal(ctx);
+  assert.deepEqual(ctx.pendingDelays(), [1000]);
+});
+
+test("CONNECTING and OPEN errors leave retry to the browser and schedule no timer", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.current().readyState = 0;
+  ctx.current().fireError();
+  ctx.current().readyState = 1;
+  ctx.current().fireError();
+  assert.equal(ctx.messages.filter(message => message.event === "data:status" && message.data.state === "reconnecting").length, 2);
+  assert.deepEqual(ctx.pendingDelays(), []);
+  assert.equal(ctx.events.length, 1);
+});
+
+test("unsubscribe of one subscription cancels the retry timer and rebuilds for the rest", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.subscribe("two");
+  fatal(ctx);
+  assert.deepEqual(ctx.pendingDelays(), [1000]);
+  ctx.unsubscribe("one");
+  assert.deepEqual(ctx.pendingDelays(), []);
+  assert.equal(ctx.events.length, 3);
+  ctx.messages.length = 0;
+  ctx.events[2].emit("artifact-data", { binding: "reviews", subscription: "events", event: "dashboard-event", id: "7", data: {} }, "7");
+  assert.deepEqual(ctx.messages.filter(message => message.type === "data:event").map(message => message.requestId), ["two"]);
+});
+
+test("unsubscribe of the last subscription cancels the retry timer and creates no source", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  fatal(ctx);
+  assert.deepEqual(ctx.pendingDelays(), [1000]);
+  ctx.unsubscribe("one");
+  assert.deepEqual(ctx.pendingDelays(), []);
+  assert.equal(ctx.events.length, 1);
+});
+
+test("close cancels the retry timer and late events from the old source are ignored", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  fatal(ctx);
+  assert.deepEqual(ctx.pendingDelays(), [1000]);
+  ctx.broker.close();
+  assert.deepEqual(ctx.pendingDelays(), []);
+  ctx.messages.length = 0;
+  fatal(ctx, ctx.events[0]);
+  ctx.events[0].emit("artifact-data", { binding: "reviews", subscription: "events", event: "dashboard-event", id: "7", data: {} }, "7");
+  assert.deepEqual(ctx.messages, []);
+  assert.deepEqual(ctx.pendingDelays(), []);
+  assert.equal(ctx.events.length, 1);
+});
+
+test("subscribe while a retry timer is waiting rebuilds immediately and keeps the doubled delay", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  fatal(ctx);
+  assert.deepEqual(ctx.pendingDelays(), [1000]);
+  ctx.subscribe("two");
+  assert.deepEqual(ctx.pendingDelays(), []);
+  assert.equal(ctx.events.length, 2);
+  ctx.messages.length = 0;
+  ctx.events[1].emit("artifact-data", { binding: "reviews", subscription: "events", event: "dashboard-event", id: "7", data: {} }, "7");
+  assert.deepEqual(ctx.messages.filter(message => message.type === "data:event").map(message => message.requestId), ["one", "two"]);
+  fatal(ctx);
+  assert.deepEqual(ctx.pendingDelays(), [2000]);
+});
+
+test("late error, open and message from a replaced source are ignored", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  fatal(ctx);
+  ctx.runNextTimer();
+  fatal(ctx);
+  ctx.runNextTimer();
+  const replaced = ctx.current();
+  ctx.subscribe("two");
+  assert.equal(replaced.closed, true);
+  ctx.messages.length = 0;
+  replaced.readyState = 2;
+  replaced.fireError();
+  replaced.fireOpen();
+  replaced.emit("artifact-data", { binding: "reviews", subscription: "events", event: "dashboard-event", id: "99", data: {} }, "99");
+  assert.deepEqual(ctx.messages, []);
+  assert.deepEqual(ctx.pendingDelays(), []);
+  fatal(ctx);
+  assert.deepEqual(ctx.pendingDelays(), [4000]);
+  ctx.runNextTimer();
+  assert.doesNotMatch(ctx.current().url, /cursor=/);
+});
+
+test("a constructor that throws reports unavailable, leaves no timer, and a later subscribe retries", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.setThrowing(true);
+  ctx.subscribe("one");
+  assert.deepEqual(ctx.messages, [{ type: "data:event", requestId: "one", binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "unavailable" } }]);
+  assert.deepEqual(ctx.pendingDelays(), []);
+  assert.equal(ctx.events.length, 0);
+  ctx.setThrowing(false);
+  ctx.subscribe("two");
+  assert.equal(ctx.events.length, 1);
+  assert.deepEqual(ctx.pendingDelays(), []);
+});
+
+test("a data:hello that disables bindings cancels a pending retry timer", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  fatal(ctx);
+  assert.deepEqual(ctx.pendingDelays(), [1000]);
+  ctx.setBindings({});
+  ctx.broker.handle({ source: ctx.frame, data: { type: "data:hello" } });
+  await flush();
+  const ready = ctx.messages.find(message => message.type === "data:ready");
+  assert.ok(ready && ready.enabled === false, "expected a disabled ready message");
+  assert.deepEqual(ctx.pendingDelays(), []);
+  assert.equal(ctx.events.length, 1);
+});
+
+test("a data:hello that stays enabled leaves a pending retry timer alone", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  fatal(ctx);
+  assert.deepEqual(ctx.pendingDelays(), [1000]);
+  ctx.broker.handle({ source: ctx.frame, data: { type: "data:hello" } });
+  await flush();
+  assert.deepEqual(ctx.pendingDelays(), [1000]);
+  ctx.runNextTimer();
+  assert.equal(ctx.events.length, 2);
 });
