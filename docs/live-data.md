@@ -144,6 +144,18 @@ last line.
 `query(binding, operation, params, { signal })` returns the upstream JSON value and supports
 cancellation with an AbortSignal. `subscribe(binding, subscription, callback)` returns an
 unsubscribe function. Event envelopes contain `binding`, `subscription`, `event`, `id`, and `data`.
+
+A rejected subscription is reported through the same callback, exactly once, as a status
+envelope: `{ binding, subscription, event: "data:status", id: "", data: { state: "unavailable", reason } }`.
+`reason` is always one of `bad_params`, `not_found`, or `data_unavailable`; upstream detail is
+never forwarded. The shell is the authority for the sixteen unique-topic and sixty-four request
+limits, and the client also reports a rejection locally for invalid names, its own
+sixty-four-request bound, or when live data is disabled. A failed subscription is removed and
+receives no later events, while other subscriptions are unaffected. A non-function `callback`
+throws a `TypeError` synchronously. The unsubscribe function is still returned for a rejected
+call: local rejections are delivered asynchronously after `subscribe` returns, and calling the
+unsubscribe function before delivery suppresses that delivery. Repeated unsubscribe calls are a
+no-op after the first. Rejection is not retried automatically; call `subscribe` again to retry.
 The broker preserves selected upstream event names and IDs. Combined replay cursors contain an
 independent ID for each subscription. A replay gap tells the client to reload authoritative data.
 
