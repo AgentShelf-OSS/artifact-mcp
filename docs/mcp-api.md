@@ -15,6 +15,7 @@ Legacy `initialize` always negotiates `2025-06-18`. An unsupported string versio
 `2026-07-28` in a legacy handshake, falls back to that supported legacy version. Omitting
 `protocolVersion` keeps the same default; supplying a non-string returns `-32602` (Invalid Params).
 Modern clients use stateless discovery and request metadata instead of `initialize`.
+[MCP clients](mcp-clients.md) lists which version each checked client uses.
 
 Request IDs must be strings or integers. Empty strings, zero, and negative integers are valid.
 A present null, boolean, array, object, or fractional ID returns `-32600` (Invalid Request)
