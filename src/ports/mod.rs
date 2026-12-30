@@ -15,7 +15,7 @@ pub mod rendering;
 pub mod state;
 
 pub use admin::AdminService;
-pub use artifacts::ArtifactService;
+pub use artifacts::{ArtifactListScope, ArtifactPageCursor, ArtifactService};
 pub use collections::CollectionService;
 pub use data::DataService;
 pub use discussions::{

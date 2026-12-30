@@ -143,9 +143,21 @@ pub fn modern_tool_definitions_for_client(
             });
         }
         if definition.name == "list_artifacts" {
+            definition.description = "List artifacts available to this API key: organization-wide for reader/collaborator keys, own-only for author keys, with URLs and uploader labels. Pass limit or cursor to page the result; paged answers include next_cursor, and current artifacts come before archived ones."
+                .to_owned();
             definition.input_schema["properties"]["include_archived"] = json!({
                 "type": "boolean",
                 "description": "Also list archived artifacts, after the others. They are left out by default, and archived_count tells how many there are."
+            });
+            definition.input_schema["properties"]["limit"] = json!({
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "description": "Page size. Passing limit or a non-empty cursor pages the result: current artifacts first, then archived ones, each newest first. A paged answer always includes next_cursor, empty on the last page. Omit both for the whole list."
+            });
+            definition.input_schema["properties"]["cursor"] = json!({
+                "type": "string",
+                "description": "The next_cursor from the previous page. A cursor alone pages with a page size of 25. It is only valid with the same include_archived value."
             });
         }
         definition.output_schema = schemas.get(&definition.name).cloned();
@@ -285,7 +297,7 @@ pub fn validation_property_order(tool_name: &str) -> &'static [&'static str] {
             "discard_newer",
             "starter",
         ],
-        "list_artifacts" => &["include_archived"],
+        "list_artifacts" => &["include_archived", "limit", "cursor"],
         "archive_artifacts" => &["artifact_ids", "archived"],
         "list_starters" => &["kind", "uses"],
         "read_starter" => &["slug", "path", "offset", "limit"],
@@ -379,7 +391,10 @@ mod tests {
                                 || !matches!(
                                     (definition.name.as_str(), *property),
                                     ("publish_artifact" | "publish_bundle", "starter")
-                                        | ("list_artifacts", "include_archived")
+                                        | (
+                                            "list_artifacts",
+                                            "include_archived" | "limit" | "cursor"
+                                        )
                                 )
                         })
                         .collect();
