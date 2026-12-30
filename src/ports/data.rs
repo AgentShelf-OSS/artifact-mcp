@@ -14,7 +14,7 @@ pub use crate::data::DataError;
 use crate::{
     data::{
         BindingManifest, DataStream, Event, ImpactArtifact, PublicSource, RequestedSubscription,
-        SourceConfig, SourceView, TestResult,
+        SourceConfig, SourceView, StreamAdmission, TestResult,
     },
     security::audit::MutationAudit,
 };
@@ -123,10 +123,16 @@ pub trait DataService: Send + Sync {
         subscription: &'a str,
         events: Vec<Event>,
     ) -> BoxFuture<'a, Result<(usize, usize), DataError>>;
+    /// Open a viewer stream, admitting it under `admission` (the artifact's
+    /// current owner organization and the verified viewer's email, when
+    /// known). Capacity rejection returns `DataError::CapacityExceeded`.
     fn stream<'a>(
         &'a self,
         id: &'a str,
         topics: Vec<RequestedSubscription>,
         cursor: BTreeMap<String, String>,
+        admission: StreamAdmission,
     ) -> BoxFuture<'a, Result<DataStream, DataError>>;
+    /// Prometheus exposition for live-data stream admission.
+    fn render_prometheus(&self) -> String;
 }

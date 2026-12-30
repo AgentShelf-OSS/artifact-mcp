@@ -1,6 +1,10 @@
 //! Authenticated live-data queries and one multiplexed viewer event stream.
 use crate::ports::data::DataError;
-use crate::{AppDeps, data::RequestedSubscription, http::routes::artifact::authorize};
+use crate::{
+    AppDeps,
+    data::{RequestedSubscription, StreamAdmission},
+    http::routes::artifact::authorize,
+};
 use axum::{
     Json, Router,
     extract::{Path, Request, State},
@@ -46,7 +50,8 @@ fn failure(reason: &DataError) -> Response {
         | DataError::CredentialReferenceNotAllowed
         | DataError::UnknownOrg
         | DataError::ConfigError
-        | DataError::Internal => (StatusCode::BAD_GATEWAY, "data_unavailable"),
+        | DataError::Internal
+        | DataError::CapacityExceeded => (StatusCode::BAD_GATEWAY, "data_unavailable"),
     };
     (
         status,
@@ -167,10 +172,39 @@ fn parse_cursor(raw: &str) -> Result<BTreeMap<String, String>, DataError> {
     }
     Ok(cursor)
 }
+/// Capacity rejection as a single `data:status` event on a 200 stream.
+/// EventSource cannot read a failed response's body, so a non-200 here
+/// would look like a network drop and hide the reason. The `retry` field
+/// still tells shells loaded before the shell took over retrying to try
+/// again after 30 seconds on their own.
+fn capacity_rejection_response() -> Response {
+    let event = Event::default()
+        .retry(Duration::from_secs(30))
+        .event("data:status")
+        .json_data(json!({"state": "unavailable", "reason": "capacity_exceeded"}))
+        .expect("capacity status event JSON");
+    (
+        [
+            (header::CACHE_CONTROL, "no-store"),
+            (header::HeaderName::from_static("x-accel-buffering"), "no"),
+        ],
+        Sse::new(futures_util::stream::once(std::future::ready(Ok::<
+            _,
+            Infallible,
+        >(
+            event
+        )))),
+    )
+        .into_response()
+}
+
 async fn events(State(deps): State<AppDeps>, Path(id): Path<String>, request: Request) -> Response {
-    if let Err(e) = authorize(&deps, request.headers(), &id).await {
-        return e.into_response();
-    }
+    // Admission identity comes only from authorization: the artifact's
+    // current owner organization and the verified viewer's email.
+    let (artifact, viewer) = match authorize(&deps, request.headers(), &id).await {
+        Ok(pair) => pair,
+        Err(e) => return e.into_response(),
+    };
     let mut subscriptions = None;
     let mut raw_cursor = None;
     let mut seen = HashSet::new();
@@ -209,8 +243,17 @@ async fn events(State(deps): State<AppDeps>, Path(id): Path<String>, request: Re
         .map(|t| format!("{}:{}", t.binding, t.subscription))
         .collect();
     cursor.retain(|k, _| selected.contains(k));
-    let stream = match deps.data.stream(&id, topics, cursor.clone()).await {
+    let admission = StreamAdmission::new(
+        artifact.meta().org.to_string(),
+        viewer.email.map(|email| email.to_string()),
+    );
+    let stream = match deps
+        .data
+        .stream(&id, topics, cursor.clone(), admission)
+        .await
+    {
         Ok(s) => s,
+        Err(DataError::CapacityExceeded) => return capacity_rejection_response(),
         Err(e) => return failure(&e),
     };
     let events =
@@ -264,5 +307,43 @@ mod tests {
             };
             assert_eq!(value, json!({"error":expected_reason}));
         }
+    }
+
+    #[tokio::test]
+    async fn capacity_rejection_is_a_single_status_event_with_thirty_second_retry() {
+        let response = capacity_rejection_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(
+            response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("text/event-stream"),
+            "EventSource cannot read a failed response body"
+        );
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(
+            response.headers()["x-accel-buffering"],
+            "no",
+            "same buffering headers as the normal stream"
+        );
+        let bytes = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let body = String::from_utf8(bytes.to_vec()).unwrap();
+        assert_eq!(
+            body,
+            "retry: 30000\nevent: data:status\ndata: {\"reason\":\"capacity_exceeded\",\"state\":\"unavailable\"}\n\n",
+            "exactly one event, no counts and no organization or viewer names"
+        );
+        assert_eq!(
+            body.lines()
+                .filter(|line| line.starts_with("data: "))
+                .count(),
+            1,
+            "exactly one payload line"
+        );
     }
 }

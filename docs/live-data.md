@@ -133,7 +133,9 @@ async function connect() {
     else if (event.event === "data:resync") reloadStatus();
     else renderEvent(event.data);
   });
-  window.addEventListener("pagehide", stop, { once: true });
+  // Do not call stop on pagehide: a page restored from the back/forward
+  // cache keeps its subscriptions and the shell resumes the stream. Call
+  // stop only when the artifact itself no longer wants the subscription.
 }
 if (!client) {
   showDisconnected();
@@ -187,6 +189,34 @@ throws a `TypeError` synchronously. The unsubscribe function is still returned f
 call: local rejections are delivered asynchronously after `subscribe` returns, and calling the
 unsubscribe function before delivery suppresses that delivery. Repeated unsubscribe calls are a
 no-op after the first. Rejection is not retried automatically; call `subscribe` again to retry.
+
+Capacity is different: when a stream is rejected because a live-data limit is reached, the
+subscription stays registered and the viewer sees `{ state: "unavailable", reason: "capacity_exceeded" }`.
+The shell retries the stream after 30 seconds and reports `connected` when a later attempt is
+admitted. Which limit was reached is never disclosed.
+
+### Pausing while hidden
+
+When the viewer page becomes hidden, or opens in a background tab, the shell waits 30 seconds before pausing the event
+stream. Coming back to the page before that wait ends changes nothing. When the wait ends,
+the shell closes the stream, cancels a waiting retry, keeps the subscriptions and the
+cursor, and sends each subscription one `data:status` envelope with state `paused` (a
+subscription status, not an `onStatus` state). A `pagehide` from the back/forward cache
+(`event.persisted === true`) pauses at once, without the wait. While paused, a new
+subscription is accepted and gets the `paused` status, and an unsubscribe removes its
+subscription; nothing opens a stream.
+
+When the page becomes visible again, the shell opens the stream at once from the kept
+cursor, with the retry delay starting again at one second. The normal `connected` status
+follows from the server; no extra status is sent for the resume. A `pageshow` with
+`persisted === true` resumes the same way when the page is visible. If every subscription
+was unsubscribed while paused, no stream is opened. Queries and `stream()` calls are not
+affected by the page merely being hidden.
+
+Browsers may delay timers of hidden pages, so the pause can come later than 30 seconds
+from the shell's point of view; the 30 seconds is a minimum grace, not a guarantee. After
+a long pause the cursor may be too old for replay: the server then sends `data:resync`,
+and the artifact should reload authoritative data with a query, as it does for any gap.
 
 The viewer uses `GET /:id/data` to read bindings, `POST /:id/data/query` for queries,
 `POST /:id/data/stream` for streaming operations (`{"chunk":…}` lines, then `{"done":true}` or one
@@ -296,8 +326,12 @@ dashboard deployment requiring cookie-based login needs a server-side authentica
 - Query responses and SSE frames are bounded to one MiB. HTTP operations default to a ten-second
   timeout and can specify `max_bytes` and `timeout_ms` within the supported bounds.
 - Poll intervals are between one second and one minute.
-- The Rust server admits at most 64 live viewer streams. Slow viewers use bounded buffers;
-  upstream connections close when the viewer disconnects.
+- The Rust server admits at most `LIVE_DATA_MAX_STREAMS` live viewer streams in total, with
+  per-organization and per-viewer sub-limits (see [configuration](configuration.md)). A request
+  that would exceed a limit is rejected immediately with `capacity_exceeded`; the viewer sees
+  an `unavailable` status and the shell retries after 30 seconds, reporting `connected` when a
+  later attempt is admitted. Slow viewers use bounded buffers; upstream connections close when
+  the viewer disconnects.
 - Producer snapshots are at most 256 KiB each. Event batches contain at most 100 events and one MiB
   of data. Each push subscription retains at most 1,000 events.
 - HTML history does not preserve the current state of a remote API. Historical representations

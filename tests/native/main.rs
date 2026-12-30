@@ -12,7 +12,9 @@
 
 mod artifact_archive;
 mod artifact_public_projection;
+mod list_artifacts_paging;
 mod mcp_collections;
+mod review_report;
 mod u02_config;
 mod u03_bootstrap;
 mod u03_migrations;
@@ -79,6 +81,7 @@ mod u91_artifact_key;
 mod u92_stale_base_guard;
 mod u93_oauth_routes;
 mod u93_oauth_server;
+mod u94_live_data_capacity;
 mod viewer_state;
 
 /// Fails loudly if a file in `tests/native/` is not declared above.

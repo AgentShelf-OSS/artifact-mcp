@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   var parentWindow = root.parent;
-  var state = 'connecting', enabled = false, bindings = {}, nextId = 0, readySettled = false, pageHidden = false;
+  var state = 'connecting', enabled = false, bindings = {}, nextId = 0, readySettled = false, pageHidden = false, helloScheduled = false;
   var pending = new Map(), activeSubscriptions = new Map(), pendingLocalErrors = new Set(), statusListeners = [], waitingQueries = new Set(), readyResolve;
   var ready = new Promise(function (resolve) { readyResolve = resolve; });
   function id() { nextId += 1; return 'data-' + nextId; }
@@ -129,16 +129,28 @@
   // ADR-0017: calls onChunk for every line of a streaming operation and resolves with the last one.
   function stream(binding, operation, params, onChunk, options) { return query(binding, operation, params, Object.assign({}, options || {}, { stream: true, onChunk: onChunk })); }
   root.artifact = root.artifact || {}; root.artifact.data = { ready: ready, query: query, stream: stream, subscribe: subscribe, onStatus: onStatus };
-  root.addEventListener('pagehide', function () {
+  root.addEventListener('pagehide', function (event) {
     pageHidden = true;
     pendingLocalErrors.forEach(function (cancel) { cancel(); }); pendingLocalErrors.clear();
     Array.from(waitingQueries).forEach(function (waiter) { if (waiter.signal && waiter.abort) waiter.signal.removeEventListener('abort', waiter.abort); waiter.reject(abortError()); });
     waitingQueries.clear();
     pending.forEach(function (_, requestId) { failPending(requestId, 'aborted'); post({ type: 'data:cancel', requestId: requestId }); });
+    if (event && event.persisted) return;
     activeSubscriptions.forEach(function (value, requestId) { value.active = false; if (value.started) post({ type: 'data:unsubscribe', requestId: requestId, binding: value.binding, subscription: value.subscription }); });
     activeSubscriptions.clear();
   });
-  function retryHello() { if (pageHidden || state !== 'connecting') return; post({ type: 'data:hello' }); setTimeout(retryHello, 100); }
+  root.addEventListener('pageshow', function (event) {
+    if (!event || !event.persisted) return;
+    pageHidden = false;
+    retryHello();
+    notifyStatus();
+  });
+  function retryHello() {
+    if (helloScheduled || pageHidden || state !== 'connecting') return;
+    helloScheduled = true;
+    post({ type: 'data:hello' });
+    setTimeout(function () { helloScheduled = false; retryHello(); }, 100);
+  }
   retryHello();
   setTimeout(expireReady, 1100);
 })(window);

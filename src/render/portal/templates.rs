@@ -232,7 +232,7 @@ pub(super) const SHELL_SCRIPT: TrustedStatic = TrustedStatic::new(concat!(
     include_str!("../../../assets/shell/08-speech-broker.js"),
     include_str!("../../../assets/shell/14-reader-start.js"),
     include_str!("../../../assets/shell/15-anchors-comments.js"),
-    include_str!("../../../assets/shell/16-csv-download.js"),
+    include_str!("../../../assets/shell/16-download.js"),
     include_str!("../../../assets/shell/19-viewer-review.js"),
     include_str!("../../../assets/shell/19-viewer-library.js"),
     include_str!("../../../assets/shell/16-frame-wiring.js"),

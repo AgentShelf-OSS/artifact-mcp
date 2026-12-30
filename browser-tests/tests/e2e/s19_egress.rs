@@ -60,7 +60,7 @@ fn other_origin() -> Result<(u16, Arc<AtomicUsize>), Error> {
 
 fn artifact_html(port: u16) -> String {
     format!(
-        r#"<!doctype html><title>egress</title><output id="result">running</output><script>
+        r#"<!doctype html><title>egress</title><output id="result">running</output><button id="leave">leave</button><script>
 const http = "http://127.0.0.1:{port}";
 const out = {{}};
 async function attempt(name, run) {{
@@ -80,8 +80,8 @@ async function attempt(name, run) {{
   }}));
   try {{ navigator.sendBeacon(http + "/beacon", "x"); }} catch (_) {{}}
   document.getElementById("result").textContent = JSON.stringify(out);
-  setTimeout(() => {{ location.href = http + "/navigated"; }}, 100);
 }})();
+document.getElementById("leave").onclick = () => {{ location.href = http + "/navigated"; }};
 </script>"#
     )
 }
@@ -113,14 +113,17 @@ async fn shell_artifact_egress(t: Ctx) -> Result<(), Error> {
 
     let page = t.page().await?;
     page.goto(&format!("{}/{id}", t.base_url())).await?;
-    let result = page.frame_locator("#vframe").locator("#result");
+    let frame = page.frame_locator("#vframe");
+    let result = frame.locator("#result");
     expect(&result)
         .to_have_text(
             r#"{"fetch":"blocked","xhr":"blocked","websocket":"blocked","eventsource":"blocked"}"#,
         )
         .await?;
-    // The artifact then tries to navigate its own frame to the second origin. Give the browser
-    // time to send that request if it is going to.
+    // The artifact then tries to navigate its own frame to the second origin. The blocked
+    // navigation replaces the document, so it starts only after the result has been read. Give
+    // the browser time to send that request if it is going to.
+    frame.locator("#leave").click().await?;
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert_eq!(
         accepted.load(Ordering::SeqCst),

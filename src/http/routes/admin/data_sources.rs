@@ -281,9 +281,10 @@ fn connection_error(error: &DataError) -> Response {
         | DataError::SourceInUse
         | DataError::BindingInUse
         | DataError::OrgInUse => StatusCode::CONFLICT,
-        DataError::Unavailable | DataError::Internal | DataError::TestUnavailable => {
-            StatusCode::BAD_GATEWAY
-        }
+        DataError::Unavailable
+        | DataError::Internal
+        | DataError::TestUnavailable
+        | DataError::CapacityExceeded => StatusCode::BAD_GATEWAY,
         DataError::BadParams
         | DataError::TooLarge
         | DataError::InvalidSource
@@ -309,7 +310,9 @@ fn connection_error(error: &DataError) -> Response {
         DataError::OrgInUse => "Move or remove bindings before changing organization.",
         DataError::OperatorReadOnly => "Operator connections are read-only.",
         DataError::TestUnavailable => "The connection could not be tested.",
-        DataError::Unavailable | DataError::Internal => "Connection data is unavailable.",
+        DataError::Unavailable | DataError::Internal | DataError::CapacityExceeded => {
+            "Connection data is unavailable."
+        }
         DataError::NotFound => "Connection not found.",
         DataError::TooLarge | DataError::InvalidDataSources | DataError::ConfigError => {
             "The connection operation failed."

@@ -1,6 +1,9 @@
 //! Configurable, deterministic artifact adapter for tests only.
 
-use super::{ArtifactService, BoxFuture, artifacts::BundleFileListing};
+use super::{
+    ArtifactService, BoxFuture,
+    artifacts::{ArtifactListScope, ArtifactPageCursor, BundleFileListing},
+};
 use crate::{
     error::AppError,
     model::*,
@@ -33,6 +36,18 @@ pub struct ArtifactScripts {
         Script<dyn Fn(&OrgId, bool) -> Result<Vec<ArtifactMeta>, AppError> + Send + Sync>,
     pub list_all_grouped_by_org:
         Script<dyn Fn(bool) -> Result<Vec<OrgArtifacts>, AppError> + Send + Sync>,
+    pub list_artifacts_page: Script<
+        dyn Fn(
+                &ArtifactListScope,
+                bool,
+                Option<&ArtifactPageCursor>,
+                usize,
+            ) -> Result<Vec<ArtifactMeta>, AppError>
+            + Send
+            + Sync,
+    >,
+    pub count_archived_artifacts:
+        Script<dyn Fn(&ArtifactListScope) -> Result<u64, AppError> + Send + Sync>,
     pub list_org_ids:
         Script<dyn Fn(&OrgId, bool, bool) -> Result<Vec<ArtifactId>, AppError> + Send + Sync>,
     pub read_body:
@@ -280,6 +295,37 @@ impl ArtifactService for FakeArtifacts {
         Box::pin(async move {
             if let Some(script) = &self.scripts.list_all_grouped_by_org {
                 script(include_hidden)
+            } else {
+                Err((self.error)())
+            }
+        })
+    }
+
+    fn list_artifacts_page<'a>(
+        &'a self,
+        scope: &'a ArtifactListScope,
+        include_archived: bool,
+        after: Option<&'a ArtifactPageCursor>,
+        fetch: usize,
+    ) -> BoxFuture<'a, Result<Vec<ArtifactMeta>, AppError>> {
+        self.record("list_artifacts_page");
+        Box::pin(async move {
+            if let Some(script) = &self.scripts.list_artifacts_page {
+                script(scope, include_archived, after, fetch)
+            } else {
+                Err((self.error)())
+            }
+        })
+    }
+
+    fn count_archived_artifacts<'a>(
+        &'a self,
+        scope: &'a ArtifactListScope,
+    ) -> BoxFuture<'a, Result<u64, AppError>> {
+        self.record("count_archived_artifacts");
+        Box::pin(async move {
+            if let Some(script) = &self.scripts.count_archived_artifacts {
+                script(scope)
             } else {
                 Err((self.error)())
             }

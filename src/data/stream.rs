@@ -2,7 +2,7 @@
 use super::DataError;
 use super::{
     Binding, DataBroker, DataEnvelope, DataStream, MAX_BYTES, RequestedSubscription, SourceConfig,
-    SubscriptionConfig,
+    StreamAdmission, SubscriptionConfig,
     validate::{valid_event_text, valid_name},
 };
 use reqwest::Url;
@@ -25,11 +25,15 @@ pub(super) struct SubscriptionRun {
 }
 
 impl DataBroker {
+    /// Open a stream, admitting it under `admission`: the artifact's current
+    /// owner organization and the verified viewer's email, when known.
+    /// Every caller must supply it; there is no fallback identity.
     pub async fn stream(
         &self,
         id: &str,
         topics: Vec<RequestedSubscription>,
         cursor: BTreeMap<String, String>,
+        admission: StreamAdmission,
     ) -> Result<DataStream, DataError> {
         if topics.is_empty() || topics.len() > 16 {
             return Err(DataError::BadParams);
@@ -54,11 +58,18 @@ impl DataBroker {
                 .clone();
             selected.push((topic, binding, source, sub));
         }
-        let permit = self
-            .stream_slots
-            .clone()
-            .try_acquire_owned()
-            .map_err(|error| DataError::internal("stream", error))?;
+        // Validation above has passed, so a capacity rejection here takes
+        // no slot. The guard is held by the returned stream and releases the
+        // slots captured at admission when the stream ends, whatever the
+        // reason. A limit rejection is not an error and is not logged at
+        // error level; only which limit was reached is recorded.
+        let capacity_guard = self.capacity.acquire(&admission).map_err(|limit| {
+            tracing::debug!(
+                limit = limit.label(),
+                "live-data stream rejected by capacity"
+            );
+            DataError::CapacityExceeded
+        })?;
         let (tx, receiver) = mpsc::channel(32);
         let mut tasks = Vec::new();
         for (topic, binding, source, sub) in selected {
@@ -85,7 +96,7 @@ impl DataBroker {
         Ok(DataStream {
             receiver,
             tasks,
-            _permit: permit,
+            _capacity_guard: capacity_guard,
         })
     }
     pub(super) async fn current_binding(
