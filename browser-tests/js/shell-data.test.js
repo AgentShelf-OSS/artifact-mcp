@@ -427,3 +427,49 @@ test("real shell broker rejects the 17th unique topic and the first 16 stay acti
   assert.deepEqual(JSON.parse(JSON.stringify(received[0])), [{ binding: "t0", subscription: "events", event: "dashboard-event", id: "7", data: { n: 1 } }]);
   for (let i = 1; i < 16; i++) assert.deepEqual(received[i], []);
 });
+
+test("pagehide plus the documented unsubscribe-on-pagehide sends at most one data:unsubscribe", async () => {
+  const h = harness();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  const unsubscribe = h.window.artifact.data.subscribe("reviews", "events", () => {});
+  await flush();
+  const requestId = h.messages.filter(message => message.type === "data:subscribe").at(-1).requestId;
+  h.window.addEventListener("pagehide", unsubscribe, { once: true });
+  h.fire("pagehide");
+  assert.equal(h.messages.filter(message => message.type === "data:unsubscribe" && message.requestId === requestId).length, 1);
+});
+
+test("pagehide before data:ready does not post data:subscribe afterwards", async () => {
+  const h = harness();
+  h.window.artifact.data.subscribe("reviews", "events", () => {});
+  h.fire("pagehide");
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await flush();
+  assert.equal(h.messages.filter(message => message.type === "data:subscribe").length, 0);
+  assert.ok(h.messages.filter(message => message.type === "data:unsubscribe").length <= 1);
+});
+
+test("pagehide suppresses a pending local rejection", async () => {
+  const h = harness();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  const received = [];
+  h.window.artifact.data.subscribe("bad name", "events", value => received.push(value));
+  h.fire("pagehide");
+  await flush();
+  assert.deepEqual(received, []);
+});
+
+test("real shell broker rejects a duplicate requestId and keeps the first subscription", async () => {
+  const ctx = brokerClient({ reviews: { subscriptions: ["events"] } });
+  await handshake(ctx);
+  const message = { type: "data:subscribe", requestId: "dup", binding: "reviews", subscription: "events" };
+  assert.equal(ctx.broker.handle({ source: ctx.frame, data: message }), true);
+  assert.deepEqual(ctx.brokerMessages, []);
+  assert.equal(ctx.broker.handle({ source: ctx.frame, data: { ...message } }), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.brokerMessages)), [{ type: "data:error", requestId: "dup", reason: "data_unavailable" }]);
+  ctx.brokerMessages.length = 0;
+  ctx.events.at(-1).emit("artifact-data", { binding: "reviews", subscription: "events", event: "dashboard-event", id: "7", data: { n: 1 } }, "7");
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.brokerMessages)), [{ type: "data:event", requestId: "dup", binding: "reviews", subscription: "events", event: "dashboard-event", id: "7", data: { n: 1 } }]);
+});

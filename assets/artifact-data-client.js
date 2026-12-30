@@ -3,7 +3,7 @@
   'use strict';
   var parentWindow = root.parent;
   var enabled = false, bindings = {}, nextId = 0, settled = false;
-  var pending = new Map(), activeSubscriptions = new Map(), readyResolve;
+  var pending = new Map(), activeSubscriptions = new Map(), pendingLocalErrors = new Set(), readyResolve;
   var ready = new Promise(function (resolve) { readyResolve = resolve; });
   function id() { nextId += 1; return 'data-' + nextId; }
   function post(message) { try { parentWindow.postMessage(message, '*'); } catch (_) {} }
@@ -13,7 +13,7 @@
   function approvedSubscriptionReason(reason) { return reason === 'bad_params' || reason === 'not_found' || reason === 'data_unavailable' ? reason : 'data_unavailable'; }
   function deliverSubscriptionError(entry, reason) { try { entry.callback({ binding: entry.binding, subscription: entry.subscription, event: 'data:status', id: '', data: { state: 'unavailable', reason: approvedSubscriptionReason(reason) } }); } catch (_) {} }
   function failSubscription(requestId, reason) { var entry = activeSubscriptions.get(requestId); if (!entry) return; activeSubscriptions.delete(requestId); entry.active = false; deliverSubscriptionError(entry, reason); }
-  function localSubscriptionError(binding, subscription, callback, reason) { var cancelled = false; Promise.resolve().then(function () { if (!cancelled) deliverSubscriptionError({ binding: binding, subscription: subscription, callback: callback }, reason); }); return function () { cancelled = true; }; }
+  function localSubscriptionError(binding, subscription, callback, reason) { var cancelled = false; function cancel() { if (!cancelled) { cancelled = true; pendingLocalErrors.delete(cancel); } } pendingLocalErrors.add(cancel); Promise.resolve().then(function () { pendingLocalErrors.delete(cancel); if (!cancelled) deliverSubscriptionError({ binding: binding, subscription: subscription, callback: callback }, reason); }); return cancel; }
   function receive(event) {
     if (event.source !== parentWindow || !event.data || typeof event.data !== 'object') return;
     var data = event.data;
@@ -62,7 +62,7 @@
   // ADR-0017: calls onChunk for every line of a streaming operation and resolves with the last one.
   function stream(binding, operation, params, onChunk, options) { return query(binding, operation, params, Object.assign({}, options || {}, { stream: true, onChunk: onChunk })); }
   root.artifact = root.artifact || {}; root.artifact.data = { ready: ready, query: query, stream: stream, subscribe: subscribe };
-  root.addEventListener('pagehide', function () { pending.forEach(function (_, requestId) { failPending(requestId, 'aborted'); post({ type: 'data:cancel', requestId: requestId }); }); activeSubscriptions.forEach(function (value, requestId) { post({ type: 'data:unsubscribe', requestId: requestId, binding: value.binding, subscription: value.subscription }); }); activeSubscriptions.clear(); });
+  root.addEventListener('pagehide', function () { pendingLocalErrors.forEach(function (cancel) { cancel(); }); pendingLocalErrors.clear(); pending.forEach(function (_, requestId) { failPending(requestId, 'aborted'); post({ type: 'data:cancel', requestId: requestId }); }); activeSubscriptions.forEach(function (value, requestId) { value.active = false; post({ type: 'data:unsubscribe', requestId: requestId, binding: value.binding, subscription: value.subscription }); }); activeSubscriptions.clear(); });
   function retryHello() { if (settled) return; post({ type: 'data:hello' }); setTimeout(retryHello, 100); }
   retryHello();
   setTimeout(function () { finishReady({ enabled: false, bindings: {} }); }, 1100);

@@ -145,6 +145,9 @@ last line.
 cancellation with an AbortSignal. `subscribe(binding, subscription, callback)` returns an
 unsubscribe function. Event envelopes contain `binding`, `subscription`, `event`, `id`, and `data`.
 
+The broker preserves selected upstream event names and IDs. Combined replay cursors contain an
+independent ID for each subscription. A replay gap tells the client to reload authoritative data.
+
 A rejected subscription is reported through the same callback, exactly once, as a status
 envelope: `{ binding, subscription, event: "data:status", id: "", data: { state: "unavailable", reason } }`.
 `reason` is always one of `bad_params`, `not_found`, or `data_unavailable`; upstream detail is
@@ -156,8 +159,6 @@ throws a `TypeError` synchronously. The unsubscribe function is still returned f
 call: local rejections are delivered asynchronously after `subscribe` returns, and calling the
 unsubscribe function before delivery suppresses that delivery. Repeated unsubscribe calls are a
 no-op after the first. Rejection is not retried automatically; call `subscribe` again to retry.
-The broker preserves selected upstream event names and IDs. Combined replay cursors contain an
-independent ID for each subscription. A replay gap tells the client to reload authoritative data.
 
 The viewer uses `GET /:id/data` to read bindings, `POST /:id/data/query` for queries,
 `POST /:id/data/stream` for streaming operations (`{"chunk":…}` lines, then `{"done":true}` or one
