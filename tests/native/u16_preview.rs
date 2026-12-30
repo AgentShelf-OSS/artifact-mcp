@@ -306,7 +306,8 @@ async fn a_timeout_is_not_remembered() {
     let stub = StubRenderer::rendering(sample_png());
     stub.push_reply(StubReply::Hang);
     let renderer = renderer(PreviewConfig {
-        timeout_ms: 250,
+        // Also the limit for the normal render below, so leave room for a loaded host.
+        timeout_ms: 2_000,
         ..stub.config()
     });
 
