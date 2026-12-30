@@ -118,6 +118,7 @@ async fn capacity_rejection_through_the_router_uses_verified_viewer_and_artifact
         .domain_orgs
         .insert("acme.test".into(), "acme".into());
     config.access.admin_emails.insert("admin@acme.test".into());
+    config.access.admin_emails.insert("root@other.test".into());
     config.ingress.state_per_window = 300;
     config.ingress.verified_viewers_per_window = 500;
     config.seed_keys = SeedKeys::parse("publisher:acme:capacity-test-publisher-secret");
@@ -186,7 +187,14 @@ async fn capacity_rejection_through_the_router_uses_verified_viewer_and_artifact
                 .is_err(),
             "reopened stream stays live instead of ending with a rejection"
         );
+
+        // An administrator from outside acme watches an acme artifact: the stream counts against
+        // the artifact's owner, not against the viewer's own organization.
+        let held_again = open_events(&app, &first, "alice@acme.test").await;
+        let outside = open_events(&app, &first, "root@other.test").await;
+        assert_eq!(read_rejected(outside).await, REJECTED_BODY);
         drop(held_other);
+        drop(held_again);
         Ok(())
     })
     .await
