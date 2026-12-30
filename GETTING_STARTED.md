@@ -44,11 +44,13 @@ cp .env.example .env
 
 ## Phase 2 — Configure `.env`
 
-Open `.env`. The only value you must set to boot is a bootstrap publishing key.
+Open `.env`. Two values must be set to boot: a bootstrap publishing key and
+`AUDIT_LEDGER_HMAC_KEY`.
 
 | Var | Needed | Notes |
 |---|---|---|
 | `ARTIFACT_API_KEYS` | **yes** | `clientId:org:secret` (comma-separated for several). The DB is authoritative after first boot; this just seeds the first key. Use a long random secret. |
+| `AUDIT_LEDGER_HMAC_KEY` | **yes** | Canonical base64 encoding of exactly 32 random bytes. The server refuses to start without it. Generate it once with `openssl rand -base64 32`, keep it outside the database and its backups, and use the same value on every restart; a changed or lost key cannot verify an existing database's audit chain, and key rotation is not supported. |
 | `MCP_OAUTH_ISSUER` + `MCP_OAUTH_AUDIENCE` + `MCP_OAUTH_JWKS_URL` | optional | Enables short-lived OAuth machine credentials for `/mcp`. Configure the complete triple; keep API keys enabled during rollout. |
 | `MCP_API_KEYS_ENABLED` | optional | Defaults to `1`. Set to `0` only after OAuth clients are verified; startup refuses to disable the only authentication path. |
 | `WEBHOOK_ENC_KEY` | recommended | A 32-byte base64 key that encrypts Discord webhook URLs in SQLite with AES-256-GCM. If omitted, webhooks remain zero-config but are stored in plaintext and startup warns loudly. |
@@ -68,6 +70,13 @@ Example minimal bootstrap key:
 ARTIFACT_API_KEYS=agent1:acme:REPLACE_WITH_LONG_RANDOM_SECRET
 ```
 
+Generate the audit key once and put the printed value in `.env`:
+
+```bash
+openssl rand -base64 32
+# AUDIT_LEDGER_HMAC_KEY=<paste the generated value>
+```
+
 If you will use Discord notifications, generate the deployment encryption key once and add the
 printed value to `.env`:
 
@@ -80,7 +89,7 @@ Keep this key in the same protected secret store as the deployment and backup cr
 first boot with a key, any existing plaintext webhook rows are encrypted in place. Losing the key
 means existing encrypted webhook URLs cannot be delivered or recovered by artifact-mcp.
 
-**Check:** `ARTIFACT_API_KEYS` is set to a value you control.
+**Check:** `ARTIFACT_API_KEYS` and `AUDIT_LEDGER_HMAC_KEY` are set to values you generated.
 
 ---
 

@@ -20,6 +20,22 @@ See [live-data setup](live-data.md) and the [PR Watch example](../ops/data-sourc
 | `MCP_API_KEYS_ENABLED` | Enables API-key compatibility. Defaults to `1`. Set it to `0` only with complete, verified OAuth configuration (an external issuer or the built-in authorization server). |
 | `MCP_JSON_LIMIT` | Optional JSON-envelope size limit. The default remains above the configured bundle cap. |
 
+## Security audit ledger
+
+| Variable | Purpose |
+|---|---|
+| `AUDIT_LEDGER_HMAC_KEY` | HMAC key for the append-only security audit chain. Required for every startup: the server refuses to start without it. Canonical base64 encoding of exactly 32 random bytes. |
+
+Generate it once and put the printed value in `.env`:
+
+```bash
+openssl rand -base64 32
+```
+
+Keep the key outside the database and its backups, and use the same value on every restart: a
+changed or lost key cannot verify an existing database's audit chain, and key rotation is not
+supported. See the [audit ledger protocol](security-audit-ledger.md).
+
 ## OAuth
 
 | Variable | Purpose |

@@ -33,10 +33,12 @@ and a fix or mitigation will be coordinated before public disclosure.
 - **Public share links** (`/s/:token`) are opt-in, read-only, `noindex`, `no-store`,
   and gated only by an unguessable token — treat them as "anyone with the link."
   They rely on a Cloudflare Access **Bypass** on `/s/*`.
-- **Webhooks** are validated to the Discord host (no SSRF to arbitrary hosts) and
-  delivered fire-and-forget without following redirects.
-- **Not included:** content scanning, rate limiting, and a physically separate
-  raw-content origin. Run the service on a dedicated hostname.
+- **Webhooks** are validated to the Discord host (no SSRF to arbitrary hosts),
+  delivered through a durable SQLite outbox with bounded retries
+  (at-least-once, not exactly-once), and redirects are not followed.
+- **Not included:** content scanning and a physically separate raw-content origin.
+  Ingress rate limiting and other admission limits are enforced at the origin.
+  Run the service on a dedicated hostname.
 
 ## Dependencies
 

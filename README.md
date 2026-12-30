@@ -98,7 +98,7 @@ large or ambiguous tables use a short description instead. Charts and generated 
 highlight the complete block. Controls, hidden panels, timers, and live logs are excluded.
 See [authoring readable artifacts](docs/readable-artifacts.md) for optional reading regions,
 block grouping, and visual summaries. The workspace offers Current view and contextual Read details, with scoped saved positions
-and change detection. Further semantic improvements are tracked in [PBI #41](https://github.com/AgentShelf-OSS/artifact-mcp/issues/41).
+and change detection. See [authoring readable artifacts](docs/readable-artifacts.md) for the full authoring guidance.
 
 ## Quick start
 
@@ -111,17 +111,34 @@ cd artifact-mcp
 cp .env.example .env
 ```
 
-Set a long bootstrap key in `.env`:
+Set a long bootstrap key in `.env`, and generate an audit key once:
+
+```bash
+openssl rand -base64 32
+```
+
+Put both values in `.env`, replacing each placeholder with the value you generated:
 
 ```dotenv
 ARTIFACT_API_KEYS=agent1:local:REPLACE_WITH_LONG_RANDOM_SECRET
+AUDIT_LEDGER_HMAC_KEY=REPLACE_WITH_32_BYTE_BASE64_KEY
 ```
+
+The server refuses to start without `AUDIT_LEDGER_HMAC_KEY`. Keep the audit key outside the
+database and its backups, and use the same value on every restart: a changed or lost key cannot
+verify an existing database's audit chain, and key rotation is not supported.
 
 For a loopback-only local gallery, set `TRUST_ACCESS_HEADERS=1`. Never use that setting on a
 reachable origin. Then start the native server:
 
 ```bash
 docker compose up -d --build
+```
+
+Check it is up (retry until it returns `{"status":"ok"}`):
+
+```bash
+curl http://localhost:3480/health
 ```
 
 Publish a first artifact:

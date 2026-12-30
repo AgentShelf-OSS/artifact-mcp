@@ -210,3 +210,18 @@ fn documented_seed_key_examples_never_seed_a_live_key() {
     assert!(examples > 0, "no ARTIFACT_API_KEYS example was found");
     assert!(violations.is_empty(), "{}", violations.join("\n"));
 }
+
+#[test]
+fn setup_docs_mention_audit_ledger_hmac_key() {
+    let root = repo_root();
+    let mut violations = Vec::new();
+    for document in ["README.md", "GETTING_STARTED.md", "docs/configuration.md"] {
+        let text = fs::read_to_string(root.join(document)).expect("read setup document");
+        if !text.contains("AUDIT_LEDGER_HMAC_KEY") {
+            violations.push(format!(
+                "{document} does not mention AUDIT_LEDGER_HMAC_KEY, which is required for startup"
+            ));
+        }
+    }
+    assert!(violations.is_empty(), "{}", violations.join("\n"));
+}
