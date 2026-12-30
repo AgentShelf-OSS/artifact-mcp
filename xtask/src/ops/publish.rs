@@ -1,6 +1,11 @@
 //! `cargo xtask publish-data-artifact --mcp URL --html FILE --bindings FILE --title T
-//! [--description D] [--org ORG] [--artifact-id ID]`: publish or update HTML through an MCP
-//! endpoint, check every binding against `list_data_sources`, then attach the bindings.
+//! [--description D] [--org ORG] [--artifact-id ID] [--expected-revision N]`: publish or update
+//! HTML through an MCP endpoint, check every binding against `list_data_sources`, then attach
+//! the bindings.
+//!
+//! `--expected-revision` may only accompany `--artifact-id`. It is validated before any network
+//! call and is sent as a JSON number to `update_artifact`; a rejected update stops before the
+//! bindings are attached.
 //!
 //! Port of the former `scripts/publish-data-artifact.mjs`, which an external homelab wrapper
 //! runs as a prebuilt binary with a minimal environment (`PATH`, `LANG`, `LC_ALL`, `TMPDIR` and
@@ -24,7 +29,9 @@ const HELP: &str = "Publish or update HTML and attach its live-data bindings.\n\
 cargo xtask publish-data-artifact --mcp https://your-host/mcp \
 --html dashboard.html --bindings bindings.json --title 'PR Watch'\n\n\
 Set ARTIFACT_MCP_API_KEY through your secret manager. Optional --org selects an \
-organization for an admin key; --artifact-id updates an existing artifact.";
+organization for an admin key; --artifact-id updates an existing artifact. \
+--expected-revision N (with --artifact-id) sends the revision the update is based on; \
+the update stops before bindings if the server rejects it.";
 
 /// Parsed string flags and the boolean `--help` option.
 #[derive(Debug, Default)]
@@ -36,10 +43,11 @@ struct Values {
     description: Option<String>,
     org: Option<String>,
     artifact_id: Option<String>,
+    expected_revision: Option<String>,
     help: bool,
 }
 
-const STRING_OPTIONS: [&str; 7] = [
+const STRING_OPTIONS: [&str; 8] = [
     "mcp",
     "html",
     "bindings",
@@ -47,6 +55,7 @@ const STRING_OPTIONS: [&str; 7] = [
     "description",
     "org",
     "artifact-id",
+    "expected-revision",
 ];
 
 enum Token {
@@ -166,6 +175,7 @@ fn parse_args(args: &[String]) -> Result<Values, String> {
                     "description" => &mut values.description,
                     "org" => &mut values.org,
                     "artifact-id" => &mut values.artifact_id,
+                    "expected-revision" => &mut values.expected_revision,
                     _ => {
                         values.help = true;
                         continue;
@@ -181,6 +191,21 @@ fn parse_args(args: &[String]) -> Result<Values, String> {
 /// The value of a flag when it is truthy (present and non-empty).
 fn given(value: Option<&String>) -> Option<&str> {
     value.map(String::as_str).filter(|value| !value.is_empty())
+}
+
+/// A canonical decimal revision: digits only, with no sign, spaces, leading zeros, fraction or
+/// exponent, in `1..=u64::MAX`. `update_artifact` accepts any finite integral JSON number of at
+/// least 1 (clamping values of at least 2^64 to `u64::MAX`), so every value accepted here is
+/// accepted by the server; the stricter form keeps the printed JSON number unambiguous.
+fn parse_expected_revision(raw: &str) -> Option<u64> {
+    if raw.is_empty()
+        || !raw.bytes().all(|byte| byte.is_ascii_digit())
+        || (raw.len() > 1 && raw.starts_with('0'))
+    {
+        return None;
+    }
+    let value: u64 = raw.parse().ok()?;
+    (value >= 1).then_some(value)
 }
 
 /// Entry point for `cargo xtask publish-data-artifact`.
@@ -239,8 +264,74 @@ struct Client<'a> {
     request_id: u64,
 }
 
+/// The longest server error message shown on stderr for a guarded update.
+const MAX_SERVER_ERROR_CHARS: usize = 200;
+
+/// The server's own error text for a failed response, in either form the server uses: a
+/// top-level JSON-RPC `error` object, or a tool `result` with `isError: true` and a text
+/// content block. Sanitised so a careless or hostile server cannot leak the token or
+/// terminal control characters, and so one message cannot flood stderr.
+fn server_error_message(result: &Js, token: &str) -> Option<String> {
+    let mut candidate: Option<String> = None;
+    if let Some(Js::Object(error)) = result.property("error") {
+        candidate = match error.get("message") {
+            Some(Js::String(message)) => Some(message.clone()),
+            _ => None,
+        };
+    }
+    if candidate.is_none()
+        && let Some(result_value) = result.property("result")
+        && js::truthy(result_value.property("isError"))
+        && let Some(Js::Array(items)) = result_value.property("content")
+    {
+        for item in items {
+            if matches!(item.property("type"), Some(Js::String(kind)) if kind == "text")
+                && let Some(Js::String(text)) = item.property("text")
+            {
+                candidate = Some(text.clone());
+                break;
+            }
+        }
+    }
+    candidate.and_then(|message| sanitize_server_message(&message, token))
+}
+
+fn sanitize_server_message(message: &str, token: &str) -> Option<String> {
+    let redacted = if token.is_empty() {
+        message.to_owned()
+    } else {
+        message.replace(token, "[REDACTED]")
+    };
+    let mut out = String::with_capacity(redacted.len());
+    for character in redacted.chars() {
+        if character.is_control() || matches!(character, '\u{2028}' | '\u{2029}') {
+            if !out.is_empty() && !out.ends_with(' ') {
+                out.push(' ');
+            }
+        } else {
+            out.push(character);
+        }
+    }
+    let text = out.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if text.chars().count() <= MAX_SERVER_ERROR_CHARS {
+        return Some(text.to_owned());
+    }
+    let mut truncated: String = text.chars().take(MAX_SERVER_ERROR_CHARS - 1).collect();
+    truncated.truncate(truncated.trim_end().len());
+    truncated.push('\u{2026}');
+    Some(truncated)
+}
+
 impl Client<'_> {
-    fn rpc(&mut self, method: &str, params: Js) -> Result<Option<Js>, String> {
+    fn rpc(
+        &mut self,
+        method: &str,
+        params: Js,
+        show_server_error: bool,
+    ) -> Result<Option<Js>, String> {
         self.request_id += 1;
         let label = if method == "tools/call" {
             js::to_js_string(params.property("name"))
@@ -294,6 +385,9 @@ impl Client<'_> {
         let failed = js::truthy(js::get(Some(&result), "error")?)
             || js::truthy(js::get_opt(js::get(Some(&result), "result")?, "isError"));
         if failed {
+            if show_server_error && let Some(message) = server_error_message(&result, self.token) {
+                return Err(message);
+            }
             return Err(format!(
                 "MCP {label} failed. Check source configuration and publisher permissions."
             ));
@@ -301,10 +395,11 @@ impl Client<'_> {
         Ok(result.property("result").cloned())
     }
 
-    fn call(&mut self, name: &str, args: Js) -> Result<Js, String> {
+    fn call(&mut self, name: &str, args: Js, show_server_error: bool) -> Result<Js, String> {
         let result = self.rpc(
             "tools/call",
             object([("name", Js::from(name)), ("arguments", args)]),
+            show_server_error,
         )?;
         let structured = js::get(result.as_ref(), "structuredContent")?;
         if js::truthy(structured) {
@@ -391,6 +486,19 @@ fn publish(values: &Values, token: Option<&str>) -> Result<String, String> {
             "--mcp must be an HTTP(S) endpoint without credentials, query or fragment.".to_owned(),
         );
     }
+    // Validated before any file or network work, so a bad guard never reaches `initialize`.
+    let expected_revision = match &values.expected_revision {
+        Some(raw) => {
+            if given(values.artifact_id.as_ref()).is_none() {
+                return Err("--expected-revision requires --artifact-id.".to_owned());
+            }
+            Some(
+                parse_expected_revision(raw)
+                    .ok_or_else(|| "--expected-revision must be a positive integer.".to_owned())?,
+            )
+        }
+        None => None,
+    };
     let html = read_text(html_path)?;
     let manifest_text = read_text(bindings_path)?;
     let manifest = js::parse(&manifest_text)
@@ -419,6 +527,7 @@ fn publish(values: &Values, token: Option<&str>) -> Result<String, String> {
                 ]),
             ),
         ]),
+        false,
     )?;
     let org = given(values.org.as_ref());
     let discovery = client.call(
@@ -427,6 +536,7 @@ fn publish(values: &Values, token: Option<&str>) -> Result<String, String> {
             Some(org) => object([("org", Js::from(org))]),
             None => Js::Object(Object::new()),
         },
+        false,
     )?;
     let sources = match js::get(Some(&discovery), "sources")? {
         Some(Js::Array(sources)) => sources.clone(),
@@ -468,7 +578,14 @@ fn publish(values: &Values, token: Option<&str>) -> Result<String, String> {
         if let Some(description) = description {
             args.insert("description", Js::from(description));
         }
-        client.call("update_artifact", Js::Object(args))?
+        if let Some(expected_revision) = expected_revision {
+            args.insert("expected_revision", Js::from(expected_revision));
+        }
+        client.call(
+            "update_artifact",
+            Js::Object(args),
+            expected_revision.is_some(),
+        )?
     } else {
         let mut args = Object::new();
         args.insert("html", Js::from(html.as_str()));
@@ -479,7 +596,7 @@ fn publish(values: &Values, token: Option<&str>) -> Result<String, String> {
         if let Some(org) = org {
             args.insert("org", Js::from(org));
         }
-        client.call("publish_artifact", Js::Object(args))?
+        client.call("publish_artifact", Js::Object(args), false)?
     };
     // `publication.id ?? values["artifact-id"]`
     let artifact_id = match js::get(Some(&publication), "id")? {
@@ -491,7 +608,7 @@ fn publish(values: &Values, token: Option<&str>) -> Result<String, String> {
         binding_args.insert("id", id.clone());
     }
     binding_args.insert("bindings", Js::Object(bindings.clone()));
-    if let Err(message) = client.call("set_data_bindings", Js::Object(binding_args)) {
+    if let Err(message) = client.call("set_data_bindings", Js::Object(binding_args), false) {
         let id = js::to_js_string(artifact_id.as_ref());
         return Err(format!(
             "{message} HTML was published at artifact {id}; retry with --artifact-id {id} after correcting the bindings."
@@ -514,6 +631,10 @@ fn publish(values: &Values, token: Option<&str>) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use serde_json::{Value, json};
+
+    use crate::ops::mock_http::{MockServer, Recorded, Reply};
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|arg| (*arg).to_owned()).collect()
@@ -584,6 +705,470 @@ mod tests {
         assert_eq!(
             parse_error(&["--title", "-x"]),
             "TypeError [ERR_PARSE_ARGS_INVALID_OPTION_VALUE]: Option '--title' argument is ambiguous.\nDid you forget to specify the option argument for '--title'?\nTo specify an option argument starting with a dash use '--title=-XYZ'."
+        );
+    }
+
+    #[test]
+    fn expected_revision_flag_parses_like_other_string_flags() {
+        let values =
+            parse_args(&args(&["--expected-revision=7", "--expected-revision", ""])).unwrap();
+        assert_eq!(values.expected_revision.as_deref(), Some(""));
+        assert_eq!(
+            parse_error(&["--expected-revision"]),
+            "TypeError [ERR_PARSE_ARGS_INVALID_OPTION_VALUE]: Option '--expected-revision <value>' argument missing"
+        );
+    }
+
+    #[test]
+    fn parse_expected_revision_accepts_only_canonical_positive_integers() {
+        assert_eq!(parse_expected_revision("1"), Some(1));
+        assert_eq!(
+            parse_expected_revision("18446744073709551615"),
+            Some(u64::MAX)
+        );
+        for invalid in [
+            "",
+            "0",
+            "-1",
+            "+1",
+            "01",
+            "00",
+            "1.0",
+            "1e2",
+            " 1",
+            "1 ",
+            "1_0",
+            "0x10",
+            "abc",
+            "18446744073709551616",
+            "99999999999999999999999999999999",
+        ] {
+            assert_eq!(parse_expected_revision(invalid), None, "{invalid:?}");
+        }
+    }
+
+    #[test]
+    fn sanitize_server_message_redacts_controls_and_truncates() {
+        assert_eq!(
+            sanitize_server_message("bad Bearer tok-123\u{1b}[31m\nnext", "tok-123"),
+            Some("bad Bearer [REDACTED] [31m next".to_owned())
+        );
+        assert_eq!(
+            sanitize_server_message("tok-123", "tok-123"),
+            Some("[REDACTED]".to_owned())
+        );
+        assert_eq!(sanitize_server_message(" \u{1} ", "tok"), None);
+        let long = "x".repeat(MAX_SERVER_ERROR_CHARS + 50);
+        let truncated = sanitize_server_message(&long, "tok").unwrap();
+        assert_eq!(truncated.chars().count(), MAX_SERVER_ERROR_CHARS);
+        assert!(truncated.ends_with('\u{2026}'));
+        assert_eq!(
+            sanitize_server_message("short", "tok"),
+            Some("short".to_owned())
+        );
+    }
+
+    const TEST_TOKEN: &str = "artifact_tok_testSECRET";
+    const CONFLICT_MESSAGE: &str =
+        "Artifact changed during update; fetch its current revision and retry";
+
+    /// How the mock answers `update_artifact`. `Conflict` uses the server's real
+    /// form: a `result` with `isError: true` and a text content block (see
+    /// `src/mcp/protocol.rs::tool_error`), not a top-level JSON-RPC `error`.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum UpdateReply {
+        Success,
+        Conflict,
+        RpcError,
+        Hostile,
+    }
+
+    fn rpc_result(id: Value, result: Value) -> Reply {
+        Reply::json(200, &json!({"jsonrpc": "2.0", "id": id, "result": result}))
+    }
+
+    fn tool_ok(structured: Value) -> Value {
+        json!({
+            "structuredContent": structured,
+            "content": [{"type": "text", "text": "ok"}],
+        })
+    }
+
+    fn serve(request: &Recorded, update: UpdateReply) -> Reply {
+        let body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
+        let id = body["id"].clone();
+        let name = if body["method"] == "tools/call" {
+            body["params"]["name"].as_str().unwrap_or_default()
+        } else {
+            body["method"].as_str().unwrap_or_default()
+        };
+        match name {
+            "initialize" => rpc_result(
+                id,
+                json!({
+                    "protocolVersion": "2025-06-18",
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "mock", "version": "0.0.0"}
+                }),
+            ),
+            "list_data_sources" => rpc_result(
+                id,
+                tool_ok(json!({"sources": [{
+                    "id": "ci", "operations": {"status": {}}, "subscriptions": {}
+                }]})),
+            ),
+            "update_artifact" => match update {
+                UpdateReply::Success => rpc_result(
+                    id,
+                    tool_ok(json!({
+                        "id": body["params"]["arguments"]["id"],
+                        "url": "https://artifacts.example.com/a/abc123def",
+                        "revision": 7
+                    })),
+                ),
+                UpdateReply::Conflict => rpc_result(
+                    id,
+                    json!({
+                        "isError": true,
+                        "content": [{"type": "text", "text": CONFLICT_MESSAGE}]
+                    }),
+                ),
+                UpdateReply::RpcError => Reply::json(
+                    200,
+                    &json!({"jsonrpc": "2.0", "id": id, "error": {
+                        "code": -32602, "message": "server says the revision is stale"
+                    }}),
+                ),
+                UpdateReply::Hostile => rpc_result(
+                    id,
+                    json!({
+                        "isError": true,
+                        "content": [{"type": "text", "text": format!(
+                            "bad\u{1b}[31m Bearer {TEST_TOKEN} {}",
+                            "x".repeat(300)
+                        )}]
+                    }),
+                ),
+            },
+            "publish_artifact" => rpc_result(
+                id,
+                tool_ok(json!({
+                    "id": "a1b2c3d4e5",
+                    "url": "https://artifacts.example.com/a/a1b2c3d4e5",
+                    "revision": 1
+                })),
+            ),
+            "set_data_bindings" => rpc_result(
+                id,
+                tool_ok(json!({
+                    "id": body["params"]["arguments"]["id"], "bindings": 0
+                })),
+            ),
+            _ => Reply::json(
+                200,
+                &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "unknown"}}),
+            ),
+        }
+    }
+
+    /// A scratch directory removed on drop.
+    struct Scratch(std::path::PathBuf);
+
+    impl Scratch {
+        fn new(label: &str) -> Self {
+            use std::hash::{BuildHasher, RandomState};
+            let suffix = RandomState::new().hash_one((label, std::process::id()));
+            let path = std::env::temp_dir().join(format!("xtask-publish-unit-{label}-{suffix:x}"));
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    struct Outcome {
+        ok: bool,
+        stdout: String,
+        stderr: String,
+        requests: Vec<Recorded>,
+    }
+
+    fn invoke(extra: &[&str], update: UpdateReply) -> Outcome {
+        let dir = Scratch::new("run");
+        std::fs::write(dir.0.join("page.html"), "<p>hi</p>").unwrap();
+        std::fs::write(dir.0.join("bindings.json"), r#"{"bindings": {}}"#).unwrap();
+        let server = MockServer::start(move |request| serve(request, update));
+        let mut argv: Vec<String> = vec![
+            "--mcp".to_owned(),
+            format!("{}/mcp", server.base()),
+            "--html".to_owned(),
+            dir.0.join("page.html").to_string_lossy().into_owned(),
+            "--bindings".to_owned(),
+            dir.0.join("bindings.json").to_string_lossy().into_owned(),
+            "--title".to_owned(),
+            "T".to_owned(),
+        ];
+        argv.extend(extra.iter().map(|arg| (*arg).to_owned()));
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let ok = run(&argv, Some(TEST_TOKEN), &mut out, &mut err);
+        Outcome {
+            ok,
+            stdout: String::from_utf8(out).unwrap(),
+            stderr: String::from_utf8(err).unwrap(),
+            requests: server.requests(),
+        }
+    }
+
+    fn tool_calls(requests: &[Recorded]) -> Vec<String> {
+        requests
+            .iter()
+            .map(|request| {
+                let body: Value = serde_json::from_str(&request.body_text()).unwrap();
+                format!(
+                    "{} {}",
+                    body["method"].as_str().unwrap_or_default(),
+                    body["params"]["name"].as_str().unwrap_or_default()
+                )
+            })
+            .collect()
+    }
+
+    fn update_arguments(requests: &[Recorded]) -> Value {
+        requests
+            .iter()
+            .find_map(|request| {
+                let body: Value = serde_json::from_str(&request.body_text()).ok()?;
+                (body["params"]["name"].as_str() == Some("update_artifact"))
+                    .then(|| body["params"]["arguments"].clone())
+            })
+            .expect("an update_artifact request")
+    }
+
+    #[test]
+    fn expected_revision_is_sent_as_a_number_on_update() {
+        let outcome = invoke(
+            &["--artifact-id", "abc123def", "--expected-revision", "7"],
+            UpdateReply::Success,
+        );
+        assert!(outcome.ok, "{}", outcome.stderr);
+        assert_eq!(
+            tool_calls(&outcome.requests),
+            [
+                "initialize ",
+                "tools/call list_data_sources",
+                "tools/call update_artifact",
+                "tools/call set_data_bindings"
+            ]
+        );
+        let arguments = update_arguments(&outcome.requests);
+        assert_eq!(arguments["expected_revision"].as_u64(), Some(7));
+        assert!(arguments["expected_revision"].is_number());
+        let raw = outcome
+            .requests
+            .iter()
+            .find(|request| {
+                serde_json::from_str::<Value>(&request.body_text())
+                    .is_ok_and(|body| body["params"]["name"] == "update_artifact")
+            })
+            .unwrap();
+        assert!(
+            raw.body_text().contains("\"expected_revision\":7"),
+            "{}",
+            raw.body_text()
+        );
+    }
+
+    #[test]
+    fn expected_revision_absent_by_default_on_update() {
+        let outcome = invoke(&["--artifact-id", "abc123def"], UpdateReply::Success);
+        assert!(outcome.ok, "{}", outcome.stderr);
+        assert!(
+            update_arguments(&outcome.requests)
+                .get("expected_revision")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn invalid_expected_revision_values_are_rejected_before_any_network_call() {
+        let invalid: &[&[&str]] = &[
+            &["--artifact-id", "abc", "--expected-revision", ""],
+            &["--artifact-id", "abc", "--expected-revision="],
+            &["--artifact-id", "abc", "--expected-revision", "0"],
+            &["--artifact-id", "abc", "--expected-revision=-1"],
+            &["--artifact-id", "abc", "--expected-revision", "+1"],
+            &["--artifact-id", "abc", "--expected-revision", "01"],
+            &["--artifact-id", "abc", "--expected-revision", "1.0"],
+            &["--artifact-id", "abc", "--expected-revision", "1e2"],
+            &["--artifact-id", "abc", "--expected-revision", " 1"],
+            &["--artifact-id", "abc", "--expected-revision", "1 "],
+            &["--artifact-id", "abc", "--expected-revision", "abc"],
+            &["--artifact-id", "abc", "--expected-revision", "1_0"],
+            &["--artifact-id", "abc", "--expected-revision", "0x10"],
+            &[
+                "--artifact-id",
+                "abc",
+                "--expected-revision",
+                "18446744073709551616",
+            ],
+            &[
+                "--artifact-id",
+                "abc",
+                "--expected-revision",
+                "99999999999999999999999999999999",
+            ],
+        ];
+        for extra in invalid {
+            let outcome = invoke(extra, UpdateReply::Success);
+            assert!(!outcome.ok, "{extra:?} should be rejected");
+            assert_eq!(outcome.stdout, "", "{extra:?}");
+            assert_eq!(
+                outcome.stderr, "--expected-revision must be a positive integer.\n",
+                "{extra:?}"
+            );
+            assert!(outcome.requests.is_empty(), "{extra:?} made a network call");
+        }
+    }
+
+    #[test]
+    fn expected_revision_without_artifact_id_is_rejected_before_any_network_call() {
+        for extra in [
+            &["--expected-revision", "2"][..],
+            &["--expected-revision=2"][..],
+            &["--artifact-id=", "--expected-revision", "2"][..],
+        ] {
+            let outcome = invoke(extra, UpdateReply::Success);
+            assert!(!outcome.ok, "{extra:?} should be rejected");
+            assert_eq!(outcome.stdout, "", "{extra:?}");
+            assert_eq!(
+                outcome.stderr, "--expected-revision requires --artifact-id.\n",
+                "{extra:?}"
+            );
+            assert!(outcome.requests.is_empty(), "{extra:?} made a network call");
+        }
+    }
+
+    #[test]
+    fn duplicate_expected_revision_uses_the_last_value() {
+        let outcome = invoke(
+            &[
+                "--artifact-id",
+                "abc",
+                "--expected-revision",
+                "2",
+                "--expected-revision",
+                "3",
+            ],
+            UpdateReply::Success,
+        );
+        assert!(outcome.ok, "{}", outcome.stderr);
+        assert_eq!(
+            update_arguments(&outcome.requests)["expected_revision"].as_u64(),
+            Some(3)
+        );
+    }
+
+    #[test]
+    fn expected_revision_accepts_the_inline_equals_form() {
+        let outcome = invoke(
+            &["--artifact-id=abc", "--expected-revision=4"],
+            UpdateReply::Success,
+        );
+        assert!(outcome.ok, "{}", outcome.stderr);
+        assert_eq!(
+            update_arguments(&outcome.requests)["expected_revision"].as_u64(),
+            Some(4)
+        );
+    }
+
+    #[test]
+    fn conflict_on_guarded_update_shows_server_message_and_skips_bindings() {
+        let outcome = invoke(
+            &["--artifact-id", "abc", "--expected-revision", "2"],
+            UpdateReply::Conflict,
+        );
+        assert!(!outcome.ok);
+        assert_eq!(outcome.stdout, "");
+        assert_eq!(outcome.stderr, format!("{CONFLICT_MESSAGE}\n"));
+        assert_eq!(
+            tool_calls(&outcome.requests),
+            [
+                "initialize ",
+                "tools/call list_data_sources",
+                "tools/call update_artifact"
+            ]
+        );
+        assert_eq!(
+            update_arguments(&outcome.requests)["expected_revision"].as_u64(),
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn conflict_without_expected_revision_keeps_the_generic_message() {
+        let outcome = invoke(&["--artifact-id", "abc"], UpdateReply::Conflict);
+        assert!(!outcome.ok);
+        assert_eq!(
+            outcome.stderr,
+            "MCP update_artifact failed. Check source configuration and publisher permissions.\n"
+        );
+        assert_eq!(
+            tool_calls(&outcome.requests),
+            [
+                "initialize ",
+                "tools/call list_data_sources",
+                "tools/call update_artifact"
+            ]
+        );
+    }
+
+    #[test]
+    fn rpc_error_on_guarded_update_shows_server_message_and_skips_bindings() {
+        let outcome = invoke(
+            &["--artifact-id", "abc", "--expected-revision", "2"],
+            UpdateReply::RpcError,
+        );
+        assert!(!outcome.ok);
+        assert_eq!(outcome.stderr, "server says the revision is stale\n");
+        assert_eq!(
+            tool_calls(&outcome.requests),
+            [
+                "initialize ",
+                "tools/call list_data_sources",
+                "tools/call update_artifact"
+            ]
+        );
+    }
+
+    #[test]
+    fn hostile_server_error_on_guarded_update_is_sanitised() {
+        let outcome = invoke(
+            &["--artifact-id", "abc", "--expected-revision", "2"],
+            UpdateReply::Hostile,
+        );
+        assert!(!outcome.ok);
+        assert!(!outcome.stdout.contains(TEST_TOKEN));
+        assert!(!outcome.stderr.contains(TEST_TOKEN));
+        assert!(outcome.stderr.starts_with("bad"), "{}", outcome.stderr);
+        assert!(outcome.stderr.contains("[REDACTED]"), "{}", outcome.stderr);
+        assert!(
+            !outcome.stderr.chars().any(|c| c.is_control() && c != '\n'),
+            "{}",
+            outcome.stderr
+        );
+        assert!(outcome.stderr.lines().count() <= 1, "{}", outcome.stderr);
+        assert!(outcome.stderr.chars().count() <= 201, "{}", outcome.stderr);
+        assert_eq!(
+            tool_calls(&outcome.requests),
+            [
+                "initialize ",
+                "tools/call list_data_sources",
+                "tools/call update_artifact"
+            ]
         );
     }
 }
