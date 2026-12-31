@@ -218,34 +218,26 @@ from the shell's point of view; the 30 seconds is a minimum grace, not a guarant
 a long pause the cursor may be too old for replay: the server then sends `data:resync`,
 and the artifact should reload authoritative data with a query, as it does for any gap.
 
-### Updated with its bindings: stale viewer revisions
+### When the artifact was updated with its bindings
 
-When an artifact is published or updated together with its bindings, the
-manifest records the content revision it was published with
-(`artifact_data_bindings.min_revision`). The shell sends the revision of the
-HTML it loaded with every data request: `?revision=N` on `GET /:id/data` and
-`GET /:id/data/events`, and a `revision` field in the JSON body of
-`POST /:id/data/query` and `POST /:id/data/stream`. A request whose revision
-is lower than `min_revision` is stale: the tab shows older HTML than the
-manifest it would use, so the server answers `409` with
-`{"error":"stale_revision"}` (`no-store`) and `GET /:id/data/events` answers
-200 with a single `data:status` event with state `unavailable` and reason
-`stale_revision` (EventSource cannot read a failed response). A malformed
-revision — not an integer from 1 to 2^53 - 1 — is `bad_params`. A request
-with no revision is unchecked, for shells from before this behaviour.
+A tab can still show old HTML when the artifact is updated together with its bindings. The old HTML
+must not use the new bindings, so the tab becomes stale until it is reloaded:
 
-A stale shell stays stale until the page reloads. It closes its event
-stream, cancels any waiting retry, and opens no stream again, including
-after the page is hidden and shown. Each subscription gets one
-`data:status` envelope with state `unavailable` and reason
-`stale_revision`; a new subscription in a stale shell gets the same
-envelope and stays registered. A query is rejected with reason
-`stale_revision`. A first `GET /:id/data` that is stale reports
-`data:ready` with `enabled: false`. The viewer page shows one line outside
-the artifact frame — "This artifact was updated. Reload to reconnect its
-live data." — with a Reload button. Content-only updates do not change
-`min_revision`, so they never make a tab stale. Streams already open are
-not rechecked; they end when their own binding changes.
+- The viewer shows "This artifact was updated. Reload to reconnect its live data." with a Reload
+  button. It never reloads by itself.
+- Each subscription gets one `data:status` envelope with state `unavailable` and reason
+  `stale_revision`. The shell closes the event stream and does not retry. A new subscription gets
+  the same envelope.
+- `query` and `stream` reject with `stale_revision`. If the old HTML had not connected yet, `ready`
+  resolves with `enabled: false`.
+
+An update of the content alone never makes a tab stale, and neither does `set_data_bindings`.
+
+The shell sends the revision it shows with each request: `?revision=N` on `GET /:id/data` and
+`GET /:id/data/events`, and `revision` in the body of the two `POST` routes. A stale request gets
+`409` with `{"error":"stale_revision"}`. `GET /:id/data/events` answers 200 with one `data:status`
+event instead, because EventSource cannot read a failed response. A request without a revision is
+not checked.
 
 The viewer uses `GET /:id/data` to read bindings, `POST /:id/data/query` for queries,
 `POST /:id/data/stream` for streaming operations (`{"chunk":…}` lines, then `{"done":true}` or one

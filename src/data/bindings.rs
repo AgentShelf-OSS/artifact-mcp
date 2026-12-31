@@ -45,11 +45,8 @@ impl std::fmt::Debug for PreparedBindings {
 }
 
 impl DataBroker {
-    /// Load a manifest together with the revision it was published
-    /// with (`min_revision`, 0 when set on its own, and 0 for an
-    /// artifact with no bindings row). The two come from one query,
-    /// so a check against a viewer's revision cannot pair a new
-    /// manifest with an old threshold.
+    /// The organization, the manifest and its `min_revision`. One query reads them, so a viewer
+    /// cannot pass the check of an old manifest and then get a new one.
     pub(super) async fn load_bindings(
         &self,
         id: &str,
@@ -74,6 +71,7 @@ impl DataBroker {
             .bindings
             .get(id)
             .cloned()
+            .map(|(org, manifest)| (org, manifest, 0))
             .unwrap_or_default())
     }
     pub async fn try_bindings(
@@ -177,8 +175,7 @@ impl DataBroker {
             .await?;
         } else {
             let mut memory = self.memory.write().await;
-            let (old_org, old, _min_revision) =
-                memory.bindings.get(id).cloned().unwrap_or_default();
+            let (old_org, old) = memory.bindings.get(id).cloned().unwrap_or_default();
             let removed: Vec<String> = old
                 .bindings
                 .iter()
@@ -192,12 +189,7 @@ impl DataBroker {
             memory
                 .events
                 .retain(|(a, b, _), _| a != id || !removed.contains(b));
-            // The memory store has no publication revision: keep
-            // the stored entry's `min_revision` (always 0) so a
-            // re-apply cannot lower it.
-            memory
-                .bindings
-                .insert(id.into(), (org.into(), manifest, _min_revision));
+            memory.bindings.insert(id.into(), (org.into(), manifest));
         }
         Ok(())
     }
@@ -225,9 +217,8 @@ impl DataBroker {
     }
 }
 
-/// A viewer below the manifest's `min_revision` shows content older
-/// than the bindings it would use. `None` is a pre-release shell
-/// that sends no revision: no check.
+/// Refuse a viewer whose content is older than the manifest (ADR-0029). `None` is a producer, or a
+/// shell from before viewers sent their revision.
 fn reject_stale(revision: Option<u64>, min_revision: u64) -> Result<(), DataError> {
     if revision.is_some_and(|revision| revision < min_revision) {
         return Err(DataError::StaleRevision);

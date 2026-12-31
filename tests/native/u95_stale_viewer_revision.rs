@@ -179,6 +179,8 @@ async fn stale_revision_through_the_router_on_all_four_data_routes() {
         assert!(body.contains("\"reviews\""));
         let (status, _, _) = raw(&app, "GET", &format!("/{id}/data"), viewer).await;
         assert_eq!(status, StatusCode::OK, "no revision is a pre-release shell");
+        let (status, _, _) = raw(&app, "GET", &format!("/{id}/data?other=1&revision=2"), viewer).await;
+        assert_eq!(status, StatusCode::OK, "other parameters are ignored");
         for bad in [
             "revision=0",
             "revision=-1",

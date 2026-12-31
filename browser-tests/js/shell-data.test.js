@@ -1310,7 +1310,7 @@ test("hidden while a retry is waiting pauses instead of opening the stream", asy
 });
 
 test("hidden while the capacity wait runs pauses after both timers fire and resumes once", async () => {
-  const ctx = reconnectClient(staleBindings);
+  const ctx = reconnectClient();
   await reconnectHandshake(ctx);
   ctx.subscribe("one");
   ctx.current().emit("data:status", { state: "unavailable", reason: "capacity_exceeded" });
@@ -1561,14 +1561,7 @@ test("explicit stop between persisted pagehide and pageshow is final", async () 
   assert.deepEqual(second.map(value => value.id), ["2"]);
 });
 
-// Issue #70 part 2: a shell whose revision is below the manifest's
-// min_revision is stale until reload. Case list: revision sent on all
-// four requests; stale status from the event stream; stale during the
-// capacity wait; stale while hidden; stale while other queries wait;
-// first hello stale and a later hello in the stale shell; a new
-// subscription in a stale shell; two subscriptions on one topic.
-// A stale answer from /data/query closes the stream the same way, so
-// the capacity/hidden cases use that path (no source is open then).
+// ADR-0029: a shell that shows older HTML than its bindings belong to is stale until a reload.
 
 function staleFetch(bindings) {
   return (url) => url.split("?")[0].endsWith("/data")
@@ -1665,6 +1658,30 @@ test("a stale answer while another query waits leaves the waiting query to its o
   deferred[1]({ ok: true, json: async () => ({ data: { ok: true } }) });
   await flush();
   assert.deepEqual(ctx.messages.filter(m => m.requestId === "second"), [{ type: "data:result", requestId: "second", data: { ok: true } }], "the waiting query still gets its own answer");
+});
+
+test("two waiting queries that are both stale report it once to each subscription", async () => {
+  const ctx = reconnectClient(staleBindings);
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.setFetch(staleFetch(staleBindings));
+  ctx.messages.length = 0;
+  for (const requestId of ["q1", "q2"]) ctx.broker.handle({ source: ctx.frame, data: { type: "data:query", requestId, binding: "reviews", operation: "status", params: {} } });
+  await flush();
+  assert.deepEqual(ctx.messages.filter(m => m.type === "data:error").map(m => m.requestId), ["q1", "q2"]);
+  assert.equal(ctx.messages.filter(m => m.type === "data:event").length, 1);
+});
+
+test("a stale shell is not paused by the back/forward cache", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.current().emit("data:status", { state: "unavailable", reason: "stale_revision" });
+  ctx.messages.length = 0;
+  ctx.broker.pause();
+  ctx.show();
+  assert.deepEqual(ctx.messages, [], "the reason stays the last status");
+  assert.equal(ctx.events.length, 1);
 });
 
 test("a stale first hello reports disabled, and a later hello stays disabled without fetching", async () => {

@@ -69,19 +69,16 @@ async fn manifest(
     if let Err(e) = authorize(&deps, request.headers(), &id).await {
         return e.into_response();
     }
-    let mut seen = HashSet::new();
+    // Other parameters are ignored, as before the revision existed.
     let mut revision = None;
-    for (k, v) in url::form_urlencoded::parse(request.uri().query().unwrap_or_default().as_bytes())
+    for (key, value) in
+        url::form_urlencoded::parse(request.uri().query().unwrap_or_default().as_bytes())
     {
-        if !seen.insert(k.to_string()) {
-            return failure(&DataError::BadParams);
-        }
-        match k.as_ref() {
-            "revision" => match parse_revision_query(&v) {
-                Ok(parsed) => revision = Some(parsed),
-                Err(e) => return failure(&e),
-            },
-            _ => return failure(&DataError::BadParams),
+        if key == "revision" {
+            match parse_revision_query(&value) {
+                Ok(parsed) if revision.is_none() => revision = Some(parsed),
+                _ => return failure(&DataError::BadParams),
+            }
         }
     }
     match deps.data.try_bindings(&id, revision).await {
@@ -96,10 +93,7 @@ struct QueryBody {
     operation: String,
     #[serde(default = "empty_params")]
     params: Value,
-    /// The viewer's content revision, when it sends one. Kept as a
-    /// raw value so a non-integer is `bad_params`, not a parse error
-    /// that would hide which field was wrong.
-    #[serde(default)]
+    /// The artifact revision that the viewer shows; see `body_revision`.
     revision: Option<Value>,
 }
 
