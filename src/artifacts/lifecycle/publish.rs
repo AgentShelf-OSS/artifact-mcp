@@ -14,9 +14,10 @@ impl StoreContext {
         conn: &mut Connection,
         request: PublishArtifact,
         audit: MutationAudit,
-        // A manifest prepared under the broker's write lock, as `(org, JSON)`. The
-        // guard behind it stays alive in the async caller until this returns.
-        bindings: Option<(String, String)>,
+        // A manifest prepared under the broker's write lock. The owned guard
+        // behind it is moved into this closure, so it stays alive until the
+        // final transaction commits even if the caller's future is dropped.
+        bindings: Option<&crate::data::PreparedBindings>,
     ) -> Result<PublishedArtifact, AppError> {
         let prepared = self.prepare_publish(&request.content)?;
         // A publisher administrator may select a tenant other than its own.  Audit under the
@@ -29,8 +30,8 @@ impl StoreContext {
         let audit = audit.for_affected_tenant(&audit_tenant);
         // A manifest prepared for another organization cannot be stored with this
         // artifact; refuse before any side effect, keeping the existing conflict.
-        if let Some((prepared_org, _)) = &bindings
-            && prepared_org != &audit_tenant.0
+        if let Some(prepared) = &bindings
+            && prepared.org() != audit_tenant.0
         {
             return Err(AppError::Conflict("conflict".to_owned()));
         }
@@ -48,7 +49,7 @@ impl StoreContext {
             &prepared.body_sha256,
             "",
             &staging,
-            bindings.as_ref().map(|(_, json)| json.as_str()),
+            bindings.map(crate::data::PreparedBindings::manifest_json),
         )?;
         let mut state = PublishState {
             inserted: false,
@@ -58,9 +59,7 @@ impl StoreContext {
             conn,
             &request,
             &audit,
-            bindings
-                .as_ref()
-                .map(|(org, json)| (org.as_str(), json.as_str())),
+            bindings.map(crate::data::PreparedBindings::manifest_json),
             PublishPlan {
                 id: &id,
                 staging: &staging,
@@ -152,7 +151,7 @@ impl StoreContext {
         conn: &mut Connection,
         request: &PublishArtifact,
         audit: &MutationAudit,
-        bindings: Option<(&str, &str)>,
+        bindings: Option<&str>,
         plan: PublishPlan<'_>,
         state: &mut PublishState,
     ) -> Result<ArtifactMeta, Interrupt> {
@@ -263,7 +262,7 @@ impl StoreContext {
         &self,
         conn: &mut Connection,
         audit: &MutationAudit,
-        bindings: Option<(&str, &str)>,
+        bindings: Option<&str>,
         plan: &PublishPlan<'_>,
         state: &mut PublishState,
     ) -> Result<(), Interrupt> {
@@ -289,7 +288,7 @@ impl StoreContext {
             "body_durable",
         )?;
         self.fault(FaultPoint::PublishComplete)?;
-        self.finalize_audit_and_intent_with_bindings(
+        self.finalize_audit_and_intent(
             conn,
             audit,
             &format!("publish:{}", plan.id.as_str()),

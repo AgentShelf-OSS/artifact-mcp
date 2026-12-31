@@ -258,12 +258,12 @@ impl ArtifactService for FakeArtifacts {
         })
     }
 
-    fn publish_with_bindings<'a>(
-        &'a self,
+    fn publish_with_bindings(
+        &self,
         request: PublishArtifact,
         audit: MutationAudit,
-        _prepared: crate::data::PreparedBindings<'a>,
-    ) -> BoxFuture<'a, Result<PublishedArtifact, AppError>> {
+        _prepared: crate::data::PreparedBindings,
+    ) -> BoxFuture<'_, Result<PublishedArtifact, AppError>> {
         self.record("publish_with_bindings");
         Box::pin(async move {
             if let Some(script) = &self.scripts.publish {
@@ -458,13 +458,13 @@ impl ArtifactService for FakeArtifacts {
         })
     }
 
-    fn update_with_bindings<'a>(
-        &'a self,
+    fn update_with_bindings(
+        &self,
         artifact: AuthorizedArtifact,
         update: ArtifactUpdate,
         audit: MutationAudit,
-        _prepared: crate::data::PreparedBindings<'a>,
-    ) -> BoxFuture<'a, Result<UpdateArtifactResult, AppError>> {
+        _prepared: crate::data::PreparedBindings,
+    ) -> BoxFuture<'_, Result<UpdateArtifactResult, AppError>> {
         self.record("update_with_bindings");
         Box::pin(async move {
             if let Some(script) = &self.scripts.update {

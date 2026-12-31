@@ -70,12 +70,12 @@ pub trait ArtifactService: Send + Sync {
 
     /// Publish with a manifest prepared under the broker's write lock. The guard
     /// behind `prepared` must stay alive until the final transaction commits.
-    fn publish_with_bindings<'a>(
-        &'a self,
+    fn publish_with_bindings(
+        &self,
         request: PublishArtifact,
         audit: MutationAudit,
-        prepared: PreparedBindings<'a>,
-    ) -> BoxFuture<'a, Result<PublishedArtifact, AppError>>;
+        prepared: PreparedBindings,
+    ) -> BoxFuture<'_, Result<PublishedArtifact, AppError>>;
 
     fn list_for_publisher<'a>(
         &'a self,
@@ -204,13 +204,13 @@ pub trait ArtifactService: Send + Sync {
 
     /// Update with a manifest prepared under the broker's write lock. The guard
     /// behind `prepared` must stay alive until the final transaction commits.
-    fn update_with_bindings<'a>(
-        &'a self,
+    fn update_with_bindings(
+        &self,
         artifact: AuthorizedArtifact,
         update: ArtifactUpdate,
         audit: MutationAudit,
-        prepared: PreparedBindings<'a>,
-    ) -> BoxFuture<'a, Result<UpdateArtifactResult, AppError>>;
+        prepared: PreparedBindings,
+    ) -> BoxFuture<'_, Result<UpdateArtifactResult, AppError>>;
 
     fn restore(
         &self,

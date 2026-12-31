@@ -48,42 +48,16 @@ impl ArtifactService for ArtifactStore {
         request: PublishArtifact,
         audit: MutationAudit,
     ) -> BoxFuture<'_, Result<PublishedArtifact, AppError>> {
-        let context = self.context();
-        let store = self.clone();
-        Box::pin(async move {
-            let published = self
-                .with_write_gate(move |gate, conn| {
-                    context.publish_sync(gate, conn, request, audit, None)
-                })
-                .await?;
-            store.schedule_preview(published.meta.clone());
-            Ok(published)
-        })
+        Box::pin(async move { self.publish_internal(request, audit, None).await })
     }
 
-    fn publish_with_bindings<'a>(
-        &'a self,
+    fn publish_with_bindings(
+        &self,
         request: PublishArtifact,
         audit: MutationAudit,
-        prepared: crate::data::PreparedBindings<'a>,
-    ) -> BoxFuture<'a, Result<PublishedArtifact, AppError>> {
-        let context = self.context();
-        let store = self.clone();
-        // `prepared` stays in scope across the gate wait: its guard is what holds out
-        // binding, source, and producer writes until the final transaction commits.
-        Box::pin(async move {
-            let bindings = Some((
-                prepared.org().to_owned(),
-                prepared.manifest_json().to_owned(),
-            ));
-            let published = self
-                .with_write_gate(move |gate, conn| {
-                    context.publish_sync(gate, conn, request, audit, bindings)
-                })
-                .await?;
-            store.schedule_preview(published.meta.clone());
-            Ok(published)
-        })
+        prepared: crate::data::PreparedBindings,
+    ) -> BoxFuture<'_, Result<PublishedArtifact, AppError>> {
+        Box::pin(async move { self.publish_internal(request, audit, Some(prepared)).await })
     }
 
     fn list_for_publisher<'a>(
@@ -394,13 +368,13 @@ impl ArtifactService for ArtifactStore {
         Box::pin(async move { self.update_for(artifact.meta(), update, audit).await })
     }
 
-    fn update_with_bindings<'a>(
-        &'a self,
+    fn update_with_bindings(
+        &self,
         artifact: AuthorizedArtifact,
         update: ArtifactUpdate,
         audit: MutationAudit,
-        prepared: crate::data::PreparedBindings<'a>,
-    ) -> BoxFuture<'a, Result<UpdateArtifactResult, AppError>> {
+        prepared: crate::data::PreparedBindings,
+    ) -> BoxFuture<'_, Result<UpdateArtifactResult, AppError>> {
         Box::pin(async move {
             self.update_for_with_bindings(artifact.meta(), update, audit, Some(prepared))
                 .await
@@ -516,6 +490,29 @@ impl ArtifactService for ArtifactStore {
             })
             .await
         })
+    }
+}
+
+impl ArtifactStore {
+    /// Publish, with or without a prepared manifest. The whole `PreparedBindings`
+    /// value is moved into the blocking closure, so its write-lock guard is held
+    /// across the gate wait and dropped only when the final transaction has
+    /// committed (or the call has been undone) — even if this future is dropped.
+    async fn publish_internal(
+        &self,
+        request: PublishArtifact,
+        audit: MutationAudit,
+        prepared: Option<crate::data::PreparedBindings>,
+    ) -> Result<PublishedArtifact, AppError> {
+        let context = self.context();
+        let store = self.clone();
+        let published = self
+            .with_write_gate(move |gate, conn| {
+                context.publish_sync(gate, conn, request, audit, prepared.as_ref())
+            })
+            .await?;
+        store.schedule_preview(published.meta.clone());
+        Ok(published)
     }
 }
 

@@ -1,9 +1,11 @@
 //! Per-artifact binding manifests.
+use std::sync::Arc;
+
 use super::DataError;
 use super::{Binding, BindingManifest, DataBroker, SourceConfig, validate::validate_bindings};
 use crate::{
     data::error::interact,
-    security::audit::{AuditContext, AuditEvent, MutationAudit, append_in_transaction},
+    security::audit::{AuditEvent, MutationAudit, append_in_transaction},
 };
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
@@ -14,13 +16,13 @@ use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 /// fails: it locks out other binding, source, and producer writes for the whole
 /// publication. The serialized manifest is what the durability intent stores, so
 /// recovery applies exactly what was validated here without re-checking sources.
-pub struct PreparedBindings<'a> {
-    _guard: tokio::sync::MutexGuard<'a, ()>,
+pub struct PreparedBindings {
+    _guard: tokio::sync::OwnedMutexGuard<()>,
     org: String,
     manifest_json: String,
 }
 
-impl PreparedBindings<'_> {
+impl PreparedBindings {
     /// The organization the manifest was validated for.
     #[must_use]
     pub fn org(&self) -> &str {
@@ -34,7 +36,7 @@ impl PreparedBindings<'_> {
     }
 }
 
-impl std::fmt::Debug for PreparedBindings<'_> {
+impl std::fmt::Debug for PreparedBindings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PreparedBindings")
             .field("org", &self.org)
@@ -102,15 +104,18 @@ impl DataBroker {
     /// publication that prepared its manifest holds out other binding, source, and
     /// producer writes until its final transaction commits. A broker without a pool
     /// cannot validate against managed sources and returns `Unavailable`.
-    pub async fn prepare_bindings<'a>(
-        &'a self,
+    pub async fn prepare_bindings(
+        &self,
         org: &str,
         manifest: BindingManifest,
-    ) -> Result<PreparedBindings<'a>, DataError> {
+    ) -> Result<PreparedBindings, DataError> {
         if self.pool.is_none() {
             return Err(DataError::Unavailable);
         }
-        let guard = self.writes.lock().await;
+        // An owned guard: the value is moved into the lifecycle store's blocking
+        // closure, so dropping the caller's future (a disconnected client) cannot
+        // release the lock while the publication is still running.
+        let guard = Arc::clone(&self.writes).lock_owned().await;
         let sources = self.all_source_configs().await?;
         validate_bindings(&manifest, &sources, org)?;
         let manifest_json = serde_json::to_string(&manifest).map_err(|_| DataError::BadParams)?;
@@ -138,7 +143,10 @@ impl DataBroker {
             let audit = audit
                 .map(|audit| {
                     let key = self.audit_key()?;
-                    Ok::<_, DataError>((audit.context().clone(), key))
+                    let event_id = audit
+                        .event_id()
+                        .map_err(|error| DataError::internal("set bindings audited", error))?;
+                    Ok::<_, DataError>((audit.context().clone(), key, event_id))
                 })
                 .transpose()?;
             interact(pool, move |c| {
@@ -146,21 +154,29 @@ impl DataBroker {
                 let t = c
                     .transaction_with_behavior(TransactionBehavior::Immediate)
                     .map_err(|error| DataError::internal("set bindings inner", error))?;
-                let result = apply_bindings_in_transaction(
-                    &t,
-                    &id,
-                    &org,
-                    &raw,
-                    None,
-                    audit
-                        .as_ref()
-                        .map(|(context, key)| (context, *key, "success", "admin")),
-                );
-                if result.is_ok() {
-                    t.commit()
-                        .map_err(|error| DataError::internal("set bindings inner", error))?;
+                let _changed = apply_bindings_in_transaction(&t, &id, &org, &raw, None)
+                    .map_err(|error| DataError::internal("set bindings inner", error))?;
+                // A manifest-only write keeps its historical behaviour: the row is
+                // written and audited even when the manifest is unchanged.
+                if let Some((context, key, event_id)) = audit {
+                    append_in_transaction(
+                        &t,
+                        &key,
+                        &event_id,
+                        &context,
+                        &AuditEvent {
+                            operation: "data_bindings.update".into(),
+                            target_type: "artifact".into(),
+                            target_id: id.clone(),
+                            result: "success".into(),
+                            classification: "admin".into(),
+                            revision: None,
+                        },
+                    )
+                    .map_err(|error| DataError::internal("append binding audit", error))?;
                 }
-                result.map(|_| ())
+                t.commit()
+                    .map_err(|error| DataError::internal("set bindings inner", error))
             })
             .await?;
         } else {
@@ -209,20 +225,18 @@ impl DataBroker {
 /// lifecycle transaction, and startup recovery all call it; there is no second copy.
 ///
 /// It deletes producer data only for bindings whose definition changed or that were
-/// removed (an unchanged binding keeps its snapshots and events), writes the row, and
-/// appends one `data_bindings.update` audit event when `audit` is given and the
-/// manifest changed. `min_revision` is set only when the caller passes one (a combined
-/// publication that changed the manifest); `None` leaves the column untouched, so
-/// `set_data_bindings` never raises it. Returns whether the manifest changed; an
-/// unchanged manifest writes nothing. The caller commits (or rolls back) the
-/// transaction.
+/// removed (an unchanged binding keeps its snapshots and events), writes the row in
+/// one upsert, and returns whether the manifest changed. `min_revision` is applied
+/// only when the manifest changed — a combined publication passes the new revision
+/// unconditionally and the unchanged case keeps the stored value; `set_data_bindings`
+/// passes `None` and never raises it. The caller commits (or rolls back) the
+/// transaction and appends its own audit event in it.
 pub(crate) fn apply_bindings_in_transaction(
     tx: &Transaction<'_>,
     artifact_id: &str,
     org: &str,
     manifest_json: &str,
     min_revision: Option<u64>,
-    audit: Option<(&AuditContext, [u8; 32], &str, &str)>,
 ) -> Result<bool, DataError> {
     let next: BindingManifest = serde_json::from_str(manifest_json)
         .map_err(|error| DataError::internal("apply bindings", error))?;
@@ -243,9 +257,6 @@ pub(crate) fn apply_bindings_in_transaction(
                     != next
         }
     };
-    if !changed {
-        return Ok(false);
-    }
     if let Some((previous_org, previous_raw)) = &previous {
         let old: BindingManifest = serde_json::from_str(previous_raw)
             .map_err(|error| DataError::internal("apply bindings", error))?;
@@ -270,53 +281,20 @@ pub(crate) fn apply_bindings_in_transaction(
             .map_err(|error| DataError::internal("apply bindings", error))?;
         }
     }
-    if let Some(revision) = min_revision {
-        tx.execute(
-            "INSERT INTO artifact_data_bindings \
-             (artifact_id, org, bindings, min_revision, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, datetime('now')) \
-             ON CONFLICT(artifact_id) DO UPDATE SET org = excluded.org, \
-             bindings = excluded.bindings, min_revision = excluded.min_revision, \
-             updated_at = excluded.updated_at",
-            params![
-                artifact_id,
-                org,
-                manifest_json,
-                i64::try_from(revision)
-                    .map_err(|error| DataError::internal("apply bindings", error))?
-            ],
-        )
+    let effective = changed.then_some(min_revision).flatten();
+    let min = effective
+        .map(i64::try_from)
+        .transpose()
         .map_err(|error| DataError::internal("apply bindings", error))?;
-    } else {
-        tx.execute(
-            "INSERT INTO artifact_data_bindings(artifact_id, org, bindings, updated_at) \
-             VALUES(?1, ?2, ?3, datetime('now')) ON CONFLICT(artifact_id) DO UPDATE \
-             SET org = excluded.org, bindings = excluded.bindings, \
-             updated_at = excluded.updated_at",
-            params![artifact_id, org, manifest_json],
-        )
-        .map_err(|error| DataError::internal("apply bindings", error))?;
-    }
-    if let Some((context, key, result, classification)) = audit {
-        let mut random = [0_u8; 16];
-        getrandom::fill(&mut random)
-            .map_err(|error| DataError::internal("apply bindings", error))?;
-        let event = AuditEvent {
-            operation: "data_bindings.update".into(),
-            target_type: "artifact".into(),
-            target_id: artifact_id.to_owned(),
-            result: result.to_owned(),
-            classification: classification.to_owned(),
-            revision: None,
-        };
-        append_in_transaction(
-            tx,
-            &key,
-            &format!("bindings-{}", hex::encode(random)),
-            context,
-            &event,
-        )
-        .map_err(|error| DataError::internal("append binding audit", error))?;
-    }
-    Ok(true)
+    tx.execute(
+        "INSERT INTO artifact_data_bindings \
+         (artifact_id, org, bindings, min_revision, updated_at) \
+         VALUES (?1, ?2, ?3, COALESCE(?4, 0), datetime('now')) \
+         ON CONFLICT(artifact_id) DO UPDATE SET org = excluded.org, \
+         bindings = excluded.bindings, min_revision = COALESCE(?4, min_revision), \
+         updated_at = excluded.updated_at",
+        params![artifact_id, org, manifest_json, min],
+    )
+    .map_err(|error| DataError::internal("apply bindings", error))?;
+    Ok(changed)
 }

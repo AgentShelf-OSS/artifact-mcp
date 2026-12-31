@@ -117,6 +117,14 @@ impl StoreContext {
         Ok(())
     }
 
+    /// The final transaction of a publication, update, or delete. When the call
+    /// carried a prepared manifest, it applies here — after the audit receipt is
+    /// finished and before the intent is released — so content and manifest
+    /// become visible together or not at all. The manifest is audited only when
+    /// it changed, under the audit's tenant, which is the artifact's
+    /// organization. Returns whether the manifest changed. An undo never calls
+    /// this, so it never touches bindings.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn finalize_audit_and_intent(
         &self,
         conn: &mut Connection,
@@ -125,28 +133,7 @@ impl StoreContext {
         operation: &str,
         target_id: &str,
         revision: Option<u64>,
-    ) -> Result<(), AppError> {
-        self.finalize_audit_and_intent_with_bindings(
-            conn, audit, intent_id, operation, target_id, revision, None,
-        )
-        .map(|_| ())
-    }
-
-    /// The final transaction of a publication or update. When the call carried a
-    /// prepared manifest, it applies here — after the audit receipt is finished and
-    /// before the intent is released — so content and manifest become visible
-    /// together or not at all. Returns whether the manifest changed. An undo never
-    /// calls this, so it never touches bindings.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn finalize_audit_and_intent_with_bindings(
-        &self,
-        conn: &mut Connection,
-        audit: &MutationAudit,
-        intent_id: &str,
-        operation: &str,
-        target_id: &str,
-        revision: Option<u64>,
-        bindings: Option<(&str, &str)>,
+        bindings: Option<&str>,
     ) -> Result<bool, AppError> {
         let key = &self.audit_key;
         let event = Self::audit_event(operation, target_id, revision);
@@ -163,18 +150,33 @@ impl StoreContext {
             audit.context(),
             &event,
         )?;
-        let bindings_changed = match bindings {
-            Some((org, json)) => crate::data::apply_bindings_in_transaction(
+        let mut bindings_changed = false;
+        if let Some(json) = bindings {
+            bindings_changed = crate::data::apply_bindings_in_transaction(
                 &transaction,
                 target_id,
-                org,
+                &audit.context().tenant,
                 json,
                 revision,
-                Some((audit.context(), *key, "success", "admin")),
             )
-            .map_err(|_error| AppError::Internal)?,
-            None => false,
-        };
+            .map_err(|_error| AppError::Internal)?;
+            if bindings_changed {
+                append_in_transaction(
+                    &transaction,
+                    key,
+                    &audit.event_id()?,
+                    audit.context(),
+                    &crate::security::audit::AuditEvent {
+                        operation: "data_bindings.update".into(),
+                        target_type: "artifact".into(),
+                        target_id: target_id.to_owned(),
+                        result: "success".into(),
+                        classification: "admin".into(),
+                        revision: None,
+                    },
+                )?;
+            }
+        }
         outbox::finalize_durability_success_in_transaction(
             &transaction,
             intent_id,

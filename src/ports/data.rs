@@ -98,7 +98,7 @@ pub trait DataService: Send + Sync {
         &'a self,
         org: &'a str,
         manifest: BindingManifest,
-    ) -> BoxFuture<'a, Result<PreparedBindings<'a>, DataError>>;
+    ) -> BoxFuture<'a, Result<PreparedBindings, DataError>>;
 
     // Operation proxy.
     fn query<'a>(

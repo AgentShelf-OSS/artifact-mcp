@@ -128,7 +128,7 @@ impl DataService for DataBroker {
         &'a self,
         org: &'a str,
         manifest: BindingManifest,
-    ) -> BoxFuture<'a, Result<PreparedBindings<'a>, DataError>> {
+    ) -> BoxFuture<'a, Result<PreparedBindings, DataError>> {
         Box::pin(DataBroker::prepare_bindings(self, org, manifest))
     }
 
