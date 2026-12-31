@@ -33,8 +33,8 @@ pub fn webhook_protection(config: &AppConfig) -> Result<Arc<WebhookUrlProtection
 
 /// Open the SQLite pool and apply migrations on a blocking thread.
 ///
-/// The audit-ledger key is checked first, on a read-only connection. An older release does not
-/// start on a migrated database, so a start that will be refused must not migrate it.
+/// The audit-ledger key is checked first. An older release does not start on a migrated database,
+/// so a start that will be refused must not migrate it.
 ///
 /// # Errors
 ///
@@ -49,8 +49,10 @@ pub async fn open_database(
     let migration_context = migration_context(config);
     let protection_for_open = Arc::clone(protection);
     tokio::task::spawn_blocking(move || {
-        if let Some(conn) = db::open_existing_read_only(&data_dir)? {
-            verify_head_key(&conn, &audit_key)?;
+        let path = db::database_path(&data_dir);
+        if path.exists() {
+            // The normal bootstrap connection, because it also recovers a database after a crash.
+            verify_head_key(&db::open_bootstrap_connection(&path)?, &audit_key)?;
         }
         let cipher = protection_for_open
             .cipher()

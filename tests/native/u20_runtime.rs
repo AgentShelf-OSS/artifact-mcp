@@ -250,9 +250,7 @@ async fn startup_with_a_wrong_ledger_key_does_not_migrate_the_database() {
         initialize_head(&conn, &[0; 32]).expect("seal the ledger with the fixture key");
     }
     let version = || {
-        let conn = db::open_existing_read_only(temp.path())
-            .expect("open database")
-            .expect("database exists");
+        let conn = db::open_bootstrap_connection(&path).expect("open database");
         current_version(&conn).expect("read schema version")
     };
     let before = std::fs::read(&path).expect("read database file");
@@ -278,6 +276,28 @@ async fn startup_with_a_wrong_ledger_key_does_not_migrate_the_database() {
         .await
         .expect("the right key migrates and starts");
     assert_eq!(version(), LATEST_SCHEMA_VERSION);
+}
+
+#[tokio::test]
+async fn startup_migrates_databases_from_before_the_sealed_ledger() {
+    // 24 has no ledger, 25 has a head without a MAC, 26 has a head that is not sealed yet.
+    for old in [24, 25, 26] {
+        let temp = TempDir::new("audit-key-old-schema");
+        let path = db::database_path(temp.path());
+        {
+            let mut conn = db::open_bootstrap_connection(&path).expect("create old database");
+            migrate_through(&mut conn, &MigrationContext::default(), old)
+                .expect("migrate to the old schema");
+        }
+        bootstrap_ledger(config_for(temp.path()))
+            .await
+            .unwrap_or_else(|error| panic!("schema {old} must start: {error}"));
+        assert_ne!(
+            read_head_mac(temp.path()),
+            "",
+            "schema {old}: startup seals the head"
+        );
+    }
 }
 
 #[tokio::test]
