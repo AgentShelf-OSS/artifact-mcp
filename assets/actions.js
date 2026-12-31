@@ -5,18 +5,17 @@
   if (!config || !frame) return;
   var c = config.dataset, id = JSON.parse(c.artifactId), query = new URLSearchParams(location.search);
   var current = c.stateEnabled === '1' && c.isBundle !== '1' && !query.has('v') && !query.has('revision');
-  var enabled = false, grants = [], pending = 0, loaded = false, listPromise = null;
+  var enabled = false, grants = [], pending = 0, listPromise = null;
+  // A successful answer is kept. A failed one is not, so the next message asks again.
   function loadActions() {
-    if (!current || loaded) return Promise.resolve();
-    if (listPromise) return listPromise;
-    var pendingList;
-    pendingList = listPromise = fetch('/' + encodeURIComponent(id) + '/actions')
+    if (!current) return Promise.resolve();
+    if (!listPromise) listPromise = fetch('/' + encodeURIComponent(id) + '/actions')
       .then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
-      .then(function (m) { enabled = m.enabled === true; grants = Array.isArray(m.actions) ? m.actions : []; loaded = true; if (listPromise === pendingList) listPromise = null; })
-      .catch(function () { if (listPromise === pendingList) listPromise = null; });
+      .then(function (m) { enabled = m.enabled === true; grants = Array.isArray(m.actions) ? m.actions : []; })
+      .catch(function () { listPromise = null; });
     return listPromise;
   }
-  if (current) loadActions();
+  loadActions();
   function send(fields) { frame.contentWindow.postMessage(fields, '*'); }
   window.addEventListener('message', function (e) {
     if (e.source !== frame.contentWindow || !e.data || typeof e.data !== 'object') return;

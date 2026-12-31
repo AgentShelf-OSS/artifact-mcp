@@ -265,27 +265,32 @@ test("concurrent messages after a failed load share one retry", async () => {
   ]);
 });
 
-test("a retry in flight is shared by a hello and a start, in either order", async () => {
-  const gate = deferred();
-  const h = harness({
-    listHandler: (_url, _init, attempt) => attempt === 1
-      ? httpError(429)
-      : gate.promise.then(() => okJson({ enabled: true, actions: ["check-live-signals"] })),
+for (const order of [["hello", "start"], ["start", "hello"]]) {
+  test(`a retry in flight is shared: ${order.join(", then ")}`, async () => {
+    const gate = deferred();
+    const h = harness({
+      listHandler: (_url, _init, attempt) => attempt === 1
+        ? httpError(429)
+        : gate.promise.then(() => okJson({ enabled: true, actions: ["check-live-signals"] })),
+    });
+    const messages = {
+      hello: { type: "action:hello" },
+      start: { type: "action:start", requestId: "r1", action: "check-live-signals" },
+    };
+    h.send(messages.hello);
+    await settle();
+    for (const name of order) h.send(messages[name]);
+    assert.equal(h.listAttempts(), 2);
+    gate.resolve();
+    await settle();
+    assert.equal(h.actionAttempts(), 1);
+    // The hello answers as soon as the list resolves; the start still waits on its action fetch.
+    assert.deepEqual(h.messages.slice(1), [
+      { type: "action:ready", enabled: true, actions: ["check-live-signals"] },
+      { type: "action:result", requestId: "r1", run: { id: "run-1", action: "check-live-signals" } },
+    ]);
   });
-  h.send({ type: "action:hello" });
-  await settle();
-  h.send({ type: "action:start", requestId: "r1", action: "check-live-signals" });
-  h.send({ type: "action:hello" });
-  assert.equal(h.listAttempts(), 2);
-  gate.resolve();
-  await settle();
-  assert.equal(h.actionAttempts(), 1);
-  // The hello answers as soon as the list resolves; the start still waits on its action fetch.
-  assert.deepEqual(h.messages.slice(1), [
-    { type: "action:ready", enabled: true, actions: ["check-live-signals"] },
-    { type: "action:result", requestId: "r1", run: { id: "run-1", action: "check-live-signals" } },
-  ]);
-});
+}
 
 test("a start waiting on the list errors without an action request when the list resolves disabled", async () => {
   const gate = deferred();
