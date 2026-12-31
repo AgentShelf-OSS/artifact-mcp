@@ -66,14 +66,14 @@ test("the player groups reading options before permissions", async () => {
   assert.match(await readText("assets/viewer-reader.css"), /html\[data-workspace-layout="studio"\] \.vreader-panel \.vreader-options \{ grid-template-columns: minmax\(0,1fr\); \}/);
 });
 
-function viewer(statuses, viewerSet = null) {
+function viewer(statuses, viewerSet = null, reviewCompact = { matches: false }) {
   const root = document.createElement("div");
   root.innerHTML = '<section id="vrecent"><h2 id="vrecent-title">Recently updated</h2><div id="vrecent-error" hidden><span role="status"></span><button>Try again</button></div><ul></ul></section>';
   const timers = new Map();
   const requests = [];
   const load = runInNewContext(delays + recent + "\nreviewLoadRecent", {
     document: { getElementById: id => root.querySelector("#" + id), createElement: tag => document.createElement(tag) },
-    Option, reviewOrg: "one", viewerSet, sessionStorage: { getItem: () => null, setItem() {} },
+    Option, reviewOrg: "one", viewerSet, reviewCompact, sessionStorage: { getItem: () => null, setItem() {} },
     reviewRecentLoaded: false, reviewRecent: root.querySelector("section"), reviewRecentList: root.querySelector("ul"),
     artifactId: "current", historicalView: false,
     setTimeout(fn, delay) { timers.set(fn, delay); return fn; },
@@ -99,6 +99,18 @@ test("a throttled Studio load retries once and restores recent links", async () 
   assert.equal(v.error.hidden, true);
   assert.equal(v.root.querySelector("a").getAttribute("href"), "/current");
   assert.equal(v.timers.size, 0);
+});
+
+test("a small screen loads the strip only after it becomes wide enough to show it", async () => {
+  const compact = { matches: true };
+  const v = viewer([200], null, compact);
+  v.load();
+  await settle();
+  assert.deepEqual(v.requests, []);
+  compact.matches = false;
+  v.load();
+  await settle();
+  assert.equal(v.requests.length, 1);
 });
 
 test("manual retry cancels the pending timer and a failed automatic retry stays actionable", async () => {

@@ -8,6 +8,8 @@ use browser_tests::e2e::{Case, Ctx, Identity};
 use browser_tests::{Error, Page, Response, Role, e2e_case, expect};
 use serde_json::{Value, json};
 
+use crate::press_control;
+
 const SPEC: &str = "05-shares";
 
 pub fn cases() -> Vec<Case> {
@@ -188,8 +190,8 @@ async fn viewer_share_controls(t: Ctx) -> Result<(), Error> {
     let page = t.page().await?;
     page.set_viewport(390, 844, 1.0).await?;
     page.goto(&format!("/{id}?panel=feedback")).await?;
-    // On a phone the inspector is a bottom sheet: with Feedback open, the review row above it
-    // still switches to Share. Wait for the sheet to finish opening so the click proves that.
+    // On a phone the inspector is a bottom sheet: with Feedback open, More above it still leads
+    // to Share. Wait for the sheet to finish opening so the click proves that.
     expect(&page.locator("#vinspector"))
         .to_have_attribute("aria-hidden", "false")
         .await?;
@@ -197,7 +199,7 @@ async fn viewer_share_controls(t: Ctx) -> Result<(), Error> {
         "Promise.all(document.querySelector('#vinspector').getAnimations().map(a => a.finished)).then(() => true)",
     )
     .await?;
-    page.locator("#vshare-toggle").click().await?;
+    press_control(&page, "#vshare-toggle").await?;
     let inspector = page.locator("#inspector-share");
     expect(&inspector.locator("[data-share-internal]"))
         .to_have_value(&format!("{}/{id}", t.base_url()))
@@ -383,7 +385,7 @@ async fn viewer_evidence(t: Ctx) -> Result<(), Error> {
             expect(&page.frame_locator("#vframe").locator("h1"))
                 .to_have_text(title)
                 .await?;
-            page.locator("#vrevision").click().await?;
+            press_control(&page, "#vmore-menu [data-inspector-open=history]").await?;
             expect(&page.locator(".vhist-item.current"))
                 .to_contain_text("v2")
                 .await?;
@@ -391,7 +393,7 @@ async fn viewer_evidence(t: Ctx) -> Result<(), Error> {
                 capture(&page, dir, &format!("viewer-history-{width}-{theme}.png")).await?;
             }
             page.keyboard().press("Escape").await?;
-            page.locator("#vshare-toggle").click().await?;
+            press_control(&page, "#vshare-toggle").await?;
             expect(&page.locator(".inspector-tabs"))
                 .to_be_hidden()
                 .await?;

@@ -44,6 +44,28 @@ mod s24_live_data_publish;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use browser_tests::{Error, Page};
+use serde_json::json;
+
+/// Click a viewer control. Small screens keep most of them in the More sheet, so open it first
+/// when the control lives there.
+pub(crate) async fn press_control(page: &Page, selector: &str) -> Result<(), Error> {
+    if in_closed_sheet(page, selector).await? {
+        page.locator("#vmore-toggle").click().await?;
+    }
+    page.locator(selector).click().await
+}
+
+pub(crate) async fn in_closed_sheet(page: &Page, selector: &str) -> Result<bool, Error> {
+    let found = page
+        .evaluate(&format!(
+            "!!document.querySelector({})?.closest('#vmore-dialog:not([open])')",
+            json!(selector)
+        ))
+        .await?;
+    Ok(found == json!(true))
+}
+
 fn main() -> ExitCode {
     let cases: Vec<browser_tests::e2e::Case> = [
         s01_gallery::cases(),

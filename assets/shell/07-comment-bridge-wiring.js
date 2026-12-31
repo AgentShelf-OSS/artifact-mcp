@@ -74,7 +74,7 @@
     if(reminderEnable)reminderEnable.hidden=install;
     reminderBanner.hidden=false;
   }
-  function hideReminderPrompt(restoreFocus){if(!reminderBanner||reminderBanner.hidden)return;var hadFocus=reminderBanner.contains&&reminderBanner.contains(document.activeElement);reminderBanner.hidden=true;if((restoreFocus||hadFocus)&&reminderBell&&!reminderBell.hidden)reminderBell.focus();}
+  function hideReminderPrompt(restoreFocus){if(!reminderBanner||reminderBanner.hidden)return;var hadFocus=reminderBanner.contains&&reminderBanner.contains(document.activeElement);reminderBanner.hidden=true;if((restoreFocus||hadFocus)&&reminderBell&&!reminderBell.hidden)focusControl(reminderBell);}
   var reminderMessages={needs_install:'On iPhone or iPad, tap Share, then Add to Home Screen. Open the app from your Home Screen to turn on notifications.',permission_denied:'Notifications are blocked. Allow them in your browser settings.',permission_dismissed:'Notifications were not allowed.',disabled:'Notifications are not available here.',forbidden:'You cannot turn on notifications for this artifact.',rate_limited:'Too many requests. Try again shortly.',network:'Could not reach the server. Try again.'};
   function reminderToggle(){
     function report(message, failed) {
@@ -83,6 +83,7 @@
       } else announce(message, failed);
     }
     if(!reminderBroker)return;
+    closeShellMenus(true);
     var state=reminderBellState(reminderBroker.status());
     if(state==='install'){showReminderPrompt('',reminderBroker.status(),true);if(reminderDismiss)reminderDismiss.focus();return;}
     if(state==='blocked'){report(reminderMessages.permission_denied,true);return;}

@@ -1604,7 +1604,9 @@ async fn back_link_restores_scroll(t: Ctx) -> Result<(), Error> {
     page.set_viewport(1440, 900, 1.0).await?;
     page.locator("#q").fill(&title).await?;
     open.click().await?;
-    page.locator(".viewer-inbox").click().await?;
+    page.locator(".artifact-workspace-header .viewer-inbox")
+        .click()
+        .await?;
     expect(&page.locator("#feedback-inbox"))
         .to_be_visible()
         .await?;
@@ -3140,7 +3142,8 @@ async fn admin_browse(t: Ctx) -> Result<(), Error> {
         // An artifact opened from a link scopes its navigation to its own organization. Another
         // choice there opens that organization's list.
         page.goto(&format!("/{away}")).await?;
-        page.locator("#workspace-nav-toggle").click().await?;
+        page.locator("#vmore-toggle").click().await?;
+        page.locator("[data-open-navigation]").click().await?;
         let filter = page.locator("#org-filter");
         expect(&filter).to_be_enabled().await?;
         expect(&filter).to_have_value(&second).await?;

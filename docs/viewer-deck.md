@@ -7,6 +7,10 @@ The signed-in viewer has two review views and a presentation view:
   only the artifact and an **Exit presentation** button. Press **Esc** or select the button to
   return to the same review layout, panel, zoom and focus.
 
+Up to 900 pixels wide, the artifact already fills the page, so **Expand** is named **Zoom** there and
+adds zoom and pan controls. Zoom, and on phones **Present**, are in the **More** sheet. On a phone, the
+slide controls take the place of the title in the bar.
+
 Neither view reloads or moves the artifact. Unsaved inputs, scroll position and custom widgets
 keep their state. Present grants no access and creates no link.
 
