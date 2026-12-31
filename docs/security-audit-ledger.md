@@ -94,8 +94,7 @@ key matches the one used to seal the ledger and that the ledger has not been alt
 key and a changed ledger head are indistinguishable to the head MAC check, so the message claims
 no more than that; other ledger failures (a changed pending receipt, an unsupported head version,
 an unreadable head) are reported without blaming the key. The refusal writes nothing to the
-database, and HTTP/MCP clients still see only `internal error` if the same check fails during a
-request.
+audit ledger.
 
 ## Signals
 

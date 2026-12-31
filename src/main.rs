@@ -97,6 +97,7 @@ async fn bootstrap(
     observer.stage(StartupStage::DatabaseReady);
     startup::log_effective_pragmas(&pool).await?;
     let audit_key = startup::audit_ledger_key(&config)?;
+    startup::verify_audit_ledger_key(&pool, audit_key).await?;
     let data = Arc::new(
         data_broker
             .with_pool(pool.clone())

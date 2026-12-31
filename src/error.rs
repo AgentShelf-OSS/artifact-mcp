@@ -33,15 +33,6 @@ pub enum AppError {
     Unavailable(String),
     #[error("internal error")]
     Internal,
-    /// The audit chain head MAC does not verify under the configured key. A changed key and
-    /// a changed ledger head are indistinguishable to this check, so the text names both
-    /// things to check instead of claiming a wrong key. It carries no key, MAC, or hash.
-    /// Startup prints it through its `Display` text; client responses sanitize it to
-    /// "internal error" through [`AppError::client_message`].
-    #[error(
-        "audit ledger chain head cannot be verified with the configured AUDIT_LEDGER_HMAC_KEY; check that AUDIT_LEDGER_HMAC_KEY matches the key used to seal the audit ledger and that the audit ledger has not been altered"
-    )]
-    AuditLedgerHeadUnverifiable,
 }
 
 impl AppError {
@@ -58,26 +49,7 @@ impl AppError {
             Self::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             Self::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
-            Self::Internal | Self::AuditLedgerHeadUnverifiable => StatusCode::INTERNAL_SERVER_ERROR,
-        }
-    }
-
-    /// The text a client may see. Operator-only diagnostics (the unverifiable audit head)
-    /// stay in logs and startup output; clients keep the generic "internal error".
-    #[must_use]
-    pub fn client_message(&self) -> &str {
-        match self {
-            Self::Validation(message)
-            | Self::Unauthorized(message)
-            | Self::Forbidden(message)
-            | Self::NotFound(message)
-            | Self::Conflict(message)
-            | Self::Gone(message)
-            | Self::Unavailable(message) => message,
-            Self::ConcealedNotFound => "Not found",
-            Self::PayloadTooLarge => "payload too large",
-            Self::RateLimited => "too many requests",
-            Self::Internal | Self::AuditLedgerHeadUnverifiable => "internal error",
+            Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 }
@@ -93,7 +65,7 @@ impl IntoResponse for AppError {
         let mut response = (
             status,
             Json(ErrorBody {
-                error: self.client_message().to_owned(),
+                error: self.to_string(),
             }),
         )
             .into_response();
@@ -223,10 +195,6 @@ mod tests {
                 StatusCode::SERVICE_UNAVAILABLE,
             ),
             (AppError::Internal, StatusCode::INTERNAL_SERVER_ERROR),
-            (
-                AppError::AuditLedgerHeadUnverifiable,
-                StatusCode::INTERNAL_SERVER_ERROR,
-            ),
         ];
 
         for (error, expected) in cases {
@@ -282,14 +250,4 @@ mod tests {
         assert!(!protocol.is_tool_error());
         assert_eq!(protocol.json_rpc_code(), Some(-32_602));
     }
-}
-
-#[test]
-fn audit_head_unverifiable_is_operator_text_but_internal_to_clients() {
-    let error = AppError::AuditLedgerHeadUnverifiable;
-    assert!(error.to_string().contains("AUDIT_LEDGER_HMAC_KEY"));
-    assert!(error.to_string().contains("audit ledger"));
-    assert!(!error.to_string().to_lowercase().contains("wrong key"));
-    assert_eq!(error.http_status(), StatusCode::INTERNAL_SERVER_ERROR);
-    assert_eq!(error.client_message(), "internal error");
 }

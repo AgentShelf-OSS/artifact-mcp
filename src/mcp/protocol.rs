@@ -101,7 +101,7 @@ where
     Some(match dispatched {
         Ok(result) => response_result(id, result_for_era(result, era)),
         Err(McpError::Protocol(error)) => protocol_error(id, &error),
-        Err(McpError::Tool(error)) => tool_error(id, error.client_message(), era),
+        Err(McpError::Tool(error)) => tool_error(id, &error.to_string(), era),
     })
 }
 
@@ -238,23 +238,6 @@ fn tool_error(id: Value, message: &str, era: ProtocolEra) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[tokio::test]
-    async fn audit_head_failure_stays_internal_error_for_mcp_clients() {
-        let message = serde_json::from_value(serde_json::json!({
-            "jsonrpc": "2.0", "id": 1, "method": "tools/call"
-        }))
-        .expect("request AST");
-        let response = handle_mcp_with_era(message, ProtocolEra::Legacy, |_| {
-            std::future::ready(Err(
-                crate::error::AppError::AuditLedgerHeadUnverifiable.into()
-            ))
-        })
-        .await
-        .expect("tool error response");
-        assert_eq!(response["result"]["isError"], true);
-        assert_eq!(response["result"]["content"][0]["text"], "internal error");
-    }
 
     #[tokio::test]
     async fn invalid_ids_never_reach_an_injected_dispatcher() {

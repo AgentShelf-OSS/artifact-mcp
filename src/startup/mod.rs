@@ -20,7 +20,8 @@ pub mod storage;
 pub mod workers;
 
 pub use database::{
-    audit_ledger_key, log_effective_pragmas, open_database, seed_publisher_keys, webhook_protection,
+    audit_ledger_key, log_effective_pragmas, open_database, seed_publisher_keys,
+    verify_audit_ledger_key, webhook_protection,
 };
 pub use identity::{Authentication, authentication};
 pub use services::{PortServices, port_services};

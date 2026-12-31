@@ -280,7 +280,7 @@ fn collection_error(error: AppError) -> Response {
     };
     (
         status,
-        Json(json!({"error":code,"message":error.client_message()})),
+        Json(json!({"error":code,"message":error.to_string()})),
     )
         .into_response()
 }

@@ -90,6 +90,17 @@ async fn bootstrap_ledger(config: AppConfig) -> Result<(), runtime::RuntimeError
     .await
 }
 
+fn read_head_mac(data_dir: &Path) -> String {
+    let pool = Database::open_at(data_dir).expect("open fixture database");
+    let conn = db::checkout(&pool).expect("checkout fixture database");
+    conn.query_row(
+        "SELECT head_mac FROM security_audit_chain_head WHERE singleton=1",
+        [],
+        |row| row.get(0),
+    )
+    .expect("read head_mac")
+}
+
 #[tokio::test]
 async fn startup_requires_a_ledger_key_and_accepts_a_clean_initialized_ledger() {
     let temp = TempDir::new("audit-key-required");
@@ -106,21 +117,25 @@ async fn startup_requires_a_ledger_key_and_accepts_a_clean_initialized_ledger() 
 }
 
 #[tokio::test]
+async fn startup_on_a_new_database_seals_the_ledger_and_restarts_with_the_right_key() {
+    let temp = TempDir::new("audit-new-database");
+    assert!(!temp.path().join("artifacts.db").exists());
+    bootstrap_ledger(config_for(temp.path()))
+        .await
+        .expect("a new database has no sealed head to check and seals on first start");
+    read_head_mac(temp.path());
+    bootstrap_ledger(config_for(temp.path()))
+        .await
+        .expect("the sealed ledger starts again with the same key");
+}
+
+#[tokio::test]
 async fn startup_rejects_a_wrong_ledger_key_or_tampered_head() {
     let temp = TempDir::new("audit-head-integrity");
     bootstrap_ledger(config_for(temp.path()))
         .await
         .expect("initialize ledger with fixture key");
-    let head_mac_before: String = {
-        let pool = Database::open_at(temp.path()).expect("open fixture database");
-        let conn = db::checkout(&pool).expect("checkout fixture database");
-        conn.query_row(
-            "SELECT head_mac FROM security_audit_chain_head WHERE singleton=1",
-            [],
-            |row| row.get(0),
-        )
-        .expect("read sealed head_mac")
-    };
+    let head_mac_before = read_head_mac(temp.path());
 
     let mut wrong_key = config_for(temp.path());
     wrong_key.audit_ledger_hmac_key =
@@ -136,20 +151,11 @@ async fn startup_rejects_a_wrong_ledger_key_or_tampered_head() {
         error.to_string().contains("audit ledger"),
         "wrong-key startup error must name the audit ledger, got: {error}"
     );
-    {
-        let pool = Database::open_at(temp.path()).expect("open fixture database");
-        let conn = db::checkout(&pool).expect("checkout fixture database");
-        assert_eq!(
-            conn.query_row(
-                "SELECT head_mac FROM security_audit_chain_head WHERE singleton=1",
-                [],
-                |row| row.get::<_, String>(0),
-            )
-            .expect("read head_mac after wrong-key attempt"),
-            head_mac_before,
-            "failed startup must not write to the ledger"
-        );
-    }
+    assert_eq!(
+        read_head_mac(temp.path()),
+        head_mac_before,
+        "failed startup must not write to the ledger"
+    );
 
     {
         let pool = Database::open_at(temp.path()).expect("open fixture database");
@@ -181,19 +187,10 @@ async fn startup_wrong_ledger_key_with_bootstrap_publisher_key_reports_key_and_w
     bootstrap_ledger(config_for(temp.path()))
         .await
         .expect("initialize ledger with fixture key");
-    let head_mac_before: String = {
-        let pool = Database::open_at(temp.path()).expect("open fixture database");
-        let conn = db::checkout(&pool).expect("checkout fixture database");
-        conn.query_row(
-            "SELECT head_mac FROM security_audit_chain_head WHERE singleton=1",
-            [],
-            |row| row.get(0),
-        )
-        .expect("read sealed head_mac")
-    };
+    let head_mac_before = read_head_mac(temp.path());
 
-    // A fresh bootstrap publisher exercises the seed-time append before the artifact-store
-    // check, so the seed path must surface the same operator message.
+    // The head check runs before any publisher key is seeded, so a fresh bootstrap
+    // publisher must not be seeded at all when the key is wrong.
     let mut wrong_key = config_for(temp.path());
     wrong_key.audit_ledger_hmac_key =
         Some(Secret::new("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="));
@@ -223,12 +220,7 @@ async fn startup_wrong_ledger_key_with_bootstrap_publisher_key_reports_key_and_w
             "failed seed must roll back the publisher key insert"
         );
         assert_eq!(
-            conn.query_row(
-                "SELECT head_mac FROM security_audit_chain_head WHERE singleton=1",
-                [],
-                |row| row.get::<_, String>(0),
-            )
-            .expect("read head_mac after failed seed"),
+            read_head_mac(temp.path()),
             head_mac_before,
             "failed startup must not write to the ledger"
         );

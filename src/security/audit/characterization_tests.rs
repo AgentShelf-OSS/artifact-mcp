@@ -400,7 +400,7 @@ fn append_fails_closed_on_a_forged_head_or_a_rejected_event() {
             &mcp_context(),
             &event("artifact.publish", "artifact", "a1", "", Some(1)),
         ),
-        Err(AppError::AuditLedgerHeadUnverifiable)
+        Err(AppError::Internal)
     );
     drop(tx);
     assert_eq!(event_count(&conn), 0);
@@ -416,7 +416,7 @@ fn append_fails_closed_on_a_forged_head_or_a_rejected_event() {
             &mcp_context(),
             &event("artifact.publish", "artifact", "a1", "", Some(1)),
         ),
-        Err(AppError::AuditLedgerHeadUnverifiable),
+        Err(AppError::Internal),
         "a head sealed with another key must not accept appends"
     );
     assert_eq!(

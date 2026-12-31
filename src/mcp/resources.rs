@@ -629,7 +629,7 @@ fn parse_cursor(value: &OrderedJson) -> Result<usize, McpError> {
 
 fn resource_app_error(error: AppError) -> McpError {
     match error {
-        AppError::Internal | AppError::AuditLedgerHeadUnverifiable | AppError::Unavailable(_) => {
+        AppError::Internal | AppError::Unavailable(_) => {
             JsonRpcError::Internal("resource operation failed".to_owned()).into()
         }
         other => JsonRpcError::InvalidParams(other.to_string()).into(),

@@ -43,10 +43,7 @@ server does not start on an existing database. Key rotation is not supported. Se
 [audit ledger protocol](security-audit-ledger.md).
 
 If startup reports that the audit ledger chain head cannot be verified with the configured
-`AUDIT_LEDGER_HMAC_KEY`, check that the key matches the key used to seal the existing database
-and that the database has not been altered. A changed key and a changed ledger head produce the
-same message, and the server refuses to start either way; the message does not say which one it
-is. Do not restore a ledger from a different key's database to silence it.
+key, see [the audit ledger protocol](security-audit-ledger.md) for what the message means.
 
 ## OAuth
 
