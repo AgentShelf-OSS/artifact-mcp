@@ -70,6 +70,7 @@ mod u56_lifecycle_crash_recovery;
 mod u56_lifecycle_cutover;
 mod u56_outbox;
 mod u58_admin_audit;
+mod u70_bindings_publication;
 mod u79_discussion_app;
 mod u79_discussion_persistence;
 mod u79_discussion_store_order;

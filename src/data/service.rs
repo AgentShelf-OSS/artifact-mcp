@@ -3,7 +3,7 @@
 
 use super::DataError;
 use super::{
-    BindingManifest, DataBroker, DataStream, Event, ImpactArtifact, PublicSource,
+    BindingManifest, DataBroker, DataStream, Event, ImpactArtifact, PreparedBindings, PublicSource,
     RequestedSubscription, SourceConfig, SourceView, TestResult,
 };
 use crate::{
@@ -123,6 +123,13 @@ impl DataService for DataBroker {
         Box::pin(DataBroker::set_bindings_audited(
             self, id, manifest, org, audit,
         ))
+    }
+    fn prepare_bindings<'a>(
+        &'a self,
+        org: &'a str,
+        manifest: BindingManifest,
+    ) -> BoxFuture<'a, Result<PreparedBindings<'a>, DataError>> {
+        Box::pin(DataBroker::prepare_bindings(self, org, manifest))
     }
 
     fn query<'a>(

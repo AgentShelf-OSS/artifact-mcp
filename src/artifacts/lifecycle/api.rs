@@ -242,11 +242,64 @@ impl ArtifactStore {
         update: ArtifactUpdate,
         audit: MutationAudit,
     ) -> Result<UpdateArtifactResult, AppError> {
+        self.update_for_with_bindings(meta, update, audit, None)
+            .await
+    }
+
+    /// Publish with a prepared manifest. The guard behind `prepared` is held across
+    /// the lifecycle gate wait until the final transaction completes. Test-only:
+    /// production publishes through the `ArtifactService` trait method.
+    #[cfg(feature = "test-util")]
+    pub(crate) async fn publish_for_with_bindings(
+        &self,
+        request: PublishArtifact,
+        audit: MutationAudit,
+        prepared: Option<crate::data::PreparedBindings<'_>>,
+    ) -> Result<PublishedArtifact, AppError> {
+        let context = self.context();
+        let bindings = prepared.as_ref().map(|prepared| {
+            (
+                prepared.org().to_owned(),
+                prepared.manifest_json().to_owned(),
+            )
+        });
+        let published = self
+            .with_write_gate(move |gate, conn| {
+                context.publish_sync(gate, conn, request, audit, bindings)
+            })
+            .await?;
+        self.schedule_preview(published.meta.clone());
+        Ok(published)
+    }
+
+    /// [`update_for`] with a prepared manifest. The guard behind `prepared` is held
+    /// across the lifecycle gate wait until the final transaction completes.
+    pub(crate) async fn update_for_with_bindings(
+        &self,
+        meta: &ArtifactMeta,
+        update: ArtifactUpdate,
+        audit: MutationAudit,
+        prepared: Option<crate::data::PreparedBindings<'_>>,
+    ) -> Result<UpdateArtifactResult, AppError> {
         let context = self.context();
         let authorized = meta.clone();
+        let bindings = prepared.as_ref().map(|prepared| {
+            (
+                prepared.org().to_owned(),
+                prepared.manifest_json().to_owned(),
+            )
+        });
         let updated = self
             .with_write_gate(move |gate, conn| {
-                context.update_locked(gate, conn, &authorized, &update, &audit, "artifact.update")
+                context.update_locked(
+                    gate,
+                    conn,
+                    &authorized,
+                    &update,
+                    &audit,
+                    "artifact.update",
+                    bindings,
+                )
             })
             .await?;
         if updated.changed {

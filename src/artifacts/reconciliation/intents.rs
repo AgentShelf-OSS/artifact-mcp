@@ -75,7 +75,15 @@ mod tests {
     }
 }
 
-type PreparedIntent = (String, String, String, String, String, String);
+type PreparedIntent = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+);
 
 struct PreparedIntentRefs<'a> {
     id: &'a str,
@@ -84,13 +92,14 @@ struct PreparedIntentRefs<'a> {
     expected: &'a str,
     prior: &'a str,
     staged: &'a str,
+    bindings: Option<&'a str>,
 }
 
 fn load_prepared_intents(conn: &Connection) -> Result<Vec<PreparedIntent>, AppError> {
     let mut statement = conn
         .prepare(
-            "SELECT id, artifact_id, operation, expected_sha256, prior_sha256, staging_path \
-                  FROM artifact_durability_intents",
+            "SELECT id, artifact_id, operation, expected_sha256, prior_sha256, staging_path, \
+                  bindings FROM artifact_durability_intents",
         )
         .map_err(|error| sql_error("prepare prepared durability intents", &error))?;
     let intents = statement
@@ -102,6 +111,7 @@ fn load_prepared_intents(conn: &Connection) -> Result<Vec<PreparedIntent>, AppEr
                 row.get::<_, String>(3)?,
                 row.get::<_, String>(4)?,
                 row.get::<_, String>(5)?,
+                row.get::<_, Option<String>>(6)?,
             ))
         })
         .map_err(|error| sql_error("query prepared durability intents", &error))?
@@ -116,7 +126,7 @@ fn recover_prepared_intent(
     artifact_dir: &Path,
     rows: &[BodyRow],
     audit_key: &[u8; 32],
-    (intent_id, artifact_id, operation, expected, prior, staged): PreparedIntent,
+    (intent_id, artifact_id, operation, expected, prior, staged, bindings): PreparedIntent,
 ) -> Result<(), AppError> {
     let intent = PreparedIntentRefs {
         id: &intent_id,
@@ -125,6 +135,7 @@ fn recover_prepared_intent(
         expected: &expected,
         prior: &prior,
         staged: &staged,
+        bindings: bindings.as_deref(),
     };
     let row = rows.iter().find(|row| row.id == artifact_id);
     let final_path = row.and_then(|row| row.body_path(artifact_dir));
@@ -141,7 +152,15 @@ fn recover_prepared_intent(
     if row.is_none() && operation == "publish" {
         // No metadata was ever committed. The staging body is unreferenced scratch and is
         // handled by the generic sweep after this marker is cleared.
-        complete_reconciled_intent(conn, audit_key, &intent_id, "failure", "compensated")?;
+        complete_reconciled_intent(
+            conn,
+            audit_key,
+            &intent_id,
+            &artifact_id,
+            "failure",
+            "compensated",
+            intent.bindings,
+        )?;
         return Ok(());
     }
     let Some(row) = row else { return Ok(()) };
@@ -174,14 +193,30 @@ fn recover_prepared_delete_intent(
             durable::remove(&trash)?;
         }
         durable::remove(&paths::history_dir(artifact_dir, &safe_id))?;
-        complete_reconciled_intent(conn, audit_key, intent.id, "recovered", "reconciliation")?;
+        complete_reconciled_intent(
+            conn,
+            audit_key,
+            intent.id,
+            intent.artifact_id,
+            "recovered",
+            "reconciliation",
+            intent.bindings,
+        )?;
         return Ok(());
     }
     if let (Some(final_path), Some(row)) = (final_path, row)
         && path_exists(final_path)
         && body_digest_at_path(final_path, row.is_bundle).as_deref() == Some(intent.prior)
     {
-        complete_reconciled_intent(conn, audit_key, intent.id, "failure", "compensated")?;
+        complete_reconciled_intent(
+            conn,
+            audit_key,
+            intent.id,
+            intent.artifact_id,
+            "failure",
+            "compensated",
+            intent.bindings,
+        )?;
     }
     Ok(())
 }
@@ -237,12 +272,14 @@ fn recover_prepared_current_body_intent(
             conn,
             audit_key,
             intent.id,
+            intent.artifact_id,
             outcome,
             if outcome == "failure" {
                 "compensated"
             } else {
                 "reconciliation"
             },
+            intent.bindings,
         )?;
     } else if row.body_sha256 == intent.prior && final_digest.as_deref() == Some(intent.prior) {
         // Metadata never advanced. The prior body is intact, so this is an abort; discard
@@ -255,7 +292,15 @@ fn recover_prepared_current_body_intent(
         {
             safe_remove(staged.as_deref().expect("checked staged path"));
         }
-        complete_reconciled_intent(conn, audit_key, intent.id, "failure", "compensated")?;
+        complete_reconciled_intent(
+            conn,
+            audit_key,
+            intent.id,
+            intent.artifact_id,
+            "failure",
+            "compensated",
+            intent.bindings,
+        )?;
     }
     Ok(())
 }
@@ -268,8 +313,11 @@ fn complete_reconciled_intent(
     conn: &mut Connection,
     audit_key: &[u8; 32],
     intent_id: &str,
+    artifact_id: &str,
     result: &str,
     classification: &str,
+    // A manifest the interrupted call had prepared, stored verbatim in the intent.
+    bindings: Option<&str>,
 ) -> Result<(), AppError> {
     let mut random = [0_u8; 16];
     getrandom::fill(&mut random).map_err(|error| {
@@ -279,6 +327,9 @@ fn complete_reconciled_intent(
     let transaction = conn
         .transaction()
         .map_err(|error| sql_error("open reconciliation audit transaction", &error))?;
+    // Read the pending receipt's context before finalization releases it; a legacy
+    // intent has none, so its manifest is applied without a bindings audit event.
+    let receipt_context = crate::security::audit::pending_receipt_context(&transaction, intent_id)?;
     let _ = finalize_reconciled_receipt_in_transaction(
         &transaction,
         audit_key,
@@ -287,6 +338,38 @@ fn complete_reconciled_intent(
         result,
         classification,
     )?;
+    // A successful recovery applies the prepared manifest in this same transaction,
+    // only when the artifact still exists. A failure outcome, or a vanished
+    // artifact, leaves bindings and producer data exactly as they were. Sources are
+    // not re-checked: the intent stores what was validated before the crash.
+    if result != "failure"
+        && let Some(bindings) = bindings
+        && let Some((org, revision)) = transaction
+            .query_row(
+                "SELECT org, revision FROM artifacts WHERE id = ?1",
+                [artifact_id],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, i64>(1)?.unsigned_abs(),
+                    ))
+                },
+            )
+            .optional()
+            .map_err(|error| sql_error("read recovered artifact", &error))?
+    {
+        crate::data::apply_bindings_in_transaction(
+            &transaction,
+            artifact_id,
+            &org,
+            bindings,
+            Some(revision),
+            receipt_context
+                .as_ref()
+                .map(|context| (context, *audit_key, result, classification)),
+        )
+        .map_err(|_error| AppError::Internal)?;
+    }
     if result == "failure" {
         outbox::compensate_durability_in_transaction(&transaction, intent_id)?;
     } else {
@@ -436,7 +519,7 @@ pub(super) fn resolve_durability_intents(
 ) -> Result<(), AppError> {
     let mut statement = conn
         .prepare(
-            "SELECT id, artifact_id, operation, expected_sha256, prior_sha256, staging_path FROM artifact_durability_intents",
+            "SELECT id, artifact_id, operation, expected_sha256, prior_sha256, staging_path, bindings FROM artifact_durability_intents",
         )
         .map_err(|error| sql_error("prepare durability intent recovery", &error))?;
     let intents = statement
@@ -448,13 +531,14 @@ pub(super) fn resolve_durability_intents(
                 row.get::<_, String>(3)?,
                 row.get::<_, String>(4)?,
                 row.get::<_, String>(5)?,
+                row.get::<_, Option<String>>(6)?,
             ))
         })
         .map_err(|error| sql_error("query durability intent recovery", &error))?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(|error| sql_error("read durability intent recovery", &error))?;
     drop(statement);
-    for (intent_id, artifact_id, operation, expected, prior, staged) in intents {
+    for (intent_id, artifact_id, operation, expected, prior, staged, bindings) in intents {
         let complete = if operation == "delete" {
             // Retain a delete intent while its owned trash or history evidence still exists.
             // Acknowledged deletion is only complete after *both* cleanup barriers, not merely
@@ -520,12 +604,14 @@ pub(super) fn resolve_durability_intents(
                 conn,
                 audit_key,
                 &intent_id,
+                &artifact_id,
                 outcome,
                 if outcome == "failure" {
                     "compensated"
                 } else {
                     "reconciliation"
                 },
+                bindings.as_deref(),
             )?;
         }
     }

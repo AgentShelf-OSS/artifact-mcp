@@ -101,6 +101,7 @@ pub(super) fn load_meta_unchecked(
 /// A row with a prepared durability intent is deliberately invisible to normal read paths.  This
 /// prevents a concurrent request from observing metadata while its body is being staged, moved,
 /// or removed. Startup reconciliation clears only intents whose postcondition is verified.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn start_durability_intent(
     conn: &Connection,
     intent_id: &str,
@@ -109,6 +110,9 @@ pub(super) fn start_durability_intent(
     expected_sha256: &str,
     prior_sha256: &str,
     staging_path: &Path,
+    // A prepared binding manifest, stored verbatim for the final transaction and
+    // for recovery. `None` for calls that carry no manifest.
+    bindings: Option<&str>,
 ) -> Result<(), AppError> {
     // SQLite is not an authority for filesystem paths. Persist only the generated transient
     // basename after proving it belongs to this artifact; reconciliation reconstructs it beneath
@@ -124,15 +128,16 @@ pub(super) fn start_durability_intent(
         .ok_or(AppError::Internal)?;
     conn.execute(
         "INSERT INTO artifact_durability_intents \
-         (id, artifact_id, operation, state, expected_sha256, prior_sha256, staging_path) \
-         VALUES (?1, ?2, ?3, 'prepared', ?4, ?5, ?6)",
+         (id, artifact_id, operation, state, expected_sha256, prior_sha256, staging_path, \
+          bindings) VALUES (?1, ?2, ?3, 'prepared', ?4, ?5, ?6, ?7)",
         params![
             intent_id,
             artifact_id,
             operation,
             expected_sha256,
             prior_sha256,
-            staging_name
+            staging_name,
+            bindings
         ],
     )
     .map_err(|error| sql_error("record durability intent", &error))?;

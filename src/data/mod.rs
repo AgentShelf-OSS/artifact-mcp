@@ -19,6 +19,8 @@ mod transport;
 mod types;
 mod validate;
 
+pub use bindings::PreparedBindings;
+pub(crate) use bindings::apply_bindings_in_transaction;
 pub use capacity::{CapacityLimit, StreamAdmission, StreamCapacity};
 pub use types::{
     Binding, BindingManifest, DataEnvelope, Event, ImpactArtifact, OperationConfig, ParamConfig,
@@ -60,6 +62,11 @@ pub struct DataBroker {
     headers: Arc<BTreeMap<String, HeaderMap>>,
     client: reqwest::Client,
     memory: Arc<RwLock<Memory>>,
+    /// Serializes binding and source changes and producer writes.
+    ///
+    /// Lock order: this write lock first, then the lifecycle gate, then a pooled
+    /// connection. [`PreparedBindings`] holds this lock across the lifecycle gate
+    /// wait; nothing takes this lock while it holds the gate.
     writes: Arc<Mutex<()>>,
     capacity: StreamCapacity,
     pub pool: Option<DbPool>,

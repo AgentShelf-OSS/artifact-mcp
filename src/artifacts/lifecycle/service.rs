@@ -52,7 +52,34 @@ impl ArtifactService for ArtifactStore {
         let store = self.clone();
         Box::pin(async move {
             let published = self
-                .with_write_gate(move |gate, conn| context.publish_sync(gate, conn, request, audit))
+                .with_write_gate(move |gate, conn| {
+                    context.publish_sync(gate, conn, request, audit, None)
+                })
+                .await?;
+            store.schedule_preview(published.meta.clone());
+            Ok(published)
+        })
+    }
+
+    fn publish_with_bindings<'a>(
+        &'a self,
+        request: PublishArtifact,
+        audit: MutationAudit,
+        prepared: crate::data::PreparedBindings<'a>,
+    ) -> BoxFuture<'a, Result<PublishedArtifact, AppError>> {
+        let context = self.context();
+        let store = self.clone();
+        // `prepared` stays in scope across the gate wait: its guard is what holds out
+        // binding, source, and producer writes until the final transaction commits.
+        Box::pin(async move {
+            let bindings = Some((
+                prepared.org().to_owned(),
+                prepared.manifest_json().to_owned(),
+            ));
+            let published = self
+                .with_write_gate(move |gate, conn| {
+                    context.publish_sync(gate, conn, request, audit, bindings)
+                })
                 .await?;
             store.schedule_preview(published.meta.clone());
             Ok(published)
@@ -365,6 +392,19 @@ impl ArtifactService for ArtifactStore {
         audit: MutationAudit,
     ) -> BoxFuture<'_, Result<UpdateArtifactResult, AppError>> {
         Box::pin(async move { self.update_for(artifact.meta(), update, audit).await })
+    }
+
+    fn update_with_bindings<'a>(
+        &'a self,
+        artifact: AuthorizedArtifact,
+        update: ArtifactUpdate,
+        audit: MutationAudit,
+        prepared: crate::data::PreparedBindings<'a>,
+    ) -> BoxFuture<'a, Result<UpdateArtifactResult, AppError>> {
+        Box::pin(async move {
+            self.update_for_with_bindings(artifact.meta(), update, audit, Some(prepared))
+                .await
+        })
     }
 
     fn restore(

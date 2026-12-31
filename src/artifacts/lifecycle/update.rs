@@ -25,6 +25,7 @@ impl StoreContext {
     /// `meta.revision` when the client omitted it, and the frozen [`ArtifactUpdate`] has no
     /// "absent" state. Restore calls this directly, under the same gate, to keep the source
     /// revision's metadata/body read and its replay as one linearized operation.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn update_locked(
         &self,
         _gate: &WriteGate<'_>,
@@ -33,6 +34,8 @@ impl StoreContext {
         update: &ArtifactUpdate,
         audit: &MutationAudit,
         operation: &str,
+        // A manifest prepared under the broker's write lock, as `(org, JSON)`.
+        bindings: Option<(String, String)>,
     ) -> Result<UpdateArtifactResult, AppError> {
         let id = authorized.id.0.as_str();
         let Some(mut meta) = load_meta(conn, id)? else {
@@ -41,6 +44,13 @@ impl StoreContext {
         let scoped_audit = audit.for_affected_tenant(&meta.org);
         let audit = &scoped_audit;
         let safe_id = SafeArtifactId::parse(id).ok_or(AppError::ConcealedNotFound)?;
+        // The artifact must still live in the organization the manifest was prepared
+        // for; a move between preparation and commit refuses, changing nothing.
+        if let Some((prepared_org, _)) = &bindings
+            && prepared_org != &meta.org.0
+        {
+            return Err(AppError::Conflict("conflict".to_owned()));
+        }
 
         // `if (!Number.isInteger(g) || g < 1 || g !== meta.revision) return conflict;`
         if update.expected_revision < 1 || update.expected_revision != meta.revision {
@@ -60,6 +70,15 @@ impl StoreContext {
 
         let plan = self.plan_update(&safe_id, &meta, update)?;
         if !plan.changed {
+            if let Some(bindings) = bindings {
+                let bindings_changed =
+                    self.apply_bindings_only(conn, &mut meta, audit, &bindings, starter)?;
+                return Ok(UpdateArtifactResult {
+                    meta,
+                    changed: false,
+                    bindings_changed,
+                });
+            }
             if let Some(starter) =
                 starter.filter(|slug| Some(*slug) != meta.starter_slug.as_deref())
             {
@@ -68,6 +87,7 @@ impl StoreContext {
             return Ok(UpdateArtifactResult {
                 meta,
                 changed: false,
+                bindings_changed: false,
             });
         }
 
@@ -76,7 +96,14 @@ impl StoreContext {
         // no restore point, and a content update could overwrite the last good body.
         self.require_current_body(&safe_id, &meta)?;
 
-        let (intent_id, staged) = self.stage_update_body(conn, id, &meta, &safe_id, &plan)?;
+        let (intent_id, staged) = self.stage_update_body(
+            conn,
+            id,
+            &meta,
+            &safe_id,
+            &plan,
+            bindings.as_ref().map(|(_, json)| json.as_str()),
+        )?;
 
         let before = MetaBefore {
             title: meta.title.clone(),
@@ -164,8 +191,60 @@ impl StoreContext {
                 audit,
                 intent_id: &intent_id,
                 operation,
+                bindings: bindings
+                    .as_ref()
+                    .map(|(org, json)| (org.as_str(), json.as_str())),
             },
         )
+    }
+
+    /// Manifest-only update: no new revision, no intent. The manifest and any pending
+    /// starter attribution commit in one transaction; if neither changes, nothing writes.
+    fn apply_bindings_only(
+        &self,
+        conn: &mut Connection,
+        meta: &mut ArtifactMeta,
+        audit: &MutationAudit,
+        bindings: &(String, String),
+        starter: Option<&str>,
+    ) -> Result<bool, AppError> {
+        let transaction = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|error| sql_error("open bindings-only update transaction", &error))?;
+        let bindings_changed = crate::data::apply_bindings_in_transaction(
+            &transaction,
+            &meta.id.0,
+            &bindings.0,
+            &bindings.1,
+            Some(meta.revision),
+            Some((audit.context(), self.audit_key, "success", "admin")),
+        )
+        .map_err(|_error| AppError::Internal)?;
+        if let Some(starter) = starter.filter(|slug| Some(*slug) != meta.starter_slug.as_deref()) {
+            let changes = transaction
+                .execute(
+                    "UPDATE artifacts SET starter_slug = ?1 \
+                     WHERE id = ?2 AND client_id = ?3 AND org = ?4 AND revision = ?5 \
+                     AND artifact_key = ?6",
+                    params![
+                        starter,
+                        meta.id.0,
+                        meta.client_id.0,
+                        meta.org.0,
+                        as_i64(meta.revision)?,
+                        meta.artifact_key,
+                    ],
+                )
+                .map_err(|error| sql_error("record starter attribution", &error))?;
+            if changes != 1 {
+                return Err(AppError::Conflict("conflict".to_owned()));
+            }
+            meta.starter_slug = Some(starter.to_owned());
+        }
+        transaction
+            .commit()
+            .map_err(|error| sql_error("commit bindings-only update transaction", &error))?;
+        Ok(bindings_changed)
     }
 
     fn stage_update_body(
@@ -175,6 +254,7 @@ impl StoreContext {
         meta: &ArtifactMeta,
         safe_id: &SafeArtifactId,
         plan: &UpdatePlan,
+        bindings: Option<&str>,
     ) -> Result<(String, Option<PathBuf>), AppError> {
         let intent_id = format!("update:{id}:{}", meta.revision.saturating_add(1));
         let intent_path = self.transient_path(safe_id, TransientKind::Staging)?;
@@ -189,6 +269,7 @@ impl StoreContext {
             &plan.body_sha256,
             &meta.body_sha256,
             &intent_path,
+            bindings,
         )?;
         if !plan.content_changed {
             return Ok((intent_id, None));
@@ -231,6 +312,7 @@ impl StoreContext {
             audit,
             intent_id,
             operation,
+            bindings,
         } = finish;
         let mut snapshot = None;
         if let Err(interrupt) = self.swap_body(safe_id, meta, staged.as_deref(), &mut snapshot) {
@@ -255,17 +337,19 @@ impl StoreContext {
         advance_durability_intent(conn, intent_id, "body_durable")?;
         self.bare_fault(FaultPoint::UpdatePrune)?;
         self.prune_history(conn, safe_id);
-        self.finalize_audit_and_intent(
+        let bindings_changed = self.finalize_audit_and_intent_with_bindings(
             conn,
             audit,
             intent_id,
             operation,
             id,
             Some(meta.revision.saturating_add(1)),
+            bindings,
         )?;
         Ok(UpdateArtifactResult {
             meta: load_meta(conn, id)?.ok_or(AppError::Internal)?,
             changed: true,
+            bindings_changed,
         })
     }
 
@@ -525,4 +609,5 @@ struct UpdateBodyFinish<'a> {
     audit: &'a MutationAudit,
     intent_id: &'a str,
     operation: &'a str,
+    bindings: Option<(&'a str, &'a str)>,
 }

@@ -28,6 +28,8 @@ raw_lifecycle_test_ext! {
     fn list_bundle_files_for(&self, meta: &ArtifactMeta, revision: Option<u64>) -> Result<Option<Vec<(String, u64)>>, AppError>;
     fn list_revisions_for(&self, meta: &ArtifactMeta) -> Result<RevisionHistory, AppError>;
     fn update_for(&self, meta: &ArtifactMeta, update: ArtifactUpdate, audit: MutationAudit) -> Result<UpdateArtifactResult, AppError>;
+    fn update_for_with_bindings(&self, meta: &ArtifactMeta, update: ArtifactUpdate, audit: MutationAudit, bindings: Option<crate::data::PreparedBindings<'_>>) -> Result<UpdateArtifactResult, AppError>;
+    fn publish_for_with_bindings(&self, request: PublishArtifact, audit: MutationAudit, bindings: Option<crate::data::PreparedBindings<'_>>) -> Result<PublishedArtifact, AppError>;
     fn restore_for(&self, meta: &ArtifactMeta, revision: u64, acting_client_id: Option<ClientId>, audit: MutationAudit) -> Result<RestoreArtifactResult, AppError>;
     fn delete_for(&self, meta: &ArtifactMeta, audit: MutationAudit) -> Result<bool, AppError>;
     fn set_category_for(&self, meta: &ArtifactMeta, category: &str, audit: MutationAudit) -> Result<ArtifactMeta, AppError>;

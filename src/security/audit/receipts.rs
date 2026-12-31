@@ -367,6 +367,16 @@ pub fn finalize_receipt_in_transaction(
     Ok((row, false))
 }
 
+/// The actor context of a pending receipt, read before finalization releases it.
+/// `None` when the intent has no receipt (a legacy intent). Recovery uses this to
+/// audit a recovered binding manifest exactly as the publication event was audited.
+pub fn pending_receipt_context(
+    tx: &Transaction<'_>,
+    intent_id: &str,
+) -> Result<Option<AuditContext>, AppError> {
+    Ok(receipt_by_intent(tx, intent_id)?.map(|receipt| receipt.context()))
+}
+
 /// Reconciliation owns the only transition for a pending cross-resource receipt after a restart.
 /// It reconstructs actor/target fields from the immutable reservation rather than accepting a
 /// new caller context, and appends one terminal recovered/failure event before marking it final.
