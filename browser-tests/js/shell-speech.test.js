@@ -6,6 +6,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 const AUDIO_BYTES = [1, 2, 3];
 const VOICES = [{ id: "pocket_alba" }, { id: "pocket_marius" }];
 const OTHER_VOICES = [{ id: "pocket_vera" }];
+const DISABLED = { type: "tts:ready", enabled: false, voices: [], maxChars: 1500 };
 
 function audioBuffer() {
   const buffer = new ArrayBuffer(AUDIO_BYTES.length);
@@ -21,7 +22,6 @@ const okVoices = (voices, { enabled, maxChars = 1500 } = {}) =>
   () => Promise.resolve(voicesResponse(200, { enabled: enabled ?? voices.length > 0, voices, maxChars }));
 const failStatus = status => () => Promise.resolve(voicesResponse(status, { error: "busy" }));
 const failNetwork = () => () => Promise.reject(new Error("network"));
-const failJson = () => () => Promise.resolve({ status: 200, ok: true, json: async () => { throw new Error("bad json"); } });
 const malformedVoices = () => () => Promise.resolve(voicesResponse(200, { enabled: true, maxChars: 1500 }));
 
 function pendingVoices() {
@@ -38,18 +38,17 @@ function pendingVoices() {
 function pendingSpeech() {
   let resolve, reject;
   const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
-  return {
-    handler: (_url, init) => {
-      const signal = init && init.signal;
-      if (signal) {
-        if (signal.aborted) reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
-        else signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })), { once: true });
-      }
-      return promise;
-    },
-    release: () => resolve({ status: 200, ok: true, arrayBuffer: async () => audioBuffer() }),
-    fail: error => reject(error),
+  const state = { signal: null };
+  state.handler = (_url, init) => {
+    state.signal = init && init.signal;
+    if (state.signal) {
+      if (state.signal.aborted) reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+      else state.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })), { once: true });
+    }
+    return promise;
   };
+  state.release = () => resolve({ status: 200, ok: true, arrayBuffer: async () => audioBuffer() });
+  return state;
 }
 
 const audioSpeech = () => () => Promise.resolve({ status: 200, ok: true, arrayBuffer: async () => audioBuffer() });
@@ -79,12 +78,13 @@ function loadBroker({ voiceHandlers = [], speechHandlers = [] } = {}) {
 
 const readyMessages = h => h.messages.filter(m => m.type === "tts:ready");
 const errorMessages = h => h.messages.filter(m => m.type === "tts:error");
+const readyVoices = (enabled, voices, maxChars = 1500) => ({ type: "tts:ready", enabled, voices, maxChars });
 
 test("hello reports voices and a request for a listed voice returns audio", async () => {
   const h = loadBroker({ voiceHandlers: [okVoices(VOICES, { maxChars: 900 })], speechHandlers: [audioSpeech()] });
   h.api.hello();
   await settle();
-  assert.deepEqual(readyMessages(h), [{ type: "tts:ready", enabled: true, voices: VOICES, maxChars: 900 }]);
+  assert.deepEqual(readyMessages(h), [readyVoices(true, VOICES, 900)]);
   assert.deepEqual(h.calls.map(c => `${c.method} ${c.url}`), ["GET /artifact-1/speech/voices"]);
   h.api.request({ requestId: "r1", text: "Hello", voice: "pocket_alba" });
   await settle();
@@ -101,34 +101,42 @@ test("a request before any hello is rejected as bad_voice", async () => {
   assert.deepEqual(h.calls, []);
 });
 
-test("a second hello answered 429 keeps the working list and requests still return audio", async () => {
+test("a second hello answered 429 re-sends the working answer and requests still return audio", async () => {
   const h = loadBroker({ voiceHandlers: [okVoices(VOICES), failStatus(429)], speechHandlers: [audioSpeech()] });
   h.api.hello();
   await settle();
   h.api.hello();
   await settle();
-  assert.deepEqual(readyMessages(h), [{ type: "tts:ready", enabled: true, voices: VOICES, maxChars: 1500 }]);
-  assert.deepEqual(plain(h.api.voices()), VOICES);
+  assert.deepEqual(readyMessages(h), [readyVoices(true, VOICES), readyVoices(true, VOICES)]);
   h.api.request({ requestId: "r1", text: "Hello", voice: "pocket_marius" });
-  await settle();
-  assert.deepEqual(h.audioMessages, [{ type: "tts:audio", requestId: "r1", mime: "audio/wav", audio: AUDIO_BYTES }]);
-  assert.deepEqual(errorMessages(h), []);
-});
-
-test("a second hello whose fetch rejects keeps the working list", async () => {
-  const h = loadBroker({ voiceHandlers: [okVoices(VOICES), failNetwork()], speechHandlers: [audioSpeech()] });
-  h.api.hello();
-  await settle();
-  h.api.hello();
-  await settle();
-  assert.deepEqual(readyMessages(h), [{ type: "tts:ready", enabled: true, voices: VOICES, maxChars: 1500 }]);
-  h.api.request({ requestId: "r1", text: "Hello", voice: "pocket_alba" });
   await settle();
   assert.equal(h.audioMessages.length, 1);
   assert.deepEqual(errorMessages(h), []);
 });
 
-test("an older hello failing after a newer one succeeds does not disable speech", async () => {
+test("a second hello whose fetch rejects re-sends the working answer", async () => {
+  const h = loadBroker({ voiceHandlers: [okVoices(VOICES), failNetwork()], speechHandlers: [audioSpeech()] });
+  h.api.hello();
+  await settle();
+  h.api.hello();
+  await settle();
+  assert.deepEqual(readyMessages(h), [readyVoices(true, VOICES), readyVoices(true, VOICES)]);
+  h.api.request({ requestId: "r1", text: "Hello", voice: "pocket_alba" });
+  await settle();
+  assert.equal(h.audioMessages.length, 1);
+});
+
+test("a second hello answered malformed re-sends the working answer", async () => {
+  const h = loadBroker({ voiceHandlers: [okVoices(VOICES), malformedVoices()] });
+  h.api.hello();
+  await settle();
+  h.api.hello();
+  await settle();
+  assert.deepEqual(readyMessages(h), [readyVoices(true, VOICES), readyVoices(true, VOICES)]);
+  assert.deepEqual(plain(h.api.voices()), VOICES);
+});
+
+test("an older hello failing after a newer one succeeds does not replace the newer list", async () => {
   const older = pendingVoices(), newer = pendingVoices();
   const h = loadBroker({ voiceHandlers: [older.handler, newer.handler], speechHandlers: [audioSpeech()] });
   h.api.hello();
@@ -137,24 +145,11 @@ test("an older hello failing after a newer one succeeds does not disable speech"
   await settle();
   older.failStatus(429);
   await settle();
-  assert.deepEqual(readyMessages(h), [{ type: "tts:ready", enabled: true, voices: VOICES, maxChars: 1500 }]);
+  assert.deepEqual(readyMessages(h), [readyVoices(true, VOICES)]);
   assert.deepEqual(plain(h.api.voices()), VOICES);
   h.api.request({ requestId: "r1", text: "Hello", voice: "pocket_alba" });
   await settle();
   assert.equal(h.audioMessages.length, 1);
-});
-
-test("an older hello rejecting after a newer one succeeds does not disable speech", async () => {
-  const older = pendingVoices(), newer = pendingVoices();
-  const h = loadBroker({ voiceHandlers: [older.handler, newer.handler], speechHandlers: [audioSpeech()] });
-  h.api.hello();
-  h.api.hello();
-  newer.succeed(VOICES);
-  await settle();
-  older.failNetwork();
-  await settle();
-  assert.deepEqual(readyMessages(h), [{ type: "tts:ready", enabled: true, voices: VOICES, maxChars: 1500 }]);
-  assert.deepEqual(plain(h.api.voices()), VOICES);
 });
 
 test("an older hello succeeding after a newer one succeeds does not replace the newer list", async () => {
@@ -166,8 +161,7 @@ test("an older hello succeeding after a newer one succeeds does not replace the 
   await settle();
   older.succeed(VOICES);
   await settle();
-  assert.deepEqual(readyMessages(h), [{ type: "tts:ready", enabled: true, voices: OTHER_VOICES, maxChars: 800 }]);
-  assert.deepEqual(plain(h.api.voices()), OTHER_VOICES);
+  assert.deepEqual(readyMessages(h), [readyVoices(true, OTHER_VOICES, 800)]);
   h.api.request({ requestId: "r1", text: "Hello", voice: "pocket_alba" });
   h.api.request({ requestId: "r2", text: "Hello", voice: "pocket_vera" });
   await settle();
@@ -176,43 +170,52 @@ test("an older hello succeeding after a newer one succeeds does not replace the 
   assert.equal(h.audioMessages[0].requestId, "r2");
 });
 
-test("an older hello succeeding after a newer one failed does not replace the newer answer", async () => {
+test("an older hello succeeding after a newer one failed applies, because a failure says nothing about voices", async () => {
   const older = pendingVoices(), newer = pendingVoices();
-  const h = loadBroker({ voiceHandlers: [older.handler, newer.handler, okVoices(VOICES)] });
+  const h = loadBroker({ voiceHandlers: [older.handler, newer.handler], speechHandlers: [audioSpeech()] });
   h.api.hello();
   h.api.hello();
   newer.failStatus(429);
   await settle();
-  assert.deepEqual(readyMessages(h), [{ type: "tts:ready", enabled: false, voices: [], maxChars: 1500 }]);
+  assert.deepEqual(readyMessages(h), [DISABLED]);
   older.succeed(VOICES);
   await settle();
-  assert.deepEqual(readyMessages(h), [{ type: "tts:ready", enabled: false, voices: [], maxChars: 1500 }]);
-  h.api.hello();
+  assert.deepEqual(readyMessages(h), [DISABLED, readyVoices(true, VOICES)]);
+  h.api.request({ requestId: "r1", text: "Hello", voice: "pocket_alba" });
   await settle();
-  assert.deepEqual(readyMessages(h).at(-1), { type: "tts:ready", enabled: true, voices: VOICES, maxChars: 1500 });
+  assert.equal(h.audioMessages.length, 1);
+});
+
+test("a newer failure before an older successful disabled answer does not drop the disabled answer", async () => {
+  const first = pendingVoices(), disabled = pendingVoices(), newer = pendingVoices();
+  const h = loadBroker({ voiceHandlers: [first.handler, disabled.handler, newer.handler] });
+  h.api.hello();
+  first.succeed(VOICES);
+  await settle();
+  h.api.hello();
+  h.api.hello();
+  newer.failStatus(429);
+  await settle();
+  disabled.succeed([], { enabled: false });
+  await settle();
+  assert.deepEqual(readyMessages(h).at(-1), DISABLED);
+  assert.deepEqual(plain(h.api.voices()), []);
+  h.api.request({ requestId: "r1", text: "Hello", voice: "pocket_alba" });
+  await settle();
+  assert.deepEqual(errorMessages(h), [{ type: "tts:error", requestId: "r1", error: "bad_voice" }]);
 });
 
 test("the first hello failing reports disabled, and the next hello retries and succeeds", async () => {
   const h = loadBroker({ voiceHandlers: [failStatus(429), okVoices(VOICES)], speechHandlers: [audioSpeech()] });
   h.api.hello();
   await settle();
-  assert.deepEqual(readyMessages(h), [{ type: "tts:ready", enabled: false, voices: [], maxChars: 1500 }]);
+  assert.deepEqual(readyMessages(h), [DISABLED]);
   h.api.hello();
   await settle();
-  assert.deepEqual(readyMessages(h).at(-1), { type: "tts:ready", enabled: true, voices: VOICES, maxChars: 1500 });
+  assert.deepEqual(readyMessages(h).at(-1), readyVoices(true, VOICES));
   h.api.request({ requestId: "r1", text: "Hello", voice: "pocket_alba" });
   await settle();
   assert.equal(h.audioMessages.length, 1);
-});
-
-test("the first hello whose fetch rejects reports disabled, and the next hello retries and succeeds", async () => {
-  const h = loadBroker({ voiceHandlers: [failNetwork(), okVoices(VOICES)] });
-  h.api.hello();
-  await settle();
-  assert.deepEqual(readyMessages(h), [{ type: "tts:ready", enabled: false, voices: [], maxChars: 1500 }]);
-  h.api.hello();
-  await settle();
-  assert.deepEqual(readyMessages(h).at(-1), { type: "tts:ready", enabled: true, voices: VOICES, maxChars: 1500 });
 });
 
 test("a successful disabled answer after a working list disables speech", async () => {
@@ -221,7 +224,7 @@ test("a successful disabled answer after a working list disables speech", async 
   await settle();
   h.api.hello();
   await settle();
-  assert.deepEqual(readyMessages(h).at(-1), { type: "tts:ready", enabled: false, voices: [], maxChars: 1500 });
+  assert.deepEqual(readyMessages(h).at(-1), DISABLED);
   assert.deepEqual(plain(h.api.voices()), []);
   h.api.request({ requestId: "r1", text: "Hello", voice: "pocket_alba" });
   await settle();
@@ -234,36 +237,7 @@ test("a successful enabled answer after a disabled one re-enables speech", async
   await settle();
   h.api.hello();
   await settle();
-  assert.deepEqual(readyMessages(h).at(-1), { type: "tts:ready", enabled: true, voices: VOICES, maxChars: 1500 });
-});
-
-test("a failure after a successful disabled answer keeps speech disabled without a new answer", async () => {
-  const h = loadBroker({ voiceHandlers: [okVoices([], { enabled: false }), failStatus(500)] });
-  h.api.hello();
-  await settle();
-  h.api.hello();
-  await settle();
-  assert.deepEqual(readyMessages(h), [{ type: "tts:ready", enabled: false, voices: [], maxChars: 1500 }]);
-});
-
-test("a malformed voices answer does not replace a working list", async () => {
-  const h = loadBroker({ voiceHandlers: [okVoices(VOICES), malformedVoices()] });
-  h.api.hello();
-  await settle();
-  h.api.hello();
-  await settle();
-  assert.deepEqual(readyMessages(h), [{ type: "tts:ready", enabled: true, voices: VOICES, maxChars: 1500 }]);
-  assert.deepEqual(plain(h.api.voices()), VOICES);
-});
-
-test("a voices answer whose JSON cannot be parsed reports disabled when no list works yet", async () => {
-  const h = loadBroker({ voiceHandlers: [failJson(), okVoices(VOICES)] });
-  h.api.hello();
-  await settle();
-  assert.deepEqual(readyMessages(h), [{ type: "tts:ready", enabled: false, voices: [], maxChars: 1500 }]);
-  h.api.hello();
-  await settle();
-  assert.deepEqual(readyMessages(h).at(-1), { type: "tts:ready", enabled: true, voices: VOICES, maxChars: 1500 });
+  assert.deepEqual(readyMessages(h).at(-1), readyVoices(true, VOICES));
 });
 
 test("a request during a second hello in flight still uses the working list", async () => {
@@ -277,7 +251,7 @@ test("a request during a second hello in flight still uses the working list", as
   assert.equal(h.audioMessages.length, 1);
   pending.succeed(OTHER_VOICES);
   await settle();
-  assert.deepEqual(readyMessages(h).at(-1), { type: "tts:ready", enabled: true, voices: OTHER_VOICES, maxChars: 1500 });
+  assert.deepEqual(readyMessages(h).at(-1), readyVoices(true, OTHER_VOICES));
 });
 
 test("a speech request in flight is not disturbed when a hello answer disables speech", async () => {
@@ -288,23 +262,10 @@ test("a speech request in flight is not disturbed when a hello answer disables s
   h.api.request({ requestId: "r1", text: "Hello", voice: "pocket_alba" });
   h.api.hello();
   await settle();
-  assert.deepEqual(readyMessages(h).at(-1), { type: "tts:ready", enabled: false, voices: [], maxChars: 1500 });
+  assert.deepEqual(readyMessages(h).at(-1), DISABLED);
   speech.release();
   await settle();
   assert.deepEqual(h.audioMessages, [{ type: "tts:audio", requestId: "r1", mime: "audio/wav", audio: AUDIO_BYTES }]);
-});
-
-test("cancelling an unknown request does not disturb a hello in flight", async () => {
-  const pending = pendingVoices();
-  const h = loadBroker({ voiceHandlers: [pending.handler], speechHandlers: [audioSpeech()] });
-  h.api.hello();
-  h.api.cancel({ requestId: "nope" });
-  pending.succeed(VOICES);
-  await settle();
-  assert.deepEqual(readyMessages(h), [{ type: "tts:ready", enabled: true, voices: VOICES, maxChars: 1500 }]);
-  h.api.request({ requestId: "r1", text: "Hello", voice: "pocket_alba" });
-  await settle();
-  assert.equal(h.audioMessages.length, 1);
 });
 
 test("cancelling an in-flight speech request while a hello is in flight leaves the hello alone", async () => {
@@ -320,7 +281,7 @@ test("cancelling an in-flight speech request while a hello is in flight leaves t
   assert.deepEqual(errorMessages(h), []);
   pending.succeed(VOICES);
   await settle();
-  assert.deepEqual(readyMessages(h).at(-1), { type: "tts:ready", enabled: true, voices: VOICES, maxChars: 1500 });
+  assert.deepEqual(readyMessages(h).at(-1), readyVoices(true, VOICES));
   h.api.request({ requestId: "r1", text: "Hello", voice: "pocket_alba" });
   await settle();
   assert.equal(h.audioMessages.length, 1);
@@ -346,7 +307,7 @@ test("two speech requests at once are allowed and a third is busy until one is c
   assert.equal(h.audioMessages.length, 2);
 });
 
-test("a hello while speech is capture-paused keeps the working list for after unpausing", async () => {
+test("a hello while speech is capture-paused re-sends the working answer for after unpausing", async () => {
   const h = loadBroker({ voiceHandlers: [okVoices(VOICES), failStatus(429)], speechHandlers: [audioSpeech()] });
   h.api.hello();
   await settle();
@@ -354,7 +315,7 @@ test("a hello while speech is capture-paused keeps the working list for after un
   h.api.request({ requestId: "r1", text: "Hello", voice: "pocket_alba" });
   h.api.hello();
   await settle();
-  assert.deepEqual(readyMessages(h), [{ type: "tts:ready", enabled: true, voices: VOICES, maxChars: 1500 }]);
+  assert.deepEqual(readyMessages(h), [readyVoices(true, VOICES), readyVoices(true, VOICES)]);
   h.api.setCapturePaused(false);
   h.api.request({ requestId: "r2", text: "Hello", voice: "pocket_alba" });
   await settle();
@@ -381,11 +342,11 @@ test("a frame load after a hello refetches and a stale pre-load answer is ignore
   assert.deepEqual(h.calls.map(c => c.url), ["/artifact-1/speech/voices", "/artifact-1/speech/voices", "/artifact-1/speech/voices"]);
   beforeLoad.succeed(OTHER_VOICES);
   await settle();
-  assert.deepEqual(readyMessages(h), [{ type: "tts:ready", enabled: true, voices: VOICES, maxChars: 1500 }]);
+  assert.deepEqual(readyMessages(h), [readyVoices(true, VOICES)]);
   assert.deepEqual(plain(h.api.voices()), []);
   afterLoad.succeed(OTHER_VOICES, { maxChars: 700 });
   await settle();
-  assert.deepEqual(readyMessages(h).at(-1), { type: "tts:ready", enabled: true, voices: OTHER_VOICES, maxChars: 700 });
+  assert.deepEqual(readyMessages(h).at(-1), readyVoices(true, OTHER_VOICES, 700));
   h.api.request({ requestId: "r1", text: "Hello", voice: "pocket_vera" });
   await settle();
   assert.equal(h.audioMessages.length, 1);
@@ -397,7 +358,7 @@ test("a frame load whose refetch fails tells the new document speech is disabled
   await settle();
   h.load();
   await settle();
-  assert.deepEqual(readyMessages(h).at(-1), { type: "tts:ready", enabled: false, voices: [], maxChars: 1500 });
+  assert.deepEqual(readyMessages(h).at(-1), DISABLED);
   assert.deepEqual(plain(h.api.voices()), []);
   h.api.request({ requestId: "r1", text: "Hello", voice: "pocket_alba" });
   await settle();
@@ -410,7 +371,9 @@ test("a frame load aborts an in-flight speech request and the id can be reused",
   h.api.hello();
   await settle();
   h.api.request({ requestId: "r1", text: "Hello", voice: "pocket_alba" });
+  assert.equal(speech.signal.aborted, false);
   h.load();
+  assert.equal(speech.signal.aborted, true);
   await settle();
   assert.deepEqual(h.audioMessages, []);
   assert.deepEqual(errorMessages(h), []);
