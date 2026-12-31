@@ -124,30 +124,15 @@ fn bindings_audit(fixture: &Fixture, artifact_id: &str) -> Vec<(String, String)>
         .expect("read audit events")
 }
 
-/// Reload the stored row for an artifact id, using only the id.
-fn reload_by_id(fixture: &Fixture, id: &str) -> artifact_mcp::model::ArtifactMeta {
-    let dummy = artifact_mcp::model::ArtifactMeta {
-        id: artifact_mcp::model::ArtifactId(id.to_owned()),
-        client_id: artifact_mcp::model::ClientId("client-1".to_owned()),
-        org: artifact_mcp::model::OrgId(TEST_ORG.to_owned()),
-        title: String::new(),
-        description: String::new(),
-        bytes: 0,
-        created_at: artifact_mcp::model::Timestamp(String::new()),
-        updated_at: artifact_mcp::model::Timestamp(String::new()),
-        uploader_label: String::new(),
-        owner_email: None,
-        is_bundle: false,
-        entry: String::new(),
-        revision: 1,
-        category: String::new(),
-        hidden: false,
-        body_sha256: String::new(),
-        artifact_key: None,
-        starter_slug: None,
-        archived_at: None,
-    };
-    fixture.reload(&dummy).expect("row present")
+/// The one artifact of the fixture tenant, read like a gallery: a concealed one is missing.
+async fn sole_artifact(fixture: &Fixture) -> artifact_mcp::model::ArtifactMeta {
+    fixture
+        .store
+        .list_org_artifacts(&artifact_mcp::model::OrgId(TEST_ORG.to_owned()), true)
+        .await
+        .expect("list artifacts")
+        .pop()
+        .expect("a visible artifact")
 }
 
 fn seed_snapshot(fixture: &Fixture, artifact_id: &str, binding: &str) {
@@ -327,10 +312,7 @@ async fn publish_with_bindings_crashes_are_repaired_by_startup_reconciliation() 
                 1,
                 "{context}"
             );
-            let meta = reload_by_id(
-                &fixture,
-                &fixture.scalar::<String>("SELECT id FROM artifacts"),
-            );
+            let meta = sole_artifact(&fixture).await;
             assert_eq!(fixture.body_on_disk(&meta).as_deref(), Some(OLD));
             assert_eq!(
                 stored_manifest(&fixture, &meta.id.0),
@@ -388,10 +370,7 @@ async fn publish_with_bindings_barrier_recovery_applies_manifest() {
         .await
         .expect("startup proves and completes the publish");
     assert_eq!(fixture.count("SELECT COUNT(*) FROM artifacts"), 1);
-    let meta = reload_by_id(
-        &fixture,
-        &fixture.scalar::<String>("SELECT id FROM artifacts"),
-    );
+    let meta = sole_artifact(&fixture).await;
     assert_eq!(fixture.body_on_disk(&meta).as_deref(), Some(OLD));
     assert_eq!(
         stored_manifest(&fixture, &meta.id.0),
@@ -433,10 +412,7 @@ async fn publish_compensation_delete_failure_recovers_with_manifest() {
         .audit_storage(true)
         .await
         .expect("startup recovers the publish from staging");
-    let meta = reload_by_id(
-        &fixture,
-        &fixture.scalar::<String>("SELECT id FROM artifacts"),
-    );
+    let meta = sole_artifact(&fixture).await;
     assert_eq!(fixture.body_on_disk(&meta).as_deref(), Some(OLD));
     assert_eq!(
         stored_manifest(&fixture, &meta.id.0),

@@ -55,7 +55,7 @@ impl ArtifactService for ArtifactStore {
         &self,
         request: PublishArtifact,
         audit: MutationAudit,
-        prepared: crate::data::PreparedBindings,
+        prepared: PreparedBindings,
     ) -> BoxFuture<'_, Result<PublishedArtifact, AppError>> {
         Box::pin(async move { self.publish_internal(request, audit, Some(prepared)).await })
     }
@@ -373,7 +373,7 @@ impl ArtifactService for ArtifactStore {
         artifact: AuthorizedArtifact,
         update: ArtifactUpdate,
         audit: MutationAudit,
-        prepared: crate::data::PreparedBindings,
+        prepared: PreparedBindings,
     ) -> BoxFuture<'_, Result<UpdateArtifactResult, AppError>> {
         Box::pin(async move {
             self.update_for_with_bindings(artifact.meta(), update, audit, Some(prepared))
@@ -494,24 +494,21 @@ impl ArtifactService for ArtifactStore {
 }
 
 impl ArtifactStore {
-    /// Publish, with or without a prepared manifest. The whole `PreparedBindings`
-    /// value is moved into the blocking closure, so its write-lock guard is held
-    /// across the gate wait and dropped only when the final transaction has
-    /// committed (or the call has been undone) — even if this future is dropped.
+    /// Publish, with or without a prepared manifest. The blocking closure owns the manifest and
+    /// its lock, as in `update_for_with_bindings`.
     async fn publish_internal(
         &self,
         request: PublishArtifact,
         audit: MutationAudit,
-        prepared: Option<crate::data::PreparedBindings>,
+        prepared: Option<PreparedBindings>,
     ) -> Result<PublishedArtifact, AppError> {
         let context = self.context();
-        let store = self.clone();
         let published = self
             .with_write_gate(move |gate, conn| {
                 context.publish_sync(gate, conn, request, audit, prepared.as_ref())
             })
             .await?;
-        store.schedule_preview(published.meta.clone());
+        self.schedule_preview(published.meta.clone());
         Ok(published)
     }
 }

@@ -20,7 +20,7 @@ mod types;
 mod validate;
 
 pub use bindings::PreparedBindings;
-pub(crate) use bindings::apply_bindings_in_transaction;
+pub(crate) use bindings::{apply_bindings_in_transaction, bindings_audit_event};
 pub use capacity::{CapacityLimit, StreamAdmission, StreamCapacity};
 pub use types::{
     Binding, BindingManifest, DataEnvelope, Event, ImpactArtifact, OperationConfig, ParamConfig,

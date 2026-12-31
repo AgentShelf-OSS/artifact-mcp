@@ -43,6 +43,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
 use crate::config::{AppConfig, Clock, IdSource, StorageLimits, SystemClock};
+use crate::data::{PreparedBindings, apply_bindings_in_transaction, bindings_audit_event};
 use crate::error::AppError;
 use crate::integrations::delivery_envelope::{
     DeliveryEnvelopeV1, DeliveryPreviewReferenceV1, stable_delivery_event_id,

@@ -246,21 +246,22 @@ impl ArtifactStore {
             .await
     }
 
-    /// [`update_for`] with a prepared manifest. The whole `PreparedBindings` value
-    /// is moved into the blocking closure, so its guard is held across the gate
-    /// wait until the final transaction commits, even if this future is dropped.
+    /// [`Self::update_for`] with a prepared manifest. The blocking closure owns the manifest and
+    /// its lock: the work goes on when this future is dropped, for example by a client that
+    /// disconnects.
     pub(crate) async fn update_for_with_bindings(
         &self,
         meta: &ArtifactMeta,
         update: ArtifactUpdate,
         audit: MutationAudit,
-        prepared: Option<crate::data::PreparedBindings>,
+        prepared: Option<PreparedBindings>,
     ) -> Result<UpdateArtifactResult, AppError> {
         let context = self.context();
         let authorized = meta.clone();
         let updated = self
-            .with_write_gate(move |_gate, conn| {
+            .with_write_gate(move |gate, conn| {
                 context.update_locked(
+                    gate,
                     conn,
                     &authorized,
                     &update,

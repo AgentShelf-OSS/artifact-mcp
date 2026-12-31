@@ -154,26 +154,12 @@ impl DataBroker {
                 let t = c
                     .transaction_with_behavior(TransactionBehavior::Immediate)
                     .map_err(|error| DataError::internal("set bindings inner", error))?;
-                let _changed = apply_bindings_in_transaction(&t, &id, &org, &raw, None)
-                    .map_err(|error| DataError::internal("set bindings inner", error))?;
-                // A manifest-only write keeps its historical behaviour: the row is
-                // written and audited even when the manifest is unchanged.
+                apply_bindings_in_transaction(&t, &id, &org, &raw, None)?;
+                // This call writes and audits the manifest even when it is unchanged.
                 if let Some((context, key, event_id)) = audit {
-                    append_in_transaction(
-                        &t,
-                        &key,
-                        &event_id,
-                        &context,
-                        &AuditEvent {
-                            operation: "data_bindings.update".into(),
-                            target_type: "artifact".into(),
-                            target_id: id.clone(),
-                            result: "success".into(),
-                            classification: "admin".into(),
-                            revision: None,
-                        },
-                    )
-                    .map_err(|error| DataError::internal("append binding audit", error))?;
+                    let event = bindings_audit_event(&id, "success", "admin");
+                    append_in_transaction(&t, &key, &event_id, &context, &event)
+                        .map_err(|error| DataError::internal("append binding audit", error))?;
                 }
                 t.commit()
                     .map_err(|error| DataError::internal("set bindings inner", error))
@@ -221,16 +207,29 @@ impl DataBroker {
     }
 }
 
-/// The one transaction body that writes a manifest. `set_data_bindings`, the final
-/// lifecycle transaction, and startup recovery all call it; there is no second copy.
+/// The audit event of a changed binding grant.
+pub(crate) fn bindings_audit_event(
+    artifact_id: &str,
+    result: &str,
+    classification: &str,
+) -> AuditEvent {
+    AuditEvent {
+        operation: "data_bindings.update".into(),
+        target_type: "artifact".into(),
+        target_id: artifact_id.into(),
+        result: result.into(),
+        classification: classification.into(),
+        revision: None,
+    }
+}
+
+/// Write a manifest and report whether it differs from the stored one. The only code that does.
 ///
-/// It deletes producer data only for bindings whose definition changed or that were
-/// removed (an unchanged binding keeps its snapshots and events), writes the row in
-/// one upsert, and returns whether the manifest changed. `min_revision` is applied
-/// only when the manifest changed — a combined publication passes the new revision
-/// unconditionally and the unchanged case keeps the stored value; `set_data_bindings`
-/// passes `None` and never raises it. The caller commits (or rolls back) the
-/// transaction and appends its own audit event in it.
+/// Producer data of a changed or removed binding is deleted; an unchanged binding keeps its
+/// snapshots and events. A publication passes its revision as `min_revision`, and an unchanged
+/// manifest then writes nothing. `set_data_bindings` passes `None`, which keeps the stored
+/// `min_revision` and always writes the row. The caller commits, and audits in the same
+/// transaction.
 pub(crate) fn apply_bindings_in_transaction(
     tx: &Transaction<'_>,
     artifact_id: &str,
@@ -238,8 +237,12 @@ pub(crate) fn apply_bindings_in_transaction(
     manifest_json: &str,
     min_revision: Option<u64>,
 ) -> Result<bool, DataError> {
-    let next: BindingManifest = serde_json::from_str(manifest_json)
-        .map_err(|error| DataError::internal("apply bindings", error))?;
+    let failed = |error| DataError::internal("apply bindings", error);
+    let parse = |raw: &str| {
+        serde_json::from_str::<BindingManifest>(raw)
+            .map_err(|error| DataError::internal("apply bindings", error))
+    };
+    let next = parse(manifest_json)?;
     let previous = tx
         .query_row(
             "SELECT org, bindings FROM artifact_data_bindings WHERE artifact_id = ?1",
@@ -247,42 +250,29 @@ pub(crate) fn apply_bindings_in_transaction(
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
         )
         .optional()
-        .map_err(|error| DataError::internal("apply bindings", error))?;
-    let changed = match &previous {
-        None => true,
-        Some((previous_org, previous_raw)) => {
-            previous_org != org
-                || serde_json::from_str::<BindingManifest>(previous_raw)
-                    .map_err(|error| DataError::internal("apply bindings", error))?
-                    != next
-        }
-    };
-    if let Some((previous_org, previous_raw)) = &previous {
-        let old: BindingManifest = serde_json::from_str(previous_raw)
-            .map_err(|error| DataError::internal("apply bindings", error))?;
-        let removed: Vec<&String> = old
-            .bindings
-            .iter()
-            .filter(|(name, binding)| {
-                previous_org != org || next.bindings.get(*name) != Some(*binding)
-            })
-            .map(|(name, _)| name)
-            .collect();
-        for binding in removed {
-            tx.execute(
+        .map_err(failed)?
+        .map(|(previous_org, raw)| Ok::<_, DataError>((previous_org == org, parse(&raw)?)))
+        .transpose()?;
+    let changed = previous
+        .as_ref()
+        .is_none_or(|(same_org, old)| !same_org || *old != next);
+    if !changed && min_revision.is_some() {
+        return Ok(false);
+    }
+    if let Some((same_org, old)) = &previous {
+        for (name, binding) in &old.bindings {
+            if *same_org && next.bindings.get(name) == Some(binding) {
+                continue;
+            }
+            for sql in [
                 "DELETE FROM artifact_data_snapshots WHERE artifact_id = ?1 AND binding = ?2",
-                (artifact_id, binding),
-            )
-            .map_err(|error| DataError::internal("apply bindings", error))?;
-            tx.execute(
                 "DELETE FROM artifact_data_events WHERE artifact_id = ?1 AND binding = ?2",
-                (artifact_id, binding),
-            )
-            .map_err(|error| DataError::internal("apply bindings", error))?;
+            ] {
+                tx.execute(sql, (artifact_id, name)).map_err(failed)?;
+            }
         }
     }
-    let effective = changed.then_some(min_revision).flatten();
-    let min = effective
+    let min_revision = min_revision
         .map(i64::try_from)
         .transpose()
         .map_err(|error| DataError::internal("apply bindings", error))?;
@@ -293,8 +283,8 @@ pub(crate) fn apply_bindings_in_transaction(
          ON CONFLICT(artifact_id) DO UPDATE SET org = excluded.org, \
          bindings = excluded.bindings, min_revision = COALESCE(?4, min_revision), \
          updated_at = excluded.updated_at",
-        params![artifact_id, org, manifest_json, min],
+        params![artifact_id, org, manifest_json, min_revision],
     )
-    .map_err(|error| DataError::internal("apply bindings", error))?;
+    .map_err(failed)?;
     Ok(changed)
 }

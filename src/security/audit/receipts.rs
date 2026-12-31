@@ -367,10 +367,8 @@ pub fn finalize_receipt_in_transaction(
     Ok((row, false))
 }
 
-/// The actor context of a pending receipt, read before finalization releases it.
-/// `None` when the intent has no receipt (a legacy intent). Recovery uses this to
-/// audit a recovered binding manifest exactly as the publication event was audited.
-pub fn pending_receipt_context(
+/// The verified actor and tenant of the request that reserved an intent's receipt.
+pub fn receipt_context(
     tx: &Transaction<'_>,
     intent_id: &str,
 ) -> Result<Option<AuditContext>, AppError> {

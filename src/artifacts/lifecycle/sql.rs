@@ -110,8 +110,7 @@ pub(super) fn start_durability_intent(
     expected_sha256: &str,
     prior_sha256: &str,
     staging_path: &Path,
-    // A prepared binding manifest, stored verbatim for the final transaction and
-    // for recovery. `None` for calls that carry no manifest.
+    // The manifest that recovery applies when it completes this publication.
     bindings: Option<&str>,
 ) -> Result<(), AppError> {
     // SQLite is not an authority for filesystem paths. Persist only the generated transient

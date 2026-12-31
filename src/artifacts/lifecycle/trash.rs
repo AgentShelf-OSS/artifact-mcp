@@ -12,7 +12,7 @@ impl StoreContext {
     /// `update` snapshots the *current* revision first, so a restore is itself undoable.
     pub(super) fn restore_sync(
         &self,
-        _gate: &WriteGate<'_>,
+        gate: &WriteGate<'_>,
         conn: &mut Connection,
         id: &str,
         revision: u64,
@@ -58,7 +58,8 @@ impl StoreContext {
             content: Some(content),
             starter_slug: None,
         };
-        let result = self.update_locked(conn, &meta, &update, &audit, "artifact.restore", None)?;
+        let result =
+            self.update_locked(gate, conn, &meta, &update, &audit, "artifact.restore", None)?;
         Ok(RestoreArtifactResult {
             meta: result.meta,
             restored_from: row.revision,

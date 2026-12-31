@@ -25,17 +25,16 @@ impl StoreContext {
     /// `meta.revision` when the client omitted it, and the frozen [`ArtifactUpdate`] has no
     /// "absent" state. Restore calls this directly, under the same gate, to keep the source
     /// revision's metadata/body read and its replay as one linearized operation.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn update_locked(
         &self,
+        _gate: &WriteGate<'_>,
         conn: &mut Connection,
         authorized: &ArtifactMeta,
         update: &ArtifactUpdate,
         audit: &MutationAudit,
         operation: &str,
-        // A manifest prepared under the broker's write lock. The owned guard
-        // behind it is moved into this closure, so it stays alive until the
-        // final transaction commits even if the caller's future is dropped.
-        bindings: Option<&crate::data::PreparedBindings>,
+        bindings: Option<&PreparedBindings>,
     ) -> Result<UpdateArtifactResult, AppError> {
         let id = authorized.id.0.as_str();
         let Some(mut meta) = load_meta(conn, id)? else {
@@ -44,11 +43,9 @@ impl StoreContext {
         let scoped_audit = audit.for_affected_tenant(&meta.org);
         let audit = &scoped_audit;
         let safe_id = SafeArtifactId::parse(id).ok_or(AppError::ConcealedNotFound)?;
-        // The artifact must still live in the organization the manifest was prepared
-        // for; a move between preparation and commit refuses, changing nothing.
-        if let Some(prepared) = &bindings
-            && prepared.org() != meta.org.0
-        {
+        // The sources of the manifest were checked for one organization, and the artifact can
+        // have moved to another one since.
+        if bindings.is_some_and(|prepared| prepared.org() != meta.org.0) {
             return Err(AppError::Conflict("conflict".to_owned()));
         }
 
@@ -102,7 +99,7 @@ impl StoreContext {
             &meta,
             &safe_id,
             &plan,
-            bindings.map(crate::data::PreparedBindings::manifest_json),
+            bindings.map(PreparedBindings::manifest_json),
         )?;
 
         let before = MetaBefore {
@@ -191,49 +188,26 @@ impl StoreContext {
                 audit,
                 intent_id: &intent_id,
                 operation,
-                bindings: bindings.map(crate::data::PreparedBindings::manifest_json),
+                bindings,
             },
         )
     }
 
-    /// Manifest-only update: no new revision, no intent. The manifest and any pending
-    /// starter attribution commit in one transaction; the manifest is audited only
-    /// when it changed, so a no-change call writes no audit event.
+    /// An update that changes no content makes no revision and needs no intent: the manifest and
+    /// the starter attribution commit in one transaction.
     fn apply_bindings_only(
         &self,
         conn: &mut Connection,
         meta: &mut ArtifactMeta,
         audit: &MutationAudit,
-        prepared: &crate::data::PreparedBindings,
+        prepared: &PreparedBindings,
         starter: Option<&str>,
     ) -> Result<bool, AppError> {
         let transaction = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| sql_error("open bindings-only update transaction", &error))?;
-        let bindings_changed = crate::data::apply_bindings_in_transaction(
-            &transaction,
-            &meta.id.0,
-            &meta.org.0,
-            prepared.manifest_json(),
-            Some(meta.revision),
-        )
-        .map_err(|_error| AppError::Internal)?;
-        if bindings_changed {
-            append_in_transaction(
-                &transaction,
-                &self.audit_key,
-                &audit.event_id()?,
-                audit.context(),
-                &crate::security::audit::AuditEvent {
-                    operation: "data_bindings.update".into(),
-                    target_type: "artifact".into(),
-                    target_id: meta.id.0.clone(),
-                    result: "success".into(),
-                    classification: "admin".into(),
-                    revision: None,
-                },
-            )?;
-        }
+        let bindings_changed =
+            self.apply_bindings(&transaction, audit, &meta.id.0, meta.revision, prepared)?;
         if let Some(starter) = starter.filter(|slug| Some(*slug) != meta.starter_slug.as_deref()) {
             record_starter_attribution(&transaction, meta, starter)?;
         }
@@ -605,5 +579,5 @@ struct UpdateBodyFinish<'a> {
     audit: &'a MutationAudit,
     intent_id: &'a str,
     operation: &'a str,
-    bindings: Option<&'a str>,
+    bindings: Option<&'a PreparedBindings>,
 }
