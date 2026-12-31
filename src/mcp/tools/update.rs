@@ -182,21 +182,35 @@ pub(crate) fn with_warning(payload: OrderedJson, warning: Option<String>) -> Ord
 }
 
 /// Shared `update_artifact` execution and error mapping, also used by keyed publish.
-pub(crate) async fn run_update(
+/// The prepared guard is moved into that call, so nothing slow may happen first.
+pub(crate) async fn run_update_with_bindings(
     owned: OwnedArtifact,
     update: ArtifactUpdate,
     auth: &PublisherIdentity,
     deps: &AppDeps,
+    prepared: Option<crate::data::PreparedBindings>,
 ) -> Result<crate::model::UpdateArtifactResult, McpError> {
-    let result = match deps
-        .artifacts
-        .update(
-            owned.into_authorized(),
-            update,
-            MutationAudit::publisher(auth)?,
-        )
-        .await
-    {
+    let result = match match prepared {
+        Some(prepared) => {
+            deps.artifacts
+                .update_with_bindings(
+                    owned.into_authorized(),
+                    update,
+                    MutationAudit::publisher(auth)?,
+                    prepared,
+                )
+                .await
+        }
+        None => {
+            deps.artifacts
+                .update(
+                    owned.into_authorized(),
+                    update,
+                    MutationAudit::publisher(auth)?,
+                )
+                .await
+        }
+    } {
         Ok(result) => result,
         Err(AppError::Conflict(_)) => {
             return Err(AppError::Conflict(UPDATE_CONFLICT_ERROR.to_owned()).into());
@@ -366,6 +380,7 @@ pub(crate) async fn update_artifact(
 ) -> Result<Value, McpError> {
     let id = nonempty_protocol_string(arguments, "id")?;
     let discard_newer = discard_newer_argument(arguments)?;
+    let bindings = super::data::parse_bindings_argument(arguments)?;
     let owned = publisher_write(id, auth, deps).await?;
     let pre = owned.meta().clone();
     let expected_revision = match arguments.get("expected_revision") {
@@ -431,17 +446,26 @@ pub(crate) async fn update_artifact(
         content,
         starter_slug: None,
     };
-    let result = run_update(owned, update, auth, deps).await?;
+    let prepared = match &bindings {
+        Some(manifest) => {
+            Some(super::data::prepare_bindings_for(deps, &pre.org.0, manifest.clone()).await?)
+        }
+        None => None,
+    };
+    let result = run_update_with_bindings(owned, update, auth, deps, prepared).await?;
     let view = ArtifactPublicView::from_meta(&result.meta);
     tool_result(with_warning(
-        object! {
-            "id" => OrderedJson::string(view.id.0.clone()),
-            "url" => OrderedJson::string(artifact_url(deps, &view.id)),
-            "revision" => OrderedJson::number_u64(view.revision),
-            "bytes" => OrderedJson::number_u64(view.bytes),
-            "entry" => OrderedJson::string(view.entry),
-            "category" => OrderedJson::string(view.category),
-        },
+        super::data::with_bindings(
+            object! {
+                "id" => OrderedJson::string(view.id.0.clone()),
+                "url" => OrderedJson::string(artifact_url(deps, &view.id)),
+                "revision" => OrderedJson::number_u64(view.revision),
+                "bytes" => OrderedJson::number_u64(view.bytes),
+                "entry" => OrderedJson::string(view.entry),
+                "category" => OrderedJson::string(view.category),
+            },
+            bindings.as_ref(),
+        ),
         warning,
     ))
 }

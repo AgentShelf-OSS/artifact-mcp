@@ -53,14 +53,9 @@ pub(crate) async fn data_bindings(
             serde_json::from_value(bindings).expect("OrderedJson accepts every serde_json::Value");
         return tool_result(object! { "id" => OrderedJson::string(id), "bindings" => bindings });
     }
-    let raw = arguments
-        .get("bindings")
-        .cloned()
-        .ok_or_else(|| JsonRpcError::InvalidParams("bindings is required".into()))?;
-    let raw = serde_json::to_value(raw).expect("OrderedJson serializes through serde_json::Value");
-    let manifest: crate::data::BindingManifest =
-        serde_json::from_value(serde_json::json!({"bindings": raw}))
-            .map_err(|_| AppError::Validation("bad_params".into()))?;
+    let Some(manifest) = parse_bindings_argument(arguments)? else {
+        return Err(JsonRpcError::InvalidParams("bindings is required".into()).into());
+    };
     // A binding grants the artifact's code access to a server-credentialed source, so the change
     // is a security event. The browser route for the same change is audited; this one was not.
     // The tenant comes from the stored artifact, so an administrator key acting on another
@@ -70,11 +65,67 @@ pub(crate) async fn data_bindings(
         .set_bindings_audited(id, manifest.clone(), &authorized.meta().org.0, audit)
         .await
         .map_err(data_error)?;
-    let bindings = serde_json::to_value(manifest.bindings)
+    tool_result(object! {
+        "id" => OrderedJson::string(id),
+        "bindings" => bindings_value(&manifest),
+    })
+}
+
+/// Parse the optional `bindings` argument exactly as `set_data_bindings` parses a required
+/// one: `None` when absent, `bad_params` for anything that is not a bindings object.
+/// Publishing tools call this before any permission or ownership check (ADR-0029 part 3).
+pub(crate) fn parse_bindings_argument(
+    arguments: &OrderedJson,
+) -> Result<Option<crate::data::BindingManifest>, McpError> {
+    let Some(raw) = arguments.get("bindings") else {
+        return Ok(None);
+    };
+    let raw = serde_json::to_value(raw.clone())
+        .expect("OrderedJson serializes through serde_json::Value");
+    serde_json::from_value(serde_json::json!({"bindings": raw}))
+        .map(Some)
+        .map_err(|_| AppError::Validation("bad_params".into()).into())
+}
+
+/// The manifest in the form `set_data_bindings` returns: its `bindings` object, with the
+/// defaults the parse filled in.
+fn bindings_value(manifest: &crate::data::BindingManifest) -> OrderedJson {
+    let bindings = serde_json::to_value(&manifest.bindings)
         .expect("bindings contain only string keys, strings, and string arrays");
-    let bindings: OrderedJson =
-        serde_json::from_value(bindings).expect("OrderedJson accepts every serde_json::Value");
-    tool_result(object! { "id" => OrderedJson::string(id), "bindings" => bindings })
+    serde_json::from_value(bindings).expect("OrderedJson accepts every serde_json::Value")
+}
+
+/// Append a `bindings` field when the caller supplied a manifest, so replies without one
+/// stay byte for byte the old ones.
+pub(crate) fn with_bindings(
+    payload: OrderedJson,
+    manifest: Option<&crate::data::BindingManifest>,
+) -> OrderedJson {
+    let Some(manifest) = manifest else {
+        return payload;
+    };
+    match payload {
+        OrderedJson::Object(mut entries) => {
+            entries.push(("bindings".to_owned(), bindings_value(manifest)));
+            OrderedJson::Object(entries)
+        }
+        payload => payload,
+    }
+}
+
+/// Validate a parsed manifest for `org` and take the live-data write lock, which the
+/// caller must hold, via the returned value, until the lifecycle store call that installs
+/// it. Nothing slow may happen between this and that call.
+pub(crate) async fn prepare_bindings_for(
+    deps: &AppDeps,
+    org: &str,
+    manifest: crate::data::BindingManifest,
+) -> Result<crate::data::PreparedBindings, McpError> {
+    deps.data
+        .prepare_bindings(org, manifest)
+        .await
+        .map_err(data_error)
+        .map_err(McpError::from)
 }
 
 pub(crate) async fn set_artifact_data(

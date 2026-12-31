@@ -109,6 +109,30 @@ Administrators can manage persisted sources and artifact bindings in
 [the Connections workspace](#manage-connections-in-administration). Operator-file sources
 remain available as read-only entries.
 
+Publish the HTML and the manifest in one call with `bindings` on `publish_artifact` or
+`publish_bundle`, or with `update_artifact` for an existing artifact. The manifest is applied
+together with the content or not at all, and the answer carries the `bindings` field as
+`set_data_bindings` returns it. Omit `bindings` to keep the current manifest; `{}` removes all
+bindings. An `update_artifact` with `bindings` and no content changes only the manifest.
+
+```json
+{
+  "html": "<script>/* ... */</script>",
+  "title": "PR Watch",
+  "bindings": {
+    "reviews": {
+      "source": "pr-watch",
+      "operations": ["status"],
+      "subscriptions": ["events"]
+    }
+  }
+}
+```
+
+Use `set_data_bindings` instead when only the manifest changes and no new HTML goes with it.
+For retries, publish with an `artifact_key`, or send `expected_revision` with `update_artifact`;
+the call is safe to repeat.
+
 Operators and administrators configure sources; a publisher chooses only among those sources.
 At most eight bindings and sixteen concurrent subscriptions belong to an artifact connection.
 Changing a binding's definition clears its producer data. Unchanged bindings retain their data.

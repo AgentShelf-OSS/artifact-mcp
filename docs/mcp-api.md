@@ -48,13 +48,13 @@ for required claims and scopes.
 
 | Tool | Purpose |
 |---|---|
-| `publish_artifact(html, title, description, category, org, artifact_key?, discard_newer?, starter?)` | Publish one self-contained HTML page. With `artifact_key`, update the existing keyed artifact in place. Modern MCP accepts `starter`. |
-| `publish_bundle(files, entry, title, description, category, org, artifact_key?, discard_newer?, starter?)` | Publish a multi-file artifact. `files` maps paths to content. With `artifact_key`, replace the existing keyed bundle in place. Modern MCP accepts `starter`. |
+| `publish_artifact(html, title, description, category, org, artifact_key?, discard_newer?, starter?, bindings?)` | Publish one self-contained HTML page. With `artifact_key`, update the existing keyed artifact in place. Modern MCP accepts `starter`. |
+| `publish_bundle(files, entry, title, description, category, org, artifact_key?, discard_newer?, starter?, bindings?)` | Publish a multi-file artifact. `files` maps paths to content. With `artifact_key`, replace the existing keyed bundle in place. Modern MCP accepts `starter`. |
 | `list_artifacts(include_archived?, limit?, cursor?)` | List artifacts available to the current key, including their URLs. Archived artifacts are left out, and `archived_count` tells how many. Modern MCP accepts `include_archived` and optional paging. |
 | `read_artifact(id, path?, revision?, offset?, limit?)` | Read an artifact, retained revision, or bundle file with bounded UTF-8 paging. |
 | `list_starters(kind?, uses?)` | List built-in starter manifests for documents and internal tools. Modern MCP only. |
 | `read_starter(slug, path?, offset?, limit?)` | Read starter HTML, a bundle inventory, or one bundle file. Modern MCP only. |
-| `update_artifact(id, html\|files, entry, title, description, category, expected_revision?, discard_newer?)` | Replace content or metadata at the same URL and create a revision. |
+| `update_artifact(id, html\|files, entry, title, description, category, expected_revision?, discard_newer?, bindings?)` | Replace content or metadata at the same URL and create a revision. |
 | `patch_artifact(id, expected_revision, edits, path?)` | Apply an atomic, revision-guarded batch of UTF-8-safe partial edits. |
 | `set_visibility(id, hidden)` | Unlist or relist an artifact. |
 | `archive_artifacts(artifact_ids, archived?)` | Move up to 100 owned artifacts out of the library lists, or back with `archived: false`. Links, revisions and folders are kept. Modern MCP only. |
@@ -93,6 +93,12 @@ The legacy catalog contains 34 tools. MCP 2026 adds `regenerate_artifact_preview
 
 Live-data discovery and binding reads require `artifacts:read`; binding and producer writes require
 `artifacts:publish` plus the existing artifact write policy.
+
+`publish_artifact`, `publish_bundle`, and `update_artifact` accept an optional `bindings` object
+with the same schema as `set_data_bindings`: the complete manifest, applied together with the
+content or not at all. Omit it to keep the current bindings; `{}` removes all bindings. An
+update with `bindings` and no content changes only the manifest and creates no revision. The
+answer then carries a `bindings` field in the form `set_data_bindings` returns.
 
 `set_artifact_reminder` requires `artifacts:publish` and the artifact write policy. Give exactly one
 of `fire_at` (epoch milliseconds) or `delay_seconds`; the time must be 60 seconds to 30 days ahead.

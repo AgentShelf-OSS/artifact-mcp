@@ -30,7 +30,8 @@
       "revision": { "type": "integer" },
       "artifact_key": { "type": "string" },
       "created": { "type": "boolean" },
-      "warnings": { "type": "array", "items": { "type": "string" } }
+      "warnings": { "type": "array", "items": { "type": "string" } },
+      "bindings": { "type": "object" }
     },
     "required": ["id", "url", "org", "bytes", "category"]
   },
@@ -47,7 +48,8 @@
       "revision": { "type": "integer" },
       "artifact_key": { "type": "string" },
       "created": { "type": "boolean" },
-      "warnings": { "type": "array", "items": { "type": "string" } }
+      "warnings": { "type": "array", "items": { "type": "string" } },
+      "bindings": { "type": "object" }
     },
     "required": ["id", "url", "org", "entry", "files", "bytes", "category"]
   },
@@ -109,7 +111,8 @@
       "bytes": { "type": "integer" },
       "entry": { "type": "string" },
       "category": { "type": "string" },
-      "warnings": { "type": "array", "items": { "type": "string" } }
+      "warnings": { "type": "array", "items": { "type": "string" } },
+      "bindings": { "type": "object" }
     },
     "required": ["id", "url", "revision", "bytes", "entry", "category"]
   },

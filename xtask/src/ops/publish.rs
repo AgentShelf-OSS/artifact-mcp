@@ -1,11 +1,11 @@
 //! `cargo xtask publish-data-artifact --mcp URL --html FILE --bindings FILE --title T
 //! [--description D] [--org ORG] [--artifact-id ID] [--expected-revision N]`: publish or update
-//! HTML through an MCP endpoint, check every binding against `list_data_sources`, then attach
-//! the bindings.
+//! HTML through an MCP endpoint, with the bindings sent in the same call, after checking every
+//! binding against `list_data_sources`.
 //!
 //! `--expected-revision` may only accompany `--artifact-id`. It is validated before any network
-//! call and is sent as a JSON number to `update_artifact`; a rejected update stops before the
-//! bindings are attached.
+//! call and is sent as a JSON number to `update_artifact`; a rejected update changes neither the
+//! HTML nor the bindings.
 //!
 //! Port of the former `scripts/publish-data-artifact.mjs`, which an external homelab wrapper
 //! runs as a prebuilt binary with a minimal environment (`PATH`, `LANG`, `LC_ALL`, `TMPDIR` and
@@ -31,7 +31,7 @@ cargo xtask publish-data-artifact --mcp https://your-host/mcp \
 Set ARTIFACT_MCP_API_KEY through your secret manager. Optional --org selects an \
 organization for an admin key; --artifact-id updates an existing artifact. \
 --expected-revision N (with --artifact-id) sends the revision the update is based on; \
-the update stops before bindings if the server rejects it.";
+a rejected update changes neither the HTML nor the bindings.";
 
 /// Parsed string flags and the boolean `--help` option.
 #[derive(Debug, Default)]
@@ -583,6 +583,7 @@ fn publish(values: &Values, token: Option<&str>) -> Result<String, String> {
         if let Some(expected_revision) = expected_revision {
             args.insert("expected_revision", Js::from(expected_revision));
         }
+        args.insert("bindings", Js::Object(bindings.clone()));
         client.call(
             "update_artifact",
             Js::Object(args),
@@ -598,24 +599,17 @@ fn publish(values: &Values, token: Option<&str>) -> Result<String, String> {
         if let Some(org) = org {
             args.insert("org", Js::from(org));
         }
+        args.insert("bindings", Js::Object(bindings.clone()));
         client.call("publish_artifact", Js::Object(args), false)?
     };
+    if publication.property("bindings").is_none() {
+        return Err("The server did not confirm the bindings.".to_owned());
+    }
     // `publication.id ?? values["artifact-id"]`
     let artifact_id = match js::get(Some(&publication), "id")? {
         Some(id) if *id != Js::Null => Some(id.clone()),
         _ => values.artifact_id.clone().map(Js::String),
     };
-    let mut binding_args = Object::new();
-    if let Some(id) = &artifact_id {
-        binding_args.insert("id", id.clone());
-    }
-    binding_args.insert("bindings", Js::Object(bindings.clone()));
-    if let Err(message) = client.call("set_data_bindings", Js::Object(binding_args), false) {
-        let id = js::to_js_string(artifact_id.as_ref());
-        return Err(format!(
-            "{message} HTML was published at artifact {id}; retry with --artifact-id {id} after correcting the bindings."
-        ));
-    }
     let mut summary = Object::new();
     if let Some(id) = artifact_id {
         summary.insert("id", id);
@@ -781,6 +775,7 @@ mod tests {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum UpdateReply {
         Success,
+        SuccessWithoutBindings,
         Conflict,
         RpcError,
         Hostile,
@@ -826,6 +821,15 @@ mod tests {
                     tool_ok(json!({
                         "id": body["params"]["arguments"]["id"],
                         "url": "https://artifacts.example.com/a/abc123def",
+                        "revision": 7,
+                        "bindings": {}
+                    })),
+                ),
+                UpdateReply::SuccessWithoutBindings => rpc_result(
+                    id,
+                    tool_ok(json!({
+                        "id": body["params"]["arguments"]["id"],
+                        "url": "https://artifacts.example.com/a/abc123def",
                         "revision": 7
                     })),
                 ),
@@ -858,13 +862,8 @@ mod tests {
                 tool_ok(json!({
                     "id": "a1b2c3d4e5",
                     "url": "https://artifacts.example.com/a/a1b2c3d4e5",
-                    "revision": 1
-                })),
-            ),
-            "set_data_bindings" => rpc_result(
-                id,
-                tool_ok(json!({
-                    "id": body["params"]["arguments"]["id"], "bindings": 0
+                    "revision": 1,
+                    "bindings": {}
                 })),
             ),
             _ => Reply::json(
@@ -963,11 +962,11 @@ mod tests {
             [
                 "initialize ",
                 "tools/call list_data_sources",
-                "tools/call update_artifact",
-                "tools/call set_data_bindings"
+                "tools/call update_artifact"
             ]
         );
         let arguments = update_arguments(&outcome.requests);
+        assert!(arguments.get("bindings").is_some_and(Value::is_object));
         assert_eq!(arguments["expected_revision"].as_u64(), Some(7));
         assert!(arguments["expected_revision"].is_number());
         let raw = outcome
@@ -1145,6 +1144,17 @@ mod tests {
                 "tools/call update_artifact"
             ]
         );
+    }
+
+    #[test]
+    fn an_update_reply_without_bindings_fails() {
+        let outcome = invoke(
+            &["--artifact-id", "abc"],
+            UpdateReply::SuccessWithoutBindings,
+        );
+        assert!(!outcome.ok);
+        assert_eq!(outcome.stdout, "");
+        assert_eq!(outcome.stderr, "The server did not confirm the bindings.\n");
     }
 
     #[test]
