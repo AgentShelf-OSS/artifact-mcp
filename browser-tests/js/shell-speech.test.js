@@ -186,24 +186,28 @@ test("an older hello succeeding after a newer one failed applies, because a fail
   assert.equal(h.audioMessages.length, 1);
 });
 
-test("a newer failure before an older successful disabled answer does not drop the disabled answer", async () => {
-  const first = pendingVoices(), disabled = pendingVoices(), newer = pendingVoices();
-  const h = loadBroker({ voiceHandlers: [first.handler, disabled.handler, newer.handler] });
-  h.api.hello();
-  first.succeed(VOICES);
-  await settle();
-  h.api.hello();
-  h.api.hello();
-  newer.failStatus(429);
-  await settle();
-  disabled.succeed([], { enabled: false });
-  await settle();
-  assert.deepEqual(readyMessages(h).at(-1), DISABLED);
-  assert.deepEqual(plain(h.api.voices()), []);
-  h.api.request({ requestId: "r1", text: "Hello", voice: "pocket_alba" });
-  await settle();
-  assert.deepEqual(errorMessages(h), [{ type: "tts:error", requestId: "r1", error: "bad_voice" }]);
-});
+for (const failsFirst of [true, false]) {
+  test(`a successful disabled answer applies when a newer hello fails ${failsFirst ? "before" : "after"} it`, async () => {
+    const first = pendingVoices(), disabled = pendingVoices(), newer = pendingVoices();
+    const h = loadBroker({ voiceHandlers: [first.handler, disabled.handler, newer.handler] });
+    h.api.hello();
+    first.succeed(VOICES);
+    await settle();
+    h.api.hello();
+    h.api.hello();
+    if (failsFirst) newer.failStatus(429);
+    else disabled.succeed([], { enabled: false });
+    await settle();
+    if (failsFirst) disabled.succeed([], { enabled: false });
+    else newer.failStatus(429);
+    await settle();
+    assert.deepEqual(readyMessages(h).at(-1), DISABLED);
+    assert.deepEqual(plain(h.api.voices()), []);
+    h.api.request({ requestId: "r1", text: "Hello", voice: "pocket_alba" });
+    await settle();
+    assert.deepEqual(errorMessages(h), [{ type: "tts:error", requestId: "r1", error: "bad_voice" }]);
+  });
+}
 
 test("the first hello failing reports disabled, and the next hello retries and succeeds", async () => {
   const h = loadBroker({ voiceHandlers: [failStatus(429), okVoices(VOICES)], speechHandlers: [audioSpeech()] });
