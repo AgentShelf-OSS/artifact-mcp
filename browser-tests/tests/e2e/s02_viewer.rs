@@ -8,6 +8,8 @@ use browser_tests::e2e::{Case, Ctx, Identity, encode_component, now_millis};
 use browser_tests::{Error, LogEntry, Page, Role, e2e_case, expect, poll, regex};
 use serde_json::{Value, json};
 
+use crate::press_control;
+
 const SPEC: &str = "02-viewer";
 
 pub fn cases() -> Vec<Case> {
@@ -774,6 +776,14 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
             .to_have_attribute("role", "button")
             .await?;
 
+        // Compact widths open history from the More sheet, which hands focus back to More.
+        let compact = width <= 900;
+        let revision = if compact {
+            more.press("Enter").await?;
+            page.locator("#vmore-menu [data-inspector-open=history]")
+        } else {
+            revision
+        };
         revision.press("Space").await?;
         expect(&page.locator("#inspector-title"))
             .to_have_text("Version history")
@@ -791,7 +801,9 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
             .to_have_attribute("aria-expanded", "true")
             .await?;
         page.keyboard().press("Escape").await?;
-        expect(&revision).to_be_focused().await?;
+        expect(if compact { &more } else { &revision })
+            .to_be_focused()
+            .await?;
 
         more.press("Enter").await?;
         expect(&more_menu).to_be_visible().await?;
@@ -842,7 +854,7 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
             &inspector.evaluate(contains_focus, Value::Null).await?
         ));
 
-        comment.click().await?;
+        press_control(&page, "#vcomment-toggle").await?;
         expect(&comment)
             .to_have_attribute("aria-pressed", "true")
             .await?;
@@ -850,7 +862,9 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
         expect(&comment)
             .to_have_attribute("aria-pressed", "false")
             .await?;
-        expect(&comment).to_be_focused().await?;
+        expect(if width <= 600 { &more } else { &comment })
+            .to_be_focused()
+            .await?;
 
         let scroll_width = page
             .evaluate("document.documentElement.scrollWidth")
@@ -862,14 +876,7 @@ async fn viewer_chrome(t: Ctx) -> Result<(), Error> {
         let back = page.get_by_role(Role::new("link").exact_name("Library"));
         expect(&back).to_be_visible().await?;
         if width <= 760 {
-            for target in [
-                back.clone(),
-                page.locator(".vstory-actions .vreact.fav"),
-                comment.clone(),
-                revision.clone(),
-                page.get_by_role(Role::new("button").name("Share")),
-                more.clone(),
-            ] {
+            for target in [back.clone(), page.locator("#vfeedback-open"), more.clone()] {
                 let bounds = target.bounding_box().await?;
                 let bounds = bounds.unwrap_or_else(|| panic!("{} has no box", target.describe()));
                 assert!(bounds.width >= 44.0, "{}: {bounds:?}", target.describe());
@@ -948,7 +955,7 @@ async fn anchored_composer_draft(t: Ctx) -> Result<(), Error> {
             Value::Null,
         )
         .await?;
-    page.locator("#vcomment-toggle").click().await?;
+    press_control(&page, "#vcomment-toggle").await?;
     frame
         .locator("body")
         .evaluate(
@@ -1023,13 +1030,13 @@ async fn anchored_composer_draft(t: Ctx) -> Result<(), Error> {
     }
     page.mouse().click(4.0, 4.0).await?;
     expect(&composer).to_be_hidden().await?;
-    page.locator("#vcomment-toggle").click().await?;
+    press_control(&page, "#vcomment-toggle").await?;
     expect(&composer.get_by_label("Anchored feedback"))
         .to_have_value("Please revise the target copy.")
         .await?;
     page.keyboard().press("Escape").await?;
     expect(&composer).to_be_hidden().await?;
-    page.locator("#vcomment-toggle").click().await?;
+    press_control(&page, "#vcomment-toggle").await?;
     expect(&composer).to_be_visible().await?;
     expect(&composer.get_by_label("Anchored feedback"))
         .to_have_value("Please revise the target copy.")
@@ -1091,7 +1098,7 @@ async fn anchored_composer_draft(t: Ctx) -> Result<(), Error> {
         .await?;
     page.keyboard().press("Escape").await?;
     expect(&composer).to_be_hidden().await?;
-    expect(&page.locator("#vcomment-toggle"))
+    expect(&page.locator("#vmore-toggle"))
         .to_be_focused()
         .await?;
     let scroll_width = page
@@ -1128,7 +1135,7 @@ async fn anchored_composer_clamped(t: Ctx) -> Result<(), Error> {
                 Value::Null,
             )
             .await?;
-        page.locator("#vcomment-toggle").click().await?;
+        press_control(&page, "#vcomment-toggle").await?;
         frame
             .locator("body")
             .evaluate(

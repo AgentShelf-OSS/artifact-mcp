@@ -72,7 +72,11 @@ function shellBrokerHarness(scriptOverride = null, { isBundle = false, revision 
     "vpush-banner": element("div"),
     "vpush-reason": element("p"),
     "vpush-enable": element("button"),
-    "vpush-dismiss": element("button")
+    "vpush-dismiss": element("button"),
+    "vmore-toggle": element("button"),
+    "vpin-bar": element("div"),
+    "vpin-hint": element("p"),
+    "vpin-cancel": element("button")
   };
   elements["vpush-toggle"].hidden = true;
   elements["vpush-banner"].hidden = true;

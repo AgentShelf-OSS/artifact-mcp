@@ -42,6 +42,8 @@
 
   var reviewRoot=document.documentElement,reviewView=reviewRoot.dataset.viewerView==='expanded'?'expanded':'review',reviewZoom=100,reviewSaved=null,reviewPending=null,reviewLastPosition=null,reviewSequence=0,reviewInerted=[];
   var REVIEW_ZOOMS=[100,125,150,200];
+  // Keep both widths equal to the compact viewer rules in viewer-review.css.
+  var reviewCompact=matchMedia('(max-width: 900px)'),reviewPhone=matchMedia('(max-width: 600px)');
   var reviewStage=document.getElementById('vstage'),reviewExpand=document.getElementById('vexpand'),reviewPresentButton=document.getElementById('vpresent'),reviewCollapse=document.getElementById('vcollapse'),reviewExit=document.getElementById('vpresent-exit'),reviewShowTools=document.getElementById('vshow-tools');
   var reviewZoomTools=document.getElementById('vzoom-tools'),reviewZoomLevel=document.getElementById('vzoom-level');
   var reviewDeckNavs=[].slice.call(document.querySelectorAll('.vdeck-nav')),deckMain={instance:'',index:0,count:0,ready:false},deckCompare={instance:'',index:0,count:0,ready:false};
@@ -140,14 +142,14 @@
   }
   function reviewToggleExpand(){
     closeShellMenus();
-    if(reviewView==='expanded')reviewChange('review',function(){if(reviewVisible(reviewExpand))reviewExpand.focus({preventScroll:true});});
+    if(reviewView==='expanded')reviewChange('review',function(){focusControl(reviewExpand);});
     else if(reviewView==='review')reviewChange('expanded',function(){if(reviewVisible(reviewCollapse))reviewCollapse.focus({preventScroll:true});});
   }
   function reviewPresent(){
+    closeShellMenus(true);
     if(reviewView==='present'||reviewTrustedDialogOpen())return;
     var openMode=inspector&&inspector.classList.contains('open')?activeInspector:null;
     reviewSaved={view:reviewView,inspector:openMode,inspectorDocked:!!(openMode&&!inspector.classList.contains('is-sheet')),inspectorFocus:lastInspectorFocus,focus:document.activeElement,pan:reviewStage?reviewStage.scrollLeft:0,zoom:reviewZoom};
-    closeShellMenus();
     if(commentMode)setCommentMode(false);
     if(openMode)inspectorClosePanel({temporary:true});
     reviewChange('present',function(){if(reviewExit)reviewExit.focus({preventScroll:true});});
@@ -161,7 +163,7 @@
       var target=saved.focus;
       setTimeout(function(){
         if(target&&target!==document.body&&reviewVisible(target)){target.focus({preventScroll:true});if(document.activeElement===target)return;}
-        if(reviewVisible(reviewPresentButton))reviewPresentButton.focus({preventScroll:true});
+        focusControl(reviewPresentButton);
       },0);
     });
   }
@@ -340,7 +342,7 @@
       if(returnMode==='feedback'&&returnThread)inspectorContent.openFeedbackThread(returnThread);
       setTimeout(function(){if(activeInspector===returnMode&&reviewVisible(target))target.focus({preventScroll:true});},0);
     }else if(reviewVisible(target))target.focus({preventScroll:true});
-    else if(reviewVisible(reviewPresentButton))reviewPresentButton.focus({preventScroll:true});
+    else focusControl(reviewPresentButton);
     compareResetReturn();
   }
   if(compareClose)compareClose.addEventListener('click',function(){reviewCompareClose();reviewCompareReturnFocus();});
@@ -449,7 +451,7 @@
     if(button.disabled)recentPager.querySelector('button:enabled').focus();
   });
   function reviewLoadRecent(retry=true){
-    if(reviewRecentLoaded||!reviewRecent)return;
+    if(reviewRecentLoaded||!reviewRecent||reviewCompact.matches)return;
     if(viewerSet){
       reviewRecentLoaded=true;recentRows=viewerSet.items;recentPage=recentStartPage();
       document.getElementById('vrecent-title').textContent=viewerSet.label;
@@ -488,10 +490,38 @@
   }
   reviewLoadRecent();
 
+  // Small screens give the artifact the whole page under one bar. The same controls move
+  // between the bar and the More sheet, so their state, ids and listeners have one owner.
+  function reviewPlaceControls(){
+    var compact=reviewCompact.matches,phone=reviewPhone.matches,focused=document.activeElement;
+    REVIEW_PLACES.forEach(function(row){
+      var sheet=document.getElementById(row.sheet),inSheet=row.phone?phone:compact;
+      row.nodes.forEach(function(node,index){
+        if(inSheet)sheet.append(node);
+        else if(sheet.contains(node))row.homes[index].after(node);
+      });
+    });
+    if(reviewExpand)reviewExpand.querySelector('span').textContent=compact?'Zoom':'Expand';
+    if(focused!==document.activeElement&&!moreToggle.closest('dialog[open]'))focusControl(focused);
+    reviewLoadRecent();
+  }
+  var REVIEW_PLACES=[
+    {sheet:'vsheet-quick',phone:true,select:'.vreview-tools .vreact.fav,#vcomment-toggle,#vshare-toggle,#vpresent'},
+    {sheet:'vsheet-browse',select:'.vwork-nav,.vwork-name'},
+    {sheet:'vsheet-controls',select:'#vpush-toggle,#vexpand'},
+  ].map(function(row){
+    row.nodes=[].slice.call(document.querySelectorAll(row.select));
+    // An empty comment marks the place in the toolbar that each control returns to.
+    row.homes=row.nodes.map(function(node){var home=document.createComment('');node.before(home);return home;});
+    return row;
+  });
+  [reviewCompact,reviewPhone].forEach(function(query){query.addEventListener('change',reviewPlaceControls);});
+  reviewPlaceControls();
+
   // Filing, visibility and organization moves use the same routes as the library.
   function reviewDialogOpen(title,trigger){
     if(!reviewDialog)return false;
-    closeShellMenus();reviewDialogReturn=trigger&&trigger.closest&&trigger.closest('#vmore-menu')?moreToggle:trigger;
+    closeShellMenus();reviewDialogReturn=trigger&&trigger.closest&&trigger.closest('#vmore-dialog')?moreToggle:trigger;
     reviewDialogTitle.textContent=title;reviewDialogBody.textContent='';reviewDialogStatus.textContent='';reviewDialogStatus.classList.remove('error');
     if(!reviewDialog.open)reviewDialog.showModal();return true;
   }

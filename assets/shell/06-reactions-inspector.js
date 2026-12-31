@@ -96,9 +96,9 @@
   function inspectorClosePanel(options){if(!inspector||!inspector.classList.contains('open'))return;if(sharePanel&&activeInspector==='share')sharePanel.close();inspectorSheet(false);inspector.classList.remove('open');inspector.setAttribute('aria-hidden','true');inspector.setAttribute('inert','');activeInspector=null;[].slice.call(document.querySelectorAll('[data-inspector-open]')).forEach(function(trigger){trigger.setAttribute('aria-expanded','false');});if(options?.temporary)return;
     syncInspectorLocation();
     inspectorUrlManaged=false;
-    if(lastInspectorFocus&&lastInspectorFocus.focus)lastInspectorFocus.focus();
+    if(lastInspectorFocus&&lastInspectorFocus.focus){if(lastInspectorFocus.closest('#vmore-dialog'))focusControl(lastInspectorFocus);else lastInspectorFocus.focus();}
   }
-  function inspectorSource(trigger){return trigger&&trigger.closest&&trigger.closest('#vmore-menu')?moreToggle:trigger;}
+  function inspectorSource(trigger){return trigger&&trigger.closest&&trigger.closest('#vmore-dialog')?moreToggle:trigger;}
   [].slice.call(document.querySelectorAll('[data-inspector-open]')).forEach(function(trigger){trigger.addEventListener('click',function(){var mode=trigger.getAttribute('data-inspector-open'),source=inspectorSource(trigger);closeShellMenus();if(inspector&&inspector.classList.contains('open')&&activeInspector===mode)inspectorClosePanel();else inspectorOpen(mode,source);});});
   [].slice.call(document.querySelectorAll('[data-inspector-tab]')).forEach(function(tab){tab.addEventListener('click',function(){inspectorOpen(tab.getAttribute('data-inspector-tab'),tab);});tab.addEventListener('keydown',function(e){if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;var tabs=[].slice.call(document.querySelectorAll('[data-inspector-tab]')),next=(tabs.indexOf(tab)+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length;e.preventDefault();tabs[next].focus();inspectorOpen(tabs[next].getAttribute('data-inspector-tab'),tabs[next]);});});
   document.querySelector('.vshare-done')?.addEventListener('click',inspectorClosePanel);
@@ -119,6 +119,8 @@
   }
   function closeMore(restore){closeMenu(moreMenu,moreToggle,restore);}
   function closeShellMenus(restore){closeMore(restore);}
+  // Controls that live in the closed More sheet on small screens cannot take focus.
+  function focusControl(node){(reviewVisible(node)?node:moreToggle).focus({preventScroll:true});}
   function bindMenu(trigger,menu){
     if(!trigger||!menu)return;
     const dialog=menu.closest('dialog');
@@ -156,7 +158,7 @@
     dialog.addEventListener('cancel',function(event){event.preventDefault();dismiss();});
     dialog.querySelector('[data-close-actions]').addEventListener('click',dismiss);
     dialog.addEventListener('click',function(event){
-      if(event.target.closest('a[href]')){dismiss();return;}
+      if(event.target.closest('a[href],.vsheet-quick button,.vsheet-controls button')){dismiss();return;}
       if(event.target!==dialog)return;
       const rect=dialog.getBoundingClientRect();
       if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)dismiss();
@@ -166,6 +168,10 @@
   moreMenu?.querySelector('[data-action-settings]')?.addEventListener('click',function(){
     closeMore(true);
     window.ArtifactWorkspace?.openPersonal?.();
+  });
+  moreMenu?.querySelector('[data-open-navigation]')?.addEventListener('click',function(){
+    closeMore(true);
+    document.getElementById('workspace-nav-toggle').click();
   });
   var deleteTrigger=document.getElementById('vdelete-trigger'),deleteDialog=document.getElementById('delete-dialog'),deleteConfirm=document.getElementById('delete-confirm'),deleteError=document.getElementById('delete-error');
   if(deleteTrigger&&deleteDialog){

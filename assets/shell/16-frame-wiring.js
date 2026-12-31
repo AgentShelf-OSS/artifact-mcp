@@ -178,7 +178,7 @@
     if(!draftAnchor||!composerBody||composerSave.disabled)return;
     closeComposer(false);
     setCommentMode(true);
-    commentToggle.focus({preventScroll:true});
+    focusControl(reviewVisible(pinCancel)?pinCancel:commentToggle);
   });
   if(composerCopy)composerCopy.addEventListener('click',function(){copyAnchorPrompt(composerSavedRow,!!(!composerSavedRow),composerCopy);});
   document.addEventListener('keydown',function(event){if(event.key!=='Escape')return;var active=document.activeElement;if(active&&active.classList&&active.classList.contains('vanchor-marker')){event.preventDefault();active.setAttribute('data-preview-dismissed','1');active.focus();}});

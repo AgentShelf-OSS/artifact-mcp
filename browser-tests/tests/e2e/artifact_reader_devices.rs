@@ -10,6 +10,8 @@ use browser_tests::{
 };
 use serde_json::{Value, json};
 
+use crate::press_control;
+
 const SPEC: &str = "artifact-reader-devices";
 const DOCUMENT: &str = r#"<!doctype html><main><h1>Field observations</h1>
 <section><h2>North ridge</h2><p id="ridge">The sun rose above the ridge at six.</p></section>
@@ -106,6 +108,8 @@ async fn check_controls(
           const failures = [];
           for (const selector of selectors) {
             const element = document.querySelector(selector);
+            // artifact-review checks the controls that small screens keep in the More sheet.
+            if (element.closest('#vmore-dialog:not([open])')) continue;
             const box = element.getBoundingClientRect();
             const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
             if (box.width === 0 || box.x < 0 || box.right > innerWidth + .5 ||
@@ -168,7 +172,8 @@ async fn responsive(t: Ctx) -> Result<(), Error> {
                 .to_have_attribute("data-theme", theme)
                 .await?;
             expect(&page.locator("#vpush-toggle"))
-                .to_be_visible()
+                .not()
+                .to_have_attribute("hidden", "")
                 .await?;
             if width > 1100 {
                 page.locator("#vreader-toggle").click().await?;
@@ -205,7 +210,7 @@ async fn responsive(t: Ctx) -> Result<(), Error> {
             page.locator("#vreader-sections summary")
                 .press("Enter")
                 .await?;
-            page.locator("#vexpand").click().await?;
+            press_control(&page, "#vexpand").await?;
             expect(&page.locator("html"))
                 .to_have_attribute("data-viewer-view", "expanded")
                 .await?;
@@ -309,7 +314,7 @@ async fn responsive(t: Ctx) -> Result<(), Error> {
             expect(&page.locator("html"))
                 .to_have_attribute("data-viewer-view", "review")
                 .await?;
-            page.locator("#vexpand").click().await?;
+            press_control(&page, "#vexpand").await?;
             expect(&page.locator("#vcollapse")).to_be_visible().await?;
             page.locator("#vmore-toggle").press("Enter").await?;
             page.locator("[data-reader-menu=full]")
@@ -413,7 +418,8 @@ async fn panel_return(t: Ctx) -> Result<(), Error> {
         } else {
             expect(&mini).to_be_hidden().await?;
         }
-        page.locator(".viewer-inbox").click().await?;
+        page.locator("#vmore-toggle").click().await?;
+        page.locator("#vmore-dialog .viewer-inbox").click().await?;
         page.locator("#feedback-inbox .inbox-back").click().await?;
         expect(&page.locator("#vdesk")).to_be_visible().await?;
         let query = page

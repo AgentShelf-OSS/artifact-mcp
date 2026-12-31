@@ -52,7 +52,14 @@
   }
   function positionMarkerPreview(marker,x,y,height){var preview=marker.querySelector('.vanchor-preview'),rect=overlay.getBoundingClientRect();if(!preview||!rect.width)return;var placement=markerPreviewPlacement({x:x,y:y,h:height||0},rect,preview.getBoundingClientRect());preview.style.left=placement.left+'px';preview.style.top=placement.top+'px';preview.style.bottom='auto';preview.style.transform='translateY(.2rem)';marker.setAttribute('data-preview-side',placement.vertical);}
   function paintPosition(pin,x,y,width,height,lost){if(pin.stale||lost){positionLost(pin);return;}var marker=markerFor(pin),box=pin.w!==null&&pin.h!==null;marker.hidden=false;marker.style.left=Math.round(x)+'px';marker.style.top=Math.round(y)+'px';positionMarkerPreview(marker,x,y,box?height:24);if(box){marker.style.width=Math.max(1,Math.round(width))+'px';marker.style.height=Math.max(1,Math.round(height))+'px';}}
-  function setCommentMode(next){var wasCommentMode=commentMode;commentMode=!!next;commentToggle.setAttribute('aria-pressed',commentMode?'true':'false');document.body.classList.toggle('vpinning',commentMode);if(!commentMode){overlay.classList.remove('fallback');postToFrame('anchor:pick-off');if(wasCommentMode){var params=new URLSearchParams(location.search);if(params.get('panel')==='pin'){params.delete('panel');var query=params.toString();history.replaceState(history.state,'',location.pathname+(query?'?'+query:'')+location.hash);}}return;}closeShellMenus();if(inspector&&inspector.classList.contains('open'))inspectorClosePanel();if(bridgeReady){overlay.classList.remove('fallback');postToFrame('anchor:pick-on');requestRepaint();}else overlay.classList.add('fallback');}
+  // Small screens keep the pin button in the More sheet, so pin mode gets its own bar.
+  var pinBar=document.getElementById('vpin-bar'),pinHint=document.getElementById('vpin-hint'),pinCancel=document.getElementById('vpin-cancel');
+  function paintPinBar(){
+    pinBar.hidden=!commentMode;
+    pinHint.textContent=commentMode?'Tap the spot for your note':'';
+  }
+  pinCancel.addEventListener('click',function(){setCommentMode(false);focusControl(commentToggle);});
+  function setCommentMode(next){var wasCommentMode=commentMode;commentMode=!!next;commentToggle.setAttribute('aria-pressed',commentMode?'true':'false');document.body.classList.toggle('vpinning',commentMode);paintPinBar();if(!commentMode){overlay.classList.remove('fallback');postToFrame('anchor:pick-off');if(wasCommentMode){var params=new URLSearchParams(location.search);if(params.get('panel')==='pin'){params.delete('panel');var query=params.toString();history.replaceState(history.state,'',location.pathname+(query?'?'+query:'')+location.hash);}}return;}closeShellMenus();if(inspector&&inspector.classList.contains('open'))inspectorClosePanel();if(bridgeReady){overlay.classList.remove('fallback');postToFrame('anchor:pick-on');requestRepaint();}else overlay.classList.add('fallback');}
   function openComposer(){
     if(!composer||!draftAnchor||composer.open)return;
     composer.hidden=false;
@@ -63,7 +70,7 @@
     if(!composer||!composer.open)return;
     composer.close();
     composer.hidden=true;
-    if(restore&&commentToggle.isConnected)commentToggle.focus();
+    if(restore&&commentToggle.isConnected)focusControl(commentToggle);
     requestRepaint();
   }
   function showDraftPosition(x,y,w,h,lost){var selection=overlay.querySelector('.vanchor-selection');if(lost||!draftAnchor){if(selection)selection.remove();return;}if(!selection){selection=document.createElement('div');selection.className='vanchor-selection';selection.id='vanchor-draft-selection';selection.setAttribute('aria-hidden','true');overlay.appendChild(selection);}selection.hidden=false;selection.style.left=Math.round(x)+'px';selection.style.top=Math.round(y)+'px';if(draftAnchor.w!==undefined&&draftAnchor.h!==undefined){selection.style.width=Math.max(1,Math.round(w))+'px';selection.style.height=Math.max(1,Math.round(h))+'px';}else{selection.classList.add('point');selection.style.width='14px';selection.style.height='14px';selection.style.transform='translate(-50%,-50%)';}}
@@ -91,10 +98,11 @@
     openComposer();
   }
   if(commentToggle)commentToggle.addEventListener('click',function(){
-    if(draftAnchor&&!commentMode){openComposer();return;}
+    if(draftAnchor&&!commentMode){closeShellMenus();openComposer();return;}
     setCommentMode(!commentMode);
+    if(commentMode&&reviewVisible(pinCancel))pinCancel.focus({preventScroll:true});
   });
-  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&commentMode){e.preventDefault();setCommentMode(false);if(commentToggle&&commentToggle.isConnected)commentToggle.focus();}});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&commentMode){e.preventDefault();setCommentMode(false);if(commentToggle&&commentToggle.isConnected)focusControl(commentToggle);}});
   function fallbackPoint(e){var rect=overlay.getBoundingClientRect();if(!rect.width||!rect.height)return null;return {x:(e.clientX-rect.left)/rect.width,y:(e.clientY-rect.top)/rect.height};}
   function clearFallbackSelection(){var selection=overlay.querySelector('.vanchor-selection');if(selection)selection.remove();}
   function drawFallbackSelection(a,b){var selection=overlay.querySelector('.vanchor-selection');if(!selection){selection=document.createElement('div');selection.className='vanchor-selection';overlay.appendChild(selection);}selection.style.left=Math.min(a.x,b.x)+'px';selection.style.top=Math.min(a.y,b.y)+'px';selection.style.width=Math.abs(a.x-b.x)+'px';selection.style.height=Math.abs(a.y-b.y)+'px';}

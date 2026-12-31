@@ -5,7 +5,7 @@ server at schema 46. The library holds 22 fictional artifacts in the `northwind`
 of them archived, with three folders, one member account, a short feedback thread, and three
 revisions of one artifact. The sample pages come from the built-in starters and from pages about
 Arty, the project's mascot. No production data or credentials appear in these images. They use the
-light theme.
+light theme. Screenshot 24 is newer: it shows the compact phone viewer with a made-up trail planner.
 
 Captures use Chrome in headless mode with reduced motion. Desktop pages use a 1440 × 900 viewport
 and are saved at 1600 × 1000. The folder dialogs are cropped to their rendered bounds at 1.5 times
@@ -82,6 +82,6 @@ pictures use a sample voice list and show the player before playback.
 | Library | Studio |
 |---|---|
 | [![Library on a phone](23-library-mobile.png)](23-library-mobile.png) | [![Studio on a phone](24-studio-mobile.png)](24-studio-mobile.png) |
-| Scopes and filters scroll in rows above the cards. | The artifact comes first, then its notes and details. |
+| Scopes and filters scroll in rows above the cards. | The artifact fills the page under one bar. More holds the other controls. |
 
 [Return to the README](../../README.md).

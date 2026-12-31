@@ -15,11 +15,13 @@ use browser_tests::{
 };
 use serde_json::{Value, json};
 
+use crate::press_control;
+
 const SPEC: &str = "artifact-review";
 const LONG_DOCUMENT: &str = include_str!("../fixtures/artifact-viewer/long-document.html");
 const DECK: &str = include_str!("../fixtures/artifact-viewer/deck.html");
 const ACTIONS: &str = "#vheading,.vreact.fav,#vcomment-toggle,#vfeedback-open,#vshare-toggle,#vmore-toggle,#vexpand,#vpresent";
-const STUDIO_PHONE: &str =
+const TABLET_ACTIONS: &str =
     "#vcomment-toggle,#vfeedback-open,#vshare-toggle,#vmore-toggle,#vexpand,#vpresent";
 const EXPANDED_ACTIONS: &str = "#vcollapse,.vreact.fav,#vcomment-toggle,#vfeedback-open,#vshare-toggle,#vmore-toggle,#vpresent";
 
@@ -49,6 +51,11 @@ pub fn cases() -> Vec<Case> {
             SPEC,
             "keeps every review action reachable from 320 to 1440 in both themes",
             responsive_layouts
+        ),
+        e2e_case!(
+            SPEC,
+            "gives the artifact the page on small screens and keeps every control in reach",
+            compact_page
         ),
         e2e_case!(
             SPEC,
@@ -210,7 +217,7 @@ async fn long_document(t: Ctx) -> Result<(), Error> {
     capture(&page, "artifact-review-library-light-1440-normal.png").await?;
 
     // Anchored feedback saved in review belongs to the current revision and survives Present.
-    page.locator("#vcomment-toggle").click().await?;
+    press_control(&page, "#vcomment-toggle").await?;
     expect(&page.locator("#vguide-title"))
         .to_have_text("Point to the detail")
         .await?;
@@ -282,7 +289,7 @@ async fn long_document(t: Ctx) -> Result<(), Error> {
         .to_be_focused()
         .await?;
     // Present hides private chrome and makes it inert, then restores the review exactly.
-    page.locator("#vpresent").click().await?;
+    press_control(&page, "#vpresent").await?;
     view(&page, "present").await?;
     expect(&page.locator("#vpresent-exit"))
         .to_be_focused()
@@ -316,7 +323,7 @@ async fn long_document(t: Ctx) -> Result<(), Error> {
     page.locator("#vinspector-close").click().await?;
 
     // Escape that the document leaves unhandled also ends Present.
-    page.locator("#vpresent").click().await?;
+    press_control(&page, "#vpresent").await?;
     view(&page, "present").await?;
     inner
         .locator("#motion")
@@ -349,7 +356,7 @@ async fn long_document(t: Ctx) -> Result<(), Error> {
 
     // Narrow Expand offers zoom and pan without reloading the document.
     page.set_viewport(390, 844, 1.0).await?;
-    page.locator("#vexpand").click().await?;
+    press_control(&page, "#vexpand").await?;
     view(&page, "expanded").await?;
     let zoom = page.get_by_role(Role::new("button").exact_name("Zoom in"));
     zoom.click().await?;
@@ -367,7 +374,7 @@ async fn long_document(t: Ctx) -> Result<(), Error> {
     page.evaluate("document.querySelector('#vstage').scrollLeft = 60")
         .await?;
     capture(&page, "artifact-review-library-light-390-expanded-zoom.png").await?;
-    page.locator("#vpresent").click().await?;
+    press_control(&page, "#vpresent").await?;
     view(&page, "present").await?;
     capture(&page, "artifact-review-library-light-390-presented.png").await?;
     page.locator("#vpresent-exit").click().await?;
@@ -451,7 +458,7 @@ async fn deck_and_compare(t: Ctx) -> Result<(), Error> {
     expect(&position).to_have_text("Slide 3 / 5").await?;
 
     // Present keeps the audience's slide when the review returns.
-    page.locator("#vpresent").click().await?;
+    press_control(&page, "#vpresent").await?;
     view(&page, "present").await?;
     expect(&page.locator(".vshow-deck")).to_be_visible().await?;
     page.keyboard().press("ArrowRight").await?;
@@ -580,12 +587,19 @@ async fn check_layout(page: &Page, actions: &str, label: &str) -> Result<(), Err
           const inspector = document.querySelector('#vinspector');
           await Promise.all(inspector.getAnimations().map(animation => animation.finished));
           await document.fonts.ready;
+          // A resize moves controls between the bar and the sheet in the next frame.
+          await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
           const width = document.documentElement.clientWidth;
           const missing = [];
           const targets = [];
           const overlaps = [];
+          const sheeted = [];
           for (const selector of selectors.split(',')) {
             const node = document.querySelector(selector);
+            // Controls in the More sheet are checked below. A phone deck keeps its heading for
+            // screen readers only.
+            if (node?.closest('#vmore-dialog:not([open])')) { sheeted.push(selector); continue; }
+            if (selector === '#vheading' && width <= 600 && document.documentElement.dataset.viewerDeck === '1') continue;
             const box = node?.getBoundingClientRect();
             const hit = box && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
             if (!box || !(box.width > 0 && box.height > 0 && box.x >= -.5 && box.right <= width + .5 &&
@@ -627,7 +641,7 @@ async fn check_layout(page: &Page, actions: &str, label: &str) -> Result<(), Err
             const bounds = node.getBoundingClientRect();
             return bounds.width && bounds.right > edge ? [[node.id || node.className, bounds.right]] : [];
           }) : [];
-          return {missing, overlaps, overflowingLabels, overflow: document.documentElement.scrollWidth - width,
+          return {missing, overlaps, overflowingLabels, sheeted, overflow: document.documentElement.scrollWidth - width,
                   bar: barOverflow, beyondBar};
         }"#,
         &[json!(actions)],
@@ -643,6 +657,174 @@ async fn check_layout(page: &Page, actions: &str, label: &str) -> Result<(), Err
         result["bar"].as_i64().unwrap_or(99) <= 1,
         "{label} {result}"
     );
+    if result["sheeted"] == json!([]) {
+        return Ok(());
+    }
+    let more = page.locator("#vmore-toggle");
+    more.click().await?;
+    let unreachable = page
+        .call(
+            r#"selectors => {
+              const dialog = document.querySelector('#vmore-dialog');
+              return selectors.filter(selector => {
+                const node = document.querySelector(selector);
+                node.scrollIntoView({block: 'nearest'});
+                const box = node.getBoundingClientRect();
+                const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+                const named = [...node.querySelectorAll('span')].some(label => label.getBoundingClientRect().width > 8);
+                return !dialog.contains(node) || box.width < 44 || box.height < 44 || !node.contains(hit)
+                  || box.left < 0 || box.right > innerWidth || !named;
+              });
+            }"#,
+            &[result["sheeted"].clone()],
+        )
+        .await?;
+    assert_eq!(unreachable, json!([]), "{label} in the More sheet");
+    page.keyboard().press("Escape").await?;
+    expect(&more).to_be_focused().await?;
+    Ok(())
+}
+
+/// A small screen gives the artifact the page: one bar, one scroll area, everything else in the
+/// More sheet, and focus that always lands on something visible.
+async fn compact_page(t: Ctx) -> Result<(), Error> {
+    let identity = enroll(&t, "review-compact@example.test").await?;
+    let key = t.publisher_key().await?;
+    let mut ids = Vec::new();
+    for title in ["First walk", "Second walk"] {
+        let row = t
+            .publish(&key, title, LONG_DOCUMENT, Some("Guides"))
+            .await?;
+        ids.push(row["id"].as_str().expect("published id").to_owned());
+    }
+    let page = t.page_as(identity.clone()).await?;
+    let more = page.locator("#vmore-toggle");
+    for theme in ["light", "dark"] {
+        appearance(&t, &identity, json!({"studioTheme": theme})).await?;
+        for (width, height, least) in [
+            (320, 640, 0.90),
+            (360, 740, 0.92),
+            (390, 844, 0.92),
+            (412, 915, 0.92),
+            (673, 841, 0.92),
+            (844, 390, 0.86),
+            (900, 1100, 0.92),
+        ] {
+            page.set_viewport(width, height, 1.0).await?;
+            page.goto(&format!("/{}", ids[0])).await?;
+            expect(&page.frame_locator("#vframe").locator("#field-note"))
+                .to_be_visible()
+                .await?;
+            let result = page
+                .evaluate(
+                    r#"(() => {
+                    const frame = document.querySelector('#vframe').getBoundingClientRect();
+                    const scrolls = [document.scrollingElement, document.querySelector('.artifact-workspace-main'),
+                        document.querySelector('#vdesk')].some(node => node.scrollHeight > node.clientHeight + 1);
+                    const small = [...document.querySelectorAll('.artifact-workspace-main :is(a, button)')].filter(node => {
+                        const box = node.getBoundingClientRect();
+                        return box.width && box.height && (box.width < 44 || box.height < 44);
+                    }).map(node => node.id || node.className);
+                    return {share: frame.width * frame.height / (innerWidth * innerHeight), scrolls, small,
+                        left: frame.left, right: innerWidth - frame.right, bottom: innerHeight - frame.bottom,
+                        overflow: document.documentElement.scrollWidth - innerWidth};
+                })()"#,
+                )
+                .await?;
+            let label = format!("{theme} {width}x{height} {result}");
+            assert!(result["share"].as_f64().unwrap_or(0.0) >= least, "{label}");
+            assert_eq!(result["scrolls"], json!(false), "{label}");
+            assert_eq!(result["small"], json!([]), "{label}");
+            for edge in ["left", "right", "bottom", "overflow"] {
+                assert!(result[edge].as_f64().unwrap_or(9.0) <= 1.0, "{label}");
+            }
+        }
+    }
+
+    // Pin mode has its own bar with a way out, and focus returns to the visible control.
+    page.set_viewport(390, 844, 1.0).await?;
+    page.goto(&format!("/{}", ids[0])).await?;
+    let pin_bar = page.locator("#vpin-bar");
+    let cancel = page.locator("#vpin-cancel");
+    expect(&pin_bar).to_be_hidden().await?;
+    press_control(&page, "#vcomment-toggle").await?;
+    expect(&page.locator("#vmore-dialog"))
+        .to_be_hidden()
+        .await?;
+    expect(&page.locator("#vpin-hint"))
+        .to_have_text("Tap the spot for your note")
+        .await?;
+    expect(&cancel).to_be_focused().await?;
+    cancel.click().await?;
+    expect(&pin_bar).to_be_hidden().await?;
+    expect(&more).to_be_focused().await?;
+
+    // Present, Zoom and Share start from the sheet and give focus back.
+    press_control(&page, "#vpresent").await?;
+    view(&page, "present").await?;
+    page.keyboard().press("Escape").await?;
+    view(&page, "review").await?;
+    expect(&more).to_be_focused().await?;
+    press_control(&page, "#vexpand").await?;
+    view(&page, "expanded").await?;
+    page.locator("#vcollapse").click().await?;
+    view(&page, "review").await?;
+    expect(&more).to_be_focused().await?;
+    press_control(&page, "#vshare-toggle").await?;
+    expect(&page.locator("#inspector-title"))
+        .to_have_text("Share First walk")
+        .await?;
+    page.keyboard().press("Escape").await?;
+    expect(&more).to_be_focused().await?;
+
+    // The library drawer opens from the sheet and closes back to the same button.
+    more.click().await?;
+    page.locator("[data-open-navigation]").click().await?;
+    expect(&page.locator("#workspace-drawer"))
+        .to_be_visible()
+        .await?;
+    page.keyboard().press("Escape").await?;
+    expect(&more).to_be_focused().await?;
+
+    // Turning the screen moves the same controls between the bar and the sheet without
+    // reloading the artifact.
+    watch_frame(&page).await?;
+    let placed = "new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(['.vreact.fav.vtool', '#vcomment-toggle', '#vexpand', '.vwork-nav'].map(selector => !!document.querySelector(selector).closest('#vmore-dialog'))))))";
+    assert_eq!(
+        page.evaluate(placed).await?,
+        json!([true, true, true, true])
+    );
+    page.set_viewport(700, 844, 1.0).await?;
+    assert_eq!(
+        page.evaluate(placed).await?,
+        json!([false, false, true, true])
+    );
+    page.set_viewport(1440, 900, 1.0).await?;
+    assert_eq!(
+        page.evaluate(placed).await?,
+        json!([false, false, false, false])
+    );
+    expect(&page.locator("#vguide")).to_be_visible().await?;
+    expect(&page.locator("#vrecent-list a").first())
+        .to_be_visible()
+        .await?;
+    expect(&page.locator("#vexpand"))
+        .to_have_text("Expand")
+        .await?;
+    page.set_viewport(390, 844, 1.0).await?;
+    same_frame(&page).await?;
+
+    // Previous and next stay one tap into the sheet.
+    more.click().await?;
+    let next = page.locator(".vwork-nav a[rel=next]");
+    let target = next.get_attribute("href").await?.expect("next link");
+    next.click().await?;
+    expect(&page.locator("#shell-config"))
+        .to_have_attribute(
+            "data-artifact-id",
+            json!(target.trim_start_matches('/')).to_string(),
+        )
+        .await?;
     Ok(())
 }
 
@@ -676,20 +858,12 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
                 expect(&page.frame_locator("#vframe").locator("#field-note"))
                     .to_be_visible()
                     .await?;
-                if width <= 600 {
-                    check_layout(&page, STUDIO_PHONE, &format!("{layout} {theme} {width}")).await?;
-                    expect(&page.locator(".vstory-actions .vreact.fav"))
-                        .to_be_visible()
-                        .await?;
-                    let height = page.locator(".vbar").bounding_box().await?.unwrap().height;
-                    assert!(
-                        height <= if width <= 364 { 100. } else { 54. },
-                        "Unexpected toolbar height at {width}px, saw {height}px"
-                    );
+                if width <= 900 {
+                    check_layout(&page, ACTIONS, &format!("{layout} {theme} {width}")).await?;
                 } else if (901..1200).contains(&width) {
                     check_layout(
                         &page,
-                        &format!(".vreact.fav,{STUDIO_PHONE}"),
+                        &format!(".vreact.fav,{TABLET_ACTIONS}"),
                         &format!("{layout} {theme} {width}"),
                     )
                     .await?;
@@ -720,24 +894,6 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
                 } else {
                     check_layout(&page, ACTIONS, &format!("{layout} {theme} {width}")).await?;
                 }
-                if layout == "studio" && width == 768 {
-                    let navigation = page.locator("#workspace-nav-toggle");
-                    expect(&navigation).to_be_visible().await?;
-                    navigation.click().await?;
-                    expect(&page.locator("#workspace-drawer"))
-                        .to_be_visible()
-                        .await?;
-                    let active_after_close = page
-                        .evaluate(
-                            r#"new Promise(resolve => {
-                                document.querySelector('#workspace-drawer').close();
-                                document.querySelector('#vpresent').focus();
-                                setTimeout(() => resolve(document.activeElement.id), 30);
-                            })"#,
-                        )
-                        .await?;
-                    assert_eq!(active_after_close, json!("vpresent"));
-                }
                 if layout == "studio" && width == 912 {
                     let beside = page
                         .evaluate(
@@ -755,24 +911,6 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
                         "Studio guidance beside artifact at 912px"
                     );
                 }
-                if layout == "studio" && width <= 768 {
-                    let header = page.evaluate(r#"(() => {
-                        const box = selector => document.querySelector(selector).getBoundingClientRect();
-                        const brand = box('.artifact-workspace-header .workspace-brand strong');
-                        const back = box('.artifact-workspace-header .vhome');
-                        const brandMark = box('.artifact-workspace-header .brand-mark');
-                        // The way back comes first; a phone leaves the brand to the list.
-                        return back.width >= 44 && back.left < 40
-                            && (innerWidth <= 760 ? brandMark.width === 0 : brand.height <= 32 && brandMark.left >= back.right)
-                            && (innerWidth < 390 || box('#vpresent span').width > 1)
-                            && box('.vbar').height <= (innerWidth <= 364 ? 100 : 60);
-                    })()"#).await?;
-                    assert_eq!(
-                        header,
-                        json!(true),
-                        "Studio header and toolbar at {width}px"
-                    );
-                }
                 let more = page.locator("#vmore-toggle");
                 more.click().await?;
                 expect(&page.locator("#vmore-heading"))
@@ -782,10 +920,11 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
                     const dialog = document.querySelector('#vmore-dialog');
                     const box = dialog.getBoundingClientRect();
                     const [details, history] = [...dialog.querySelectorAll('[role=menuitem]')].map(el => el.getBoundingClientRect());
+                    const sheet = innerWidth <= 900;
                     return dialog.matches(':modal') && dialog.scrollWidth <= dialog.clientWidth
                         && Math.abs(box.left + box.width / 2 - innerWidth / 2) < 2
-                        && Math.abs(box.top + box.height / 2 - innerHeight / 2) < 2
-                        && (innerWidth <= 355 ? history.top > details.top : history.left > details.left && history.top === details.top);
+                        && (sheet ? Math.abs(box.bottom - innerHeight) < 2 : Math.abs(box.top + box.height / 2 - innerHeight / 2) < 2)
+                        && (sheet || history.left > details.left && history.top === details.top);
                 })()"#).await?;
                 assert_eq!(centered, json!(true), "{layout} {theme} {width}");
                 page.keyboard().press("Escape").await?;
@@ -797,7 +936,7 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
                     )
                     .await?;
                 }
-                page.locator("#vexpand").click().await?;
+                press_control(&page, "#vexpand").await?;
                 view(&page, "expanded").await?;
                 if width > 900 {
                     expect(&page.locator("#vstory")).to_be_hidden().await?;
@@ -998,16 +1137,7 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
     expect(&page.locator("#vrecent-list a"))
         .to_have_count(6)
         .await?;
-    for (width, height) in [
-        (1280, 720),
-        (1024, 844),
-        (990, 420),
-        (912, 500),
-        (912, 844),
-        (768, 844),
-        (390, 844),
-        (320, 844),
-    ] {
+    for (width, height) in [(1280, 720), (1024, 844), (990, 420), (912, 500), (912, 844)] {
         page.set_viewport(width, height, 1.0).await?;
         expect(&page.locator("#vguide")).to_be_visible().await?;
         expect(&page.locator("#vrecent")).to_be_visible().await?;
@@ -1020,7 +1150,6 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
                 const actions = document.querySelector('.vstory-actions').getBoundingClientRect();
                 const recent = document.querySelector('#vrecent').getBoundingClientRect();
                 if (list.scrollWidth > list.clientWidth + 1 || actions.bottom > recent.top + 1) return false;
-                if (innerWidth <= 900) return true;
                 const top = list.firstElementChild.getBoundingClientRect().top;
                 return [...list.children].every(item => item.getBoundingClientRect().top === top)
                     && [...document.querySelectorAll('#vrecent a')].every(link => {
@@ -1035,16 +1164,13 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
         );
     }
 
-    page.evaluate("document.querySelector('#vdesk').scrollTop = 1000")
-        .await?;
+    // Compact widths leave the guidance and the strip out, and keep one scroll area.
+    page.set_viewport(320, 844, 1.0).await?;
+    expect(&page.locator("#vguide")).to_be_hidden().await?;
+    expect(&page.locator("#vrecent")).to_be_hidden().await?;
     let arrows = ".vwork-nav a[rel=prev],.vwork-nav a[rel=next]";
-    check_layout(
-        &page,
-        &format!("{STUDIO_PHONE},{arrows}"),
-        "phone navigation",
-    )
-    .await?;
-    page.locator("#vexpand").click().await?;
+    check_layout(&page, &format!("{ACTIONS},{arrows}"), "phone navigation").await?;
+    press_control(&page, "#vexpand").await?;
     view(&page, "expanded").await?;
     check_layout(
         &page,
@@ -1057,6 +1183,7 @@ async fn responsive_layouts(t: Ctx) -> Result<(), Error> {
             .await?,
         json!(0)
     );
+    page.locator("#vmore-toggle").click().await?;
     let next = page.locator(".vwork-nav a[rel=next]");
     let target = next.get_attribute("href").await?.expect("next link");
     assert!(target.ends_with("?view=expanded"), "{target}");
@@ -1225,7 +1352,7 @@ async fn check_deck_toolbar(page: &Page, layout: &str, expanded: bool) -> Result
     for pane in ["closed", "feedback", "share"] {
         match pane {
             "feedback" => page.locator("#vfeedback-open").click().await?,
-            "share" => page.locator("#vshare-toggle").click().await?,
+            "share" => press_control(page, "#vshare-toggle").await?,
             _ => {}
         }
         if pane != "closed" {
@@ -1448,8 +1575,8 @@ async fn inspector_route_state(t: Ctx) -> Result<(), Error> {
         .await?;
     assert_eq!(
         menu,
-        json!([15, 0]),
-        "all 15 actions should fit the narrow menu without scrolling"
+        json!([17, 0]),
+        "all 17 actions should fit the narrow menu without scrolling"
     );
     page.keyboard().press("Escape").await?;
     page.set_viewport(1440, 900, 1.0).await?;
@@ -1534,7 +1661,8 @@ async fn reader_and_deck(t: Ctx) -> Result<(), Error> {
         page.goto(&format!("/{id}")).await?;
         expect(&page.locator("#vdeck-nav")).to_be_visible().await?;
         expect(&page.locator("#vpush-toggle"))
-            .to_be_visible()
+            .not()
+            .to_have_attribute("hidden", "")
             .await?;
         watch_frame(&page).await?;
         check_layout(
@@ -1555,7 +1683,7 @@ async fn reader_and_deck(t: Ctx) -> Result<(), Error> {
         expect(&page.locator("#vreader-mini-play"))
             .to_be_enabled()
             .await?;
-        page.locator("#vexpand").click().await?;
+        press_control(&page, "#vexpand").await?;
         view(&page, "expanded").await?;
         check_deck_toolbar(&page, layout, true).await?;
         page.locator("#vcollapse").click().await?;
@@ -1925,10 +2053,10 @@ async fn recent_pages(t: Ctx) -> Result<(), Error> {
     // The last page disables this arrow, and focus moves to the other one.
     expect(&older).to_be_disabled().await?;
     expect(&newer).to_be_focused().await?;
-    for width in [1440, 390, 320] {
+    for width in [1440, 912] {
         page.set_viewport(width, 844, 1.0).await?;
         let fits = page
-            .evaluate("document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.vrecent-head h2, .vrecent-head > a, #vrecent-pager span')].every(e => e.getBoundingClientRect().height < 24) && [...document.querySelectorAll('#vrecent-pager button')].every(b => b.getBoundingClientRect().height >= (innerWidth <= 760 ? 44 : 30))")
+            .evaluate("document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.vrecent-head h2, .vrecent-head > a, #vrecent-pager span')].every(e => e.getBoundingClientRect().height < 24) && [...document.querySelectorAll('#vrecent-pager button')].every(b => b.getBoundingClientRect().height >= 30)")
             .await?;
         assert_eq!(fits, json!(true), "{width}");
     }
