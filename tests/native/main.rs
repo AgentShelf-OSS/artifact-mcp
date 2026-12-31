@@ -84,6 +84,7 @@ mod u93_oauth_routes;
 mod u93_oauth_server;
 mod u94_live_data_capacity;
 mod u95_stale_viewer_revision;
+mod u96_publish_with_bindings;
 mod viewer_state;
 
 /// Fails loudly if a file in `tests/native/` is not declared above.

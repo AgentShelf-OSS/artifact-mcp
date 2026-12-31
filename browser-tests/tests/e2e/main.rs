@@ -39,6 +39,7 @@ mod s21_layout_connections;
 mod s21_workspace_appearance;
 mod s22_layout_access;
 mod s23_live_data_pause;
+mod s24_live_data_publish;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -70,6 +71,7 @@ fn main() -> ExitCode {
         s21_layout_connections::cases(),
         s22_layout_access::cases(),
         s23_live_data_pause::cases(),
+        s24_live_data_publish::cases(),
         artifact_review::cases(),
         artifact_reader_devices::cases(),
     ]

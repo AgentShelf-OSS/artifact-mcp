@@ -109,6 +109,31 @@ Administrators can manage persisted sources and artifact bindings in
 [the Connections workspace](#manage-connections-in-administration). Operator-file sources
 remain available as read-only entries.
 
+Publish the HTML and the manifest in one call with `bindings` on `publish_artifact` or
+`publish_bundle`, or with `update_artifact` for an existing artifact. The manifest is applied
+together with the content or not at all, and the answer carries the `bindings` field as
+`set_data_bindings` returns it. Omit `bindings` to keep the current manifest; `{}` removes all
+bindings. An `update_artifact` with `bindings` and no content changes only the manifest.
+
+```json
+{
+  "html": "<script>/* ... */</script>",
+  "title": "PR Watch",
+  "bindings": {
+    "reviews": {
+      "source": "pr-watch",
+      "operations": ["status"],
+      "subscriptions": ["events"]
+    }
+  }
+}
+```
+
+Use `set_data_bindings` when the HTML does not change and open tabs can use the new manifest. A
+publication without an `artifact_key` creates a new artifact each time, so use a key if you may have
+to retry it. To make sure that nobody else changed the artifact, send `expected_revision` with
+`update_artifact`.
+
 Operators and administrators configure sources; a publisher chooses only among those sources.
 At most eight bindings and sixteen concurrent subscriptions belong to an artifact connection.
 Changing a binding's definition clears its producer data. Unchanged bindings retain their data.
@@ -297,10 +322,10 @@ cargo xtask publish-data-artifact \
 Supply `ARTIFACT_MCP_API_KEY` through your secret manager. An admin key can use `--org` to select
 the artifact organization. Add `--artifact-id` to update an existing dashboard at the same URL.
 Add `--expected-revision N` as well to update only if the artifact is still at revision `N`. If it
-has changed, the publisher shows the server's error and attaches no bindings. Without this option,
-an update replaces the HTML without a revision guard.
-The publisher checks source discovery before publishing HTML, then applies its bindings.
-If binding assignment fails, the error identifies the artifact so the operation can be retried.
+has changed, the publisher shows the server's error, and the HTML and the bindings stay as they
+were. Without this option, an update replaces the HTML without a revision guard.
+The publisher checks source discovery first, then sends the HTML and its bindings in one call. If
+that call fails, neither is changed.
 
 ### Managed publishing on pve1
 

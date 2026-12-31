@@ -4,13 +4,14 @@ use serde_json::Value;
 
 use crate::{
     AppDeps,
+    data::{BindingManifest, PreparedBindings},
     error::{AppError, JsonRpcError, McpError},
     mcp::{
         args::{publisher_read, publisher_write, required_string},
         protocol::OrderedJson,
         shape::{object, tool_result},
     },
-    model::PublisherIdentity,
+    model::{OrgId, PublisherIdentity},
     ports::data::DataError,
     security::audit::MutationAudit,
 };
@@ -53,14 +54,9 @@ pub(crate) async fn data_bindings(
             serde_json::from_value(bindings).expect("OrderedJson accepts every serde_json::Value");
         return tool_result(object! { "id" => OrderedJson::string(id), "bindings" => bindings });
     }
-    let raw = arguments
-        .get("bindings")
-        .cloned()
-        .ok_or_else(|| JsonRpcError::InvalidParams("bindings is required".into()))?;
-    let raw = serde_json::to_value(raw).expect("OrderedJson serializes through serde_json::Value");
-    let manifest: crate::data::BindingManifest =
-        serde_json::from_value(serde_json::json!({"bindings": raw}))
-            .map_err(|_| AppError::Validation("bad_params".into()))?;
+    let Some(manifest) = parse_bindings_argument(arguments)? else {
+        return Err(JsonRpcError::InvalidParams("bindings is required".into()).into());
+    };
     // A binding grants the artifact's code access to a server-credentialed source, so the change
     // is a security event. The browser route for the same change is audited; this one was not.
     // The tenant comes from the stored artifact, so an administrator key acting on another
@@ -70,11 +66,63 @@ pub(crate) async fn data_bindings(
         .set_bindings_audited(id, manifest.clone(), &authorized.meta().org.0, audit)
         .await
         .map_err(data_error)?;
-    let bindings = serde_json::to_value(manifest.bindings)
+    tool_result(object! {
+        "id" => OrderedJson::string(id),
+        "bindings" => bindings_value(&manifest),
+    })
+}
+
+/// The `bindings` argument, or `None` when the caller did not send one.
+pub(crate) fn parse_bindings_argument(
+    arguments: &OrderedJson,
+) -> Result<Option<BindingManifest>, McpError> {
+    let Some(raw) = arguments.get("bindings") else {
+        return Ok(None);
+    };
+    let raw = serde_json::to_value(raw.clone())
+        .expect("OrderedJson serializes through serde_json::Value");
+    serde_json::from_value(serde_json::json!({"bindings": raw}))
+        .map(Some)
+        .map_err(|_| AppError::Validation("bad_params".into()).into())
+}
+
+fn bindings_value(manifest: &BindingManifest) -> OrderedJson {
+    let bindings = serde_json::to_value(&manifest.bindings)
         .expect("bindings contain only string keys, strings, and string arrays");
-    let bindings: OrderedJson =
-        serde_json::from_value(bindings).expect("OrderedJson accepts every serde_json::Value");
-    tool_result(object! { "id" => OrderedJson::string(id), "bindings" => bindings })
+    serde_json::from_value(bindings).expect("OrderedJson accepts every serde_json::Value")
+}
+
+/// Report the manifest when the caller sent one.
+pub(crate) fn with_bindings(
+    payload: OrderedJson,
+    manifest: Option<&BindingManifest>,
+) -> OrderedJson {
+    let Some(manifest) = manifest else {
+        return payload;
+    };
+    match payload {
+        OrderedJson::Object(mut entries) => {
+            entries.push(("bindings".to_owned(), bindings_value(manifest)));
+            OrderedJson::Object(entries)
+        }
+        payload => payload,
+    }
+}
+
+/// Check the manifest for `org` and take the live-data write lock with it.
+///
+/// Every producer write waits for that lock, and a second preparation in the same call would wait
+/// for the first one forever. Move the result into the store call at once.
+pub(crate) async fn prepare_bindings(
+    manifest: Option<&BindingManifest>,
+    org: &OrgId,
+    deps: &AppDeps,
+) -> Result<Option<PreparedBindings>, McpError> {
+    let Some(manifest) = manifest else {
+        return Ok(None);
+    };
+    let prepared = deps.data.prepare_bindings(&org.0, manifest.clone()).await;
+    Ok(Some(prepared.map_err(data_error)?))
 }
 
 pub(crate) async fn set_artifact_data(

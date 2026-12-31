@@ -38,6 +38,8 @@ struct Mcp {
     text_result: Option<&'static str>,
     /// Answer this tool with neither structured content nor text.
     empty_result: Option<&'static str>,
+    /// Omit the `bindings` field from `publish_artifact`/`update_artifact` answers.
+    omit_bindings: bool,
 }
 
 impl Mcp {
@@ -95,12 +97,19 @@ impl Mcp {
                 {"id": "github", "operations": {"list_prs": {}, "get_pr": {}}, "subscriptions": {"pr_updates": {}}}
             ]}),
             "publish_artifact" => {
-                json!({"id": "a1b2c3d4e5", "url": "https://artifacts.example.com/a/a1b2c3d4e5", "revision": 1})
+                let mut structured = json!({"id": "a1b2c3d4e5", "url": "https://artifacts.example.com/a/a1b2c3d4e5", "revision": 1, "bindings": {}});
+                if self.omit_bindings {
+                    structured.as_object_mut().unwrap().remove("bindings");
+                }
+                structured
             }
             "update_artifact" => {
-                json!({"id": body["params"]["arguments"]["id"], "url": "https://artifacts.example.com/a/abc123def", "revision": 7})
+                let mut structured = json!({"id": body["params"]["arguments"]["id"], "url": "https://artifacts.example.com/a/abc123def", "revision": 7, "bindings": {}});
+                if self.omit_bindings {
+                    structured.as_object_mut().unwrap().remove("bindings");
+                }
+                structured
             }
-            "set_data_bindings" => json!({"id": body["params"]["arguments"]["id"], "bindings": 4}),
             _ => {
                 return Reply::json(
                     200,
@@ -173,20 +182,6 @@ fn base(extra: &[&'static str]) -> Vec<&'static str> {
 /// Scenarios with identical expected output for the current and optional reference launchers.
 fn scenarios() -> Vec<Scenario> {
     let mut list = vec![
-        scenario(
-            "publish",
-            &base(&["--description", "Live PRs", "--org", "homelab"]),
-        ),
-        Scenario {
-            mcp: Mcp {
-                text_result: Some("update_artifact"),
-                ..Mcp::default()
-            },
-            ..scenario(
-                "update",
-                &base(&["--artifact-id", "abc123def", "--description=", "--org="]),
-            )
-        },
         Scenario {
             bindings: r#"{"bindings": {"x": {"source": "jira"}}}"#,
             ..scenario("unavailable-source", &base(&[]))
@@ -330,34 +325,6 @@ fn scenarios() -> Vec<Scenario> {
                 ..Mcp::default()
             },
         ),
-        (
-            "publish-tool-error",
-            Mcp {
-                tool_error: Some("publish_artifact"),
-                ..Mcp::default()
-            },
-        ),
-        (
-            "publish-without-result",
-            Mcp {
-                empty_result: Some("publish_artifact"),
-                ..Mcp::default()
-            },
-        ),
-        (
-            "bindings-rejected",
-            Mcp {
-                tool_error: Some("set_data_bindings"),
-                ..Mcp::default()
-            },
-        ),
-        (
-            "bindings-http-500",
-            Mcp {
-                http_status: Some(("set_data_bindings", 500)),
-                ..Mcp::default()
-            },
-        ),
     ] {
         list.push(Scenario {
             mcp,
@@ -365,6 +332,67 @@ fn scenarios() -> Vec<Scenario> {
         });
     }
     list
+}
+
+/// Scenarios whose requests differ from the Node capture on purpose: the bindings now travel
+/// in the publish or update call, and there is no `set_data_bindings` call. Their expectations
+/// live in `changed_scenarios_match_the_new_request_shape`, not in the recording fixture.
+fn changed_scenarios() -> Vec<Scenario> {
+    vec![
+        scenario(
+            "publish",
+            &base(&["--description", "Live PRs", "--org", "homelab"]),
+        ),
+        Scenario {
+            mcp: Mcp {
+                text_result: Some("update_artifact"),
+                ..Mcp::default()
+            },
+            ..scenario(
+                "update",
+                &base(&["--artifact-id", "abc123def", "--description=", "--org="]),
+            )
+        },
+        Scenario {
+            // The rejection now happens in the publish call itself.
+            mcp: Mcp {
+                tool_error: Some("publish_artifact"),
+                ..Mcp::default()
+            },
+            ..scenario("bindings-rejected", &base(&[]))
+        },
+        Scenario {
+            // The publish call now carries the bindings, so its request differs
+            // from the recording even though the failure surface is the same.
+            mcp: Mcp {
+                tool_error: Some("publish_artifact"),
+                ..Mcp::default()
+            },
+            ..scenario("publish-tool-error", &base(&[]))
+        },
+        Scenario {
+            // Same as above: the request shape changed, the failure surface did not.
+            mcp: Mcp {
+                empty_result: Some("publish_artifact"),
+                ..Mcp::default()
+            },
+            ..scenario("publish-without-result", &base(&[]))
+        },
+        Scenario {
+            mcp: Mcp {
+                http_status: Some(("publish_artifact", 500)),
+                ..Mcp::default()
+            },
+            ..scenario("bindings-http-500", &base(&[]))
+        },
+        Scenario {
+            mcp: Mcp {
+                omit_bindings: true,
+                ..Mcp::default()
+            },
+            ..scenario("publish-without-bindings-confirmation", &base(&[]))
+        },
+    ]
 }
 
 /// A scratch directory removed on drop.
@@ -481,9 +509,23 @@ fn committed_capture() -> Value {
 #[test]
 fn every_scenario_matches_the_node_capture() {
     let expected = committed_capture();
+    // Scenarios in `changed_scenarios` deliberately no longer match the recording:
+    // the script now sends `bindings` in the publish/update call instead of a
+    // separate `set_data_bindings` call. They are asserted in
+    // `changed_scenarios_match_the_new_request_shape` instead.
+    let changed: Vec<&str> = changed_scenarios()
+        .into_iter()
+        .map(|case| case.name)
+        .collect();
+    let captured: Vec<_> = expected["scenarios"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .filter(|name| !changed.contains(&name.as_str()))
+        .collect();
     let all = scenarios();
     assert_eq!(
-        expected["scenarios"].as_object().unwrap().len(),
+        captured.len(),
         all.len(),
         "the capture and the scenario list disagree"
     );
@@ -511,7 +553,7 @@ fn every_scenario_matches_the_node_capture() {
 
 #[test]
 fn a_successful_publish_sends_the_documented_sequence() {
-    let outcome = capture(&scenarios().remove(0), &run_port);
+    let outcome = capture(&changed_scenarios().remove(0), &run_port);
     let requests = outcome["requests"].as_array().unwrap();
     let methods: Vec<String> = requests
         .iter()
@@ -529,10 +571,11 @@ fn a_successful_publish_sends_the_documented_sequence() {
         [
             "initialize ",
             "tools/call list_data_sources",
-            "tools/call publish_artifact",
-            "tools/call set_data_bindings"
+            "tools/call publish_artifact"
         ]
     );
+    let publish = serde_json::from_str::<Value>(requests[2]["body"].as_str().unwrap()).unwrap();
+    assert!(publish["params"]["arguments"]["bindings"].is_object());
     for (index, request) in requests.iter().enumerate() {
         assert_eq!(request["method"], "POST");
         assert_eq!(request["target"], "/mcp");
@@ -552,10 +595,109 @@ fn a_successful_publish_sends_the_documented_sequence() {
 }
 
 #[test]
+fn changed_scenarios_match_the_new_request_shape() {
+    // The bindings ride in the publish/update call and no `set_data_bindings` follows;
+    // a reply without a `bindings` field is a failure, not a silent success.
+    let cases: &[(&str, i64, &str, &str)] = &[
+        (
+            "publish",
+            0,
+            "{\n  \"id\": \"a1b2c3d4e5\",\n  \"url\": \"https://artifacts.example.com/a/a1b2c3d4e5\",\n  \"bindings\": [\n    \"2\",\n    \"10\",\n    \"prs\",\n    \"checks\"\n  ]\n}\n",
+            "",
+        ),
+        (
+            "update",
+            0,
+            "{\n  \"id\": \"abc123def\",\n  \"url\": \"https://artifacts.example.com/a/abc123def\",\n  \"bindings\": [\n    \"2\",\n    \"10\",\n    \"prs\",\n    \"checks\"\n  ]\n}\n",
+            "",
+        ),
+        (
+            "bindings-rejected",
+            1,
+            "",
+            "MCP publish_artifact failed. Check source configuration and publisher permissions.\n",
+        ),
+        (
+            "bindings-http-500",
+            1,
+            "",
+            "MCP request failed with HTTP 500.\n",
+        ),
+        (
+            "publish-without-bindings-confirmation",
+            1,
+            "",
+            "The server did not confirm the bindings.\n",
+        ),
+        (
+            "publish-tool-error",
+            1,
+            "",
+            "MCP publish_artifact failed. Check source configuration and publisher permissions.\n",
+        ),
+        (
+            "publish-without-result",
+            1,
+            "",
+            "MCP publish_artifact returned no structured result.\n",
+        ),
+    ];
+    let recorded = committed_capture();
+    for scenario in changed_scenarios() {
+        let outcome = capture(&scenario, &run_port);
+        let requests = outcome["requests"].as_array().unwrap();
+        if ["publish", "update"].contains(&scenario.name) {
+            // Apart from the bindings, which come from the last recorded call, every request is
+            // still the recorded one.
+            let recorded = recorded["scenarios"][scenario.name]["requests"]
+                .as_array()
+                .unwrap();
+            let arguments = |request: &Value| {
+                let body: Value = serde_json::from_str(request["body"].as_str().unwrap()).unwrap();
+                body["params"]["arguments"].clone()
+            };
+            assert_eq!(requests[..2], recorded[..2], "{}", scenario.name);
+            let mut sent = arguments(&requests[2]);
+            let bindings = sent.as_object_mut().unwrap().remove("bindings");
+            assert_eq!(sent, arguments(&recorded[2]), "{}", scenario.name);
+            assert_eq!(
+                bindings.as_ref(),
+                Some(&arguments(&recorded[3])["bindings"])
+            );
+        }
+        let names: Vec<String> = requests
+            .iter()
+            .map(|request| {
+                let body: Value = serde_json::from_str(request["body"].as_str().unwrap()).unwrap();
+                format!(
+                    "{} {}",
+                    body["method"].as_str().unwrap_or_default(),
+                    body["params"]["name"].as_str().unwrap_or_default()
+                )
+            })
+            .collect();
+        assert!(
+            !names
+                .iter()
+                .any(|name| name == "tools/call set_data_bindings"),
+            "{}: set_data_bindings was called",
+            scenario.name
+        );
+        let (_, exit, stdout, stderr) = cases
+            .iter()
+            .find(|case| case.0 == scenario.name)
+            .unwrap_or_else(|| panic!("no expectation for {}", scenario.name));
+        assert_eq!(outcome["exit"], *exit, "{}: exit", scenario.name);
+        assert_eq!(outcome["stdout"], *stdout, "{}: stdout", scenario.name);
+        assert_eq!(outcome["stderr"], *stderr, "{}: stderr", scenario.name);
+    }
+}
+
+#[test]
 fn the_token_never_reaches_output_even_when_it_is_malformed_or_echoed() {
     // `capture` asserts the token is absent from stdout and stderr for every scenario,
     // including servers that echo the authorization header in error bodies.
-    for scenario in scenarios() {
+    for scenario in scenarios().into_iter().chain(changed_scenarios()) {
         capture(&scenario, &run_port);
     }
     // Malformed tokens must be withheld from error output, including invalid-header errors.
@@ -603,7 +745,7 @@ fn flag_errors_help_and_exit_codes() {
     assert_eq!(code, Some(0));
     assert_eq!(stderr, "");
     assert!(stdout.starts_with("Publish or update HTML and attach its live-data bindings.\n\ncargo xtask publish-data-artifact --mcp"));
-    assert!(stdout.ends_with("the update stops before bindings if the server rejects it.\n"));
+    assert!(stdout.ends_with("a rejected update changes neither the HTML nor the bindings.\n"));
 
     let (code, stdout, stderr) = run(&["--mcp", "http://x/mcp", "--bogus"]);
     assert_eq!((code, stdout.as_str()), (Some(1), ""));

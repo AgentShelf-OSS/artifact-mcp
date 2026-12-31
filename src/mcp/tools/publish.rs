@@ -5,6 +5,7 @@ use serde_json::Value;
 use crate::{
     AppDeps,
     artifacts::lifecycle::ARTIFACT_KEY_TAKEN,
+    data::BindingManifest,
     error::{AppError, JsonRpcError, McpError},
     mcp::{
         args::{bundle_files, ensure_can_publish, optional_string, required_string, target_org},
@@ -18,7 +19,28 @@ use crate::{
     starters::parse_attribution,
 };
 
+use super::data::{parse_bindings_argument, prepare_bindings, with_bindings};
 use super::update::{discard_newer_argument, run_update, stale_base_guard, with_warning};
+
+/// Publish, with the manifest when the caller sent one. The store call follows the preparation at
+/// once and takes its lock along; see [`prepare_bindings`].
+async fn run_publish(
+    request: crate::model::PublishArtifact,
+    bindings: Option<&BindingManifest>,
+    auth: &PublisherIdentity,
+    deps: &AppDeps,
+) -> Result<crate::model::PublishedArtifact, McpError> {
+    let audit = MutationAudit::publisher(auth)?;
+    match prepare_bindings(bindings, &request.target_org, deps).await? {
+        Some(prepared) => {
+            deps.artifacts
+                .publish_with_bindings(request, audit, prepared)
+                .await
+        }
+        None => deps.artifacts.publish(request, audit).await,
+    }
+    .map_err(McpError::from)
+}
 
 pub(crate) async fn publish_artifact(
     arguments: &OrderedJson,
@@ -28,47 +50,52 @@ pub(crate) async fn publish_artifact(
     let artifact_key = artifact_key_argument(arguments)?;
     discard_newer_argument(arguments)?;
     let starter = starter_argument(arguments)?;
+    let bindings = parse_bindings_argument(arguments)?;
     ensure_can_publish(auth)?;
     let target_org = target_org(arguments, auth, deps).await?;
     if let Some(artifact_key) = artifact_key {
         return keyed_publish(
-            PublishKind::Single,
-            arguments,
-            auth,
-            deps,
+            &KeyedCall {
+                kind: PublishKind::Single,
+                arguments,
+                auth,
+                deps,
+                starter,
+                bindings,
+            },
             target_org,
             artifact_key,
-            starter,
         )
         .await;
     }
-    let published = deps
-        .artifacts
-        .publish(
-            crate::model::PublishArtifact {
-                publisher: auth.clone(),
-                target_org: target_org.clone(),
-                title: optional_string(arguments, "title"),
-                description: optional_string(arguments, "description"),
-                category: optional_string(arguments, "category"),
-                content: ArtifactContent::SingleHtml(
-                    required_string(arguments, "html")?.to_owned(),
-                ),
-                artifact_key: None,
-                starter_slug: starter.map(str::to_owned),
-            },
-            MutationAudit::publisher(auth)?,
-        )
-        .await?;
+    let published = run_publish(
+        crate::model::PublishArtifact {
+            publisher: auth.clone(),
+            target_org: target_org.clone(),
+            title: optional_string(arguments, "title"),
+            description: optional_string(arguments, "description"),
+            category: optional_string(arguments, "category"),
+            content: ArtifactContent::SingleHtml(required_string(arguments, "html")?.to_owned()),
+            artifact_key: None,
+            starter_slug: starter.map(str::to_owned),
+        },
+        bindings.as_ref(),
+        auth,
+        deps,
+    )
+    .await?;
     deps.delivery_wake.wake();
     let view = ArtifactPublicView::from_meta(&published.meta);
-    tool_result(object! {
-        "id" => OrderedJson::string(view.id.0.clone()),
-        "url" => OrderedJson::string(artifact_url(deps, &view.id)),
-        "org" => OrderedJson::string(target_org.0),
-        "bytes" => OrderedJson::number_u64(view.bytes),
-        "category" => OrderedJson::string(view.category),
-    })
+    tool_result(with_bindings(
+        object! {
+            "id" => OrderedJson::string(view.id.0.clone()),
+            "url" => OrderedJson::string(artifact_url(deps, &view.id)),
+            "org" => OrderedJson::string(target_org.0),
+            "bytes" => OrderedJson::number_u64(view.bytes),
+            "category" => OrderedJson::string(view.category),
+        },
+        bindings.as_ref(),
+    ))
 }
 
 pub(crate) async fn publish_bundle(
@@ -79,52 +106,58 @@ pub(crate) async fn publish_bundle(
     let artifact_key = artifact_key_argument(arguments)?;
     discard_newer_argument(arguments)?;
     let starter = starter_argument(arguments)?;
+    let bindings = parse_bindings_argument(arguments)?;
     ensure_can_publish(auth)?;
     let target_org = target_org(arguments, auth, deps).await?;
     if let Some(artifact_key) = artifact_key {
         return keyed_publish(
-            PublishKind::Bundle,
-            arguments,
-            auth,
-            deps,
+            &KeyedCall {
+                kind: PublishKind::Bundle,
+                arguments,
+                auth,
+                deps,
+                starter,
+                bindings,
+            },
             target_org,
             artifact_key,
-            starter,
         )
         .await;
     }
-    let files = bundle_files(arguments.get("files"))?;
-    let published = deps
-        .artifacts
-        .publish(
-            crate::model::PublishArtifact {
-                publisher: auth.clone(),
-                target_org: target_org.clone(),
-                title: optional_string(arguments, "title"),
-                description: optional_string(arguments, "description"),
-                category: optional_string(arguments, "category"),
-                content: ArtifactContent::Bundle {
-                    files,
-                    entry: optional_string(arguments, "entry"),
-                },
-                artifact_key: None,
-                starter_slug: starter.map(str::to_owned),
+    let published = run_publish(
+        crate::model::PublishArtifact {
+            publisher: auth.clone(),
+            target_org: target_org.clone(),
+            title: optional_string(arguments, "title"),
+            description: optional_string(arguments, "description"),
+            category: optional_string(arguments, "category"),
+            content: ArtifactContent::Bundle {
+                files: bundle_files(arguments.get("files"))?,
+                entry: optional_string(arguments, "entry"),
             },
-            MutationAudit::publisher(auth)?,
-        )
-        .await?;
+            artifact_key: None,
+            starter_slug: starter.map(str::to_owned),
+        },
+        bindings.as_ref(),
+        auth,
+        deps,
+    )
+    .await?;
     deps.delivery_wake.wake();
     let file_count = u64::try_from(published.file_count.unwrap_or(0)).unwrap_or(u64::MAX);
     let view = ArtifactPublicView::from_meta(&published.meta);
-    tool_result(object! {
-        "id" => OrderedJson::string(view.id.0.clone()),
-        "url" => OrderedJson::string(artifact_url(deps, &view.id)),
-        "org" => OrderedJson::string(target_org.0),
-        "entry" => OrderedJson::string(view.entry.clone()),
-        "files" => OrderedJson::number_u64(file_count),
-        "bytes" => OrderedJson::number_u64(view.bytes),
-        "category" => OrderedJson::string(view.category),
-    })
+    tool_result(with_bindings(
+        object! {
+            "id" => OrderedJson::string(view.id.0.clone()),
+            "url" => OrderedJson::string(artifact_url(deps, &view.id)),
+            "org" => OrderedJson::string(target_org.0),
+            "entry" => OrderedJson::string(view.entry.clone()),
+            "files" => OrderedJson::number_u64(file_count),
+            "bytes" => OrderedJson::number_u64(view.bytes),
+            "category" => OrderedJson::string(view.category),
+        },
+        bindings.as_ref(),
+    ))
 }
 
 /// ADR-0015 artifact key grammar: `^[a-z0-9][a-z0-9._/-]{0,127}$`.
@@ -173,35 +206,32 @@ enum PublishKind {
     Bundle,
 }
 
+/// The inputs that every step of a keyed publish shares.
+struct KeyedCall<'a> {
+    kind: PublishKind,
+    arguments: &'a OrderedJson,
+    auth: &'a PublisherIdentity,
+    deps: &'a AppDeps,
+    starter: Option<&'a str>,
+    bindings: Option<BindingManifest>,
+}
+
 /// Create-or-update by `(org, artifact_key)`. An existing artifact is updated under exactly the
 /// `update_artifact` policy and semantics. A concurrent create that wins the unique index makes
 /// this call re-resolve the key once and update the winner instead of failing.
 async fn keyed_publish(
-    kind: PublishKind,
-    arguments: &OrderedJson,
-    auth: &PublisherIdentity,
-    deps: &AppDeps,
+    call: &KeyedCall<'_>,
     target_org: OrgId,
     artifact_key: String,
-    starter: Option<&str>,
 ) -> Result<Value, McpError> {
     for _attempt in 0..2 {
-        let existing = deps
+        let existing = call
+            .deps
             .artifacts
             .find_meta_by_key(&target_org, &artifact_key)
             .await?;
         let Some(existing) = existing else {
-            match keyed_create(
-                kind,
-                arguments,
-                auth,
-                deps,
-                &target_org,
-                &artifact_key,
-                starter,
-            )
-            .await
-            {
+            match keyed_create(call, &target_org, &artifact_key).await {
                 Err(McpError::Tool(AppError::Conflict(message)))
                     if message == ARTIFACT_KEY_TAKEN =>
                 {
@@ -210,16 +240,7 @@ async fn keyed_publish(
                 other => return other,
             }
         };
-        return keyed_update(
-            kind,
-            arguments,
-            auth,
-            deps,
-            existing,
-            &artifact_key,
-            starter,
-        )
-        .await;
+        return keyed_update(call, existing, &artifact_key).await;
     }
     Err(
         AppError::Conflict("artifact_key is being published by another request; retry".to_owned())
@@ -228,14 +249,18 @@ async fn keyed_publish(
 }
 
 async fn keyed_create(
-    kind: PublishKind,
-    arguments: &OrderedJson,
-    auth: &PublisherIdentity,
-    deps: &AppDeps,
+    call: &KeyedCall<'_>,
     target_org: &OrgId,
     artifact_key: &str,
-    starter: Option<&str>,
 ) -> Result<Value, McpError> {
+    let KeyedCall {
+        kind,
+        arguments,
+        auth,
+        deps,
+        starter,
+        bindings,
+    } = call;
     let content = match kind {
         PublishKind::Single => {
             ArtifactContent::SingleHtml(required_string(arguments, "html")?.to_owned())
@@ -245,22 +270,22 @@ async fn keyed_create(
             entry: optional_string(arguments, "entry"),
         },
     };
-    let published = deps
-        .artifacts
-        .publish(
-            crate::model::PublishArtifact {
-                publisher: auth.clone(),
-                target_org: target_org.clone(),
-                title: optional_string(arguments, "title"),
-                description: optional_string(arguments, "description"),
-                category: optional_string(arguments, "category"),
-                content,
-                artifact_key: Some(artifact_key.to_owned()),
-                starter_slug: starter.map(str::to_owned),
-            },
-            MutationAudit::publisher(auth)?,
-        )
-        .await?;
+    let published = run_publish(
+        crate::model::PublishArtifact {
+            publisher: (*auth).clone(),
+            target_org: target_org.clone(),
+            title: optional_string(arguments, "title"),
+            description: optional_string(arguments, "description"),
+            category: optional_string(arguments, "category"),
+            content,
+            artifact_key: Some(artifact_key.to_owned()),
+            starter_slug: starter.map(str::to_owned),
+        },
+        bindings.as_ref(),
+        auth,
+        deps,
+    )
+    .await?;
     deps.delivery_wake.wake();
     let meta = ArtifactPublicView::from(published.meta);
     let mut payload = vec![
@@ -271,7 +296,7 @@ async fn keyed_create(
         ),
         ("org".to_owned(), OrderedJson::string(target_org.0.clone())),
     ];
-    if kind == PublishKind::Bundle {
+    if *kind == PublishKind::Bundle {
         let file_count = u64::try_from(published.file_count.unwrap_or(0)).unwrap_or(u64::MAX);
         payload.push(("entry".to_owned(), OrderedJson::string(meta.entry.clone())));
         payload.push(("files".to_owned(), OrderedJson::number_u64(file_count)));
@@ -286,22 +311,29 @@ async fn keyed_create(
         ("artifact_key".to_owned(), OrderedJson::string(artifact_key)),
         ("created".to_owned(), OrderedJson::Bool(true)),
     ]);
-    tool_result(OrderedJson::Object(payload))
+    tool_result(with_bindings(
+        OrderedJson::Object(payload),
+        bindings.as_ref(),
+    ))
 }
 
 async fn keyed_update(
-    kind: PublishKind,
-    arguments: &OrderedJson,
-    auth: &PublisherIdentity,
-    deps: &AppDeps,
+    call: &KeyedCall<'_>,
     existing: ArtifactMeta,
     artifact_key: &str,
-    starter: Option<&str>,
 ) -> Result<Value, McpError> {
+    let KeyedCall {
+        kind,
+        arguments,
+        auth,
+        deps,
+        starter,
+        bindings,
+    } = call;
     let id = existing.id.0.clone();
     let owned = AccessPolicy::authorize_publisher_write(auth, Some(existing), &id, "")?;
     let pre = owned.meta().clone();
-    if pre.is_bundle != (kind == PublishKind::Bundle) {
+    if pre.is_bundle != (*kind == PublishKind::Bundle) {
         let message = if pre.is_bundle {
             format!(
                 "artifact_key \"{artifact_key}\" belongs to a bundle artifact; use publish_bundle"
@@ -313,7 +345,7 @@ async fn keyed_update(
         };
         return Err(AppError::Validation(message).into());
     }
-    let (content, file_count) = match kind {
+    let (content, file_count) = match *kind {
         PublishKind::Single => (
             ArtifactContent::SingleHtml(required_string(arguments, "html")?.to_owned()),
             None,
@@ -345,7 +377,7 @@ async fn keyed_update(
         content: Some(content),
         starter_slug: starter.map(str::to_owned),
     };
-    let result = run_update(owned, update, auth, deps).await?;
+    let result = run_update(owned, update, bindings.as_ref(), auth, deps).await?;
     let meta = ArtifactPublicView::from(result.meta);
     let mut payload = vec![
         ("id".to_owned(), OrderedJson::string(meta.id.0.clone())),
@@ -369,5 +401,8 @@ async fn keyed_update(
         ("artifact_key".to_owned(), OrderedJson::string(artifact_key)),
         ("created".to_owned(), OrderedJson::Bool(false)),
     ]);
-    tool_result(with_warning(OrderedJson::Object(payload), warning))
+    tool_result(with_warning(
+        with_bindings(OrderedJson::Object(payload), bindings.as_ref()),
+        warning,
+    ))
 }

@@ -9,6 +9,7 @@ use crate::{
         validation::sanitize_relative_path,
     },
     config::StaleGuardMode,
+    data::BindingManifest,
     error::{AppError, JsonRpcError, McpError},
     mcp::{
         args::{
@@ -28,6 +29,8 @@ use crate::{
         audit::MutationAudit,
     },
 };
+
+use super::data::{parse_bindings_argument, prepare_bindings, with_bindings};
 
 use super::publish::{UPDATE_CONFLICT_ERROR, UPDATE_UNAVAILABLE_ERROR};
 
@@ -182,21 +185,25 @@ pub(crate) fn with_warning(payload: OrderedJson, warning: Option<String>) -> Ord
 }
 
 /// Shared `update_artifact` execution and error mapping, also used by keyed publish.
+/// The store call follows the preparation of the bindings at once; see [`prepare_bindings`].
 pub(crate) async fn run_update(
     owned: OwnedArtifact,
     update: ArtifactUpdate,
+    bindings: Option<&BindingManifest>,
     auth: &PublisherIdentity,
     deps: &AppDeps,
 ) -> Result<crate::model::UpdateArtifactResult, McpError> {
-    let result = match deps
-        .artifacts
-        .update(
-            owned.into_authorized(),
-            update,
-            MutationAudit::publisher(auth)?,
-        )
-        .await
-    {
+    let audit = MutationAudit::publisher(auth)?;
+    let artifact = owned.into_authorized();
+    let result = match prepare_bindings(bindings, &artifact.meta().org, deps).await? {
+        Some(prepared) => {
+            deps.artifacts
+                .update_with_bindings(artifact, update, audit, prepared)
+                .await
+        }
+        None => deps.artifacts.update(artifact, update, audit).await,
+    };
+    let result = match result {
         Ok(result) => result,
         Err(AppError::Conflict(_)) => {
             return Err(AppError::Conflict(UPDATE_CONFLICT_ERROR.to_owned()).into());
@@ -366,6 +373,7 @@ pub(crate) async fn update_artifact(
 ) -> Result<Value, McpError> {
     let id = nonempty_protocol_string(arguments, "id")?;
     let discard_newer = discard_newer_argument(arguments)?;
+    let bindings = parse_bindings_argument(arguments)?;
     let owned = publisher_write(id, auth, deps).await?;
     let pre = owned.meta().clone();
     let expected_revision = match arguments.get("expected_revision") {
@@ -431,17 +439,20 @@ pub(crate) async fn update_artifact(
         content,
         starter_slug: None,
     };
-    let result = run_update(owned, update, auth, deps).await?;
+    let result = run_update(owned, update, bindings.as_ref(), auth, deps).await?;
     let view = ArtifactPublicView::from_meta(&result.meta);
     tool_result(with_warning(
-        object! {
-            "id" => OrderedJson::string(view.id.0.clone()),
-            "url" => OrderedJson::string(artifact_url(deps, &view.id)),
-            "revision" => OrderedJson::number_u64(view.revision),
-            "bytes" => OrderedJson::number_u64(view.bytes),
-            "entry" => OrderedJson::string(view.entry),
-            "category" => OrderedJson::string(view.category),
-        },
+        with_bindings(
+            object! {
+                "id" => OrderedJson::string(view.id.0.clone()),
+                "url" => OrderedJson::string(artifact_url(deps, &view.id)),
+                "revision" => OrderedJson::number_u64(view.revision),
+                "bytes" => OrderedJson::number_u64(view.bytes),
+                "entry" => OrderedJson::string(view.entry),
+                "category" => OrderedJson::string(view.category),
+            },
+            bindings.as_ref(),
+        ),
         warning,
     ))
 }

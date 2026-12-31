@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 /// Editable JSON for `steps[0].body.json.result.tools` in the frozen golden.
 /// The hash covers compact JSON with recursively sorted object keys and preserved array order.
 ///
-/// SHA-256: `c36234e6843c33f04aa7f678e3010fc544210af6184bcdd7a40c4b05a306d628`.
+/// SHA-256: `820a7206ead8ed74bc467abf667040a482e86fb15f12b0d11ca0e9e8d5de8ca7`.
 pub const FROZEN_TOOL_DEFINITIONS_JSON: &str = include_str!("frozen_tools.json");
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -285,6 +285,7 @@ pub fn validation_property_order(tool_name: &str) -> &'static [&'static str] {
             "artifact_key",
             "discard_newer",
             "starter",
+            "bindings",
         ],
         "publish_bundle" => &[
             "files",
@@ -296,6 +297,7 @@ pub fn validation_property_order(tool_name: &str) -> &'static [&'static str] {
             "artifact_key",
             "discard_newer",
             "starter",
+            "bindings",
         ],
         "list_artifacts" => &["include_archived", "limit", "cursor"],
         "archive_artifacts" => &["artifact_ids", "archived"],
@@ -319,6 +321,7 @@ pub fn validation_property_order(tool_name: &str) -> &'static [&'static str] {
             "category",
             "expected_revision",
             "discard_newer",
+            "bindings",
         ],
         "set_visibility" => &["id", "hidden"],
         "list_categories" => &["org"],

@@ -167,6 +167,11 @@
           "description": "Optional stable key for this artifact within its org, e.g. 'my-project/weekly-report' (1-128 characters: a-z, 0-9, '.', '_', '/', '-'; starts with a letter or digit). If an artifact with this key exists, it is updated in place exactly like update_artifact (same id and URL, new revision; omitted title/description/category are kept). Otherwise a new artifact is created with this key.",
           "type": "string"
         },
+        "bindings": {
+          "additionalProperties": true,
+          "description": "The complete bindings manifest, applied together with the content or not at all; omit it to keep the current bindings; {} removes all bindings.",
+          "type": "object"
+        },
         "category": {
           "description": "Optional category to group the artifact within its org (e.g. 'Dashboards'). Blank = Uncategorized.",
           "type": "string"
@@ -207,6 +212,11 @@
         "artifact_key": {
           "description": "Optional stable key for this artifact within its org, e.g. 'my-project/weekly-report' (1-128 characters: a-z, 0-9, '.', '_', '/', '-'; starts with a letter or digit). If an artifact with this key exists, it is updated in place exactly like update_artifact (same id and URL, new revision; omitted title/description/category are kept). Otherwise a new artifact is created with this key. The files map is a complete snapshot; omitted files are removed.",
           "type": "string"
+        },
+        "bindings": {
+          "additionalProperties": true,
+          "description": "The complete bindings manifest, applied together with the content or not at all; omit it to keep the current bindings; {} removes all bindings.",
+          "type": "object"
         },
         "category": {
           "description": "Optional category to group the artifact within its org. Blank = Uncategorized.",
@@ -278,6 +288,11 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "bindings": {
+          "additionalProperties": true,
+          "description": "The complete bindings manifest, applied together with the content or not at all; omit it to keep the current bindings; {} removes all bindings.",
+          "type": "object"
+        },
         "category": {
           "description": "New category (omit to keep current; empty string moves it to Uncategorized).",
           "type": "string"
