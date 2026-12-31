@@ -46,7 +46,7 @@ pub(crate) async fn data_bindings(
         publisher_read(id, auth, deps).await?.into_authorized()
     };
     if !write {
-        let manifest = deps.data.try_bindings(id).await.map_err(data_error)?;
+        let manifest = deps.data.try_bindings(id, None).await.map_err(data_error)?;
         let bindings = serde_json::to_value(manifest.bindings)
             .expect("bindings contain only string keys, strings, and string arrays");
         let bindings: OrderedJson =
@@ -225,7 +225,8 @@ fn data_error(error: DataError) -> AppError {
         | DataError::CredentialReferenceNotAllowed
         | DataError::UnknownOrg
         | DataError::ConfigError
-        | DataError::CapacityExceeded => AppError::Validation(error.reason().into()),
+        | DataError::CapacityExceeded
+        | DataError::StaleRevision => AppError::Validation(error.reason().into()),
     }
 }
 

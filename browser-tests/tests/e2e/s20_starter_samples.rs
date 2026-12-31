@@ -376,7 +376,7 @@ async fn journey(t: Ctx, sample: Sample) -> Result<(), Error> {
                 .any(|r| r.url.ends_with(&format!("/{id}/data/query"))
                     && r.post_data_json()
                         == Some(
-                            json!({"binding":"service-status","operation":"status","params":{}})
+                            json!({"binding":"service-status","operation":"status","params":{},"revision":1})
                         ))
         );
     }

@@ -54,6 +54,7 @@
   </header>
   {% include "artifact-viewer-review.html" %}
   <div class="varchived" id="varchived" role="status"{% if !archived %} hidden{% endif %}>{{ icons.archive }}<p>Archived. It is out of the library, but its links still work.</p>{% if can_delete %}<button class="vtool" type="button" data-review-action="archive">Restore</button>{% endif %}</div>
+  <div role="status"><div class="varchived vstale" id="vstale" hidden><p>This artifact was updated. Reload to reconnect its live data.</p><button class="vtool" type="button" data-stale-reload>Reload</button></div></div>
   <div class="reaction-status" id="reaction-status" role="status" aria-live="polite"></div>
   {% include "artifact-viewer-devices.html" %}
   <div data-workspace-slot="player"></div>

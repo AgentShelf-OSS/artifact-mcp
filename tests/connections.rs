@@ -211,6 +211,7 @@ async fn source_edit_disable_reenable_restarts_only_affected_long_sse() {
             ],
             BTreeMap::new(),
             StreamAdmission::new("acme", None),
+            None,
         )
         .await
         .unwrap();
@@ -478,7 +479,7 @@ async fn stored_reference_outside_the_managed_prefix_is_never_sent() {
     );
     assert!(
         broker
-            .query("dash", "metrics", "status", json!({}))
+            .query("dash", "metrics", "status", json!({}), None)
             .await
             .is_err()
     );

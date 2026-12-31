@@ -223,7 +223,7 @@ async fn persisted_snapshot_survives_broker_restart() {
     let second = DataBroker::from_json(&config()).unwrap().with_pool(pool);
     assert_eq!(
         second
-            .query("persisted", "reviews", "status", json!({}))
+            .query("persisted", "reviews", "status", json!({}), None)
             .await
             .unwrap(),
         json!({"ready":true})
@@ -326,14 +326,14 @@ async fn push_snapshots_revision_and_key_validation() {
     );
     assert_eq!(
         broker
-            .query("artifact", "reviews", "status", json!({}))
+            .query("artifact", "reviews", "status", json!({}), None)
             .await
             .unwrap(),
         json!({"state":"busy"})
     );
     assert_eq!(
         broker
-            .query("artifact", "reviews", "status", json!({"extra":true}))
+            .query("artifact", "reviews", "status", json!({"extra":true}), None)
             .await
             .unwrap_err()
             .reason(),
@@ -414,7 +414,7 @@ async fn replacing_bindings_clears_changed_data_and_retains_unchanged() {
         .unwrap();
     assert_eq!(
         broker
-            .query("artifact", "reviews", "status", json!({}))
+            .query("artifact", "reviews", "status", json!({}), None)
             .await
             .unwrap_err()
             .reason(),
@@ -425,7 +425,12 @@ async fn replacing_bindings_clears_changed_data_and_retains_unchanged() {
         .await
         .unwrap();
     assert_eq!(
-        broker.try_bindings("artifact").await.unwrap().bindings["reviews"].source,
+        broker
+            .try_bindings("artifact", None)
+            .await
+            .unwrap()
+            .bindings["reviews"]
+            .source,
         "other"
     );
 }
@@ -487,6 +492,7 @@ async fn push_stream_delivers_two_topics_and_replays_gap() {
             ],
             BTreeMap::new(),
             StreamAdmission::new("acme", None),
+            None,
         )
         .await
         .unwrap();
@@ -515,6 +521,7 @@ async fn push_stream_delivers_two_topics_and_replays_gap() {
             }],
             cursor,
             StreamAdmission::new("acme", None),
+            None,
         )
         .await
         .unwrap();
@@ -563,6 +570,7 @@ async fn push_stream_no_cursor_replays_all_events() {
                 }],
                 BTreeMap::new(),
                 StreamAdmission::new("acme", None),
+                None,
             )
             .await
             .unwrap();
@@ -603,6 +611,7 @@ async fn push_stream_cursor_in_middle_delivers_only_later_events() {
                 }],
                 cursor_for("reviews", "e1"),
                 StreamAdmission::new("acme", None),
+                None,
             )
             .await
             .unwrap();
@@ -649,6 +658,7 @@ async fn push_stream_cursor_at_newest_delivers_only_new_events() {
                 }],
                 cursor_for("reviews", "e3"),
                 StreamAdmission::new("acme", None),
+                None,
             )
             .await
             .unwrap();
@@ -693,6 +703,7 @@ async fn push_stream_cursor_removed_by_retention_resyncs_and_replays_retained() 
                 }],
                 cursor_for("reviews", "r0000"),
                 StreamAdmission::new("acme", None),
+                None,
             )
             .await
             .unwrap();
@@ -744,6 +755,7 @@ async fn push_stream_cursor_from_other_topic_resyncs() {
                 }],
                 cursor_for("reviews", "a1"),
                 StreamAdmission::new("acme", None),
+                None,
             )
             .await
             .unwrap();
@@ -788,6 +800,7 @@ async fn push_stream_cursor_after_binding_replacement_resyncs() {
                 }],
                 cursor_for("reviews", "e1"),
                 StreamAdmission::new("acme", None),
+                None,
             )
             .await
             .unwrap();
@@ -837,6 +850,7 @@ async fn open_two_topic_stream(broker: &DataBroker) -> artifact_mcp::data::DataS
             ],
             BTreeMap::new(),
             StreamAdmission::new("acme", None),
+            None,
         )
         .await
         .unwrap()
@@ -963,6 +977,7 @@ async fn byte_bound_holds_for_large_events_from_several_topics() {
             ],
             BTreeMap::new(),
             StreamAdmission::new("acme", None),
+            None,
         )
         .await
         .unwrap();
@@ -1026,6 +1041,7 @@ async fn push_stream_replays_a_thousand_small_events_in_order() {
                 }],
                 BTreeMap::new(),
                 StreamAdmission::new("acme", None),
+                None,
             )
             .await
             .unwrap();
@@ -1072,6 +1088,7 @@ async fn push_stream_replays_large_events_in_order() {
                 }],
                 BTreeMap::new(),
                 StreamAdmission::new("acme", None),
+                None,
             )
             .await
             .unwrap();
@@ -1105,6 +1122,7 @@ async fn push_stream_picks_up_event_appended_during_replay() {
                 }],
                 BTreeMap::new(),
                 StreamAdmission::new("acme", None),
+                None,
             )
             .await
             .unwrap();
@@ -1227,7 +1245,8 @@ async fn http_queries_bound_responses_and_encode_paths_and_queries() {
                 "artifact",
                 "reviews",
                 "item",
-                json!({"item":"run-1","q":"a&b"})
+                json!({"item":"run-1","q":"a&b"}),
+                None
             )
             .await
             .unwrap(),
@@ -1241,7 +1260,7 @@ async fn http_queries_bound_responses_and_encode_paths_and_queries() {
     assert!(request.contains("q=a%26b"));
     assert_eq!(
         broker
-            .query("artifact", "reviews", "item", json!({"item":"a/b"}))
+            .query("artifact", "reviews", "item", json!({"item":"a/b"}), None)
             .await
             .unwrap_err()
             .reason(),
@@ -1253,7 +1272,8 @@ async fn http_queries_bound_responses_and_encode_paths_and_queries() {
                 "artifact",
                 "reviews",
                 "item",
-                json!({"item":"run-1","extra":1})
+                json!({"item":"run-1","extra":1}),
+                None
             )
             .await
             .unwrap_err()
@@ -1262,7 +1282,7 @@ async fn http_queries_bound_responses_and_encode_paths_and_queries() {
     );
     assert_eq!(
         broker
-            .query("artifact", "reviews", "redirect", json!({}))
+            .query("artifact", "reviews", "redirect", json!({}), None)
             .await
             .unwrap_err()
             .reason(),
@@ -1270,7 +1290,7 @@ async fn http_queries_bound_responses_and_encode_paths_and_queries() {
     );
     assert_eq!(
         broker
-            .query("artifact", "reviews", "large", json!({}))
+            .query("artifact", "reviews", "large", json!({}), None)
             .await
             .unwrap_err()
             .reason(),
@@ -1329,6 +1349,7 @@ async fn sse_named_events_report_independent_source_failure_and_drop_cleanup() {
             ],
             BTreeMap::new(),
             StreamAdmission::new("acme", None),
+            None,
         )
         .await
         .unwrap();
@@ -1425,7 +1446,7 @@ async fn persisted_events_and_mapped_snapshot_keys_are_tenant_scoped() {
     let second = DataBroker::from_json(&raw).unwrap().with_pool(pool.clone());
     assert_eq!(
         second
-            .query("mapped", "reviews", "latest", json!({}))
+            .query("mapped", "reviews", "latest", json!({}), None)
             .await
             .unwrap(),
         json!({"version":1})
@@ -1455,6 +1476,7 @@ async fn persisted_events_and_mapped_snapshot_keys_are_tenant_scoped() {
             }],
             BTreeMap::new(),
             StreamAdmission::new("acme", None),
+            None,
         )
         .await
         .unwrap();
@@ -1480,7 +1502,7 @@ async fn persisted_events_and_mapped_snapshot_keys_are_tenant_scoped() {
     .unwrap();
     assert_eq!(
         second
-            .query("mapped", "reviews", "latest", json!({}))
+            .query("mapped", "reviews", "latest", json!({}), None)
             .await
             .unwrap_err()
             .reason(),
@@ -1492,7 +1514,7 @@ async fn persisted_events_and_mapped_snapshot_keys_are_tenant_scoped() {
         .unwrap();
     assert_eq!(
         second
-            .query("mapped", "reviews", "latest", json!({}))
+            .query("mapped", "reviews", "latest", json!({}), None)
             .await
             .unwrap_err()
             .reason(),
@@ -1548,6 +1570,7 @@ async fn open_capacity_stream(
             }],
             BTreeMap::new(),
             artifact_mcp::data::StreamAdmission::new(org, viewer.map(str::to_owned)),
+            None,
         )
         .await
 }
@@ -1816,6 +1839,7 @@ async fn no_valid_binding_takes_no_slot() {
             }],
             BTreeMap::new(),
             artifact_mcp::data::StreamAdmission::new("acme", None),
+            None,
         )
         .await
         .unwrap_err();
@@ -1931,4 +1955,225 @@ async fn ten_thousand_streams_under_contention_release_every_slot() {
             .is_ok(),
         "no slot remains in use after the churn"
     );
+}
+
+// Issue #70 part 2: a viewer whose revision is below the manifest's
+// min_revision is stale. Cases: below / equal / above min_revision, no
+// revision, no bindings row, a stale query sending nothing upstream,
+// and a manifest re-apply (the only store-level effect a content-only
+// update could have) leaving min_revision alone.
+
+async fn set_min_revision(
+    pool: &artifact_mcp::persistence::db::DbPool,
+    id: &str,
+    min_revision: i64,
+) {
+    let id = id.to_owned();
+    artifact_mcp::persistence::db::interact(pool, move |conn| {
+        conn.execute(
+            "UPDATE artifact_data_bindings SET min_revision = ?1 WHERE artifact_id = ?2",
+            rusqlite::params![min_revision, id],
+        )
+        .map(|_| ())
+        .map_err(|_| artifact_mcp::error::AppError::Internal)
+    })
+    .await
+    .expect("set min_revision");
+}
+
+/// A SQLite-backed store whose `artifact` row exists, bound to the push
+/// manifest, with `min_revision` set directly (as part 1's combined
+/// publication would have left it).
+async fn stale_store() -> (
+    support::TempDir,
+    artifact_mcp::persistence::db::DbPool,
+    DataBroker,
+) {
+    let dir = support::TempDir::new("live-data-stale");
+    let pool = support::open_pool(dir.path());
+    support::seed_org(&pool, "acme").await;
+    artifact_mcp::persistence::db::interact(&pool, |conn| {
+        conn.execute("INSERT INTO artifacts (id, client_id, org, title) VALUES ('artifact', 'publisher', 'acme', 'Data')", []).map_err(|_| artifact_mcp::error::AppError::Internal)?;
+        Ok(())
+    }).await.unwrap();
+    let broker = DataBroker::from_json(&config())
+        .unwrap()
+        .with_pool(pool.clone());
+    broker
+        .set_bindings("artifact", manifest("push", "status"), "acme")
+        .await
+        .expect("bind");
+    set_min_revision(&pool, "artifact", 5).await;
+    (dir, pool, broker)
+}
+
+#[tokio::test]
+async fn try_bindings_rejects_a_revision_below_min_revision() {
+    let (_dir, _pool, broker) = stale_store().await;
+    let stale = broker
+        .try_bindings("artifact", Some(4))
+        .await
+        .expect_err("revision below min_revision is stale");
+    assert_eq!(stale.reason(), "stale_revision");
+    assert!(
+        broker.try_bindings("artifact", Some(5)).await.is_ok(),
+        "equal"
+    );
+    assert!(
+        broker.try_bindings("artifact", Some(6)).await.is_ok(),
+        "above"
+    );
+    assert!(
+        broker.try_bindings("artifact", None).await.is_ok(),
+        "no revision"
+    );
+    // An artifact without a bindings row has min_revision 0, so any
+    // revision is current and the manifest is the default one.
+    let unbound = broker
+        .try_bindings("unbound", Some(1))
+        .await
+        .expect("no bindings row");
+    assert!(unbound.bindings.is_empty());
+}
+
+#[tokio::test]
+async fn query_rejects_a_revision_below_min_revision_before_reading_the_snapshot() {
+    let (_dir, _pool, broker) = stale_store().await;
+    broker
+        .set_snapshot(
+            "artifact",
+            "status",
+            "status",
+            serde_json::json!({"ok": true}),
+        )
+        .await
+        .expect("seed snapshot");
+    let stale = broker
+        .query("artifact", "status", "status", json!({}), Some(4))
+        .await
+        .expect_err("stale query");
+    assert_eq!(stale.reason(), "stale_revision");
+    assert_eq!(
+        broker
+            .query("artifact", "status", "status", json!({}), Some(5))
+            .await
+            .expect("equal revision reads"),
+        serde_json::json!({"ok": true})
+    );
+}
+
+#[tokio::test]
+async fn stream_rejects_a_revision_below_min_revision() {
+    let (_dir, _pool, broker) = stale_store().await;
+    let topic = || artifact_mcp::data::RequestedSubscription {
+        binding: "status".into(),
+        subscription: "events".into(),
+    };
+    let stale = broker
+        .stream(
+            "artifact",
+            vec![topic()],
+            BTreeMap::new(),
+            artifact_mcp::data::StreamAdmission::new("acme", None),
+            Some(4),
+        )
+        .await
+        .expect_err("stale stream");
+    assert_eq!(stale.reason(), "stale_revision");
+    let stream = broker
+        .stream(
+            "artifact",
+            vec![topic()],
+            BTreeMap::new(),
+            artifact_mcp::data::StreamAdmission::new("acme", None),
+            Some(5),
+        )
+        .await
+        .expect("equal revision opens");
+    drop(stream);
+}
+
+#[tokio::test]
+async fn query_stream_rejects_stale_before_sending_anything_upstream() {
+    let (base, mut requests_rx, _task) = start_http_source().await;
+    let dir = support::TempDir::new("live-data-stale-upstream");
+    let pool = support::open_pool(dir.path());
+    support::seed_org(&pool, "acme").await;
+    artifact_mcp::persistence::db::interact(&pool, |conn| {
+        conn.execute("INSERT INTO artifacts (id, client_id, org, title) VALUES ('artifact', 'publisher', 'acme', 'Data')", []).map_err(|_| artifact_mcp::error::AppError::Internal)?;
+        Ok(())
+    }).await.unwrap();
+    let _dir = dir;
+    let cfg = serde_json::to_string(&json!({"sources":[{
+        "id": "http", "org": "acme", "kind": "http",
+        "base_url": base,
+        "operations": {"status": {"path": "/events", "method": "GET", "stream": true}},
+        "subscriptions": {}
+    }]}))
+    .unwrap();
+    let broker = DataBroker::from_json(&cfg).unwrap().with_pool(pool.clone());
+    broker
+        .set_bindings(
+            "artifact",
+            BindingManifest {
+                bindings: BTreeMap::from([(
+                    "items".into(),
+                    Binding {
+                        source: "http".into(),
+                        operations: vec!["status".into()],
+                        subscriptions: vec![],
+                    },
+                )]),
+            },
+            "acme",
+        )
+        .await
+        .expect("bind");
+    set_min_revision(&pool, "artifact", 2).await;
+
+    let stale = broker
+        .query_stream("artifact", "items", "status", json!({}), Some(1))
+        .await
+        .expect_err("stale query_stream");
+    assert_eq!(stale.reason(), "stale_revision");
+    assert!(
+        requests_rx.try_recv().is_err(),
+        "stale request sent upstream"
+    );
+
+    // Current: the check passes through, so the upstream request is
+    // made (the test source answers with JSON, which the NDJSON reader
+    // rejects as unavailable, not as stale).
+    let current = broker
+        .query_stream("artifact", "items", "status", json!({}), Some(2))
+        .await;
+    assert_ne!(
+        current.as_ref().err().map(|error| error.reason()),
+        Some("stale_revision"),
+        "equal revision passes the stale check"
+    );
+    assert!(
+        timeout(Duration::from_secs(2), requests_rx.recv())
+            .await
+            .is_ok_and(|request| request.is_some()),
+        "current request reached upstream"
+    );
+}
+
+#[tokio::test]
+async fn reapplying_a_manifest_keeps_min_revision() {
+    let (_dir, _pool, broker) = stale_store().await;
+    broker
+        .set_bindings("artifact", manifest("push", "status"), "acme")
+        .await
+        .expect("re-apply same manifest");
+    assert_eq!(
+        broker
+            .try_bindings("artifact", Some(4))
+            .await
+            .expect_err("still stale after re-apply")
+            .reason(),
+        "stale_revision"
+    );
+    assert!(broker.try_bindings("artifact", Some(5)).await.is_ok());
 }

@@ -45,6 +45,7 @@ impl DataBroker {
         topics: Vec<RequestedSubscription>,
         cursor: BTreeMap<String, String>,
         admission: StreamAdmission,
+        revision: Option<u64>,
     ) -> Result<DataStream, DataError> {
         if topics.is_empty() || topics.len() > 16 {
             return Err(DataError::BadParams);
@@ -58,7 +59,7 @@ impl DataBroker {
             {
                 return Err(DataError::BadParams);
             }
-            let (binding, source) = self.binding_source(id, &topic.binding).await?;
+            let (binding, source) = self.binding_source(id, &topic.binding, revision).await?;
             if !binding.subscriptions.contains(&topic.subscription) {
                 return Err(DataError::NotFound);
             }
@@ -120,7 +121,7 @@ impl DataBroker {
         topic: &RequestedSubscription,
         expected: &Binding,
     ) -> bool {
-        let Ok((org, manifest)) = self.load_bindings(id).await else {
+        let Ok((org, manifest, _min_revision)) = self.load_bindings(id).await else {
             return false;
         };
         let Some(current) = manifest.bindings.get(&topic.binding) else {

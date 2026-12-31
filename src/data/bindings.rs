@@ -45,22 +45,24 @@ impl std::fmt::Debug for PreparedBindings {
 }
 
 impl DataBroker {
+    /// The organization, the manifest and its `min_revision`. One query reads them, so a viewer
+    /// cannot pass the check of an old manifest and then get a new one.
     pub(super) async fn load_bindings(
         &self,
         id: &str,
-    ) -> Result<(String, BindingManifest), DataError> {
+    ) -> Result<(String, BindingManifest, u64), DataError> {
         if let Some(pool) = &self.pool {
             let id = id.to_owned();
-            let row=interact(pool,move|c| c.query_row("SELECT b.org,b.bindings,a.org FROM artifact_data_bindings b JOIN artifacts a ON a.id=b.artifact_id WHERE b.artifact_id=?1",[id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).optional().map_err(|error| DataError::internal("load bindings", error))).await?;
-            let Some((org, raw, current)) = row else {
-                return Ok((String::new(), BindingManifest::default()));
+            let row=interact(pool,move|c| c.query_row("SELECT b.org,b.bindings,b.min_revision,a.org FROM artifact_data_bindings b JOIN artifacts a ON a.id=b.artifact_id WHERE b.artifact_id=?1",[id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?,r.get::<_,String>(3)?))).optional().map_err(|error| DataError::internal("load bindings", error))).await?;
+            let Some((org, raw, min_revision, current)) = row else {
+                return Ok((String::new(), BindingManifest::default(), 0));
             };
             if org != current {
                 return Err(DataError::NotFound);
             }
             let manifest: BindingManifest = serde_json::from_str(&raw)
                 .map_err(|error| DataError::internal("load bindings", error))?;
-            return Ok((org, manifest));
+            return Ok((org, manifest, min_revision.max(0) as u64));
         }
         Ok(self
             .memory
@@ -69,10 +71,16 @@ impl DataBroker {
             .bindings
             .get(id)
             .cloned()
+            .map(|(org, manifest)| (org, manifest, 0))
             .unwrap_or_default())
     }
-    pub async fn try_bindings(&self, id: &str) -> Result<BindingManifest, DataError> {
-        let (org, m) = self.load_bindings(id).await?;
+    pub async fn try_bindings(
+        &self,
+        id: &str,
+        revision: Option<u64>,
+    ) -> Result<BindingManifest, DataError> {
+        let (org, m, min_revision) = self.load_bindings(id).await?;
+        reject_stale(revision, min_revision)?;
         let sources = self.all_source_configs().await?;
         validate_bindings(&m, &sources, &org).map_err(|_| DataError::NotFound)?;
         Ok(m)
@@ -189,8 +197,10 @@ impl DataBroker {
         &self,
         id: &str,
         binding: &str,
+        revision: Option<u64>,
     ) -> Result<(Binding, SourceConfig), DataError> {
-        let (org, manifest) = self.load_bindings(id).await?;
+        let (org, manifest, min_revision) = self.load_bindings(id).await?;
+        reject_stale(revision, min_revision)?;
         let b = manifest
             .bindings
             .get(binding)
@@ -205,6 +215,15 @@ impl DataBroker {
         }
         Ok((b, s))
     }
+}
+
+/// Refuse a viewer whose content is older than the manifest (ADR-0029). `None` is a producer, or a
+/// shell from before viewers sent their revision.
+fn reject_stale(revision: Option<u64>, min_revision: u64) -> Result<(), DataError> {
+    if revision.is_some_and(|revision| revision < min_revision) {
+        return Err(DataError::StaleRevision);
+    }
+    Ok(())
 }
 
 /// The audit event of a changed binding grant.

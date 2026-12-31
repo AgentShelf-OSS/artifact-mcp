@@ -76,8 +76,13 @@ pub trait DataService: Send + Sync {
     fn public_sources<'a>(&'a self, org: Option<&'a str>) -> BoxFuture<'a, Vec<PublicSource>>;
 
     // Artifact bindings.
-    fn try_bindings<'a>(&'a self, id: &'a str)
-    -> BoxFuture<'a, Result<BindingManifest, DataError>>;
+    /// `revision` is the viewer's content revision, when it sends one:
+    /// a revision below the manifest's `min_revision` is stale.
+    fn try_bindings<'a>(
+        &'a self,
+        id: &'a str,
+        revision: Option<u64>,
+    ) -> BoxFuture<'a, Result<BindingManifest, DataError>>;
     fn set_bindings<'a>(
         &'a self,
         id: &'a str,
@@ -107,6 +112,7 @@ pub trait DataService: Send + Sync {
         binding: &'a str,
         operation: &'a str,
         params: Value,
+        revision: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DataError>>;
     fn query_stream<'a>(
         &'a self,
@@ -114,6 +120,7 @@ pub trait DataService: Send + Sync {
         binding: &'a str,
         operation: &'a str,
         params: Value,
+        revision: Option<u64>,
     ) -> BoxFuture<'a, Result<mpsc::Receiver<Result<Value, DataError>>, DataError>>;
 
     // Push store and viewer streams.
@@ -140,6 +147,7 @@ pub trait DataService: Send + Sync {
         topics: Vec<RequestedSubscription>,
         cursor: BTreeMap<String, String>,
         admission: StreamAdmission,
+        revision: Option<u64>,
     ) -> BoxFuture<'a, Result<DataStream, DataError>>;
     /// Prometheus exposition for live-data stream admission.
     fn render_prometheus(&self) -> String;

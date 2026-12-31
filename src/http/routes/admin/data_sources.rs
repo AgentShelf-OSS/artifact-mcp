@@ -284,7 +284,8 @@ fn connection_error(error: &DataError) -> Response {
         DataError::Unavailable
         | DataError::Internal
         | DataError::TestUnavailable
-        | DataError::CapacityExceeded => StatusCode::BAD_GATEWAY,
+        | DataError::CapacityExceeded
+        | DataError::StaleRevision => StatusCode::BAD_GATEWAY,
         DataError::BadParams
         | DataError::TooLarge
         | DataError::InvalidSource
@@ -310,9 +311,10 @@ fn connection_error(error: &DataError) -> Response {
         DataError::OrgInUse => "Move or remove bindings before changing organization.",
         DataError::OperatorReadOnly => "Operator connections are read-only.",
         DataError::TestUnavailable => "The connection could not be tested.",
-        DataError::Unavailable | DataError::Internal | DataError::CapacityExceeded => {
-            "Connection data is unavailable."
-        }
+        DataError::Unavailable
+        | DataError::Internal
+        | DataError::CapacityExceeded
+        | DataError::StaleRevision => "Connection data is unavailable.",
         DataError::NotFound => "Connection not found.",
         DataError::TooLarge | DataError::InvalidDataSources | DataError::ConfigError => {
             "The connection operation failed."
@@ -353,7 +355,7 @@ pub(super) async fn get_data_bindings(
     bindings_response(deps.data.as_ref(), &artifact_id).await
 }
 async fn bindings_response(data: &dyn crate::ports::DataService, artifact_id: &str) -> Response {
-    let value = match data.try_bindings(artifact_id).await {
+    let value = match data.try_bindings(artifact_id, None).await {
         Ok(value) => value,
         // Keep stale bindings editable when validation fails or the artifact changed org.
         Err(DataError::NotFound) => crate::data::BindingManifest::default(),
@@ -422,7 +424,7 @@ mod tests {
                 connection
                     .execute_batch(
                         "CREATE TABLE artifacts (id TEXT, org TEXT);
-                         CREATE TABLE artifact_data_bindings (artifact_id TEXT, org TEXT, bindings TEXT);
+                         CREATE TABLE artifact_data_bindings (artifact_id TEXT, org TEXT, bindings TEXT, min_revision INTEGER NOT NULL DEFAULT 0);
                          CREATE TABLE data_sources (id TEXT, definition TEXT, enabled INTEGER, version INTEGER);
                          INSERT INTO artifacts (id, org) VALUES ('artifact', 'acme');",
                     )
@@ -463,7 +465,7 @@ mod tests {
     #[tokio::test]
     async fn bindings_decode_failure_returns_error() {
         let broker = bindings_broker(
-            "INSERT INTO artifact_data_bindings VALUES ('artifact', 'acme', 'invalid json');",
+            "INSERT INTO artifact_data_bindings VALUES ('artifact', 'acme', 'invalid json', 0);",
         )
         .await;
         assert_bindings_response(
@@ -489,7 +491,7 @@ mod tests {
     async fn bindings_success_preserves_response() {
         let broker = bindings_broker(
             r#"INSERT INTO data_sources VALUES ('push', '{"id":"push","org":"acme","kind":"push","operations":{"status":{"key":"status"}}}', 1, 1);
-               INSERT INTO artifact_data_bindings VALUES ('artifact', 'acme', '{"bindings":{"reviews":{"source":"push","operations":["status"]}}}');"#,
+               INSERT INTO artifact_data_bindings VALUES ('artifact', 'acme', '{"bindings":{"reviews":{"source":"push","operations":["status"]}}}', 0);"#,
         )
         .await;
         assert_bindings_response(
@@ -503,7 +505,7 @@ mod tests {
     #[tokio::test]
     async fn invalid_bindings_preserve_empty_response() {
         let broker = bindings_broker(
-            r#"INSERT INTO artifact_data_bindings VALUES ('artifact', 'acme', '{"bindings":{"missing":{"source":"unknown"}}}');"#,
+            r#"INSERT INTO artifact_data_bindings VALUES ('artifact', 'acme', '{"bindings":{"missing":{"source":"unknown"}}}', 0);"#,
         )
         .await;
         assert_bindings_response(
@@ -517,7 +519,7 @@ mod tests {
     #[tokio::test]
     async fn org_mismatched_bindings_preserve_empty_response() {
         let broker = bindings_broker(
-            r#"INSERT INTO artifact_data_bindings VALUES ('artifact', 'other', '{"bindings":{"old":{"source":"push"}}}');"#,
+            r#"INSERT INTO artifact_data_bindings VALUES ('artifact', 'other', '{"bindings":{"old":{"source":"push"}}}', 0);"#,
         )
         .await;
         assert_bindings_response(

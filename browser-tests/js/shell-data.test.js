@@ -46,7 +46,7 @@ function brokerClient(bindings) {
   }
   brokerFetch = (url, init) => { calls.push({ url, init }); return Promise.resolve({ ok: true, json: async () => ({ bindings }) }); };
   brokerContext.EventSource = FakeEventSource;
-  const broker = createDataBroker({ enabled: true, artifactId: "artifact", frame: () => frame, post: message => brokerMessages.push(JSON.parse(JSON.stringify(message))) });
+  const broker = createDataBroker({ enabled: true, artifactId: "artifact", revision: 3, frame: () => frame, post: message => brokerMessages.push(JSON.parse(JSON.stringify(message))) });
   const h = harness();
   return { broker, brokerMessages, events, frame, calls, h };
 }
@@ -880,7 +880,8 @@ test("pagehide after the timeout stops hello and suppresses status callbacks", a
 
 function reconnectClient(initialBindings = { reviews: { subscriptions: ["events"] } }) {
   const messages = [], events = [], timers = new Map(), scheduled = [];
-  let nextTimer = 1, bindings = initialBindings, throwing = false;
+  let nextTimer = 1, bindings = initialBindings, throwing = false, fetchImpl = null;
+  const defaultFetch = () => Promise.resolve({ ok: true, json: async () => ({ bindings }) });
   const setTimer = (fn, ms) => { const id = nextTimer++; timers.set(id, { fn, ms }); scheduled.push(ms); return id; };
   const clearTimer = (id) => { timers.delete(id); };
   class FakeEventSource {
@@ -894,17 +895,18 @@ function reconnectClient(initialBindings = { reviews: { subscriptions: ["events"
     fireError() { if (this.onerror) this.onerror.call(this); }
     fireOpen() { this.emit("open", {}); }
   }
-  brokerFetch = () => Promise.resolve({ ok: true, json: async () => ({ bindings }) });
+  brokerFetch = (...args) => (fetchImpl || defaultFetch)(...args);
   brokerContext.EventSource = FakeEventSource;
   const frame = {};
   const broker = createDataBroker({
-    enabled: true, artifactId: "artifact", frame: () => frame,
+    enabled: true, artifactId: "artifact", revision: 3, frame: () => frame,
     post: message => messages.push(JSON.parse(JSON.stringify(message))),
     setTimer, clearTimer,
   });
   return {
     broker, messages, events, timers, scheduled, frame,
     setBindings(next) { bindings = next; },
+    setFetch(next) { fetchImpl = next; },
     setThrowing(value) { throwing = value; },
     subscribe(requestId, binding = "reviews", subscription = "events") {
       broker.handle({ source: frame, data: { type: "data:subscribe", requestId, binding, subscription } });
@@ -1557,4 +1559,170 @@ test("explicit stop between persisted pagehide and pageshow is final", async () 
   h.receive({ type: "data:event", requestId: requests[1].requestId, binding: "reviews", subscription: "events", event: "dashboard-event", id: "2", data: {} });
   assert.deepEqual(first, []);
   assert.deepEqual(second.map(value => value.id), ["2"]);
+});
+
+// ADR-0029: a shell that shows older HTML than its bindings belong to is stale until a reload.
+
+function staleFetch(bindings) {
+  return (url) => url.split("?")[0].endsWith("/data")
+    ? Promise.resolve({ ok: true, json: async () => ({ bindings }) })
+    : Promise.resolve({ ok: false, json: async () => ({ error: "stale_revision" }) });
+}
+const staleBindings = { reviews: { operations: ["status"], subscriptions: ["events"] } };
+
+test("the shell sends its revision with the manifest, event stream, and query requests", async () => {
+  const ctx = brokerClient({ reviews: { operations: ["status"], subscriptions: ["events"] } });
+  ctx.broker.handle({ source: ctx.frame, data: { type: "data:hello" } });
+  await flush();
+  assert.equal(ctx.calls[0].url, "/artifact/data?revision=3");
+  ctx.broker.handle({ source: ctx.frame, data: { type: "data:subscribe", requestId: "one", binding: "reviews", subscription: "events" } });
+  assert.match(ctx.events[0].url, /^\/artifact\/data\/events\?subscriptions=/);
+  assert.match(ctx.events[0].url, /&revision=3$/);
+  ctx.broker.handle({ source: ctx.frame, data: { type: "data:query", requestId: "q1", binding: "reviews", operation: "status", params: {} } });
+  await flush();
+  assert.equal(ctx.calls.at(-1).url, "/artifact/data/query");
+  assert.deepEqual(JSON.parse(ctx.calls.at(-1).init.body), { binding: "reviews", operation: "status", params: {}, revision: 3 });
+});
+
+test("a stale status from the event stream closes it, reports once, and never reopens", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.subscribe("two");
+  const opened = ctx.events.length;
+  ctx.messages.length = 0;
+  ctx.current().emit("data:status", { state: "unavailable", reason: "stale_revision" });
+  assert.deepEqual(ctx.messages, [
+    { type: "data:event", requestId: "one", binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "unavailable", reason: "stale_revision" } },
+    { type: "data:event", requestId: "two", binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "unavailable", reason: "stale_revision" } },
+  ], "one stale envelope per subscription, and no retry is scheduled");
+  assert.equal(ctx.current().closed, true);
+  assert.deepEqual(ctx.pendingDelays(), []);
+  ctx.show();
+  ctx.hide();
+  assert.equal(ctx.events.length, opened, "hidden and shown again opens no stream in a stale shell");
+});
+
+test("a stale query answer during the capacity wait cancels the wait and the stream", async () => {
+  const ctx = reconnectClient(staleBindings);
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.current().emit("data:status", { state: "unavailable", reason: "capacity_exceeded" });
+  assert.deepEqual(ctx.pendingDelays(), [30000]);
+  ctx.setFetch(staleFetch(staleBindings));
+  ctx.messages.length = 0;
+  ctx.broker.handle({ source: ctx.frame, data: { type: "data:query", requestId: "q1", binding: "reviews", operation: "status", params: {} } });
+  await flush();
+  assert.deepEqual(ctx.messages, [
+    { type: "data:error", requestId: "q1", reason: "stale_revision" },
+    { type: "data:event", requestId: "one", binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "unavailable", reason: "stale_revision" } },
+  ]);
+  assert.deepEqual(ctx.pendingDelays(), [], "the capacity wait is cancelled");
+  assert.equal(ctx.events.length, 1, "no stream is opened while stale");
+});
+
+test("a stale query answer while hidden does not resume the stream on show", async () => {
+  const ctx = reconnectClient(staleBindings);
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.hide();
+  ctx.runDelay(30000);
+  ctx.setFetch(staleFetch(staleBindings));
+  ctx.messages.length = 0;
+  ctx.broker.handle({ source: ctx.frame, data: { type: "data:query", requestId: "q1", binding: "reviews", operation: "status", params: {} } });
+  await flush();
+  assert.deepEqual(ctx.messages.filter(m => m.type === "data:error"), [{ type: "data:error", requestId: "q1", reason: "stale_revision" }]);
+  assert.deepEqual(ctx.messages.filter(m => m.type === "data:event").map(m => m.data), [{ state: "unavailable", reason: "stale_revision" }]);
+  ctx.show();
+  assert.equal(ctx.events.length, 1, "showing a stale shell opens no stream");
+});
+
+test("a stale answer while another query waits leaves the waiting query to its own answer", async () => {
+  const ctx = reconnectClient();
+  const deferred = [];
+  ctx.setFetch((url) => {
+    if (url.split("?")[0].endsWith("/data")) return Promise.resolve({ ok: true, json: async () => ({ bindings: { reviews: { operations: ["status"], subscriptions: ["events"] } } }) });
+    return new Promise(resolve => deferred.push(resolve));
+  });
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.broker.handle({ source: ctx.frame, data: { type: "data:query", requestId: "first", binding: "reviews", operation: "status", params: {} } });
+  ctx.broker.handle({ source: ctx.frame, data: { type: "data:query", requestId: "second", binding: "reviews", operation: "status", params: {} } });
+  await flush();
+  assert.equal(deferred.length, 2);
+  ctx.messages.length = 0;
+  deferred[0]({ ok: false, json: async () => ({ error: "stale_revision" }) });
+  await flush();
+  assert.deepEqual(ctx.messages.filter(m => m.requestId === "first"), [{ type: "data:error", requestId: "first", reason: "stale_revision" }]);
+  assert.equal(ctx.events[0].closed, true, "the first stale answer closes the stream");
+  deferred[1]({ ok: true, json: async () => ({ data: { ok: true } }) });
+  await flush();
+  assert.deepEqual(ctx.messages.filter(m => m.requestId === "second"), [{ type: "data:result", requestId: "second", data: { ok: true } }], "the waiting query still gets its own answer");
+});
+
+test("two waiting queries that are both stale report it once to each subscription", async () => {
+  const ctx = reconnectClient(staleBindings);
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.setFetch(staleFetch(staleBindings));
+  ctx.messages.length = 0;
+  for (const requestId of ["q1", "q2"]) ctx.broker.handle({ source: ctx.frame, data: { type: "data:query", requestId, binding: "reviews", operation: "status", params: {} } });
+  await flush();
+  assert.deepEqual(ctx.messages.filter(m => m.type === "data:error").map(m => m.requestId), ["q1", "q2"]);
+  assert.equal(ctx.messages.filter(m => m.type === "data:event").length, 1);
+});
+
+test("a stale shell is not paused by the back/forward cache", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.current().emit("data:status", { state: "unavailable", reason: "stale_revision" });
+  ctx.messages.length = 0;
+  ctx.broker.pause();
+  ctx.show();
+  assert.deepEqual(ctx.messages, [], "the reason stays the last status");
+  assert.equal(ctx.events.length, 1);
+});
+
+test("a stale first hello reports disabled, and a later hello stays disabled without fetching", async () => {
+  const ctx = reconnectClient();
+  let fetches = 0;
+  ctx.setFetch((url) => { fetches += 1; return url.split("?")[0].endsWith("/data")
+    ? Promise.resolve({ ok: false, json: async () => ({ error: "stale_revision" }) })
+    : Promise.reject(new Error("unexpected fetch")); });
+  ctx.broker.handle({ source: ctx.frame, data: { type: "data:hello" } });
+  await flush();
+  assert.deepEqual(ctx.messages, [{ type: "data:ready", enabled: false, bindings: {} }]);
+  assert.equal(fetches, 1);
+  ctx.messages.length = 0;
+  ctx.broker.handle({ source: ctx.frame, data: { type: "data:hello" } });
+  await flush();
+  assert.deepEqual(ctx.messages, [{ type: "data:ready", enabled: false, bindings: {} }]);
+  assert.equal(fetches, 1, "the frame reloading in a stale shell does not fetch again");
+});
+
+test("a new subscription in a stale shell gets the stale envelope, stays registered, and can unsubscribe", async () => {
+  const ctx = reconnectClient();
+  await reconnectHandshake(ctx);
+  ctx.subscribe("one");
+  ctx.current().emit("data:status", { state: "unavailable", reason: "stale_revision" });
+  ctx.messages.length = 0;
+  ctx.subscribe("two");
+  assert.deepEqual(ctx.messages, [{ type: "data:event", requestId: "two", binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "unavailable", reason: "stale_revision" } }]);
+  assert.equal(ctx.events.length, 1, "the new subscription opens no stream");
+  ctx.unsubscribe("two");
+  assert.equal(ctx.events.length, 1);
+  assert.deepEqual(ctx.pendingDelays(), []);
+});
+
+test("the client forwards stale_revision for a failed subscription and keeps it unavailable", async () => {
+  const h = harness();
+  h.receive({ type: "data:ready", enabled: true, bindings: {} });
+  await h.window.artifact.data.ready;
+  const received = [];
+  h.window.artifact.data.subscribe("reviews", "events", value => received.push(value));
+  await flush();
+  const requestId = h.messages.filter(message => message.type === "data:subscribe").at(-1).requestId;
+  h.receive({ type: "data:error", requestId, reason: "stale_revision" });
+  assert.deepEqual(JSON.parse(JSON.stringify(received)), [{ binding: "reviews", subscription: "events", event: "data:status", id: "", data: { state: "unavailable", reason: "stale_revision" } }]);
 });

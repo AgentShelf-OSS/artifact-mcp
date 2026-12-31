@@ -212,6 +212,10 @@ html[data-workspace-layout="studio"] #studio-organization {
 html[data-viewer-view="present"] .artifact-workspace .varchived { display: none; }
 .artifact-workspace .varchived p { flex: 1; min-width: 0; margin: 0; }
 .artifact-workspace .varchived > svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+/* A wall display runs in the present view, so the notice stays visible there. */
+html[data-viewer-view="present"] .artifact-workspace .vstale:not([hidden]) { display: flex; }
+.artifact-workspace .vstale { flex-wrap: wrap; gap: 6px 10px; }
+.artifact-workspace .vstale p { flex: 1 1 180px; }
 
 /* Stage: a large artifact beside contextual guidance. */
 .artifact-workspace .vdesk {
