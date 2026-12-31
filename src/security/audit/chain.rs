@@ -143,11 +143,17 @@ pub(super) fn load_head(conn: &Connection) -> Result<PersistedHead, AppError> {
 pub(super) fn verify_head_mac(key: &[u8; 32], head: &PersistedHead) -> Result<u64, AppError> {
     let sequence = u64::try_from(head.sequence)
         .map_err(|error| crate::error::internal("convert audit head sequence", error))?;
-    if head.key_id != KEY_ID
-        || head.canonical_version != i64::from(VERSION)
-        || head.head_mac != head_mac(key, sequence, &head.head_hash, &head.pending_receipts_root)
-    {
+    // The stored key id and canonical version do not depend on the configured HMAC key, so
+    // a mismatch here is a ledger/version problem, never evidence of a wrong key.
+    if head.key_id != KEY_ID || head.canonical_version != i64::from(VERSION) {
+        tracing::error!("audit ledger chain head has an unsupported key id or canonical version");
         return Err(AppError::Internal);
+    }
+    // Only the MAC check can fail because of the configured key, and it proves no more
+    // than that: a changed key and a changed head_hash or pending-receipts root look the
+    // same. Report it as the key-and-ledger check, without claiming a wrong key.
+    if head.head_mac != head_mac(key, sequence, &head.head_hash, &head.pending_receipts_root) {
+        return Err(AppError::AuditLedgerHeadUnverifiable);
     }
     Ok(sequence)
 }

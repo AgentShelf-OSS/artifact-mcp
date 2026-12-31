@@ -142,8 +142,12 @@ async fn gallery(State(deps): State<AppDeps>, uri: OriginalUri, headers: HeaderM
         Err(error) => {
             // Only an authenticated document request gets the retry page. The API
             // and clients requesting JSON retain the standard error envelope.
-            if matches!(error, AppError::Internal | AppError::Unavailable(_))
-                && AccessPolicy::is_signed_in(&viewer)
+            if matches!(
+                error,
+                AppError::Internal
+                    | AppError::AuditLedgerHeadUnverifiable
+                    | AppError::Unavailable(_)
+            ) && AccessPolicy::is_signed_in(&viewer)
                 && headers
                     .get(header::ACCEPT)
                     .and_then(|v| v.to_str().ok())

@@ -333,7 +333,7 @@ async fn key_mutations_are_atomic_target_scoped_redacted_and_noop_safe() {
                 WRONG_AUDIT_KEY,
             )
             .await,
-        Err(AppError::Internal)
+        Err(AppError::AuditLedgerHeadUnverifiable)
     );
     {
         let conn = rollback.conn();
@@ -366,7 +366,7 @@ async fn key_mutations_are_atomic_target_scoped_redacted_and_noop_safe() {
                 WRONG_AUDIT_KEY,
             )
             .await,
-        Err(AppError::Internal)
+        Err(AppError::AuditLedgerHeadUnverifiable)
     );
     assert_eq!(
         rollback
@@ -465,7 +465,7 @@ async fn org_mutations_are_atomic_target_scoped_redacted_and_noop_safe() {
                 WRONG_AUDIT_KEY,
             )
             .await,
-        Err(AppError::Internal)
+        Err(AppError::AuditLedgerHeadUnverifiable)
     );
     {
         let conn = rollback.conn();
@@ -491,7 +491,7 @@ async fn org_mutations_are_atomic_target_scoped_redacted_and_noop_safe() {
                 WRONG_AUDIT_KEY,
             )
             .await,
-        Err(AppError::Internal),
+        Err(AppError::AuditLedgerHeadUnverifiable),
         "a bad audit key rejects the category registry write"
     );
     let conn = category_rollback.conn();
@@ -605,7 +605,7 @@ async fn webhook_mutations_and_external_test_results_are_minimal_and_correlated(
         rollback_store
             .create_audited(webhook_request(&url), admin_audit(), WRONG_AUDIT_KEY)
             .await,
-        Err(AppError::Internal)
+        Err(AppError::AuditLedgerHeadUnverifiable)
     );
     let conn = rollback.conn();
     assert_eq!(
@@ -699,7 +699,7 @@ async fn share_mutations_use_persisted_artifact_tenant_and_roll_back_with_audit(
             WRONG_AUDIT_KEY,
         )
         .await,
-        Err(AppError::Internal)
+        Err(AppError::AuditLedgerHeadUnverifiable)
     );
     let conn = rollback.conn();
     assert_eq!(

@@ -539,3 +539,120 @@ fn finalized_duplicate_validates_the_referenced_event_projection() {
         "a receipt must not point at a mismatched terminal projection"
     );
 }
+
+#[test]
+fn wrong_key_head_verification_names_the_key_and_audit_ledger() {
+    let conn = ledger();
+    let error = initialize_head(&conn, &[8_u8; 32])
+        .expect_err("a head sealed with another key must fail closed");
+    assert!(
+        error.to_string().contains("AUDIT_LEDGER_HMAC_KEY"),
+        "got: {error}"
+    );
+    assert!(error.to_string().contains("audit ledger"), "got: {error}");
+    assert_eq!(
+        error.http_status(),
+        axum::http::StatusCode::INTERNAL_SERVER_ERROR
+    );
+}
+
+#[test]
+fn append_with_a_wrong_key_reports_the_head_and_writes_nothing() {
+    let mut conn = ledger();
+    let tx = conn.transaction().expect("transaction");
+    let error = append_in_transaction(
+        &tx,
+        &[8_u8; 32],
+        "event-1",
+        &context("mcp"),
+        &event("artifact", "a1"),
+    )
+    .expect_err("appending under the wrong key must fail closed");
+    assert!(
+        error.to_string().contains("AUDIT_LEDGER_HMAC_KEY"),
+        "got: {error}"
+    );
+    assert!(error.to_string().contains("audit ledger"), "got: {error}");
+    drop(tx);
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM security_audit_events", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .expect("event count"),
+        0
+    );
+}
+
+#[test]
+fn tampered_head_hash_looks_like_a_wrong_key_to_the_head_check() {
+    let conn = ledger();
+    conn.execute(
+        "UPDATE security_audit_chain_head SET head_hash='tampered' WHERE singleton=1",
+        [],
+    )
+    .expect("tamper head_hash");
+    // The head MAC covers head_hash, so this is indistinguishable from a wrong key: the
+    // message must name the key and the ledger as things to check, not claim a wrong key.
+    let error = initialize_head(&conn, &key()).expect_err("a changed head_hash must fail closed");
+    assert!(
+        error.to_string().contains("AUDIT_LEDGER_HMAC_KEY"),
+        "got: {error}"
+    );
+    assert!(
+        !error.to_string().to_lowercase().contains("wrong key"),
+        "got: {error}"
+    );
+}
+
+#[test]
+fn head_version_mismatch_does_not_blame_the_key() {
+    let conn = ledger();
+    conn.execute(
+        "UPDATE security_audit_chain_head SET canonical_version=2 WHERE singleton=1",
+        [],
+    )
+    .expect("tamper head version");
+    let error =
+        initialize_head(&conn, &key()).expect_err("an unsupported head version must fail closed");
+    assert_eq!(error.to_string(), "internal error", "got: {error}");
+}
+
+#[test]
+fn deleted_pending_receipt_does_not_blame_the_key() {
+    let mut conn = database();
+    reserve(&mut conn, &key());
+    conn.execute(
+        "DELETE FROM security_audit_receipts WHERE durability_intent_id='publish:abc:1'",
+        [],
+    )
+    .expect("delete pending receipt");
+    // The head MAC still verifies under the correct key, so only the pending-set
+    // commitment can fail; that is a receipt problem, not a key problem.
+    let error = verify_pending_receipts(&conn, &key())
+        .expect_err("a missing pending receipt must fail closed");
+    assert_eq!(error.to_string(), "internal error", "got: {error}");
+}
+
+#[test]
+fn changed_pending_receipt_does_not_blame_the_key() {
+    let mut conn = database();
+    reserve(&mut conn, &key());
+    conn.execute(
+        "UPDATE security_audit_receipts SET tenant='other' WHERE durability_intent_id='publish:abc:1'",
+        [],
+    )
+    .expect("tamper pending receipt");
+    let error = verify_pending_receipts(&conn, &key())
+        .expect_err("a changed pending receipt must fail closed");
+    assert_eq!(error.to_string(), "internal error", "got: {error}");
+}
+
+#[test]
+fn unreadable_chain_head_is_internal_not_a_key_error() {
+    let conn = database();
+    conn.execute("DROP TABLE security_audit_chain_head", [])
+        .expect("drop head table to simulate a read failure");
+    let error = verify_pending_receipts(&conn, &key())
+        .expect_err("an unreadable chain head must fail closed");
+    assert_eq!(error.to_string(), "internal error", "got: {error}");
+}

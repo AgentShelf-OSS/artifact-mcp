@@ -232,7 +232,9 @@ impl WorkerDiscussions for DiscussionStore {
             self.connection_for_delivery(id, org)
                 .await
                 .map_err(|error| match error {
-                    AppError::Unavailable(_) | AppError::Internal => {
+                    AppError::Unavailable(_)
+                    | AppError::Internal
+                    | AppError::AuditLedgerHeadUnverifiable => {
                         DiscussionResolutionFailure::Retryable
                     }
                     AppError::Validation(_) => DiscussionResolutionFailure::DecryptFailed,
