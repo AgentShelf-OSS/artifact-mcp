@@ -119,11 +119,14 @@ async fn startup_requires_a_ledger_key_and_accepts_a_clean_initialized_ledger() 
 #[tokio::test]
 async fn startup_on_a_new_database_seals_the_ledger_and_restarts_with_the_right_key() {
     let temp = TempDir::new("audit-new-database");
-    assert!(!temp.path().join("artifacts.db").exists());
     bootstrap_ledger(config_for(temp.path()))
         .await
         .expect("a new database has no sealed head to check and seals on first start");
-    read_head_mac(temp.path());
+    assert_ne!(
+        read_head_mac(temp.path()),
+        "",
+        "the first start seals the head"
+    );
     bootstrap_ledger(config_for(temp.path()))
         .await
         .expect("the sealed ledger starts again with the same key");
@@ -217,7 +220,7 @@ async fn startup_wrong_ledger_key_with_bootstrap_publisher_key_reports_key_and_w
             )
             .expect("count seeded publisher keys"),
             0,
-            "failed seed must roll back the publisher key insert"
+            "a refused start must not seed the publisher key"
         );
         assert_eq!(
             read_head_mac(temp.path()),

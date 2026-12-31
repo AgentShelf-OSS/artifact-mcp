@@ -1,7 +1,7 @@
 //! The HMAC key, the event hash chain, and the authenticated chain head and checkpoints.
 
 use hmac::{KeyInit as _, Mac};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use sha2::{Digest as _, Sha256};
 
 use crate::error::AppError;
@@ -152,61 +152,30 @@ pub(super) fn verify_head_mac(key: &[u8; 32], head: &PersistedHead) -> Result<u6
     Ok(sequence)
 }
 
-/// Startup-only check that a sealed audit ledger head verifies under the configured key.
+/// Startup check that a sealed ledger head verifies under the configured key, with a message for
+/// the operator. It reads only. The checks that follow still decide about a head that is not sealed
+/// yet or has another key id or version, so this one passes it.
 ///
-/// Read-only: a head that is not sealed yet, or whose key id or canonical version is not
-/// this build's, is not this check's business; the existing initialize/verify checks
-/// handle those. Only a head MAC mismatch under a recognized head is reported, as a
-/// validation error naming `AUDIT_LEDGER_HMAC_KEY` and the audit ledger. A changed key
-/// and a changed ledger head are indistinguishable to the MAC, so the message claims
-/// no more than that; it carries no key, MAC, or hash.
+/// A changed key and a changed head look the same to the MAC, so the message names both.
 ///
 /// # Errors
 ///
-/// Returns `AppError::Validation` when the sealed head MAC does not verify, and
-/// `AppError::Internal` when the head cannot be read.
+/// Returns `AppError::Validation` when the head does not verify, and `AppError::Internal` when it
+/// cannot be read.
 pub fn verify_head_key(conn: &Connection, key: &[u8; 32]) -> Result<(), AppError> {
-    let head = conn
-        .query_row(
-            "SELECT sequence,key_id,head_hash,head_mac,canonical_version,pending_receipts_root \
-             FROM security_audit_chain_head WHERE singleton=1",
-            [],
-            |row| {
-                Ok(PersistedHead {
-                    sequence: row.get(0)?,
-                    key_id: row.get(1)?,
-                    head_hash: row.get(2)?,
-                    head_mac: row.get(3)?,
-                    canonical_version: row.get(4)?,
-                    pending_receipts_root: row.get(5)?,
-                })
-            },
-        )
-        .optional()
-        .map_err(|error| crate::error::internal("read audit chain head", error))?;
-    let Some(head) = head else {
-        return Ok(());
-    };
-    if head.key_id != KEY_ID || head.canonical_version != i64::from(VERSION) {
-        return Ok(());
-    }
-    // The migration-created pristine head is sealed later by `initialize_head`; it has
-    // not been sealed under any key yet, so there is nothing to check here.
-    if head.sequence == 0
+    let head = load_head(conn)?;
+    let unsealed = head.sequence == 0
         && head.head_hash.is_empty()
         && head.head_mac.is_empty()
-        && head.pending_receipts_root.is_empty()
-    {
+        && head.pending_receipts_root.is_empty();
+    if unsealed || head.key_id != KEY_ID || head.canonical_version != i64::from(VERSION) {
         return Ok(());
     }
-    let sequence = u64::try_from(head.sequence)
-        .map_err(|error| crate::error::internal("convert audit head sequence", error))?;
-    if head.head_mac != head_mac(key, sequence, &head.head_hash, &head.pending_receipts_root) {
-        return Err(AppError::Validation(
+    verify_head_mac(key, &head).map(|_| ()).map_err(|_| {
+        AppError::Validation(
             "audit ledger chain head cannot be verified with the configured AUDIT_LEDGER_HMAC_KEY; check that AUDIT_LEDGER_HMAC_KEY matches the key used to seal the audit ledger and that the audit ledger has not been altered".to_owned(),
-        ));
-    }
-    Ok(())
+        )
+    })
 }
 
 pub(super) fn checkpoint_mac(
