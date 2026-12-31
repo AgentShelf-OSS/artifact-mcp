@@ -42,6 +42,9 @@ Keep the key outside the database and its backups, and never change it: with a d
 server does not start on an existing database. Key rotation is not supported. See the
 [audit ledger protocol](security-audit-ledger.md).
 
+If startup reports that the audit ledger chain head cannot be verified with the configured
+key, see [the audit ledger protocol](security-audit-ledger.md) for what the message means.
+
 ## OAuth
 
 | Variable | Purpose |

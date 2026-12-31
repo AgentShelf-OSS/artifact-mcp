@@ -61,6 +61,11 @@ pub fn verify_pending_receipts(conn: &Connection, key: &[u8; 32]) -> Result<(), 
     let head = load_head(conn)?;
     let _ = verify_head_mac(key, &head)?;
     if head.pending_receipts_root != pending_receipts_root(conn)? {
+        // The head MAC above already verified under the configured key, so a pending-set
+        // mismatch is a changed or missing receipt, not a wrong key.
+        tracing::error!(
+            "audit ledger pending receipt set does not match the chain head commitment"
+        );
         return Err(AppError::Internal);
     }
     let mut statement = conn

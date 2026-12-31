@@ -152,6 +152,32 @@ pub(super) fn verify_head_mac(key: &[u8; 32], head: &PersistedHead) -> Result<u6
     Ok(sequence)
 }
 
+/// Startup check that a sealed ledger head verifies under the configured key, with a message for
+/// the operator. It reads only. The checks that follow still decide about a head that is not sealed
+/// yet or has another key id or version, so this one passes it.
+///
+/// A changed key and a changed head look the same to the MAC, so the message names both.
+///
+/// # Errors
+///
+/// Returns `AppError::Validation` when the head does not verify, and `AppError::Internal` when it
+/// cannot be read.
+pub fn verify_head_key(conn: &Connection, key: &[u8; 32]) -> Result<(), AppError> {
+    let head = load_head(conn)?;
+    let unsealed = head.sequence == 0
+        && head.head_hash.is_empty()
+        && head.head_mac.is_empty()
+        && head.pending_receipts_root.is_empty();
+    if unsealed || head.key_id != KEY_ID || head.canonical_version != i64::from(VERSION) {
+        return Ok(());
+    }
+    verify_head_mac(key, &head).map(|_| ()).map_err(|_| {
+        AppError::Validation(
+            "audit ledger chain head cannot be verified with the configured AUDIT_LEDGER_HMAC_KEY; check that AUDIT_LEDGER_HMAC_KEY matches the key used to seal the audit ledger and that the audit ledger has not been altered".to_owned(),
+        )
+    })
+}
+
 pub(super) fn checkpoint_mac(
     key: &[u8; 32],
     first: u64,

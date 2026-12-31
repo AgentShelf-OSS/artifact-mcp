@@ -11,7 +11,7 @@ use crate::{
         migrations::{self, MigrationContext},
     },
     security::{
-        audit::{AuditEvent, MutationAudit, folded_identifier, parse_hmac_key},
+        audit::{AuditEvent, MutationAudit, folded_identifier, parse_hmac_key, verify_head_key},
         crypto::{WebhookUrlProtection, warn_if_webhook_encryption_disabled},
     },
 };
@@ -85,6 +85,15 @@ pub fn audit_ledger_key(config: &AppConfig) -> Result<[u8; 32], AppError> {
     parse_hmac_key(
         config.audit_ledger_hmac_key.as_ref().ok_or_else(|| AppError::Validation("AUDIT_LEDGER_HMAC_KEY is required; refusing to start without a tamper-evident audit ledger".to_owned()))?.expose(),
     )
+}
+
+/// Check a sealed audit ledger head against the configured key, before anything is seeded.
+///
+/// # Errors
+///
+/// Returns `AppError::Validation` when a sealed head does not verify under the key.
+pub async fn verify_audit_ledger_key(pool: &DbPool, audit_key: [u8; 32]) -> Result<(), AppError> {
+    db::interact(pool, move |conn| verify_head_key(conn, &audit_key)).await
 }
 
 /// Seed the configured publisher keys and warn when no active key remains.
