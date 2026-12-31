@@ -4,7 +4,7 @@ Date: 2026-12-31
 
 ## Status
 
-Proposed
+Accepted
 
 - Issue: #70
 - Builds on: ADR-0002 (artifact lifecycle), ADR-0009 (live data), ADR-0015 (publish by key),
