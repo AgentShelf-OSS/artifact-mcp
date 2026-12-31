@@ -142,7 +142,7 @@ pub struct TestResult {
     pub summary: Value,
     pub error: Option<String>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Binding {
     pub source: String,
@@ -151,7 +151,7 @@ pub struct Binding {
     #[serde(default)]
     pub subscriptions: Vec<String>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct BindingManifest {
     pub bindings: BTreeMap<String, Binding>,

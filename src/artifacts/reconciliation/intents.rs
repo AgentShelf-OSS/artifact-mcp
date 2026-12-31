@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::artifacts::digest::body_digest_at_path;
 use crate::artifacts::durable;
@@ -8,9 +8,12 @@ use crate::artifacts::lifecycle::{
     copy_recursive, io_failure, path_exists, safe_remove, sql_error,
 };
 use crate::artifacts::paths::{self, SafeArtifactId};
+use crate::data::{apply_bindings_in_transaction, bindings_audit_event};
 use crate::error::AppError;
 use crate::persistence::outbox;
-use crate::security::audit::finalize_reconciled_receipt_in_transaction;
+use crate::security::audit::{
+    append_in_transaction, finalize_reconciled_receipt_in_transaction, receipt_context,
+};
 
 use super::support::BodyRow;
 
@@ -271,11 +274,7 @@ fn complete_reconciled_intent(
     result: &str,
     classification: &str,
 ) -> Result<(), AppError> {
-    let mut random = [0_u8; 16];
-    getrandom::fill(&mut random).map_err(|error| {
-        crate::error::internal("generate reconciliation event identifier", error)
-    })?;
-    let event_id = format!("reconcile-{}", hex::encode(random));
+    let event_id = reconciliation_event_id()?;
     let transaction = conn
         .transaction()
         .map_err(|error| sql_error("open reconciliation audit transaction", &error))?;
@@ -290,6 +289,7 @@ fn complete_reconciled_intent(
     if result == "failure" {
         outbox::compensate_durability_in_transaction(&transaction, intent_id)?;
     } else {
+        apply_recovered_bindings(&transaction, audit_key, intent_id, result, classification)?;
         outbox::finalize_durability_success_in_transaction(
             &transaction,
             intent_id,
@@ -303,6 +303,62 @@ fn complete_reconciled_intent(
     transaction
         .commit()
         .map_err(|error| sql_error("commit reconciliation audit transaction", &error))
+}
+
+fn reconciliation_event_id() -> Result<String, AppError> {
+    let mut random = [0_u8; 16];
+    getrandom::fill(&mut random).map_err(|error| {
+        crate::error::internal("generate reconciliation event identifier", error)
+    })?;
+    Ok(format!("reconcile-{}", hex::encode(random)))
+}
+
+/// Apply the binding manifest that an interrupted publication left in its intent (ADR-0029).
+///
+/// The sources are not checked again: the intent holds what was validated before the crash. The
+/// metadata transaction reserves the receipt, so a completed publication without one is an
+/// integrity error. Applying its manifest would grant access without an audit event.
+fn apply_recovered_bindings(
+    transaction: &Transaction<'_>,
+    audit_key: &[u8; 32],
+    intent_id: &str,
+    result: &str,
+    classification: &str,
+) -> Result<(), AppError> {
+    let pending = transaction
+        .query_row(
+            "SELECT i.artifact_id, i.bindings, a.org, a.revision \
+             FROM artifact_durability_intents i JOIN artifacts a ON a.id = i.artifact_id \
+             WHERE i.id = ?1 AND i.bindings IS NOT NULL",
+            [intent_id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, i64>(3)?.unsigned_abs(),
+                ))
+            },
+        )
+        .optional()
+        .map_err(|error| sql_error("read recovered bindings", &error))?;
+    let Some((artifact_id, manifest, org, revision)) = pending else {
+        return Ok(());
+    };
+    let context = receipt_context(transaction, intent_id)?.ok_or(AppError::Internal)?;
+    let changed =
+        apply_bindings_in_transaction(transaction, &artifact_id, &org, &manifest, Some(revision))
+            .map_err(|_logged| AppError::Internal)?;
+    if changed {
+        append_in_transaction(
+            transaction,
+            audit_key,
+            &reconciliation_event_id()?,
+            &context,
+            &bindings_audit_event(&artifact_id, result, classification),
+        )?;
+    }
+    Ok(())
 }
 
 /// A metadata-only update has identical old/new body digests but still creates a revision and an

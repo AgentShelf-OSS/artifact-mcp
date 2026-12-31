@@ -38,7 +38,7 @@ pub use query::{
 };
 pub use receipts::{
     delete_pending_receipt_in_transaction, finalize_receipt_in_transaction,
-    finalize_reconciled_receipt_in_transaction, reserve_receipt_in_transaction,
+    finalize_reconciled_receipt_in_transaction, receipt_context, reserve_receipt_in_transaction,
     verify_pending_receipt_in_transaction, verify_pending_receipts,
 };
 pub use retention::prune_expired;

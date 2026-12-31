@@ -4,6 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use super::{BoxFuture, PreviewService};
 use crate::{
+    data::PreparedBindings,
     error::AppError,
     model::{
         ArchiveAction, ArtifactFile, ArtifactFilePage, ArtifactId, ArtifactMeta, ArtifactUpdate,
@@ -65,6 +66,15 @@ pub trait ArtifactService: Send + Sync {
         &self,
         request: PublishArtifact,
         audit: MutationAudit,
+    ) -> BoxFuture<'_, Result<PublishedArtifact, AppError>>;
+
+    /// Publish with a manifest prepared under the broker's write lock. The guard
+    /// behind `prepared` must stay alive until the final transaction commits.
+    fn publish_with_bindings(
+        &self,
+        request: PublishArtifact,
+        audit: MutationAudit,
+        prepared: PreparedBindings,
     ) -> BoxFuture<'_, Result<PublishedArtifact, AppError>>;
 
     fn list_for_publisher<'a>(
@@ -190,6 +200,16 @@ pub trait ArtifactService: Send + Sync {
         artifact: AuthorizedArtifact,
         update: ArtifactUpdate,
         audit: MutationAudit,
+    ) -> BoxFuture<'_, Result<UpdateArtifactResult, AppError>>;
+
+    /// Update with a manifest prepared under the broker's write lock. The guard
+    /// behind `prepared` must stay alive until the final transaction commits.
+    fn update_with_bindings(
+        &self,
+        artifact: AuthorizedArtifact,
+        update: ArtifactUpdate,
+        audit: MutationAudit,
+        prepared: PreparedBindings,
     ) -> BoxFuture<'_, Result<UpdateArtifactResult, AppError>>;
 
     fn restore(

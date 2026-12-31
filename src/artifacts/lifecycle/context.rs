@@ -117,6 +117,39 @@ impl StoreContext {
         Ok(())
     }
 
+    /// Apply a prepared manifest inside `transaction` and audit it when it changed.
+    pub(super) fn apply_bindings(
+        &self,
+        transaction: &Transaction<'_>,
+        audit: &MutationAudit,
+        id: &str,
+        revision: u64,
+        prepared: &PreparedBindings,
+    ) -> Result<bool, AppError> {
+        let changed = apply_bindings_in_transaction(
+            transaction,
+            id,
+            prepared.org(),
+            prepared.manifest_json(),
+            Some(revision),
+        )
+        .map_err(|_logged| AppError::Internal)?;
+        if changed {
+            append_in_transaction(
+                transaction,
+                &self.audit_key,
+                &audit.event_id()?,
+                audit.context(),
+                &bindings_audit_event(id, "success", "admin"),
+            )?;
+        }
+        Ok(changed)
+    }
+
+    /// The final transaction. It deletes the intent, which makes the artifact visible again, so
+    /// the bindings of a publication are applied here too (ADR-0029). Returns whether they
+    /// changed.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn finalize_audit_and_intent(
         &self,
         conn: &mut Connection,
@@ -125,7 +158,8 @@ impl StoreContext {
         operation: &str,
         target_id: &str,
         revision: Option<u64>,
-    ) -> Result<(), AppError> {
+        bindings: Option<&PreparedBindings>,
+    ) -> Result<bool, AppError> {
         let key = &self.audit_key;
         let event = Self::audit_event(operation, target_id, revision);
         let correlation = audit.correlation(operation, target_id, revision);
@@ -141,6 +175,12 @@ impl StoreContext {
             audit.context(),
             &event,
         )?;
+        let bindings_changed = match (bindings, revision) {
+            (Some(prepared), Some(revision)) => {
+                self.apply_bindings(&transaction, audit, target_id, revision, prepared)?
+            }
+            _ => false,
+        };
         outbox::finalize_durability_success_in_transaction(
             &transaction,
             intent_id,
@@ -148,7 +188,8 @@ impl StoreContext {
         )?;
         transaction
             .commit()
-            .map_err(|error| sql_error("commit audit finalization transaction", &error))
+            .map_err(|error| sql_error("commit audit finalization transaction", &error))?;
+        Ok(bindings_changed)
     }
 
     /// Finish a *proven* in-process compensation.  A pending receipt and its durability intent

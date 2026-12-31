@@ -242,11 +242,33 @@ impl ArtifactStore {
         update: ArtifactUpdate,
         audit: MutationAudit,
     ) -> Result<UpdateArtifactResult, AppError> {
+        self.update_for_with_bindings(meta, update, audit, None)
+            .await
+    }
+
+    /// [`Self::update_for`] with a prepared manifest. The blocking closure owns the manifest and
+    /// its lock: the work goes on when this future is dropped, for example by a client that
+    /// disconnects.
+    pub(crate) async fn update_for_with_bindings(
+        &self,
+        meta: &ArtifactMeta,
+        update: ArtifactUpdate,
+        audit: MutationAudit,
+        prepared: Option<PreparedBindings>,
+    ) -> Result<UpdateArtifactResult, AppError> {
         let context = self.context();
         let authorized = meta.clone();
         let updated = self
             .with_write_gate(move |gate, conn| {
-                context.update_locked(gate, conn, &authorized, &update, &audit, "artifact.update")
+                context.update_locked(
+                    gate,
+                    conn,
+                    &authorized,
+                    &update,
+                    &audit,
+                    "artifact.update",
+                    prepared.as_ref(),
+                )
             })
             .await?;
         if updated.changed {

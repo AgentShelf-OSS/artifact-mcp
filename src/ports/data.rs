@@ -13,8 +13,8 @@ use super::BoxFuture;
 pub use crate::data::DataError;
 use crate::{
     data::{
-        BindingManifest, DataStream, Event, ImpactArtifact, PublicSource, RequestedSubscription,
-        SourceConfig, SourceView, StreamAdmission, TestResult,
+        BindingManifest, DataStream, Event, ImpactArtifact, PreparedBindings, PublicSource,
+        RequestedSubscription, SourceConfig, SourceView, StreamAdmission, TestResult,
     },
     security::audit::MutationAudit,
 };
@@ -91,6 +91,14 @@ pub trait DataService: Send + Sync {
         org: &'a str,
         audit: MutationAudit,
     ) -> BoxFuture<'a, Result<(), DataError>>;
+
+    /// Validate `manifest` for `org` and hold the write lock until the returned
+    /// guard drops. The lifecycle store accepts only the returned type.
+    fn prepare_bindings<'a>(
+        &'a self,
+        org: &'a str,
+        manifest: BindingManifest,
+    ) -> BoxFuture<'a, Result<PreparedBindings, DataError>>;
 
     // Operation proxy.
     fn query<'a>(

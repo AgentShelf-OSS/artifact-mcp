@@ -124,7 +124,10 @@ pub struct ArtifactUpdate {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UpdateArtifactResult {
     pub meta: ArtifactMeta,
+    /// Whether the content or metadata advanced to a new revision.
     pub changed: bool,
+    /// Whether a carried binding manifest was applied and changed the stored manifest.
+    pub bindings_changed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

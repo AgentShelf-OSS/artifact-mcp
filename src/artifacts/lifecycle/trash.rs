@@ -58,7 +58,8 @@ impl StoreContext {
             content: Some(content),
             starter_slug: None,
         };
-        let result = self.update_locked(gate, conn, &meta, &update, &audit, "artifact.restore")?;
+        let result =
+            self.update_locked(gate, conn, &meta, &update, &audit, "artifact.restore", None)?;
         Ok(RestoreArtifactResult {
             meta: result.meta,
             restored_from: row.revision,
@@ -98,6 +99,7 @@ impl StoreContext {
             "",
             &meta.body_sha256,
             &trash,
+            None,
         )?;
         self.reserve_audit(
             &transaction,
@@ -146,6 +148,7 @@ impl StoreContext {
                     "artifact.delete",
                     id,
                     Some(meta.revision),
+                    None,
                 )?;
                 Ok(deleted)
             }

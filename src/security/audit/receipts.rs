@@ -367,6 +367,14 @@ pub fn finalize_receipt_in_transaction(
     Ok((row, false))
 }
 
+/// The verified actor and tenant of the request that reserved an intent's receipt.
+pub fn receipt_context(
+    tx: &Transaction<'_>,
+    intent_id: &str,
+) -> Result<Option<AuditContext>, AppError> {
+    Ok(receipt_by_intent(tx, intent_id)?.map(|receipt| receipt.context()))
+}
+
 /// Reconciliation owns the only transition for a pending cross-resource receipt after a restart.
 /// It reconstructs actor/target fields from the immutable reservation rather than accepting a
 /// new caller context, and appends one terminal recovered/failure event before marking it final.

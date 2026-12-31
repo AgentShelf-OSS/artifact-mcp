@@ -580,6 +580,7 @@ fn migration_ledger_records_the_frozen_versions_and_names() {
         (44, "notification-read-boundary".to_owned()),
         (45, "webhook-pause".to_owned()),
         (46, "artifact-archive".to_owned()),
+        (47, "bindings-with-publication".to_owned()),
     ];
     assert_eq!(recorded_migrations(&conn), expected);
     assert_eq!(

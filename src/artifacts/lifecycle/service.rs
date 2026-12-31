@@ -48,15 +48,16 @@ impl ArtifactService for ArtifactStore {
         request: PublishArtifact,
         audit: MutationAudit,
     ) -> BoxFuture<'_, Result<PublishedArtifact, AppError>> {
-        let context = self.context();
-        let store = self.clone();
-        Box::pin(async move {
-            let published = self
-                .with_write_gate(move |gate, conn| context.publish_sync(gate, conn, request, audit))
-                .await?;
-            store.schedule_preview(published.meta.clone());
-            Ok(published)
-        })
+        Box::pin(async move { self.publish_internal(request, audit, None).await })
+    }
+
+    fn publish_with_bindings(
+        &self,
+        request: PublishArtifact,
+        audit: MutationAudit,
+        prepared: PreparedBindings,
+    ) -> BoxFuture<'_, Result<PublishedArtifact, AppError>> {
+        Box::pin(async move { self.publish_internal(request, audit, Some(prepared)).await })
     }
 
     fn list_for_publisher<'a>(
@@ -367,6 +368,19 @@ impl ArtifactService for ArtifactStore {
         Box::pin(async move { self.update_for(artifact.meta(), update, audit).await })
     }
 
+    fn update_with_bindings(
+        &self,
+        artifact: AuthorizedArtifact,
+        update: ArtifactUpdate,
+        audit: MutationAudit,
+        prepared: PreparedBindings,
+    ) -> BoxFuture<'_, Result<UpdateArtifactResult, AppError>> {
+        Box::pin(async move {
+            self.update_for_with_bindings(artifact.meta(), update, audit, Some(prepared))
+                .await
+        })
+    }
+
     fn restore(
         &self,
         artifact: AuthorizedArtifact,
@@ -476,6 +490,26 @@ impl ArtifactService for ArtifactStore {
             })
             .await
         })
+    }
+}
+
+impl ArtifactStore {
+    /// Publish, with or without a prepared manifest. The blocking closure owns the manifest and
+    /// its lock, as in `update_for_with_bindings`.
+    async fn publish_internal(
+        &self,
+        request: PublishArtifact,
+        audit: MutationAudit,
+        prepared: Option<PreparedBindings>,
+    ) -> Result<PublishedArtifact, AppError> {
+        let context = self.context();
+        let published = self
+            .with_write_gate(move |gate, conn| {
+                context.publish_sync(gate, conn, request, audit, prepared.as_ref())
+            })
+            .await?;
+        self.schedule_preview(published.meta.clone());
+        Ok(published)
     }
 }
 

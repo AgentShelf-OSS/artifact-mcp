@@ -14,6 +14,7 @@ impl StoreContext {
         conn: &mut Connection,
         request: PublishArtifact,
         audit: MutationAudit,
+        bindings: Option<&PreparedBindings>,
     ) -> Result<PublishedArtifact, AppError> {
         let prepared = self.prepare_publish(&request.content)?;
         // A publisher administrator may select a tenant other than its own.  Audit under the
@@ -24,6 +25,10 @@ impl StoreContext {
             request.target_org.clone()
         };
         let audit = audit.for_affected_tenant(&audit_tenant);
+        // The sources of the manifest were checked for one organization.
+        if bindings.is_some_and(|prepared| prepared.org() != audit_tenant.0) {
+            return Err(AppError::Conflict("conflict".to_owned()));
+        }
 
         let id = self.next_id(conn)?;
         let staging = self.transient_path(&id, TransientKind::Staging)?;
@@ -38,6 +43,7 @@ impl StoreContext {
             &prepared.body_sha256,
             "",
             &staging,
+            bindings.map(PreparedBindings::manifest_json),
         )?;
         let mut state = PublishState {
             inserted: false,
@@ -47,6 +53,7 @@ impl StoreContext {
             conn,
             &request,
             &audit,
+            bindings,
             PublishPlan {
                 id: &id,
                 staging: &staging,
@@ -138,6 +145,7 @@ impl StoreContext {
         conn: &mut Connection,
         request: &PublishArtifact,
         audit: &MutationAudit,
+        bindings: Option<&PreparedBindings>,
         plan: PublishPlan<'_>,
         state: &mut PublishState,
     ) -> Result<ArtifactMeta, Interrupt> {
@@ -220,7 +228,7 @@ impl StoreContext {
             "metadata_committed",
         )?;
 
-        self.finish_publish_body(conn, audit, &plan, state)?;
+        self.finish_publish_body(conn, audit, bindings, &plan, state)?;
         Ok(meta)
     }
 
@@ -248,6 +256,7 @@ impl StoreContext {
         &self,
         conn: &mut Connection,
         audit: &MutationAudit,
+        bindings: Option<&PreparedBindings>,
         plan: &PublishPlan<'_>,
         state: &mut PublishState,
     ) -> Result<(), Interrupt> {
@@ -280,6 +289,7 @@ impl StoreContext {
             "artifact.publish",
             plan.id.as_str(),
             Some(1),
+            bindings,
         )?;
         Ok(())
     }

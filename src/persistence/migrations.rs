@@ -43,6 +43,7 @@ use m032_m040::{
 use m041_m050::{
     m041_oauth_authorization_server, m042_artifact_starter_attribution, m043_viewer_appearance,
     m044_notification_read_boundary, m045_webhook_pause, m046_artifact_archive,
+    m047_bindings_with_publication,
 };
 use schema_helpers::table_exists;
 pub use webhook_urls::{
@@ -50,7 +51,7 @@ pub use webhook_urls::{
 };
 
 /// Latest schema version. The ledger is append-only; preserve shipped versions and names.
-pub const LATEST_SCHEMA_VERSION: i64 = 46;
+pub const LATEST_SCHEMA_VERSION: i64 = 47;
 
 /// Environment-derived inputs consumed by migrations with programmatic side effects.
 ///
@@ -337,6 +338,11 @@ pub static MIGRATIONS: &[Migration] = &[
         version: 46,
         name: "artifact-archive",
         up: m046_artifact_archive,
+    },
+    Migration {
+        version: 47,
+        name: "bindings-with-publication",
+        up: m047_bindings_with_publication,
     },
 ];
 

@@ -58,3 +58,13 @@ pub(super) fn m046_artifact_archive(
 ) -> rusqlite::Result<()> {
     tx.execute_batch(include_str!("../../../migrations/046-artifact-archive.sql"))
 }
+
+/// Migration 47 (ADR-0029) lets a publication carry a binding manifest. Purely additive.
+pub(super) fn m047_bindings_with_publication(
+    tx: &Transaction<'_>,
+    _ctx: &MigrationContext,
+) -> rusqlite::Result<()> {
+    tx.execute_batch(include_str!(
+        "../../../migrations/047-bindings-with-publication.sql"
+    ))
+}
