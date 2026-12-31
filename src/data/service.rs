@@ -102,8 +102,9 @@ impl DataService for DataBroker {
     fn try_bindings<'a>(
         &'a self,
         id: &'a str,
+        revision: Option<u64>,
     ) -> BoxFuture<'a, Result<BindingManifest, DataError>> {
-        Box::pin(DataBroker::try_bindings(self, id))
+        Box::pin(DataBroker::try_bindings(self, id, revision))
     }
     fn set_bindings<'a>(
         &'a self,
@@ -138,8 +139,11 @@ impl DataService for DataBroker {
         binding: &'a str,
         operation: &'a str,
         params: Value,
+        revision: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DataError>> {
-        Box::pin(DataBroker::query(self, id, binding, operation, params))
+        Box::pin(DataBroker::query(
+            self, id, binding, operation, params, revision,
+        ))
     }
     fn query_stream<'a>(
         &'a self,
@@ -147,9 +151,10 @@ impl DataService for DataBroker {
         binding: &'a str,
         operation: &'a str,
         params: Value,
+        revision: Option<u64>,
     ) -> BoxFuture<'a, Result<mpsc::Receiver<Result<Value, DataError>>, DataError>> {
         Box::pin(DataBroker::query_stream(
-            self, id, binding, operation, params,
+            self, id, binding, operation, params, revision,
         ))
     }
 
@@ -183,8 +188,11 @@ impl DataService for DataBroker {
         topics: Vec<RequestedSubscription>,
         cursor: BTreeMap<String, String>,
         admission: crate::data::StreamAdmission,
+        revision: Option<u64>,
     ) -> BoxFuture<'a, Result<DataStream, DataError>> {
-        Box::pin(DataBroker::stream(self, id, topics, cursor, admission))
+        Box::pin(DataBroker::stream(
+            self, id, topics, cursor, admission, revision,
+        ))
     }
 
     fn render_prometheus(&self) -> String {

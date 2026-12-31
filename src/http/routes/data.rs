@@ -36,6 +36,7 @@ fn failure(reason: &DataError) -> Response {
         DataError::BadParams => (StatusCode::BAD_REQUEST, "bad_params"),
         DataError::NotFound => (StatusCode::NOT_FOUND, "not_found"),
         DataError::TooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "too_large"),
+        DataError::StaleRevision => (StatusCode::CONFLICT, "stale_revision"),
         DataError::StaleVersion
         | DataError::SourceConflict
         | DataError::SourceInUse
@@ -68,7 +69,22 @@ async fn manifest(
     if let Err(e) = authorize(&deps, request.headers(), &id).await {
         return e.into_response();
     }
-    match deps.data.try_bindings(&id).await {
+    let mut seen = HashSet::new();
+    let mut revision = None;
+    for (k, v) in url::form_urlencoded::parse(request.uri().query().unwrap_or_default().as_bytes())
+    {
+        if !seen.insert(k.to_string()) {
+            return failure(&DataError::BadParams);
+        }
+        match k.as_ref() {
+            "revision" => match parse_revision_query(&v) {
+                Ok(parsed) => revision = Some(parsed),
+                Err(e) => return failure(&e),
+            },
+            _ => return failure(&DataError::BadParams),
+        }
+    }
+    match deps.data.try_bindings(&id, revision).await {
         Ok(value) => ([(header::CACHE_CONTROL, "no-store")], Json(value)).into_response(),
         Err(e) => failure(&e),
     }
@@ -80,6 +96,34 @@ struct QueryBody {
     operation: String,
     #[serde(default = "empty_params")]
     params: Value,
+    /// The viewer's content revision, when it sends one. Kept as a
+    /// raw value so a non-integer is `bad_params`, not a parse error
+    /// that would hide which field was wrong.
+    #[serde(default)]
+    revision: Option<Value>,
+}
+
+/// The largest revision a shell can name exactly: 2^53 - 1.
+const MAX_REVISION: u64 = (1 << 53) - 1;
+
+/// A query-string revision: an integer from 1 to 2^53 - 1.
+fn parse_revision_query(raw: &str) -> Result<u64, DataError> {
+    if raw.is_empty() || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(DataError::BadParams);
+    }
+    raw.parse::<u64>()
+        .ok()
+        .filter(|revision| (1..=MAX_REVISION).contains(revision))
+        .ok_or(DataError::BadParams)
+}
+
+/// A JSON body revision: an integer from 1 to 2^53 - 1.
+fn body_revision(raw: Option<&Value>) -> Result<Option<u64>, DataError> {
+    let Some(raw) = raw else { return Ok(None) };
+    raw.as_u64()
+        .filter(|revision| (1..=MAX_REVISION).contains(revision))
+        .map(Some)
+        .ok_or(DataError::BadParams)
 }
 fn empty_params() -> Value {
     json!({})
@@ -94,9 +138,19 @@ async fn query(State(deps): State<AppDeps>, Path(id): Path<String>, request: Req
     let Ok(input) = serde_json::from_slice::<QueryBody>(&body) else {
         return failure(&DataError::BadParams);
     };
+    let revision = match body_revision(input.revision.as_ref()) {
+        Ok(revision) => revision,
+        Err(e) => return failure(&e),
+    };
     match deps
         .data
-        .query(&id, &input.binding, &input.operation, input.params)
+        .query(
+            &id,
+            &input.binding,
+            &input.operation,
+            input.params,
+            revision,
+        )
         .await
     {
         Ok(data) => (
@@ -119,9 +173,19 @@ async fn stream(State(deps): State<AppDeps>, Path(id): Path<String>, request: Re
     let Ok(input) = serde_json::from_slice::<QueryBody>(&body) else {
         return failure(&DataError::BadParams);
     };
+    let revision = match body_revision(input.revision.as_ref()) {
+        Ok(revision) => revision,
+        Err(e) => return failure(&e),
+    };
     let receiver = match deps
         .data
-        .query_stream(&id, &input.binding, &input.operation, input.params)
+        .query_stream(
+            &id,
+            &input.binding,
+            &input.operation,
+            input.params,
+            revision,
+        )
         .await
     {
         Ok(receiver) => receiver,
@@ -178,11 +242,22 @@ fn parse_cursor(raw: &str) -> Result<BTreeMap<String, String>, DataError> {
 /// still tells shells loaded before the shell took over retrying to try
 /// again after 30 seconds on their own.
 fn capacity_rejection_response() -> Response {
-    let event = Event::default()
-        .retry(Duration::from_secs(30))
-        .event("data:status")
-        .json_data(json!({"state": "unavailable", "reason": "capacity_exceeded"}))
-        .expect("capacity status event JSON");
+    status_rejection_response("capacity_exceeded", Some(Duration::from_secs(30)))
+}
+
+/// A single `data:status` event on a 200 stream, for rejections
+/// EventSource cannot otherwise see. The capacity rejection carries
+/// a `retry` hint; the stale one must not, since reloading is the
+/// only way back.
+fn status_rejection_response(reason: &'static str, retry: Option<Duration>) -> Response {
+    let mut event = Event::default();
+    if let Some(retry) = retry {
+        event = event.retry(retry);
+    }
+    let event = event.event("data:status");
+    let event = event
+        .json_data(json!({"state": "unavailable", "reason": reason}))
+        .expect("status event JSON");
     (
         [
             (header::CACHE_CONTROL, "no-store"),
@@ -207,6 +282,7 @@ async fn events(State(deps): State<AppDeps>, Path(id): Path<String>, request: Re
     };
     let mut subscriptions = None;
     let mut raw_cursor = None;
+    let mut revision = None;
     let mut seen = HashSet::new();
     for (k, v) in url::form_urlencoded::parse(request.uri().query().unwrap_or_default().as_bytes())
     {
@@ -216,6 +292,10 @@ async fn events(State(deps): State<AppDeps>, Path(id): Path<String>, request: Re
         match k.as_ref() {
             "subscriptions" => subscriptions = Some(v.to_string()),
             "cursor" => raw_cursor = Some(v.to_string()),
+            "revision" => match parse_revision_query(&v) {
+                Ok(parsed) => revision = Some(parsed),
+                Err(e) => return failure(&e),
+            },
             _ => return failure(&DataError::BadParams),
         }
     }
@@ -249,11 +329,14 @@ async fn events(State(deps): State<AppDeps>, Path(id): Path<String>, request: Re
     );
     let stream = match deps
         .data
-        .stream(&id, topics, cursor.clone(), admission)
+        .stream(&id, topics, cursor.clone(), admission, revision)
         .await
     {
         Ok(s) => s,
         Err(DataError::CapacityExceeded) => return capacity_rejection_response(),
+        Err(DataError::StaleRevision) => {
+            return status_rejection_response("stale_revision", None);
+        }
         Err(e) => return failure(&e),
     };
     let events =
@@ -298,7 +381,7 @@ mod tests {
     async fn typed_errors_preserve_status_and_body() {
         let statuses = [
             404, 502, 502, 502, 502, 502, 502, 502, 502, 400, 413, 502, 502, 502, 502, 502, 502,
-            502,
+            502, 502, 409,
         ];
         for ((error, token), status) in crate::data::error_cases().into_iter().zip(statuses) {
             let response = failure(&error);
@@ -308,7 +391,10 @@ mod tests {
                 .await
                 .unwrap();
             let value: Value = serde_json::from_slice(&bytes).unwrap();
-            let expected_reason = if matches!(token, "bad_params" | "not_found" | "too_large") {
+            let expected_reason = if matches!(
+                token,
+                "bad_params" | "not_found" | "too_large" | "stale_revision"
+            ) {
                 token
             } else {
                 "data_unavailable"

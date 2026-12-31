@@ -29,7 +29,7 @@
     return function () { if (!record.active) return; record.active = false; var index = statusListeners.indexOf(record); if (index >= 0) statusListeners.splice(index, 1); };
   }
   function failPending(requestId, reason) { var item = pending.get(requestId); if (!item) return; pending.delete(requestId); clearTimeout(item.timer); if (item.signal && item.abort) item.signal.removeEventListener('abort', item.abort); item.reject(reason === 'aborted' ? abortError() : new Error(typeof reason === 'string' ? reason : 'data_unavailable')); }
-  function approvedSubscriptionReason(reason) { return reason === 'bad_params' || reason === 'not_found' || reason === 'data_unavailable' ? reason : 'data_unavailable'; }
+  function approvedSubscriptionReason(reason) { return reason === 'bad_params' || reason === 'not_found' || reason === 'stale_revision' || reason === 'data_unavailable' ? reason : 'data_unavailable'; }
   function deliverSubscriptionError(entry, reason) { try { entry.callback({ binding: entry.binding, subscription: entry.subscription, event: 'data:status', id: '', data: { state: 'unavailable', reason: approvedSubscriptionReason(reason) } }); } catch (_) {} }
   function deliverReconnecting(entry) { try { entry.callback({ binding: entry.binding, subscription: entry.subscription, event: 'data:status', id: '', data: { state: 'reconnecting' } }); } catch (_) {} }
   function failSubscription(requestId, reason) { var entry = activeSubscriptions.get(requestId); if (!entry) return; activeSubscriptions.delete(requestId); entry.active = false; deliverSubscriptionError(entry, reason); }

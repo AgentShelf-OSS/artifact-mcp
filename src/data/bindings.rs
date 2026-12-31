@@ -45,22 +45,27 @@ impl std::fmt::Debug for PreparedBindings {
 }
 
 impl DataBroker {
+    /// Load a manifest together with the revision it was published
+    /// with (`min_revision`, 0 when set on its own, and 0 for an
+    /// artifact with no bindings row). The two come from one query,
+    /// so a check against a viewer's revision cannot pair a new
+    /// manifest with an old threshold.
     pub(super) async fn load_bindings(
         &self,
         id: &str,
-    ) -> Result<(String, BindingManifest), DataError> {
+    ) -> Result<(String, BindingManifest, u64), DataError> {
         if let Some(pool) = &self.pool {
             let id = id.to_owned();
-            let row=interact(pool,move|c| c.query_row("SELECT b.org,b.bindings,a.org FROM artifact_data_bindings b JOIN artifacts a ON a.id=b.artifact_id WHERE b.artifact_id=?1",[id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).optional().map_err(|error| DataError::internal("load bindings", error))).await?;
-            let Some((org, raw, current)) = row else {
-                return Ok((String::new(), BindingManifest::default()));
+            let row=interact(pool,move|c| c.query_row("SELECT b.org,b.bindings,b.min_revision,a.org FROM artifact_data_bindings b JOIN artifacts a ON a.id=b.artifact_id WHERE b.artifact_id=?1",[id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?,r.get::<_,String>(3)?))).optional().map_err(|error| DataError::internal("load bindings", error))).await?;
+            let Some((org, raw, min_revision, current)) = row else {
+                return Ok((String::new(), BindingManifest::default(), 0));
             };
             if org != current {
                 return Err(DataError::NotFound);
             }
             let manifest: BindingManifest = serde_json::from_str(&raw)
                 .map_err(|error| DataError::internal("load bindings", error))?;
-            return Ok((org, manifest));
+            return Ok((org, manifest, min_revision.max(0) as u64));
         }
         Ok(self
             .memory
@@ -71,8 +76,13 @@ impl DataBroker {
             .cloned()
             .unwrap_or_default())
     }
-    pub async fn try_bindings(&self, id: &str) -> Result<BindingManifest, DataError> {
-        let (org, m) = self.load_bindings(id).await?;
+    pub async fn try_bindings(
+        &self,
+        id: &str,
+        revision: Option<u64>,
+    ) -> Result<BindingManifest, DataError> {
+        let (org, m, min_revision) = self.load_bindings(id).await?;
+        reject_stale(revision, min_revision)?;
         let sources = self.all_source_configs().await?;
         validate_bindings(&m, &sources, &org).map_err(|_| DataError::NotFound)?;
         Ok(m)
@@ -167,7 +177,8 @@ impl DataBroker {
             .await?;
         } else {
             let mut memory = self.memory.write().await;
-            let (old_org, old) = memory.bindings.get(id).cloned().unwrap_or_default();
+            let (old_org, old, _min_revision) =
+                memory.bindings.get(id).cloned().unwrap_or_default();
             let removed: Vec<String> = old
                 .bindings
                 .iter()
@@ -181,7 +192,12 @@ impl DataBroker {
             memory
                 .events
                 .retain(|(a, b, _), _| a != id || !removed.contains(b));
-            memory.bindings.insert(id.into(), (org.into(), manifest));
+            // The memory store has no publication revision: keep
+            // the stored entry's `min_revision` (always 0) so a
+            // re-apply cannot lower it.
+            memory
+                .bindings
+                .insert(id.into(), (org.into(), manifest, _min_revision));
         }
         Ok(())
     }
@@ -189,8 +205,10 @@ impl DataBroker {
         &self,
         id: &str,
         binding: &str,
+        revision: Option<u64>,
     ) -> Result<(Binding, SourceConfig), DataError> {
-        let (org, manifest) = self.load_bindings(id).await?;
+        let (org, manifest, min_revision) = self.load_bindings(id).await?;
+        reject_stale(revision, min_revision)?;
         let b = manifest
             .bindings
             .get(binding)
@@ -205,6 +223,16 @@ impl DataBroker {
         }
         Ok((b, s))
     }
+}
+
+/// A viewer below the manifest's `min_revision` shows content older
+/// than the bindings it would use. `None` is a pre-release shell
+/// that sends no revision: no check.
+fn reject_stale(revision: Option<u64>, min_revision: u64) -> Result<(), DataError> {
+    if revision.is_some_and(|revision| revision < min_revision) {
+        return Err(DataError::StaleRevision);
+    }
+    Ok(())
 }
 
 /// The audit event of a changed binding grant.

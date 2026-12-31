@@ -44,6 +44,10 @@ pub enum DataError {
     /// `data_unavailable` fallback instead.
     #[error("capacity_exceeded")]
     CapacityExceeded,
+    /// A viewer's revision is below the manifest's `min_revision`: it
+    /// shows content older than the bindings it would use.
+    #[error("stale_revision")]
+    StaleRevision,
 }
 
 impl DataError {
@@ -68,6 +72,7 @@ impl DataError {
             Self::ConfigError => "config_error",
             Self::Internal => "data_unavailable",
             Self::CapacityExceeded => "capacity_exceeded",
+            Self::StaleRevision => "stale_revision",
         }
     }
     pub(crate) fn internal(operation: &'static str, error: impl std::fmt::Display) -> Self {
@@ -109,7 +114,8 @@ impl DataError {
             | Self::UnknownOrg
             | Self::ConfigError
             | Self::Internal
-            | Self::CapacityExceeded => "data_unavailable",
+            | Self::CapacityExceeded
+            | Self::StaleRevision => "data_unavailable",
         }
     }
 }
@@ -135,13 +141,14 @@ impl DataError {
             | Self::UnknownOrg
             | Self::ConfigError
             | Self::Internal
-            | Self::CapacityExceeded => "data_unavailable",
+            | Self::CapacityExceeded
+            | Self::StaleRevision => "data_unavailable",
         }
     }
 }
 
 #[cfg(test)]
-pub(crate) fn error_cases() -> [(DataError, &'static str); 19] {
+pub(crate) fn error_cases() -> [(DataError, &'static str); 20] {
     [
         (DataError::NotFound, "not_found"),
         (DataError::StaleVersion, "stale_version"),
@@ -165,6 +172,7 @@ pub(crate) fn error_cases() -> [(DataError, &'static str); 19] {
         (DataError::ConfigError, "config_error"),
         (DataError::Internal, "data_unavailable"),
         (DataError::CapacityExceeded, "capacity_exceeded"),
+        (DataError::StaleRevision, "stale_revision"),
     ]
 }
 #[cfg(test)]

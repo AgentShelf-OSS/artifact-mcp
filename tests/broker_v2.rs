@@ -172,6 +172,7 @@ async fn post_sends_typed_json_body_with_defaults_and_path_params() {
             "concierge",
             "echo",
             json!({"room":"a b","msg":long,"n":3}),
+            None,
         )
         .await
         .unwrap();
@@ -190,7 +191,8 @@ async fn post_sends_typed_json_body_with_defaults_and_path_params() {
                 "artifact",
                 "concierge",
                 "echo",
-                json!({"room":"r","msg":"x","n":9})
+                json!({"room":"r","msg":"x","n":9}),
+                None
             )
             .await
             .unwrap_err()
@@ -209,7 +211,7 @@ async fn streaming_relays_lines_as_they_arrive() {
     .await;
     let started = Instant::now();
     let mut lines = broker
-        .query_stream("artifact", "concierge", "chat", json!({}))
+        .query_stream("artifact", "concierge", "chat", json!({}), None)
         .await
         .unwrap();
     let first = timeout(Duration::from_secs(2), lines.recv())
@@ -242,7 +244,7 @@ async fn stream_framing_errors_and_compatibility() {
     )
     .await;
     let mut split = broker
-        .query_stream("artifact", "concierge", "split", json!({}))
+        .query_stream("artifact", "concierge", "split", json!({}), None)
         .await
         .unwrap();
     assert_eq!(split.recv().await.unwrap().unwrap(), json!({"a":1}));
@@ -250,7 +252,7 @@ async fn stream_framing_errors_and_compatibility() {
     assert!(split.recv().await.is_none());
 
     let mut bad = broker
-        .query_stream("artifact", "concierge", "bad", json!({}))
+        .query_stream("artifact", "concierge", "bad", json!({}), None)
         .await
         .unwrap();
     assert_eq!(bad.recv().await.unwrap().unwrap(), json!({"ok":true}));
@@ -260,7 +262,7 @@ async fn stream_framing_errors_and_compatibility() {
     );
 
     let mut big = broker
-        .query_stream("artifact", "concierge", "big", json!({}))
+        .query_stream("artifact", "concierge", "big", json!({}), None)
         .await
         .unwrap();
     assert!(big.recv().await.unwrap().is_ok());
@@ -268,7 +270,7 @@ async fn stream_framing_errors_and_compatibility() {
 
     assert_eq!(
         broker
-            .query_stream("artifact", "concierge", "plain", json!({}))
+            .query_stream("artifact", "concierge", "plain", json!({}), None)
             .await
             .unwrap_err()
             .reason(),
@@ -276,7 +278,7 @@ async fn stream_framing_errors_and_compatibility() {
     );
     assert_eq!(
         broker
-            .query_stream("artifact", "concierge", "normal", json!({}))
+            .query_stream("artifact", "concierge", "normal", json!({}), None)
             .await
             .unwrap_err()
             .reason(),
@@ -285,7 +287,7 @@ async fn stream_framing_errors_and_compatibility() {
     // Older clients calling /data/query on a streaming operation receive its last line.
     assert_eq!(
         broker
-            .query("artifact", "concierge", "split", json!({}))
+            .query("artifact", "concierge", "split", json!({}), None)
             .await
             .unwrap(),
         json!({"b":2})

@@ -83,6 +83,7 @@ mod u92_stale_base_guard;
 mod u93_oauth_routes;
 mod u93_oauth_server;
 mod u94_live_data_capacity;
+mod u95_stale_viewer_revision;
 mod viewer_state;
 
 /// Fails loudly if a file in `tests/native/` is not declared above.

@@ -212,6 +212,23 @@ html[data-workspace-layout="studio"] #studio-organization {
 html[data-viewer-view="present"] .artifact-workspace .varchived { display: none; }
 .artifact-workspace .varchived p { flex: 1; min-width: 0; margin: 0; }
 .artifact-workspace .varchived > svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.artifact-workspace .vstale {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0 var(--workspace-gutter) 8px;
+  padding: 6px 8px 6px 14px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 10px;
+  background: var(--workspace-selected);
+  color: var(--workspace-ink);
+  font: 500 13px/1.4 var(--font-ui);
+}
+.artifact-workspace .vstale[hidden],
+html[data-viewer-view="present"] .artifact-workspace .vstale { display: none; }
+.artifact-workspace .vstale p { flex: 1 1 180px; min-width: 0; margin: 0; }
 
 /* Stage: a large artifact beside contextual guidance. */
 .artifact-workspace .vdesk {

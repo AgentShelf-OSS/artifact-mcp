@@ -52,7 +52,9 @@ const STREAM_IDLE: Duration = Duration::from_secs(30);
 const MAX_POST_BODY: usize = 64 * 1024;
 #[derive(Default)]
 struct Memory {
-    bindings: HashMap<String, (String, BindingManifest)>,
+    /// `(org, manifest, min_revision)`; `min_revision` is always 0
+    /// here because the memory store has no publication revision.
+    bindings: HashMap<String, (String, BindingManifest, u64)>,
     snapshots: HashMap<(String, String, String), (u64, Value)>,
     events: HashMap<(String, String, String), Vec<Event>>,
 }

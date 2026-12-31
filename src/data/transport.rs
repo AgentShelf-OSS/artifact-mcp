@@ -13,8 +13,9 @@ impl DataBroker {
         binding: &str,
         operation: &str,
         params: Value,
+        revision: Option<u64>,
     ) -> Result<Value, DataError> {
-        let (b, s) = self.binding_source(id, binding).await?;
+        let (b, s) = self.binding_source(id, binding, revision).await?;
         if !b.operations.iter().any(|n| n == operation) {
             return Err(DataError::NotFound);
         }
@@ -94,8 +95,9 @@ impl DataBroker {
         binding: &str,
         operation: &str,
         params: Value,
+        revision: Option<u64>,
     ) -> Result<tokio::sync::mpsc::Receiver<Result<Value, DataError>>, DataError> {
-        let (b, s) = self.binding_source(id, binding).await?;
+        let (b, s) = self.binding_source(id, binding, revision).await?;
         if !b.operations.iter().any(|n| n == operation) {
             return Err(DataError::NotFound);
         }
