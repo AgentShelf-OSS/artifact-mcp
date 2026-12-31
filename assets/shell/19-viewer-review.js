@@ -242,12 +242,19 @@
 
   // Compare an earlier revision in a separate sandboxed frame from the authorized history route.
   function compareSource(revision){return '/raw/'+encodeURIComponent(artifactId)+'/rev/'+revision+(isBundle?'/':'')+'?compare=1';}
+  var compareRequest=null,compareSequence=0;
   function compareLoadRevisions(){
     if(compareRevisions)return Promise.resolve(compareRevisions);
-    return fetch('/'+artifactId+'/history',{headers:{accept:'application/json'}}).then(function(response){return response.json().then(function(body){if(!response.ok)throw new Error(body&&body.error||'Could not load versions.');return body;});}).then(function(body){
+    if(compareRequest)return compareRequest;
+    var request=fetch('/'+artifactId+'/history',{headers:{accept:'application/json'}}).then(function(response){return response.json().then(function(body){if(!response.ok)throw new Error(body&&body.error||'Could not load versions.');return body;});}).then(function(body){
       compareRevisions=(Array.isArray(body.revisions)?body.revisions:[]).filter(function(row){return row&&Number.isInteger(row.revision)&&row.revision>0&&row.revision!==reviewRevision;});
       return compareRevisions;
     });
+    compareRequest=request;
+    // A failure leaves no cache and no pending request, so the next choice retries.
+    var forget=function(){if(compareRequest===request)compareRequest=null;};
+    request.then(forget,forget);
+    return request;
   }
   function compareShow(revision){
     var source=compareSource(revision);
@@ -262,8 +269,14 @@
     compareReveal.setAttribute('aria-valuetext','Earlier version covers '+cut+'%');
   }
   var compareReturnFocus=null,compareReturnInspector=false,compareReturnInspectorMode=null,compareReturnInspectorThread=null,compareReturnInspectorSource=null,compareReturnDocked=false;
+  function compareResetReturn(){
+    compareReturnFocus=null;compareReturnInspector=false;compareReturnInspectorMode=null;compareReturnInspectorThread=null;compareReturnInspectorSource=null;compareReturnDocked=false;
+  }
   function reviewCompareOpen(source,initialRevision){
     if(!compareFrame)return;
+    // Only the last choice may act on the answer; an earlier choice's continuation must not
+    // close the inspector or announce a failure that a newer choice has already superseded.
+    var sequence=++compareSequence;
     compareReturnFocus=source||document.activeElement;
     compareReturnInspector=!!(inspector&&inspector.classList.contains('open')&&(activeInspector==='history'||activeInspector==='feedback'));
     compareReturnInspectorMode=compareReturnInspector?activeInspector:null;
@@ -272,9 +285,10 @@
     compareReturnDocked=compareReturnInspector&&!inspector.classList.contains('is-sheet');
     closeShellMenus();
     compareLoadRevisions().then(function(rows){
-      if(!rows.length){announce('No earlier versions yet. Each update adds one.',false);compareReturnFocus=null;compareReturnInspector=false;compareReturnInspectorMode=null;compareReturnInspectorThread=null;compareReturnInspectorSource=null;return;}
+      if(sequence!==compareSequence)return;
+      if(!rows.length){announce('No earlier versions yet. Each update adds one.',false);compareResetReturn();return;}
       if(compareReturnInspector){
-        if(activeInspector!==compareReturnInspectorMode||!inspector.classList.contains('open'))return;
+        if(activeInspector!==compareReturnInspectorMode||!inspector.classList.contains('open')){compareResetReturn();return;}
         inspectorClosePanel({temporary:true});
       }
       compareSelect.textContent='';
@@ -283,7 +297,12 @@
       compareOpen=true;reviewRoot.dataset.viewerCompare='1';compareBar.hidden=false;compareLayer.hidden=false;
       compareSetReveal(compareReveal.value);compareShow(Number(compareSelect.value));
       compareReveal.focus({preventScroll:true});
-    }).catch(function(error){announce(error.message||'Could not load versions.',true);if(compareReturnFocus&&compareReturnFocus.focus)compareReturnFocus.focus();compareReturnInspector=false;compareReturnInspectorMode=null;compareReturnInspectorThread=null;});
+    }).catch(function(error){
+      if(sequence!==compareSequence)return;
+      announce(error.message||'Could not load versions.',true);
+      if(compareReturnFocus&&compareReturnFocus.focus)compareReturnFocus.focus();
+      compareResetReturn();
+    });
   }
   function reviewCompareClose(){
     if(!compareOpen)return;
@@ -322,7 +341,7 @@
       setTimeout(function(){if(activeInspector===returnMode&&reviewVisible(target))target.focus({preventScroll:true});},0);
     }else if(reviewVisible(target))target.focus({preventScroll:true});
     else if(reviewVisible(reviewPresentButton))reviewPresentButton.focus({preventScroll:true});
-    compareReturnFocus=null;compareReturnInspector=false;compareReturnInspectorMode=null;compareReturnInspectorThread=null;compareReturnInspectorSource=null;
+    compareResetReturn();
   }
   if(compareClose)compareClose.addEventListener('click',function(){reviewCompareClose();reviewCompareReturnFocus();});
   document.addEventListener('keydown',function(event){if(event.key==='Escape'&&compareOpen&&!event.defaultPrevented&&event.target&&event.target.closest&&event.target.closest('#vcompare-bar')){event.preventDefault();reviewCompareClose();reviewCompareReturnFocus();}});
