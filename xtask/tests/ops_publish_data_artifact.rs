@@ -642,9 +642,29 @@ fn changed_scenarios_match_the_new_request_shape() {
             "MCP publish_artifact returned no structured result.\n",
         ),
     ];
+    let recorded = committed_capture();
     for scenario in changed_scenarios() {
         let outcome = capture(&scenario, &run_port);
         let requests = outcome["requests"].as_array().unwrap();
+        if ["publish", "update"].contains(&scenario.name) {
+            // Apart from the bindings, which come from the last recorded call, every request is
+            // still the recorded one.
+            let recorded = recorded["scenarios"][scenario.name]["requests"]
+                .as_array()
+                .unwrap();
+            let arguments = |request: &Value| {
+                let body: Value = serde_json::from_str(request["body"].as_str().unwrap()).unwrap();
+                body["params"]["arguments"].clone()
+            };
+            assert_eq!(requests[..2], recorded[..2], "{}", scenario.name);
+            let mut sent = arguments(&requests[2]);
+            let bindings = sent.as_object_mut().unwrap().remove("bindings");
+            assert_eq!(sent, arguments(&recorded[2]), "{}", scenario.name);
+            assert_eq!(
+                bindings.as_ref(),
+                Some(&arguments(&recorded[3])["bindings"])
+            );
+        }
         let names: Vec<String> = requests
             .iter()
             .map(|request| {

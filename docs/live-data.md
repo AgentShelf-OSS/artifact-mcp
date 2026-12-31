@@ -129,9 +129,10 @@ bindings. An `update_artifact` with `bindings` and no content changes only the m
 }
 ```
 
-Use `set_data_bindings` instead when only the manifest changes and no new HTML goes with it.
-For retries, publish with an `artifact_key`, or send `expected_revision` with `update_artifact`;
-the call is safe to repeat.
+Use `set_data_bindings` when the HTML does not change and open tabs can use the new manifest. A
+publication without an `artifact_key` creates a new artifact each time, so use a key if you may have
+to retry it. To make sure that nobody else changed the artifact, send `expected_revision` with
+`update_artifact`.
 
 Operators and administrators configure sources; a publisher chooses only among those sources.
 At most eight bindings and sixteen concurrent subscriptions belong to an artifact connection.
@@ -321,10 +322,10 @@ cargo xtask publish-data-artifact \
 Supply `ARTIFACT_MCP_API_KEY` through your secret manager. An admin key can use `--org` to select
 the artifact organization. Add `--artifact-id` to update an existing dashboard at the same URL.
 Add `--expected-revision N` as well to update only if the artifact is still at revision `N`. If it
-has changed, the publisher shows the server's error and attaches no bindings. Without this option,
-an update replaces the HTML without a revision guard.
-The publisher checks source discovery before publishing HTML, then applies its bindings.
-If binding assignment fails, the error identifies the artifact so the operation can be retried.
+has changed, the publisher shows the server's error, and the HTML and the bindings stay as they
+were. Without this option, an update replaces the HTML without a revision guard.
+The publisher checks source discovery first, then sends the HTML and its bindings in one call. If
+that call fails, neither is changed.
 
 ### Managed publishing on pve1
 

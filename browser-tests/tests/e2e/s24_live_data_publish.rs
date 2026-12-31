@@ -177,8 +177,15 @@ async fn same_bindings_leaves_open_tab_connected(t: Ctx) -> Result<(), Error> {
         "{}",
         reply.text()
     );
+    // An open stream is not checked again, so make the tab ask the server once more.
+    for (event, status) in [("pagehide", "paused"), ("pageshow", "connected")] {
+        page.evaluate(&format!(
+            "window.dispatchEvent(new PageTransitionEvent('{event}', {{persisted: true}}))"
+        ))
+        .await?;
+        expect_status(&page, status).await?;
+    }
     expect(&page.locator("#vstale")).to_be_hidden().await?;
-    expect_status(&page, "connected").await?;
     page.close().await;
     remove_source(&t, &id, &source).await
 }

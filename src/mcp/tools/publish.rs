@@ -5,6 +5,7 @@ use serde_json::Value;
 use crate::{
     AppDeps,
     artifacts::lifecycle::ARTIFACT_KEY_TAKEN,
+    data::BindingManifest,
     error::{AppError, JsonRpcError, McpError},
     mcp::{
         args::{bundle_files, ensure_can_publish, optional_string, required_string, target_org},
@@ -18,21 +19,19 @@ use crate::{
     starters::parse_attribution,
 };
 
-use super::data::{parse_bindings_argument, prepare_bindings_for, with_bindings};
-use super::update::{
-    discard_newer_argument, run_update_with_bindings, stale_base_guard, with_warning,
-};
+use super::data::{parse_bindings_argument, prepare_bindings, with_bindings};
+use super::update::{discard_newer_argument, run_update, stale_base_guard, with_warning};
 
-/// Call `publish` or, when a manifest was prepared, `publish_with_bindings` at once.
-/// The prepared guard must not be held across anything but this call.
-async fn publish_request(
-    deps: &AppDeps,
+/// Publish, with the manifest when the caller sent one. The store call follows the preparation at
+/// once and takes its lock along; see [`prepare_bindings`].
+async fn run_publish(
     request: crate::model::PublishArtifact,
+    bindings: Option<&BindingManifest>,
     auth: &PublisherIdentity,
-    prepared: Option<crate::data::PreparedBindings>,
+    deps: &AppDeps,
 ) -> Result<crate::model::PublishedArtifact, McpError> {
     let audit = MutationAudit::publisher(auth)?;
-    match prepared {
+    match prepare_bindings(bindings, &request.target_org, deps).await? {
         Some(prepared) => {
             deps.artifacts
                 .publish_with_bindings(request, audit, prepared)
@@ -52,7 +51,6 @@ pub(crate) async fn publish_artifact(
     discard_newer_argument(arguments)?;
     let starter = starter_argument(arguments)?;
     let bindings = parse_bindings_argument(arguments)?;
-    let html = required_string(arguments, "html")?.to_owned();
     ensure_can_publish(auth)?;
     let target_org = target_org(arguments, auth, deps).await?;
     if let Some(artifact_key) = artifact_key {
@@ -63,31 +61,27 @@ pub(crate) async fn publish_artifact(
                 auth,
                 deps,
                 starter,
+                bindings,
             },
             target_org,
             artifact_key,
-            bindings,
         )
         .await;
     }
-    let prepared = match &bindings {
-        Some(manifest) => Some(prepare_bindings_for(deps, &target_org.0, manifest.clone()).await?),
-        None => None,
-    };
-    let published = publish_request(
-        deps,
+    let published = run_publish(
         crate::model::PublishArtifact {
             publisher: auth.clone(),
             target_org: target_org.clone(),
             title: optional_string(arguments, "title"),
             description: optional_string(arguments, "description"),
             category: optional_string(arguments, "category"),
-            content: ArtifactContent::SingleHtml(html),
+            content: ArtifactContent::SingleHtml(required_string(arguments, "html")?.to_owned()),
             artifact_key: None,
             starter_slug: starter.map(str::to_owned),
         },
+        bindings.as_ref(),
         auth,
-        prepared,
+        deps,
     )
     .await?;
     deps.delivery_wake.wake();
@@ -113,8 +107,6 @@ pub(crate) async fn publish_bundle(
     discard_newer_argument(arguments)?;
     let starter = starter_argument(arguments)?;
     let bindings = parse_bindings_argument(arguments)?;
-    let files = bundle_files(arguments.get("files"))?;
-    let entry = optional_string(arguments, "entry");
     ensure_can_publish(auth)?;
     let target_org = target_org(arguments, auth, deps).await?;
     if let Some(artifact_key) = artifact_key {
@@ -125,31 +117,30 @@ pub(crate) async fn publish_bundle(
                 auth,
                 deps,
                 starter,
+                bindings,
             },
             target_org,
             artifact_key,
-            bindings,
         )
         .await;
     }
-    let prepared = match &bindings {
-        Some(manifest) => Some(prepare_bindings_for(deps, &target_org.0, manifest.clone()).await?),
-        None => None,
-    };
-    let published = publish_request(
-        deps,
+    let published = run_publish(
         crate::model::PublishArtifact {
             publisher: auth.clone(),
             target_org: target_org.clone(),
             title: optional_string(arguments, "title"),
             description: optional_string(arguments, "description"),
             category: optional_string(arguments, "category"),
-            content: ArtifactContent::Bundle { files, entry },
+            content: ArtifactContent::Bundle {
+                files: bundle_files(arguments.get("files"))?,
+                entry: optional_string(arguments, "entry"),
+            },
             artifact_key: None,
             starter_slug: starter.map(str::to_owned),
         },
+        bindings.as_ref(),
         auth,
-        prepared,
+        deps,
     )
     .await?;
     deps.delivery_wake.wake();
@@ -215,13 +206,14 @@ enum PublishKind {
     Bundle,
 }
 
-/// The shared inputs of a keyed publish: kind, arguments, identity and dependencies.
+/// The inputs that every step of a keyed publish shares.
 struct KeyedCall<'a> {
     kind: PublishKind,
     arguments: &'a OrderedJson,
     auth: &'a PublisherIdentity,
     deps: &'a AppDeps,
     starter: Option<&'a str>,
+    bindings: Option<BindingManifest>,
 }
 
 /// Create-or-update by `(org, artifact_key)`. An existing artifact is updated under exactly the
@@ -231,7 +223,6 @@ async fn keyed_publish(
     call: &KeyedCall<'_>,
     target_org: OrgId,
     artifact_key: String,
-    bindings: Option<crate::data::BindingManifest>,
 ) -> Result<Value, McpError> {
     for _attempt in 0..2 {
         let existing = call
@@ -240,9 +231,7 @@ async fn keyed_publish(
             .find_meta_by_key(&target_org, &artifact_key)
             .await?;
         let Some(existing) = existing else {
-            // The prepared guard is moved into the create call; a key-taken retry
-            // prepares again only after the first value has been consumed.
-            match keyed_create(call, &target_org, &artifact_key, bindings.clone()).await {
+            match keyed_create(call, &target_org, &artifact_key).await {
                 Err(McpError::Tool(AppError::Conflict(message)))
                     if message == ARTIFACT_KEY_TAKEN =>
                 {
@@ -251,7 +240,7 @@ async fn keyed_publish(
                 other => return other,
             }
         };
-        return keyed_update(call, existing, &artifact_key, bindings).await;
+        return keyed_update(call, existing, &artifact_key).await;
     }
     Err(
         AppError::Conflict("artifact_key is being published by another request; retry".to_owned())
@@ -263,7 +252,6 @@ async fn keyed_create(
     call: &KeyedCall<'_>,
     target_org: &OrgId,
     artifact_key: &str,
-    bindings: Option<crate::data::BindingManifest>,
 ) -> Result<Value, McpError> {
     let KeyedCall {
         kind,
@@ -271,6 +259,7 @@ async fn keyed_create(
         auth,
         deps,
         starter,
+        bindings,
     } = call;
     let content = match kind {
         PublishKind::Single => {
@@ -281,12 +270,7 @@ async fn keyed_create(
             entry: optional_string(arguments, "entry"),
         },
     };
-    let prepared = match &bindings {
-        Some(manifest) => Some(prepare_bindings_for(deps, &target_org.0, manifest.clone()).await?),
-        None => None,
-    };
-    let published = publish_request(
-        deps,
+    let published = run_publish(
         crate::model::PublishArtifact {
             publisher: (*auth).clone(),
             target_org: target_org.clone(),
@@ -297,8 +281,9 @@ async fn keyed_create(
             artifact_key: Some(artifact_key.to_owned()),
             starter_slug: starter.map(str::to_owned),
         },
+        bindings.as_ref(),
         auth,
-        prepared,
+        deps,
     )
     .await?;
     deps.delivery_wake.wake();
@@ -336,7 +321,6 @@ async fn keyed_update(
     call: &KeyedCall<'_>,
     existing: ArtifactMeta,
     artifact_key: &str,
-    bindings: Option<crate::data::BindingManifest>,
 ) -> Result<Value, McpError> {
     let KeyedCall {
         kind,
@@ -344,6 +328,7 @@ async fn keyed_update(
         auth,
         deps,
         starter,
+        bindings,
     } = call;
     let id = existing.id.0.clone();
     let owned = AccessPolicy::authorize_publisher_write(auth, Some(existing), &id, "")?;
@@ -392,11 +377,7 @@ async fn keyed_update(
         content: Some(content),
         starter_slug: starter.map(str::to_owned),
     };
-    let prepared = match &bindings {
-        Some(manifest) => Some(prepare_bindings_for(deps, &pre.org.0, manifest.clone()).await?),
-        None => None,
-    };
-    let result = run_update_with_bindings(owned, update, auth, deps, prepared).await?;
+    let result = run_update(owned, update, bindings.as_ref(), auth, deps).await?;
     let meta = ArtifactPublicView::from(result.meta);
     let mut payload = vec![
         ("id".to_owned(), OrderedJson::string(meta.id.0.clone())),

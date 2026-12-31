@@ -4,13 +4,14 @@ use serde_json::Value;
 
 use crate::{
     AppDeps,
+    data::{BindingManifest, PreparedBindings},
     error::{AppError, JsonRpcError, McpError},
     mcp::{
         args::{publisher_read, publisher_write, required_string},
         protocol::OrderedJson,
         shape::{object, tool_result},
     },
-    model::PublisherIdentity,
+    model::{OrgId, PublisherIdentity},
     ports::data::DataError,
     security::audit::MutationAudit,
 };
@@ -71,12 +72,10 @@ pub(crate) async fn data_bindings(
     })
 }
 
-/// Parse the optional `bindings` argument exactly as `set_data_bindings` parses a required
-/// one: `None` when absent, `bad_params` for anything that is not a bindings object.
-/// Publishing tools call this before any permission or ownership check (ADR-0029 part 3).
+/// The `bindings` argument, or `None` when the caller did not send one.
 pub(crate) fn parse_bindings_argument(
     arguments: &OrderedJson,
-) -> Result<Option<crate::data::BindingManifest>, McpError> {
+) -> Result<Option<BindingManifest>, McpError> {
     let Some(raw) = arguments.get("bindings") else {
         return Ok(None);
     };
@@ -87,19 +86,16 @@ pub(crate) fn parse_bindings_argument(
         .map_err(|_| AppError::Validation("bad_params".into()).into())
 }
 
-/// The manifest in the form `set_data_bindings` returns: its `bindings` object, with the
-/// defaults the parse filled in.
-fn bindings_value(manifest: &crate::data::BindingManifest) -> OrderedJson {
+fn bindings_value(manifest: &BindingManifest) -> OrderedJson {
     let bindings = serde_json::to_value(&manifest.bindings)
         .expect("bindings contain only string keys, strings, and string arrays");
     serde_json::from_value(bindings).expect("OrderedJson accepts every serde_json::Value")
 }
 
-/// Append a `bindings` field when the caller supplied a manifest, so replies without one
-/// stay byte for byte the old ones.
+/// Report the manifest when the caller sent one.
 pub(crate) fn with_bindings(
     payload: OrderedJson,
-    manifest: Option<&crate::data::BindingManifest>,
+    manifest: Option<&BindingManifest>,
 ) -> OrderedJson {
     let Some(manifest) = manifest else {
         return payload;
@@ -113,19 +109,20 @@ pub(crate) fn with_bindings(
     }
 }
 
-/// Validate a parsed manifest for `org` and take the live-data write lock, which the
-/// caller must hold, via the returned value, until the lifecycle store call that installs
-/// it. Nothing slow may happen between this and that call.
-pub(crate) async fn prepare_bindings_for(
+/// Check the manifest for `org` and take the live-data write lock with it.
+///
+/// Every producer write waits for that lock, and a second preparation in the same call would wait
+/// for the first one forever. Move the result into the store call at once.
+pub(crate) async fn prepare_bindings(
+    manifest: Option<&BindingManifest>,
+    org: &OrgId,
     deps: &AppDeps,
-    org: &str,
-    manifest: crate::data::BindingManifest,
-) -> Result<crate::data::PreparedBindings, McpError> {
-    deps.data
-        .prepare_bindings(org, manifest)
-        .await
-        .map_err(data_error)
-        .map_err(McpError::from)
+) -> Result<Option<PreparedBindings>, McpError> {
+    let Some(manifest) = manifest else {
+        return Ok(None);
+    };
+    let prepared = deps.data.prepare_bindings(&org.0, manifest.clone()).await;
+    Ok(Some(prepared.map_err(data_error)?))
 }
 
 pub(crate) async fn set_artifact_data(
