@@ -93,8 +93,9 @@ be verified with the configured `AUDIT_LEDGER_HMAC_KEY` and asks the operator to
 key matches the one used to seal the ledger and that the ledger has not been altered. A changed
 key and a changed ledger head are indistinguishable to the head MAC check, so the message claims
 no more than that; other ledger failures (a changed pending receipt, an unsupported head version,
-an unreadable head) are reported without blaming the key. The refusal writes nothing to the
-audit ledger.
+an unreadable head) are reported without blaming the key. Startup makes this check before it runs
+migrations, so the refusal leaves the database as it was, and the previous release still starts on
+it.
 
 ## Signals
 

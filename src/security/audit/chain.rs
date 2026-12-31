@@ -156,6 +156,9 @@ pub(super) fn verify_head_mac(key: &[u8; 32], head: &PersistedHead) -> Result<u6
 /// the operator. It reads only. The checks that follow still decide about a head that is not sealed
 /// yet or has another key id or version, so this one passes it.
 ///
+/// It runs before the migrations. A database from before migration 26 has no column for the MAC,
+/// so its head cannot be sealed.
+///
 /// A changed key and a changed head look the same to the MAC, so the message names both.
 ///
 /// # Errors
@@ -163,6 +166,17 @@ pub(super) fn verify_head_mac(key: &[u8; 32], head: &PersistedHead) -> Result<u6
 /// Returns `AppError::Validation` when the head does not verify, and `AppError::Internal` when it
 /// cannot be read.
 pub fn verify_head_key(conn: &Connection, key: &[u8; 32]) -> Result<(), AppError> {
+    let can_be_sealed: bool = conn
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM pragma_table_info('security_audit_chain_head') \
+             WHERE name='pending_receipts_root')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|error| crate::error::internal("read audit chain head columns", error))?;
+    if !can_be_sealed {
+        return Ok(());
+    }
     let head = load_head(conn)?;
     let unsealed = head.sequence == 0
         && head.head_hash.is_empty()

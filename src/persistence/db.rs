@@ -225,6 +225,26 @@ pub fn open_bootstrap_connection(db_path: &Path) -> Result<Connection, AppError>
     Ok(conn)
 }
 
+/// Opens the database of an existing data directory without changing it, for a check that must
+/// come before the migrations. Returns `None` when there is no database yet.
+///
+/// # Errors
+/// Returns [`AppError::Unavailable`] if the file cannot be opened.
+pub fn open_existing_read_only(data_dir: &Path) -> Result<Option<Connection>, AppError> {
+    let db_path = database_path(data_dir);
+    if !db_path.exists() {
+        return Ok(None);
+    }
+    let conn = Connection::open_with_flags(
+        &db_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|error| unavailable("open sqlite database", &error))?;
+    run_pragma(&conn, "PRAGMA busy_timeout = 5000")
+        .map_err(|error| unavailable("set database pragmas", &error))?;
+    Ok(Some(conn))
+}
+
 /// Database-file-scoped pragmas. `page_size` must precede the WAL switch because SQLite can only
 /// change the page size before the first write (and never in WAL mode without a VACUUM).
 ///
