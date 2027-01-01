@@ -24,6 +24,12 @@ async fn request(method: &str, mut params: Value, mut meta: ArtifactMeta) -> Val
     let mut artifacts = FakeArtifacts::with(meta.clone());
     let listed = meta.clone();
     artifacts.scripts.list_for_publisher = Some(Box::new(move |_| Ok(vec![listed.clone()])));
+    // Modern `list_artifacts` always answers one page now, so script the paged
+    // ports the same way instead of relying on the unpaged listing.
+    let listed = meta.clone();
+    artifacts.scripts.list_artifacts_page =
+        Some(Box::new(move |_, _, _, _| Ok(vec![listed.clone()])));
+    artifacts.scripts.count_archived_artifacts = Some(Box::new(|_| Ok(0)));
     artifacts.seed(
         meta,
         Some(artifact_mcp::model::ArtifactFile {

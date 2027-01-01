@@ -285,7 +285,7 @@ async fn call_tool(
         "set_artifact_reminder" => set_artifact_reminder(arguments, auth, deps).await,
         "publish_artifact" => publish_artifact(arguments, auth, deps).await,
         "publish_bundle" => publish_bundle(arguments, auth, deps).await,
-        "list_artifacts" => list_artifacts(arguments, auth, deps).await,
+        "list_artifacts" => list_artifacts(arguments, auth, deps, modern).await,
         "list_collections" => collection_call(name, arguments, auth, deps).await,
         "get_collection" => collection_call(name, arguments, auth, deps).await,
         "create_collection" => collection_call(name, arguments, auth, deps).await,

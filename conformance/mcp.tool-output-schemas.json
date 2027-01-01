@@ -56,10 +56,10 @@
   "list_artifacts": {
     "type": "object",
     "properties": {
-      "count": { "type": "integer" },
+      "count": { "type": "integer", "description": "Number of artifacts on this page." },
       "next_cursor": {
         "type": "string",
-        "description": "Opaque cursor for the next page; empty when there is no next page. Only present on paged answers."
+        "description": "Opaque cursor for the next page; empty when there is no next page."
       },
       "archived_count": { "type": "integer" },
       "artifacts": {
