@@ -6,8 +6,15 @@
 //! Persisted digests and normalized metadata are pinned by frozen vectors so existing
 //! artifact records remain compatible.
 
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+
 use artifact_mcp::artifacts::digest::bundle_manifest_digest;
-use artifact_mcp::artifacts::lifecycle::testing::RawLifecycleTestExt;
+use artifact_mcp::artifacts::lifecycle::{
+    FaultInjector, FaultPoint, InjectedFault, testing::RawLifecycleTestExt,
+};
 use artifact_mcp::config::StorageLimits;
 use artifact_mcp::error::AppError;
 use artifact_mcp::model::{
@@ -456,6 +463,411 @@ async fn history_retention_keeps_only_the_newest_snapshots() {
         "the live attribution marker plus MAX_HISTORY snapshots survive"
     );
     assert_eq!(fixture.history_entries(&meta), vec!["3.html", "4.html"]);
+}
+
+fn retained_revisions(fixture: &Fixture, meta: &artifact_mcp::model::ArtifactMeta) -> Vec<i64> {
+    let conn = artifact_mcp::persistence::db::checkout(&fixture.pool).expect("checkout");
+    let mut statement = conn
+        .prepare(
+            "SELECT revision FROM artifact_revisions WHERE artifact_id = ?1 ORDER BY revision DESC",
+        )
+        .expect("prepare");
+    let rows = statement
+        .query_map([meta.id.0.as_str()], |row| row.get::<_, i64>(0))
+        .expect("query");
+    rows.collect::<rusqlite::Result<Vec<_>>>().expect("collect")
+}
+
+async fn update_with_contents(
+    fixture: &Fixture,
+    mut current: artifact_mcp::model::ArtifactMeta,
+    contents: &[&str],
+) -> artifact_mcp::model::ArtifactMeta {
+    for content in contents {
+        current = fixture
+            .store
+            .update_for(
+                &current,
+                html_update(current.revision, content),
+                mutation_audit(),
+            )
+            .await
+            .expect("update succeeds")
+            .meta;
+    }
+    current
+}
+
+fn byte_limit_fixture(label: &str, max_history_bytes: u64) -> Fixture {
+    Fixture::with_limits(
+        label,
+        StorageLimits {
+            max_history_bytes,
+            ..StorageLimits::default()
+        },
+    )
+}
+
+#[tokio::test]
+async fn history_byte_limit_keeps_the_newest_revisions_that_fit() {
+    let fixture = byte_limit_fixture("history-byte-limit-fit", 10);
+    let meta = fixture.publish_single("aaaa").await; // 4 bytes, revision 1
+    let current = update_with_contents(&fixture, meta.clone(), &["bb", "ccc", "dddd", "ee"]).await;
+    // Old revisions, newest first: 4 (rev 4), 3 (rev 3), 2 (rev 2) sum to 9 and fit;
+    // adding rev 1 (4) would exceed 10, so rev 1 alone is pruned.
+    assert_eq!(current.revision, 5);
+    assert_eq!(retained_revisions(&fixture, &meta), vec![5, 4, 3, 2]);
+    assert_eq!(
+        fixture.history_entries(&meta),
+        vec!["2.html", "3.html", "4.html"]
+    );
+    assert_eq!(fixture.history_body(&meta, 1), None);
+    assert_eq!(fixture.history_body(&meta, 4).as_deref(), Some("dddd"));
+    assert_eq!(fixture.body_on_disk(&meta).as_deref(), Some("ee"));
+}
+
+#[tokio::test]
+async fn history_byte_limit_keeps_revisions_summing_to_exactly_the_limit() {
+    let fixture = byte_limit_fixture("history-byte-limit-exact", 8);
+    let meta = fixture.publish_single("aaaa").await; // 4 bytes
+    let at_five = update_with_contents(&fixture, meta.clone(), &["b", "ccc", "dd", "ee"]).await;
+    // After revision 5, the kept old revisions sum to 6, just below 8, and rev 1 is pruned.
+    assert_eq!(retained_revisions(&fixture, &meta), vec![5, 4, 3, 2]);
+    let current = fixture
+        .store
+        .update_for(
+            &at_five,
+            html_update(at_five.revision, "f"),
+            mutation_audit(),
+        )
+        .await
+        .expect("update succeeds")
+        .meta;
+    // Old revisions, newest first: 2 + 2 + 3 + 1 = 8 exactly, so all four stay.
+    assert_eq!(current.revision, 6);
+    assert_eq!(retained_revisions(&fixture, &meta), vec![6, 5, 4, 3, 2]);
+    assert_eq!(
+        fixture.history_entries(&meta),
+        vec!["2.html", "3.html", "4.html", "5.html"]
+    );
+}
+
+#[tokio::test]
+async fn history_byte_limit_prunes_when_the_next_revision_is_one_byte_over() {
+    let fixture = byte_limit_fixture("history-byte-limit-over", 8);
+    let meta = fixture.publish_single("s").await; // 1 byte
+    let current =
+        update_with_contents(&fixture, meta.clone(), &["bb", "ccc", "dd", "ee", "f"]).await;
+    // Old revisions, newest first: 2 + 2 + 3 = 7, then rev 2 (2 bytes) makes 9, one over
+    // the limit, so rev 2 and the older rev 1 are pruned.
+    assert_eq!(current.revision, 6);
+    assert_eq!(retained_revisions(&fixture, &meta), vec![6, 5, 4, 3]);
+    assert_eq!(
+        fixture.history_entries(&meta),
+        vec!["3.html", "4.html", "5.html"]
+    );
+}
+
+#[tokio::test]
+async fn history_byte_limit_removes_a_small_revision_older_than_a_removed_large_one() {
+    let fixture = byte_limit_fixture("history-byte-limit-gap", 10);
+    let meta = fixture.publish_single("s").await; // 1 byte, revision 1
+    let current =
+        update_with_contents(&fixture, meta.clone(), &["LLLLLLLLLL", "c", "d", "e", "f"]).await;
+    // The newest three (1 byte each) stay. Revision 2 (10 bytes) would exceed 10, so it
+    // goes, and revision 1 (1 byte) goes with it instead of being kept as a gap.
+    assert_eq!(current.revision, 6);
+    assert_eq!(retained_revisions(&fixture, &meta), vec![6, 5, 4, 3]);
+    assert_eq!(
+        fixture.history_entries(&meta),
+        vec!["3.html", "4.html", "5.html"]
+    );
+    assert_eq!(fixture.history_body(&meta, 1), None);
+    assert_eq!(fixture.history_body(&meta, 2), None);
+}
+
+#[tokio::test]
+async fn history_byte_limit_always_keeps_the_newest_three_old_revisions() {
+    let fixture = byte_limit_fixture("history-byte-limit-floor", 5);
+    let meta = fixture.publish_single("aaaa").await;
+    let current =
+        update_with_contents(&fixture, meta.clone(), &["bbbb", "cccc", "dddd", "eeee"]).await;
+    // Four old revisions of 4 bytes each sum to 16, well over 5, but the newest three stay.
+    assert_eq!(current.revision, 5);
+    assert_eq!(retained_revisions(&fixture, &meta), vec![5, 4, 3, 2]);
+    assert_eq!(
+        fixture.history_entries(&meta),
+        vec!["2.html", "3.html", "4.html"]
+    );
+}
+
+#[tokio::test]
+async fn history_count_limit_below_three_wins_over_the_byte_floor() {
+    let fixture = Fixture::with_limits(
+        "history-count-below-three",
+        StorageLimits {
+            max_history: 2,
+            max_history_bytes: 1,
+            ..StorageLimits::default()
+        },
+    );
+    let meta = fixture.publish_single("aaaa").await;
+    let current =
+        update_with_contents(&fixture, meta.clone(), &["bbbb", "cccc", "dddd", "eeee"]).await;
+    assert_eq!(current.revision, 5);
+    assert_eq!(retained_revisions(&fixture, &meta), vec![5, 4, 3]);
+    assert_eq!(fixture.history_entries(&meta), vec!["3.html", "4.html"]);
+}
+
+#[tokio::test]
+async fn history_byte_limit_never_counts_or_removes_the_live_revision() {
+    let fixture = byte_limit_fixture("history-byte-limit-live", 1);
+    let meta = fixture.publish_single("aaaaaaaaaa").await; // 10 bytes, over the limit
+    let current = update_with_contents(&fixture, meta.clone(), &["bbbbbbbbbb", "cccccccccc"]).await;
+    assert_eq!(current.revision, 3);
+    assert_eq!(retained_revisions(&fixture, &meta), vec![3, 2, 1]);
+    assert_eq!(fixture.body_on_disk(&meta).as_deref(), Some("cccccccccc"));
+}
+
+#[tokio::test]
+async fn history_byte_limit_applies_to_bundles() {
+    let fixture = byte_limit_fixture("history-byte-limit-bundle", 10);
+    let published = fixture
+        .publish_bundle(&[("index.html", "aaaa")], None)
+        .await;
+    let meta = published.meta.clone();
+    let mut current = meta.clone();
+    for content in ["bb", "ccc", "dddd", "ee"] {
+        current = fixture
+            .store
+            .update_for(
+                &current,
+                bundle_update(current.revision, &[("index.html", content)], None),
+                mutation_audit(),
+            )
+            .await
+            .expect("bundle update succeeds")
+            .meta;
+    }
+    assert_eq!(current.revision, 5);
+    assert_eq!(retained_revisions(&fixture, &meta), vec![5, 4, 3, 2]);
+    assert_eq!(fixture.history_entries(&meta), vec!["2", "3", "4"]);
+    let history_file = |revision: u64| {
+        std::fs::read_to_string(
+            fixture
+                .artifact_dir
+                .join(".history")
+                .join(&meta.id.0)
+                .join(revision.to_string())
+                .join("index.html"),
+        )
+        .ok()
+    };
+    assert_eq!(history_file(1), None);
+    assert_eq!(history_file(4).as_deref(), Some("dddd"));
+    assert_eq!(
+        fixture.bundle_file_on_disk(&meta, "index.html").as_deref(),
+        Some("ee")
+    );
+}
+
+#[tokio::test]
+async fn restoring_the_oldest_revision_works_when_the_restore_prunes_it() {
+    let fixture = byte_limit_fixture("history-byte-limit-restore", 10);
+    let meta = fixture.publish_single("a").await; // 1 byte, revision 1
+    let current = update_with_contents(&fixture, meta.clone(), &["LLLLLLLLLL", "c", "d"]).await;
+    // Revision 1 is still retained: with only three old revisions, the floor keeps all.
+    // The restore's own pruning makes revision 1 the fourth old revision, behind
+    // revision 2 (10 bytes), so revision 1 is pruned by the restore that reads it.
+    // The restore has already read revision 1 before pruning runs.
+    let restored = fixture
+        .store
+        .restore_for(&current, 1, None, mutation_audit())
+        .await
+        .expect("restore succeeds");
+    assert_eq!(restored.restored_from, 1);
+    assert_eq!(restored.meta.revision, 5);
+    assert_eq!(fixture.body_on_disk(&meta).as_deref(), Some("a"));
+    assert_eq!(retained_revisions(&fixture, &meta), vec![5, 4, 3, 2]);
+    assert_eq!(
+        fixture.history_entries(&meta),
+        vec!["2.html", "3.html", "4.html"]
+    );
+    assert_eq!(fixture.history_body(&meta, 1), None);
+    assert_eq!(
+        fixture.history_body(&meta, 2).as_deref(),
+        Some("LLLLLLLLLL")
+    );
+}
+
+#[tokio::test]
+async fn a_failed_revision_delete_keeps_its_body_and_the_update_succeeds() {
+    let fixture = byte_limit_fixture("history-prune-delete-fails", 10);
+    let meta = fixture.publish_single("a").await;
+    let current =
+        update_with_contents(&fixture, meta.clone(), &["b", "c", "d", "LLLLLLLLLL"]).await;
+    // Revision 5 is live; the next update makes old revisions 1..=5, of which revisions
+    // 2 and 1 are prunable (oldest first). Block the delete of revision 2 only.
+    fixture.execute(
+        "CREATE TRIGGER fail_prune_revision_2 BEFORE DELETE ON artifact_revisions \
+         WHEN OLD.revision = 2 BEGIN SELECT RAISE(ABORT, 'prune test failure'); END",
+    );
+    let updated = fixture
+        .store
+        .update_for(
+            &current,
+            html_update(current.revision, "f"),
+            mutation_audit(),
+        )
+        .await
+        .expect("pruning is best-effort: the update still succeeds");
+    assert_eq!(updated.meta.revision, 6);
+    // Revision 1 was deleted before revision 2 failed; revision 2's row and body survive.
+    assert_eq!(retained_revisions(&fixture, &meta), vec![6, 5, 4, 3, 2]);
+    assert_eq!(
+        fixture.history_entries(&meta),
+        vec!["2.html", "3.html", "4.html", "5.html"]
+    );
+    assert_eq!(fixture.history_body(&meta, 1), None);
+    assert_eq!(fixture.history_body(&meta, 2).as_deref(), Some("b"));
+    assert_eq!(fixture.body_on_disk(&meta).as_deref(), Some("f"));
+    // The revision that the server still lists can still be read and restored.
+    fixture
+        .store
+        .restore_for(&updated.meta, 2, None, mutation_audit())
+        .await
+        .expect("the retained revision restores");
+    assert_eq!(fixture.body_on_disk(&meta).as_deref(), Some("b"));
+}
+
+#[tokio::test]
+async fn history_byte_limit_counts_a_recorded_zero_byte_revision_as_zero() {
+    let fixture = byte_limit_fixture("history-byte-limit-zero", 10);
+    let meta = fixture.publish_single("aaaaaaaaaa").await; // 10 bytes on disk
+    // A legacy row whose recorded size is 0 counts as 0 under the recorded-bytes rule,
+    // so it stays even though its body is 10 bytes. Zero it before any pruning runs.
+    fixture.execute(&format!(
+        "UPDATE artifact_revisions SET bytes = 0 WHERE artifact_id = '{}' AND revision = 1",
+        meta.id.0
+    ));
+    let current = update_with_contents(&fixture, meta.clone(), &["b", "c", "d", "e", "f"]).await;
+    let updated = fixture
+        .store
+        .update_for(
+            &current,
+            html_update(current.revision, "g"),
+            mutation_audit(),
+        )
+        .await
+        .expect("update succeeds");
+    assert_eq!(updated.meta.revision, 7);
+    assert_eq!(
+        retained_revisions(&fixture, &meta),
+        vec![7, 6, 5, 4, 3, 2, 1]
+    );
+    assert_eq!(
+        fixture.history_body(&meta, 1).as_deref(),
+        Some("aaaaaaaaaa")
+    );
+}
+
+#[tokio::test]
+async fn history_byte_limit_does_not_overflow_on_huge_recorded_sizes() {
+    let fixture = byte_limit_fixture("history-byte-limit-huge", 10);
+    let meta = fixture.publish_single("a").await;
+    let current = update_with_contents(&fixture, meta.clone(), &["b", "c", "d", "e"]).await;
+    fixture.execute(&format!(
+        "UPDATE artifact_revisions SET bytes = {} WHERE artifact_id = '{}' AND revision <= 4",
+        i64::MAX,
+        meta.id.0
+    ));
+    let updated = fixture
+        .store
+        .update_for(
+            &current,
+            html_update(current.revision, "f"),
+            mutation_audit(),
+        )
+        .await
+        .expect("update succeeds");
+    // The newest three old revisions stay by the floor; the sum of the recorded sizes
+    // overflows i64, yet revisions 2 and 1 are still pruned.
+    assert_eq!(updated.meta.revision, 6);
+    assert_eq!(retained_revisions(&fixture, &meta), vec![6, 5, 4, 3]);
+    assert_eq!(
+        fixture.history_entries(&meta),
+        vec!["3.html", "4.html", "5.html"]
+    );
+}
+
+/// Crashes once, at the fifth `UpdatePrune` visit, so history can be built first.
+#[derive(Debug, Default)]
+struct CrashOnFifthPrune {
+    prunes: AtomicUsize,
+}
+
+impl FaultInjector for CrashOnFifthPrune {
+    fn check(&self, point: FaultPoint) -> Result<(), InjectedFault> {
+        if point == FaultPoint::UpdatePrune && self.prunes.fetch_add(1, Ordering::AcqRel) == 4 {
+            return Err(InjectedFault::Crash(AppError::Unavailable(
+                "injected fault at UpdatePrune".to_owned(),
+            )));
+        }
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_crash_before_pruning_is_recovered_without_pruning_until_the_next_update() {
+    let fixture = Fixture::with_custom_injector_and_limits(
+        "history-prune-crash",
+        Arc::new(CrashOnFifthPrune::default()),
+        StorageLimits {
+            max_history_bytes: 10,
+            ..StorageLimits::default()
+        },
+    );
+    let meta = fixture.publish_single("a").await;
+    let current =
+        update_with_contents(&fixture, meta.clone(), &["b", "c", "d", "LLLLLLLLLL"]).await;
+    // The fifth update crashes at UpdatePrune, before any pruning of revisions 1 and 2.
+    let crashed = fixture
+        .store
+        .update_for(
+            &current,
+            html_update(current.revision, "f"),
+            mutation_audit(),
+        )
+        .await;
+    assert!(crashed.is_err(), "the armed crash aborts the update");
+    let row = fixture.reload(&meta).expect("committed row survives");
+    assert_eq!(row.revision, 6);
+    assert_eq!(fixture.body_on_disk(&meta).as_deref(), Some("f"));
+    assert_eq!(
+        fixture.history_entries(&meta),
+        vec!["1.html", "2.html", "3.html", "4.html", "5.html"]
+    );
+    fixture
+        .store
+        .audit_storage(true)
+        .await
+        .expect("startup recovery completes the intent");
+    // Startup recovery does not prune: the over-limit history survives until the next update.
+    assert_eq!(
+        fixture.history_entries(&meta),
+        vec!["1.html", "2.html", "3.html", "4.html", "5.html"]
+    );
+    let updated = fixture
+        .store
+        .update_for(&row, html_update(6, "g"), mutation_audit())
+        .await
+        .expect("the next update succeeds");
+    assert_eq!(updated.meta.revision, 7);
+    assert_eq!(retained_revisions(&fixture, &meta), vec![7, 6, 5, 4]);
+    assert_eq!(
+        fixture.history_entries(&meta),
+        vec!["4.html", "5.html", "6.html"]
+    );
 }
 
 #[tokio::test]

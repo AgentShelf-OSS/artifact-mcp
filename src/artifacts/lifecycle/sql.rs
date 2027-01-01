@@ -17,7 +17,7 @@ pub const ARTIFACT_KEY_TAKEN: &str = "artifact_key is already in use";
 pub(super) const REVISION_COLUMNS: &str = "artifact_id, org, revision, title, description, category, bytes, \
      is_bundle, entry, body_sha256, created_at, client_id";
 
-fn u64_column(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<u64> {
+pub(super) fn u64_column(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<u64> {
     let value: i64 = row.get(index)?;
     u64::try_from(value).map_err(|_| rusqlite::Error::IntegralValueOutOfRange(index, value))
 }

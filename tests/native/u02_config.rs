@@ -85,6 +85,8 @@ fn empty_environment_reproduces_every_node_default() {
     assert_eq!(config.app_brand, "A");
     assert_eq!(config.storage.feedback_max_body, 4000);
     assert_eq!(config.storage.max_history, 20);
+    assert_eq!(config.storage.max_history_bytes, 52_428_800);
+    assert_eq!(config.storage.max_history_bytes, 50 * 1024 * 1024);
     assert_eq!(config.storage.max_artifact_bytes, 2 * 1024 * 1024);
     assert_eq!(config.storage.max_bundle_bytes, 8 * 1024 * 1024);
     assert_eq!(config.storage.max_bundle_files, 100);
@@ -150,6 +152,7 @@ fn empty_and_whitespace_values_fall_back_exactly_like_node() {
         ("APP_NAME", ""),
         ("APP_BRAND", "  "),
         ("MAX_HISTORY", ""),
+        ("MAX_HISTORY_BYTES", ""),
         ("MAX_BUNDLE_BYTES", "  "),
         ("MCP_JSON_LIMIT", ""),
         ("PUBLIC_BASE_URL", ""),
@@ -174,6 +177,7 @@ fn typed_overrides_are_parsed_as_numbers_and_paths() {
         ("APP_BRAND", " C "),
         ("FEEDBACK_MAX_BODY", "512"),
         ("MAX_HISTORY", "3"),
+        ("MAX_HISTORY_BYTES", "12345"),
         ("MAX_ARTIFACT_BYTES", "1024"),
         ("MAX_BUNDLE_BYTES", "4096"),
         ("MAX_BUNDLE_FILES", "7"),
@@ -187,6 +191,7 @@ fn typed_overrides_are_parsed_as_numbers_and_paths() {
     assert_eq!(config.app_brand, "C");
     assert_eq!(config.storage.feedback_max_body, 512);
     assert_eq!(config.storage.max_history, 3);
+    assert_eq!(config.storage.max_history_bytes, 12_345);
     assert_eq!(config.storage.max_artifact_bytes, 1024);
     assert_eq!(config.storage.max_bundle_bytes, 4096);
     assert_eq!(config.storage.max_bundle_files, 7);
@@ -253,13 +258,18 @@ fn artifact_urls_use_the_public_base_without_doubling_slashes() {
 
 #[test]
 fn present_but_invalid_values_fail_closed_with_validation_errors() {
-    let cases: [(&str, &str); 17] = [
+    let cases: [(&str, &str); 22] = [
         ("PORT", "not-a-port"),
         ("PORT", "0"),
         ("PORT", "70000"),
         ("PORT", "-1"),
         ("MAX_ARTIFACT_BYTES", "0"),
         ("MAX_ARTIFACT_BYTES", "-5"),
+        ("MAX_HISTORY_BYTES", "0"),
+        ("MAX_HISTORY_BYTES", "-5"),
+        ("MAX_HISTORY_BYTES", "1.5"),
+        ("MAX_HISTORY_BYTES", "lots"),
+        ("MAX_HISTORY_BYTES", "9007199254740992"),
         ("MAX_BUNDLE_FILES", "1.5"),
         ("MAX_HISTORY", "lots"),
         ("MCP_JSON_LIMIT", "banana"),

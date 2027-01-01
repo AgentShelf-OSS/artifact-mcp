@@ -6,8 +6,8 @@ use super::{
     defaults::{
         DEFAULT_CATEGORY_JSON_LIMIT, DEFAULT_FEEDBACK_JSON_LIMIT, DEFAULT_FEEDBACK_MAX_BODY,
         DEFAULT_KEY_JSON_LIMIT, DEFAULT_MAX_ARTIFACT_BYTES, DEFAULT_MAX_BUNDLE_BYTES,
-        DEFAULT_MAX_BUNDLE_FILES, DEFAULT_MAX_HISTORY, DEFAULT_REACTION_JSON_LIMIT,
-        DEFAULT_STATE_JSON_LIMIT, mcp_json_limit_for,
+        DEFAULT_MAX_BUNDLE_FILES, DEFAULT_MAX_HISTORY, DEFAULT_MAX_HISTORY_BYTES,
+        DEFAULT_REACTION_JSON_LIMIT, DEFAULT_STATE_JSON_LIMIT, mcp_json_limit_for,
     },
     env::EnvSource,
     parse::{parse_byte_size, positive_integer, present},
@@ -20,6 +20,8 @@ pub struct StorageLimits {
     pub feedback_max_body: u64,
     /// `MAX_HISTORY` — retained revisions per artifact.
     pub max_history: u64,
+    /// `MAX_HISTORY_BYTES` — maximum recorded size of retained old revisions per artifact.
+    pub max_history_bytes: u64,
     /// `MAX_ARTIFACT_BYTES` — maximum single-file artifact size.
     pub max_artifact_bytes: u64,
     /// `MAX_BUNDLE_BYTES` — maximum total bundle size.
@@ -33,6 +35,7 @@ impl Default for StorageLimits {
         Self {
             feedback_max_body: DEFAULT_FEEDBACK_MAX_BODY,
             max_history: DEFAULT_MAX_HISTORY,
+            max_history_bytes: DEFAULT_MAX_HISTORY_BYTES,
             max_artifact_bytes: DEFAULT_MAX_ARTIFACT_BYTES,
             max_bundle_bytes: DEFAULT_MAX_BUNDLE_BYTES,
             max_bundle_files: DEFAULT_MAX_BUNDLE_FILES,
@@ -49,6 +52,11 @@ impl StorageLimits {
                 DEFAULT_FEEDBACK_MAX_BODY,
             )?,
             max_history: positive_integer(env, "MAX_HISTORY", DEFAULT_MAX_HISTORY)?,
+            max_history_bytes: positive_integer(
+                env,
+                "MAX_HISTORY_BYTES",
+                DEFAULT_MAX_HISTORY_BYTES,
+            )?,
             max_artifact_bytes: positive_integer(
                 env,
                 "MAX_ARTIFACT_BYTES",

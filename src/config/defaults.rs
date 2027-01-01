@@ -21,6 +21,8 @@ pub const DEFAULT_APP_BRAND: &str = "A";
 pub const DEFAULT_FEEDBACK_MAX_BODY: u64 = 4000;
 /// Default maximum retained revision count.
 pub const DEFAULT_MAX_HISTORY: u64 = 20;
+/// Default maximum recorded size of retained old revisions per artifact.
+pub const DEFAULT_MAX_HISTORY_BYTES: u64 = 50 * 1024 * 1024;
 /// Default maximum single-page artifact size in bytes.
 pub const DEFAULT_MAX_ARTIFACT_BYTES: u64 = 2 * 1024 * 1024;
 /// Default maximum bundle size in bytes.
