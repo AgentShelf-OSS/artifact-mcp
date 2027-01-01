@@ -15,7 +15,7 @@ use crate::{
     AppDeps,
     error::AppError,
     http::ingress::ViewerCost,
-    model::{ArtifactId, OrgArtifacts, OrgId, Reaction, ViewCounts, Viewer},
+    model::{ArtifactId, ArtifactMeta, OrgArtifacts, OrgId, Reaction, ViewCounts, Viewer},
     render::view_models::{
         ArtifactNavigation, GalleryCards, GalleryTotals, GalleryView, ShellView,
     },
@@ -326,7 +326,7 @@ async fn library(
         }
         // The viewer folder dialog needs every visible artifact, not the capped media list.
         if view.as_deref() == Some("covers") {
-            return Ok(cover_library_body(sections));
+            return Ok(library_covers_body(sections));
         }
         let colors = deps.admin.color_map().await.unwrap_or_default();
         Ok(library_body(
@@ -360,62 +360,32 @@ fn library_color(
     })
 }
 
+/// What a library answer may hold: neither hidden nor archived work, newest first.
+fn library_items(mut items: Vec<ArtifactMeta>) -> Vec<ArtifactMeta> {
+    items.retain(|item| !item.hidden && item.archived_at.is_none());
+    items.sort_by(|a, b| {
+        b.updated_at
+            .0
+            .cmp(&a.updated_at.0)
+            .then_with(|| a.id.0.cmp(&b.id.0))
+    });
+    items
+}
+
 pub(crate) fn library_body(
     sections: Vec<OrgArtifacts>,
     colors: &std::collections::BTreeMap<OrgId, Option<String>>,
     previews: bool,
 ) -> serde_json::Value {
-    library_body_inner(sections, colors, previews, Some(LIBRARY_LIMIT), false)
-}
-
-/// The viewer folder dialog's cover picker: every visible artifact in each
-/// organization, newest first, with only the fields the picker reads. Unlike
-/// `library_body`, there is no per-organization cap, so the picker is not cut
-/// off at the newest 200.
-pub(crate) fn cover_library_body(sections: Vec<OrgArtifacts>) -> serde_json::Value {
-    library_body_inner(
-        sections,
-        &std::collections::BTreeMap::new(),
-        false,
-        None,
-        true,
-    )
-}
-
-fn library_body_inner(
-    sections: Vec<OrgArtifacts>,
-    colors: &std::collections::BTreeMap<OrgId, Option<String>>,
-    previews: bool,
-    limit: Option<usize>,
-    minimal: bool,
-) -> serde_json::Value {
     let orgs = sections
         .into_iter()
         .map(|section| {
-            let mut items: Vec<_> = section
-                .items
-                .into_iter()
-                .filter(|item| !item.hidden && item.archived_at.is_none())
-                .collect();
-            items.sort_by(|a, b| {
-                b.updated_at
-                    .0
-                    .cmp(&a.updated_at.0)
-                    .then_with(|| a.id.0.cmp(&b.id.0))
-            });
-            if let Some(limit) = limit {
-                items.truncate(limit);
-            }
+            let mut items = library_items(section.items);
+            items.truncate(LIBRARY_LIMIT);
             let artifacts = items
                 .iter()
                 .map(|item| {
                     let item = crate::model::ArtifactPublicView::from_meta(item);
-                    if minimal {
-                        return serde_json::json!({
-                            "id": item.id.0,
-                            "title": item.title,
-                        });
-                    }
                     let mut row = serde_json::json!({
                         "id": item.id.0,
                         "title": item.title,
@@ -428,17 +398,26 @@ fn library_body_inner(
                     row
                 })
                 .collect::<Vec<_>>();
-            if minimal {
-                return serde_json::json!({
-                    "org": section.org.0,
-                    "artifacts": artifacts,
-                });
-            }
             serde_json::json!({
                 "org": section.org.0,
                 "color": library_color(colors, &section.org),
                 "artifacts": artifacts,
             })
+        })
+        .collect::<Vec<_>>();
+    serde_json::json!({ "orgs": orgs })
+}
+
+/// The cover choices in the viewer's folder dialog. They have no cap, unlike the media list.
+fn library_covers_body(sections: Vec<OrgArtifacts>) -> serde_json::Value {
+    let orgs = sections
+        .into_iter()
+        .map(|section| {
+            let artifacts = library_items(section.items)
+                .iter()
+                .map(|item| serde_json::json!({ "id": item.id.0, "title": item.title }))
+                .collect::<Vec<_>>();
+            serde_json::json!({ "org": section.org.0, "artifacts": artifacts })
         })
         .collect::<Vec<_>>();
     serde_json::json!({ "orgs": orgs })
@@ -738,7 +717,7 @@ fn artifact_navigation(ids: &[ArtifactId], current_id: &ArtifactId) -> ArtifactN
 #[cfg(test)]
 mod library_tests {
     use super::{
-        GalleryCards, artifact_navigation, cover_library_body, gallery_cards, library_body,
+        GalleryCards, artifact_navigation, gallery_cards, library_body, library_covers_body,
     };
     use crate::model::{ArtifactId, ArtifactMeta, OrgArtifacts, OrgId, Timestamp};
 
@@ -838,7 +817,7 @@ mod library_tests {
         items.push(archived);
         let mut beta = meta("beta-one", "2026-01-01T00:00:00.000001Z", false);
         beta.org = OrgId("beta".into());
-        let body = cover_library_body(vec![
+        let body = library_covers_body(vec![
             OrgArtifacts {
                 org: OrgId("acme".into()),
                 items,
