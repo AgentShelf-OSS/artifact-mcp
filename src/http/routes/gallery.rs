@@ -15,7 +15,7 @@ use crate::{
     AppDeps,
     error::AppError,
     http::ingress::ViewerCost,
-    model::{ArtifactId, OrgArtifacts, OrgId, Reaction, ViewCounts, Viewer},
+    model::{ArtifactId, ArtifactMeta, OrgArtifacts, OrgId, Reaction, ViewCounts, Viewer},
     render::view_models::{
         ArtifactNavigation, GalleryCards, GalleryTotals, GalleryView, ShellView,
     },
@@ -324,6 +324,10 @@ async fn library(
                 .collect::<Vec<_>>();
             return Ok::<_, AppError>(serde_json::json!({ "orgs": orgs }));
         }
+        // The viewer folder dialog needs every visible artifact, not the capped media list.
+        if view.as_deref() == Some("covers") {
+            return Ok(library_covers_body(sections));
+        }
         let colors = deps.admin.color_map().await.unwrap_or_default();
         Ok(library_body(
             sections,
@@ -356,6 +360,18 @@ fn library_color(
     })
 }
 
+/// What a library answer may hold: neither hidden nor archived work, newest first.
+fn library_items(mut items: Vec<ArtifactMeta>) -> Vec<ArtifactMeta> {
+    items.retain(|item| !item.hidden && item.archived_at.is_none());
+    items.sort_by(|a, b| {
+        b.updated_at
+            .0
+            .cmp(&a.updated_at.0)
+            .then_with(|| a.id.0.cmp(&b.id.0))
+    });
+    items
+}
+
 pub(crate) fn library_body(
     sections: Vec<OrgArtifacts>,
     colors: &std::collections::BTreeMap<OrgId, Option<String>>,
@@ -364,17 +380,7 @@ pub(crate) fn library_body(
     let orgs = sections
         .into_iter()
         .map(|section| {
-            let mut items: Vec<_> = section
-                .items
-                .into_iter()
-                .filter(|item| !item.hidden && item.archived_at.is_none())
-                .collect();
-            items.sort_by(|a, b| {
-                b.updated_at
-                    .0
-                    .cmp(&a.updated_at.0)
-                    .then_with(|| a.id.0.cmp(&b.id.0))
-            });
+            let mut items = library_items(section.items);
             items.truncate(LIBRARY_LIMIT);
             let artifacts = items
                 .iter()
@@ -397,6 +403,21 @@ pub(crate) fn library_body(
                 "color": library_color(colors, &section.org),
                 "artifacts": artifacts,
             })
+        })
+        .collect::<Vec<_>>();
+    serde_json::json!({ "orgs": orgs })
+}
+
+/// The cover choices in the viewer's folder dialog. They have no cap, unlike the media list.
+fn library_covers_body(sections: Vec<OrgArtifacts>) -> serde_json::Value {
+    let orgs = sections
+        .into_iter()
+        .map(|section| {
+            let artifacts = library_items(section.items)
+                .iter()
+                .map(|item| serde_json::json!({ "id": item.id.0, "title": item.title }))
+                .collect::<Vec<_>>();
+            serde_json::json!({ "org": section.org.0, "artifacts": artifacts })
         })
         .collect::<Vec<_>>();
     serde_json::json!({ "orgs": orgs })
@@ -695,7 +716,9 @@ fn artifact_navigation(ids: &[ArtifactId], current_id: &ArtifactId) -> ArtifactN
 
 #[cfg(test)]
 mod library_tests {
-    use super::{GalleryCards, artifact_navigation, gallery_cards, library_body};
+    use super::{
+        GalleryCards, artifact_navigation, gallery_cards, library_body, library_covers_body,
+    };
     use crate::model::{ArtifactId, ArtifactMeta, OrgArtifacts, OrgId, Timestamp};
 
     fn meta(id: &str, updated: &str, hidden: bool) -> ArtifactMeta {
@@ -774,6 +797,60 @@ mod library_tests {
                 {"id":"new","title":"Title new","category":"Family","updated_at":"2026-10-18T00:00:00Z"},
                 {"id":"old","title":"Title old","category":"Family","updated_at":"2026-10-01T00:00:00Z"}
             ]}]})
+        );
+    }
+
+    #[test]
+    fn cover_library_lists_every_visible_artifact_newest_first_with_only_picker_fields() {
+        let mut items: Vec<_> = (0..250)
+            .map(|i| {
+                meta(
+                    &format!("a{i:03}"),
+                    &format!("2026-01-01T00:00:00.{i:06}Z"),
+                    false,
+                )
+            })
+            .collect();
+        items.push(meta("hidden-newest", "2026-01-01T00:00:00.999999Z", true));
+        let mut archived = meta("archived-newest", "2026-01-01T00:00:00.999998Z", false);
+        archived.archived_at = Some(Timestamp("2026-01-02T00:00:00Z".into()));
+        items.push(archived);
+        let mut beta = meta("beta-one", "2026-01-01T00:00:00.000001Z", false);
+        beta.org = OrgId("beta".into());
+        let body = library_covers_body(vec![
+            OrgArtifacts {
+                org: OrgId("acme".into()),
+                items,
+            },
+            OrgArtifacts {
+                org: OrgId("beta".into()),
+                items: vec![beta],
+            },
+        ]);
+        let orgs = body["orgs"].as_array().expect("orgs");
+        assert_eq!(orgs.len(), 2);
+        // No color, category or updated_at: the picker reads only org, id and title.
+        assert_eq!(orgs[0].get("color"), None);
+        let artifacts = orgs[0]["artifacts"].as_array().expect("artifacts");
+        assert_eq!(artifacts.len(), 250);
+        let ids: Vec<_> = artifacts
+            .iter()
+            .map(|row| row["id"].as_str().expect("id"))
+            .collect();
+        assert_eq!(ids.first(), Some(&"a249"));
+        assert_eq!(ids.last(), Some(&"a000"));
+        assert!(!ids.contains(&"hidden-newest"));
+        assert!(!ids.contains(&"archived-newest"));
+        assert_eq!(
+            artifacts[0],
+            serde_json::json!({"id": "a249", "title": "Title a249"})
+        );
+        assert_eq!(
+            orgs[1],
+            serde_json::json!({
+                "org": "beta",
+                "artifacts": [{"id": "beta-one", "title": "Title beta-one"}]
+            })
         );
     }
 
