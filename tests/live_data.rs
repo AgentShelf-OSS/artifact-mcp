@@ -248,10 +248,12 @@ async fn persisted_binding_and_event_writes_tolerate_other_database_writers() {
     let broker = DataBroker::from_json(&config())
         .unwrap()
         .with_pool(pool.clone());
-    let background_pool = pool.clone();
-    let background = tokio::spawn(async move {
-        for index in 0..1024 {
-            artifact_mcp::persistence::db::interact(&background_pool, move |conn| {
+    // Runs beside each write below, so that both sides want the database at the same time. The
+    // number of writes is fixed because SQLite does not queue writers: one that never pauses can
+    // keep another out for the whole busy timeout on a slow disk.
+    let other_writes = async || {
+        for index in 0..4 {
+            artifact_mcp::persistence::db::interact(&pool, move |conn| {
                 conn.execute(
                     "UPDATE artifacts SET title=?1 WHERE id='contended'",
                     [format!("Other writer {index}")],
@@ -262,33 +264,30 @@ async fn persisted_binding_and_event_writes_tolerate_other_database_writers() {
             .await
             .unwrap();
         }
-    });
+    };
     let mut errors = Vec::new();
     for index in 0..256 {
-        if let Err(error) = broker
-            .set_bindings("contended", manifest("push", "reviews"), "acme")
-            .await
-        {
+        let (bound, ()) = tokio::join!(
+            broker.set_bindings("contended", manifest("push", "reviews"), "acme"),
+            other_writes()
+        );
+        if let Err(error) = bound {
             errors.push(format!("binding {index}: {error}"));
             continue;
         }
-        if let Err(error) = broker
-            .append_events(
-                "contended",
-                "reviews",
-                "events",
-                vec![Event {
-                    id: format!("event-{index}"),
-                    event: "deployment".into(),
-                    data: json!({ "index": index }),
-                }],
-            )
-            .await
-        {
+        let event = Event {
+            id: format!("event-{index}"),
+            event: "deployment".into(),
+            data: json!({ "index": index }),
+        };
+        let (appended, ()) = tokio::join!(
+            broker.append_events("contended", "reviews", "events", vec![event]),
+            other_writes()
+        );
+        if let Err(error) = appended {
             errors.push(format!("event {index}: {error}"));
         }
     }
-    background.await.unwrap();
     assert!(errors.is_empty(), "Concurrent writes failed: {errors:?}");
     let count = artifact_mcp::persistence::db::interact(&pool, |conn| {
         conn.query_row(
