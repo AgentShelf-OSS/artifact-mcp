@@ -17,8 +17,8 @@ pub fn cases() -> Vec<Case> {
         ),
         e2e_case!(
             SPEC,
-            "a sandboxed artifact cannot revoke a publisher key with a bodyless cross-site POST",
-            sandboxed_cross_site_post
+            "a form cannot revoke a publisher key, from an artifact or from a page without its policy",
+            forged_form_post
         ),
         e2e_case!(
             SPEC,
@@ -57,7 +57,7 @@ async fn portal_action_header(t: Ctx) -> Result<(), Error> {
         .await
 }
 
-async fn sandboxed_cross_site_post(t: Ctx) -> Result<(), Error> {
+async fn forged_form_post(t: Ctx) -> Result<(), Error> {
     let key = t.publisher_key().await?;
     let page = t.page().await?;
     let now = now_millis().to_string();
@@ -74,37 +74,52 @@ async fn sandboxed_cross_site_post(t: Ctx) -> Result<(), Error> {
     let target_secret = target_key["secret"].as_str().unwrap_or("").to_owned();
     assert!(!target_secret.is_empty(), "{target_key}");
 
-    // The raw-artifact CSP correctly blocks `fetch` with `connect-src 'none'`, so exercise the
-    // browser primitive that remains intentionally available to artifacts: a bodyless form
-    // POST. The iframe is opaque-origin because its sandbox omits `allow-same-origin`.
+    // First layer: the artifact policy stops the form before the browser sends anything.
+    let revoke = format!("/settings/keys/{client_id}/revoke");
     let attacker = t
         .publish(
             &key,
             &format!("PW CSRF attacker {}", t.org),
             &format!(
-                r#"<!doctype html><h1>untrusted</h1>
-        <form id="csrf-form" action="/settings/keys/{client_id}/revoke" method="post"></form>
-        <script>document.getElementById('csrf-form').submit();</script>"#
+                r#"<!doctype html><output id="blocked"></output>
+        <form id="csrf-form" action="{revoke}" method="post"></form>
+        <script>
+        document.addEventListener('securitypolicyviolation', event => {{
+          document.getElementById('blocked').textContent = event.effectiveDirective;
+        }});
+        document.getElementById('csrf-form').submit();
+        </script>"#
             ),
             None,
         )
         .await?;
-
-    let revoke = format!("/settings/keys/{client_id}/revoke");
-    let forged_response = page.wait_for_response(move |candidate| {
-        candidate.url.contains(&revoke) && candidate.request.method == "POST"
-    });
     page.goto(&format!("/{}", attacker["id"].as_str().unwrap_or("")))
         .await?;
     let frame = page.locator("#vframe");
     expect(&frame).to_be_visible().await?;
     let sandbox = frame.get_attribute("sandbox").await?.unwrap_or_default();
     assert!(!sandbox.contains("allow-same-origin"), "{sandbox}");
+    expect(&page.frame_locator("#vframe").locator("#blocked"))
+        .to_have_text("form-action")
+        .await?;
+
+    // Second layer: the server refuses the same POST from a page that has no such policy. A
+    // `data:` page has an opaque origin, like an artifact.
+    let forged = revoke.clone();
+    let forged_response = page.wait_for_response(move |candidate| {
+        candidate.url.contains(&forged) && candidate.request.method == "POST"
+    });
+    page.goto(&format!(
+        "data:text/html,<form action='{}{revoke}' method='post'><button>send</button></form>",
+        t.base_url()
+    ))
+    .await?;
+    page.locator("button").click().await?;
     let response = forged_response.await?;
     let request = &response.request;
     assert_eq!(response.status, 403);
     assert_eq!(request.header("x-artifact-mutation"), None);
-    // Chromium normally labels this opaque sandbox request with Origin: null. The hard
+    // Chromium normally labels this opaque-origin request with Origin: null. The hard
     // assertion above is portable; this accepts a browser omitting it while still rejecting a
     // forged origin.
     if let Some(origin) = request.header("origin") {
