@@ -143,7 +143,7 @@ pub fn modern_tool_definitions_for_client(
             });
         }
         if definition.name == "list_artifacts" {
-            definition.description = "List artifacts available to this API key: organization-wide for reader/collaborator keys, own-only for author keys, with URLs and uploader labels. Modern answers are one page at a time: omit limit and cursor for the first 50 rows, then pass back next_cursor to get the rest. count is the number of rows on that page, and current artifacts come before archived ones."
+            definition.description = "List artifacts available to this API key: organization-wide for reader/collaborator keys, own-only for author keys, with URLs and uploader labels. Returns one page, 50 artifacts by default. When next_cursor is not empty there are more: pass it back as cursor. count is the number of artifacts on this page, not the total."
                 .to_owned();
             definition.input_schema["properties"]["include_archived"] = json!({
                 "type": "boolean",
@@ -153,11 +153,11 @@ pub fn modern_tool_definitions_for_client(
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
-                "description": "Page size, from 1 to 100. Omit limit for 50 rows on a page. Pages list current artifacts first, then archived ones, each newest first. A paged answer always includes next_cursor, empty on the last page; pass it back as cursor to get the rest."
+                "description": "Page size, from 1 to 100. The default is 50. Pages list current artifacts first, then archived ones, each newest first."
             });
             definition.input_schema["properties"]["cursor"] = json!({
                 "type": "string",
-                "description": "The next_cursor from the previous page. Omit limit for 50 rows on a page, and an empty cursor is the first page. It is only valid with the same include_archived value."
+                "description": "The next_cursor from the previous page. Omit it for the first page. It is only valid with the same include_archived value."
             });
         }
         definition.output_schema = schemas.get(&definition.name).cloned();

@@ -192,7 +192,7 @@ fn validation_error(result: Result<Value, McpError>, needle: &str) {
     }
 }
 
-/// Follow `next_cursor` from `base` (which must carry `limit` or a starting `cursor`) until
+/// Follow `next_cursor` from `base` until
 /// the empty cursor, returning every page's ids. Guards against a cursor loop.
 async fn read_all_pages(
     deps: &AppDeps,
@@ -975,15 +975,15 @@ async fn modern_schema_advertises_paging_and_next_cursor() {
     );
     assert_eq!(
         tool["description"],
-        "List artifacts available to this API key: organization-wide for reader/collaborator keys, own-only for author keys, with URLs and uploader labels. Modern answers are one page at a time: omit limit and cursor for the first 50 rows, then pass back next_cursor to get the rest. count is the number of rows on that page, and current artifacts come before archived ones."
+        "List artifacts available to this API key: organization-wide for reader/collaborator keys, own-only for author keys, with URLs and uploader labels. Returns one page, 50 artifacts by default. When next_cursor is not empty there are more: pass it back as cursor. count is the number of artifacts on this page, not the total."
     );
     assert_eq!(
         tool["inputSchema"]["properties"]["limit"]["description"],
-        "Page size, from 1 to 100. Omit limit for 50 rows on a page. Pages list current artifacts first, then archived ones, each newest first. A paged answer always includes next_cursor, empty on the last page; pass it back as cursor to get the rest."
+        "Page size, from 1 to 100. The default is 50. Pages list current artifacts first, then archived ones, each newest first."
     );
     assert_eq!(
         tool["inputSchema"]["properties"]["cursor"]["description"],
-        "The next_cursor from the previous page. Omit limit for 50 rows on a page, and an empty cursor is the first page. It is only valid with the same include_archived value."
+        "The next_cursor from the previous page. Omit it for the first page. It is only valid with the same include_archived value."
     );
     assert_eq!(
         tool["outputSchema"]["properties"]["count"]["description"],

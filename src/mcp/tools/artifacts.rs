@@ -203,8 +203,7 @@ pub(crate) async fn list_artifacts(
         .and_then(OrderedJson::as_bool)
         .unwrap_or(false);
     if modern {
-        // Modern answers are always one page: omit `limit` (or give a cursor
-        // alone) for the default page size. Legacy keeps the whole list below.
+        // Modern answers are always one page. Legacy keeps the whole list below.
         let paging = parse_list_artifacts_paging(arguments, include_archived)?;
         return list_artifacts_paged(auth, deps, include_archived, paging).await;
     }
