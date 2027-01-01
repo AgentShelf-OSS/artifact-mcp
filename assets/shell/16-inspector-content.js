@@ -61,7 +61,7 @@
     if(!fbList)return;
     fbList.hidden=true;if(fbListActions)fbListActions.hidden=true;if(fbThreadNav)fbThreadNav.hidden=true;if(fbComposeView)fbComposeView.hidden=false;if(fbListView)fbListView.classList.remove('thread-selected');
     if(inspectorTitle)inspectorTitle.textContent='General feedback';
-    if(fbBody)setTimeout(function(){fbBody.focus();},0);
+    if(fbBody)fbBody.focus();
   }
   if(fbList&&fbList.dataset.view!=='list')resetFeedbackView();
   if(fbThreadBack)fbThreadBack.addEventListener('click',function(){resetFeedbackView();if(fbSelectedTrigger?.isConnected)fbSelectedTrigger.focus();else if(fbComposeOpen)fbComposeOpen.focus();});
