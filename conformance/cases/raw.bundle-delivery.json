@@ -45,7 +45,7 @@
       "request": { "method": "GET", "path": "/raw/${artifact_id_1}/", "headers": { "cf-access-authenticated-user-email": "${viewer_acme}" } },
       "expect": {
         "status": 200,
-        "headers": { "mode": "exact-header", "forbid": ["allow-same-origin"], "require": { "content-type": "text/html; charset=utf-8", "content-security-policy": "sandbox allow-scripts allow-popups allow-forms allow-modals; default-src 'none'; connect-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: blob: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:" } },
+        "headers": { "mode": "exact-header", "forbid": ["allow-same-origin"], "require": { "content-type": "text/html; charset=utf-8", "content-security-policy": "sandbox allow-scripts allow-popups allow-forms allow-modals; default-src 'none'; connect-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: blob: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; form-action 'none'" } },
         "body": { "mode": "exact-bytes" }
       }
     },
@@ -54,7 +54,7 @@
       "request": { "method": "GET", "path": "/raw/${artifact_id_1}/style.css", "headers": { "cf-access-authenticated-user-email": "${viewer_acme}" } },
       "expect": {
         "status": 200,
-        "headers": { "mode": "exact-header", "forbid": ["allow-same-origin"], "require": { "content-type": "text/css; charset=utf-8", "content-security-policy": "sandbox allow-scripts allow-popups allow-forms allow-modals; default-src 'none'; connect-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: blob: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:" } },
+        "headers": { "mode": "exact-header", "forbid": ["allow-same-origin"], "require": { "content-type": "text/css; charset=utf-8", "content-security-policy": "sandbox allow-scripts allow-popups allow-forms allow-modals; default-src 'none'; connect-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: blob: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; form-action 'none'" } },
         "body": { "mode": "exact-bytes" }
       }
     },
@@ -63,7 +63,7 @@
       "request": { "method": "GET", "path": "/raw/${artifact_id_1}/vector.svg", "headers": { "cf-access-authenticated-user-email": "${viewer_acme}" } },
       "expect": {
         "status": 200,
-        "headers": { "mode": "exact-header", "forbid": ["allow-same-origin"], "require": { "content-type": "image/svg+xml", "content-security-policy": "sandbox allow-scripts allow-popups allow-forms allow-modals; default-src 'none'; connect-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: blob: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:" } },
+        "headers": { "mode": "exact-header", "forbid": ["allow-same-origin"], "require": { "content-type": "image/svg+xml", "content-security-policy": "sandbox allow-scripts allow-popups allow-forms allow-modals; default-src 'none'; connect-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: blob: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; form-action 'none'" } },
         "body": { "mode": "exact-bytes" }
       }
     },
@@ -72,7 +72,7 @@
       "request": { "method": "GET", "path": "/raw/${artifact_id_1}/data.xml", "headers": { "cf-access-authenticated-user-email": "${viewer_acme}" } },
       "expect": {
         "status": 200,
-        "headers": { "mode": "exact-header", "forbid": ["allow-same-origin"], "require": { "content-type": "application/xml", "content-security-policy": "sandbox allow-scripts allow-popups allow-forms allow-modals; default-src 'none'; connect-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: blob: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:" } },
+        "headers": { "mode": "exact-header", "forbid": ["allow-same-origin"], "require": { "content-type": "application/xml", "content-security-policy": "sandbox allow-scripts allow-popups allow-forms allow-modals; default-src 'none'; connect-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: blob: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; form-action 'none'" } },
         "body": { "mode": "exact-bytes" }
       }
     },
@@ -81,7 +81,7 @@
       "request": { "method": "GET", "path": "/raw/${artifact_id_1}/pixel.png", "headers": { "cf-access-authenticated-user-email": "${viewer_acme}" } },
       "expect": {
         "status": 200,
-        "headers": { "mode": "exact-header", "forbid": ["allow-same-origin"], "require": { "content-type": "image/png", "content-security-policy": "sandbox allow-scripts allow-popups allow-forms allow-modals; default-src 'none'; connect-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: blob: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:" } },
+        "headers": { "mode": "exact-header", "forbid": ["allow-same-origin"], "require": { "content-type": "image/png", "content-security-policy": "sandbox allow-scripts allow-popups allow-forms allow-modals; default-src 'none'; connect-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: blob: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; form-action 'none'" } },
         "body": { "mode": "exact-bytes" }
       }
     },
@@ -90,7 +90,7 @@
       "request": { "method": "GET", "path": "/raw/${artifact_id_1}/notes.txt", "headers": { "cf-access-authenticated-user-email": "${viewer_acme}" } },
       "expect": {
         "status": 200,
-        "headers": { "mode": "exact-header", "forbid": ["allow-same-origin"], "require": { "content-type": "text/plain; charset=utf-8", "content-security-policy": "sandbox allow-scripts allow-popups allow-forms allow-modals; default-src 'none'; connect-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: blob: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:" } },
+        "headers": { "mode": "exact-header", "forbid": ["allow-same-origin"], "require": { "content-type": "text/plain; charset=utf-8", "content-security-policy": "sandbox allow-scripts allow-popups allow-forms allow-modals; default-src 'none'; connect-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: blob: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; form-action 'none'" } },
         "body": { "mode": "exact-bytes" }
       }
     },
