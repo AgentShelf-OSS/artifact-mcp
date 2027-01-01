@@ -2,9 +2,9 @@
 // Copyright 2026 Neil Blackman
 //! What an artifact in the viewer shell can and cannot reach.
 //!
-//! ADR-0003 (amended 2026-11-22) states the limits. This journey keeps two of them tested in a
-//! real browser: the artifact CSP stops the connection APIs, and the shell's `frame-src 'self'`
-//! stops the artifact frame from navigating to another origin. WebRTC is a known open channel and
+//! ADR-0003 (amended 2026-11-22) states the limits. This journey keeps these tested in a
+//! real browser: the artifact CSP stops the connection APIs and form submission, and the shell's
+//! `frame-src 'self'` stops the artifact frame from navigating to another origin. WebRTC is a known open channel and
 //! is not asserted here, because it needs a non-loopback route that a test host may not have.
 
 use std::io::{Read as _, Write as _};
@@ -19,11 +19,18 @@ use browser_tests::{Error, e2e_case, expect};
 const SPEC: &str = "19-egress";
 
 pub fn cases() -> Vec<Case> {
-    vec![e2e_case!(
-        SPEC,
-        "an artifact in the shell cannot connect out or navigate its frame to another origin",
-        shell_artifact_egress
-    )]
+    vec![
+        e2e_case!(
+            SPEC,
+            "an artifact in the shell cannot connect out or navigate its frame to another origin",
+            shell_artifact_egress
+        ),
+        e2e_case!(
+            SPEC,
+            "an artifact form runs its script but cannot submit",
+            artifact_form_submission
+        ),
+    ]
 }
 
 /// A second origin on loopback. It answers every request, so a request that the browser did
@@ -86,7 +93,8 @@ document.getElementById("leave").onclick = () => {{ location.href = http + "/nav
     )
 }
 
-async fn shell_artifact_egress(t: Ctx) -> Result<(), Error> {
+/// A second origin whose counter is proven to work: it stands at 1 when this returns.
+async fn reachable_origin() -> Result<(u16, Arc<AtomicUsize>), Error> {
     let (port, accepted) = other_origin()?;
     // Control: the second origin is reachable and the counter sees a connection.
     drop(TcpStream::connect(("127.0.0.1", port)).map_err(|error| {
@@ -99,7 +107,11 @@ async fn shell_artifact_egress(t: Ctx) -> Result<(), Error> {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert_eq!(accepted.load(Ordering::SeqCst), 1, "control connection");
+    Ok((port, accepted))
+}
 
+async fn shell_artifact_egress(t: Ctx) -> Result<(), Error> {
+    let (port, accepted) = reachable_origin().await?;
     let key = t.publisher_key().await?;
     let artifact = t
         .publish(
@@ -129,6 +141,61 @@ async fn shell_artifact_egress(t: Ctx) -> Result<(), Error> {
         accepted.load(Ordering::SeqCst),
         1,
         "the artifact reached the second origin: a connection API or a frame navigation got out"
+    );
+    page.close().await;
+    Ok(())
+}
+
+fn form_html(port: u16) -> String {
+    format!(
+        r#"<!doctype html><title>forms</title><output id="handled"></output><output id="blocked"></output>
+<form id="scripted" action="http://127.0.0.1:{port}/scripted"><button>script</button></form>
+<form id="tab" action="http://127.0.0.1:{port}/tab" target="_blank"><input name="q" value="tab"><button>tab</button></form>
+<form id="post" action="http://127.0.0.1:{port}/post" method="post"><input name="q" value="post"><button>post</button></form>
+<script>
+document.getElementById("scripted").onsubmit = event => {{
+  event.preventDefault(); document.getElementById("handled").textContent = "handled";
+}};
+document.addEventListener("securitypolicyviolation", event => {{
+  document.getElementById("blocked").textContent += event.effectiveDirective + " ";
+}});
+</script>"#
+    )
+}
+
+/// The viewer shell stops a form that navigates its own frame, but not one that opens a tab, and
+/// it does not surround a standalone `/raw` page. Only the artifact's own policy covers them all.
+async fn artifact_form_submission(t: Ctx) -> Result<(), Error> {
+    let (port, accepted) = reachable_origin().await?;
+    let key = t.publisher_key().await?;
+    let title = format!("PW Forms {}", t.org);
+    let artifact = t.publish(&key, &title, &form_html(port), None).await?;
+    let id = artifact["id"].as_str().unwrap_or("").to_owned();
+
+    let page = t.page().await?;
+    page.goto(&format!("{}/{id}", t.base_url())).await?;
+    let frame = page.frame_locator("#vframe");
+    frame.locator("#scripted button").click().await?;
+    expect(&frame.locator("#handled"))
+        .to_have_text("handled")
+        .await?;
+    frame.locator("#tab button").click().await?;
+    expect(&frame.locator("#blocked"))
+        .to_have_text("form-action")
+        .await?;
+
+    page.goto(&format!("{}/raw/{id}", t.base_url())).await?;
+    page.locator("#post button").click().await?;
+    expect(&page.locator("#blocked"))
+        .to_have_text("form-action")
+        .await?;
+    // The browser reports a blocked form before any request, so a request that got out needs only
+    // a moment to arrive.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        accepted.load(Ordering::SeqCst),
+        1,
+        "a form sent its fields to the second origin"
     );
     page.close().await;
     Ok(())

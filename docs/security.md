@@ -37,10 +37,10 @@ another organization updates the artifact and all child rows atomically.
 Every raw artifact and public share response carries a CSP sandbox without `allow-same-origin`.
 This rule also covers SVG, XML, and downloaded content, so uploaded code runs in a null origin.
 
-The same policy denies `fetch`, XHR, WebSocket, EventSource, and beacons. It is not full network
-isolation. WebRTC, popups, form submission, and requests to the allowed presentation hosts can
-still carry data out of an artifact, and no response header closes the WebRTC channel in current
-browsers. Treat everything the viewer shell gives an artifact (viewer state, live data, the viewer
+The same policy denies `fetch`, XHR, WebSocket, EventSource, beacons, and form submission. A form
+that the artifact's own script handles still works. The policy is not full network isolation.
+WebRTC, popups, and requests to the allowed presentation hosts can still carry data out of an
+artifact, and no response header closes the WebRTC channel in current browsers. Treat everything the viewer shell gives an artifact (viewer state, live data, the viewer
 handle and display name, a position after consent) as visible to the artifact's publisher.
 
 The viewer shell sends `Content-Security-Policy: frame-src 'self'`, so the artifact frame cannot

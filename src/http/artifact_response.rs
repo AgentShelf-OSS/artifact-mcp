@@ -15,7 +15,7 @@ use axum::{
 use crate::{error::AppError, model::ArtifactFile, model::text::is_js_whitespace};
 
 /// Exact document policy fixed by ADR-0003.
-pub const DOCUMENT_SANDBOX: &str = "sandbox allow-scripts allow-popups allow-forms allow-modals; default-src 'none'; connect-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: blob: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:";
+pub const DOCUMENT_SANDBOX: &str = "sandbox allow-scripts allow-popups allow-forms allow-modals; default-src 'none'; connect-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: blob: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; form-action 'none'";
 
 /// Stable marker used to prove that anchor mode adds exactly one server-owned bridge.
 pub const ANCHOR_BRIDGE_MARKER: &str = "artifact-anchor-bridge";

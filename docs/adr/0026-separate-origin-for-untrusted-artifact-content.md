@@ -557,7 +557,8 @@ the content host (Phase 2). Only the bytes inside the artifact frame load from t
      limited to the application origin. Share links still open directly in a browser tab. Allowing
      third-party embedding is a later, separate decision.
    - (b) Keep `allow-forms`, so forms handled in script keep working, and add `form-action 'none'`
-     to `DOCUMENT_SANDBOX`, so a form cannot submit data to another site.
+     to `DOCUMENT_SANDBOX`, so a form cannot submit data to another site. Done on 2026-12-31,
+     before the content domain; see the last amendment to ADR-0003.
    - Popup and presentation-host allowances stay as they are until a separate review.
 5. **Pilot: accepted.** Pilot isolated mode on the homelab deployment, including the Android app.
    Retire legacy mode after four weeks of clean operation in isolated mode.

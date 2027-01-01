@@ -2,7 +2,8 @@
 
 - **Status:** Accepted
 - **Date:** 2026-07-09
-- **Amended:** 2026-07-22 (PBI-040); 2026-11-22 (egress limits stated, shell frame policy)
+- **Amended:** 2026-07-22 (PBI-040); 2026-11-22 (egress limits stated, shell frame policy);
+  2026-12-31 (`form-action 'none'`)
 
 ## Context
 
@@ -38,6 +39,8 @@ Every raw artifact response uses this exact enforcing policy:
 ```text
 sandbox allow-scripts allow-popups allow-forms allow-modals; default-src 'none'; connect-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: blob: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:
 ```
+
+Since 2026-12-31 the policy also ends with `form-action 'none'`; see the last amendment.
 
 The policy is identical for HTML main documents, SVG, XML, CSS, images, other bundle files,
 downloads, history representations, and public shares. Applying it in the shared raw-response helper
@@ -96,7 +99,8 @@ The title and the first consequence above say more than the policy delivers. A r
 | `fetch`, XHR, WebSocket, EventSource, `sendBeacon` | Blocked by `connect-src 'none'`. |
 | WebRTC (`RTCPeerConnection` with a `stun:` or `turn:` server) | **Not blocked.** STUN binding requests reached the listener from a top-level `/raw` document and from the shell's sandboxed iframe. Adding the CSP `webrtc 'block'` directive changed nothing in that browser. The page chooses the server address and port, and a TURN username or a DNS label can carry data. |
 | The frame navigating itself to another origin | Not blocked by this policy or by the iframe `sandbox` attribute. Blocked in the viewer shell since this amendment (see below). Still possible for a top-level `/raw` document. |
-| Popups (`allow-popups`), form submission (`allow-forms`, no `form-action`) | Not blocked. |
+| Popups (`allow-popups`) | Not blocked. |
+| Form submission (`allow-forms`, no `form-action`) | Not blocked at the time. Blocked since the amendment of 2026-12-31 (see below). |
 | Requests to `cdn.jsdelivr.net`, `fonts.googleapis.com`, `fonts.gstatic.com` | Allowed by design; the request URL can carry data. |
 
 So artifact code **can** send data out. No response header closes the WebRTC channel today. The
@@ -121,3 +125,15 @@ all, kept the artifact's broker access, and inherited any consent the viewer had
 "Always allow" for location, background location and notifications was remembered per artifact id.
 It is now remembered for one body digest. A later revision is different code, possibly from a
 different publisher key, and asks again.
+
+## Amendment 2026-12-31: forms cannot submit
+
+`DOCUMENT_SANDBOX` now ends with `form-action 'none'`, as decided in ADR-0026 (owner decision 4b).
+`allow-forms` stays, because without it the browser does not run a form's `submit` handler.
+
+- A form that the artifact's own script handles works as before.
+- A form cannot send its fields anywhere: not to another site, not in a new tab, and not to another
+  page of the same bundle. Use script or a link for these.
+
+This closes one channel. Links and popups can still carry data in a URL, and the other channels in
+the table above are unchanged.
