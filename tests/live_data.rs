@@ -11,6 +11,8 @@ use axum::{
 };
 use serde_json::json;
 use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tokio::time::{Duration, timeout};
 use tokio::{net::TcpListener, sync::mpsc};
 
@@ -230,6 +232,31 @@ async fn persisted_snapshot_survives_broker_restart() {
     );
 }
 
+// Sets the background writer's stop flag on any exit from the test,
+// including a panic in the foreground loop.
+struct StopBackground(Arc<AtomicBool>);
+
+impl Drop for StopBackground {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+// Wait until the background writer has completed at least one more write
+// than `previous`. Polling the counter, rather than relying on a fixed
+// delay, returns as soon as the writer advances and only fails if it
+// never does, so a slow machine delays the test instead of flaking it.
+async fn wait_for_background_write(completed: &Arc<AtomicUsize>, previous: usize) -> bool {
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while completed.load(Ordering::SeqCst) <= previous {
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    true
+}
+
 #[tokio::test]
 async fn persisted_binding_and_event_writes_tolerate_other_database_writers() {
     let dir = support::TempDir::new("live-data-contention");
@@ -248,9 +275,19 @@ async fn persisted_binding_and_event_writes_tolerate_other_database_writers() {
     let broker = DataBroker::from_json(&config())
         .unwrap()
         .with_pool(pool.clone());
+    // The background writer runs until told to stop, one short update at a
+    // time. It counts each completed write so the foreground loop can
+    // prove the two sides overlapped instead of passing vacuously if the
+    // writer never ran.
+    let completed = Arc::new(AtomicUsize::new(0));
+    let stop = Arc::new(AtomicBool::new(false));
+    let _stop_background = StopBackground(Arc::clone(&stop));
     let background_pool = pool.clone();
-    let background = tokio::spawn(async move {
-        for index in 0..1024 {
+    let background_completed = Arc::clone(&completed);
+    let background_stop = Arc::clone(&stop);
+    let mut background = tokio::spawn(async move {
+        let mut index = 0;
+        while !background_stop.load(Ordering::SeqCst) {
             artifact_mcp::persistence::db::interact(&background_pool, move |conn| {
                 conn.execute(
                     "UPDATE artifacts SET title=?1 WHERE id='contended'",
@@ -261,35 +298,76 @@ async fn persisted_binding_and_event_writes_tolerate_other_database_writers() {
             })
             .await
             .unwrap();
+            background_completed.fetch_add(1, Ordering::SeqCst);
+            index += 1;
+            if !background_stop.load(Ordering::SeqCst) {
+                // One transaction, then a gap before the next checkout:
+                // a writer that reacquires the database without a pause
+                // can starve a waiting foreground writer for its whole
+                // busy_timeout. This gap only paces the writer; overlap
+                // is proven by the counter checks below.
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
         }
     });
     let mut errors = Vec::new();
-    for index in 0..256 {
-        if let Err(error) = broker
-            .set_bindings("contended", manifest("push", "reviews"), "acme")
-            .await
-        {
-            errors.push(format!("binding {index}: {error}"));
-            continue;
-        }
-        if let Err(error) = broker
-            .append_events(
-                "contended",
-                "reviews",
-                "events",
-                vec![Event {
-                    id: format!("event-{index}"),
-                    event: "deployment".into(),
-                    data: json!({ "index": index }),
-                }],
-            )
-            .await
-        {
-            errors.push(format!("event {index}: {error}"));
+    // Require a background write before the first foreground write, then
+    // one after every block of 32 foreground writes and before the next
+    // block. The writer must therefore have written between foreground
+    // writes, whatever the machine's speed, or the test fails.
+    let mut overlap = wait_for_background_write(&completed, 0).await;
+    let mut seen = completed.load(Ordering::SeqCst);
+    if overlap {
+        for index in 0..256 {
+            if let Err(error) = broker
+                .set_bindings("contended", manifest("push", "reviews"), "acme")
+                .await
+            {
+                errors.push(format!("binding {index}: {error}"));
+                continue;
+            }
+            if let Err(error) = broker
+                .append_events(
+                    "contended",
+                    "reviews",
+                    "events",
+                    vec![Event {
+                        id: format!("event-{index}"),
+                        event: "deployment".into(),
+                        data: json!({ "index": index }),
+                    }],
+                )
+                .await
+            {
+                errors.push(format!("event {index}: {error}"));
+            }
+            if index % 32 == 31 {
+                if !wait_for_background_write(&completed, seen).await {
+                    overlap = false;
+                    break;
+                }
+                seen = completed.load(Ordering::SeqCst);
+            }
         }
     }
-    background.await.unwrap();
+    // Stop and join the background writer on every path, including when
+    // the foreground loop recorded errors or lost overlap. A single
+    // in-flight update is bounded by the pool and busy timeouts, so the
+    // join timeout is a backstop, not the mechanism that stops it.
+    stop.store(true, Ordering::SeqCst);
+    match timeout(Duration::from_secs(20), &mut background).await {
+        Ok(Ok(())) => {}
+        Ok(Err(_)) => errors.push("background writer failed".to_owned()),
+        Err(_) => {
+            background.abort();
+            errors.push("background writer did not stop".to_owned());
+        }
+    }
     assert!(errors.is_empty(), "Concurrent writes failed: {errors:?}");
+    assert!(
+        overlap,
+        "background writer did not write during the foreground loop"
+    );
     let count = artifact_mcp::persistence::db::interact(&pool, |conn| {
         conn.query_row(
             "SELECT count(*) FROM artifact_data_events WHERE artifact_id='contended'",
