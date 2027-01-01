@@ -93,11 +93,10 @@ async fn bootstrap(
     let protection = startup::webhook_protection(&config)?;
 
     // Stage 1: database, migrations, live data, and publisher keys.
-    let pool = startup::open_database(&config, &protection).await?;
+    let audit_key = startup::audit_ledger_key(&config)?;
+    let pool = startup::open_database(&config, &protection, audit_key).await?;
     observer.stage(StartupStage::DatabaseReady);
     startup::log_effective_pragmas(&pool).await?;
-    let audit_key = startup::audit_ledger_key(&config)?;
-    startup::verify_audit_ledger_key(&pool, audit_key).await?;
     let data = Arc::new(
         data_broker
             .with_pool(pool.clone())

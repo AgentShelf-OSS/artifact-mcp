@@ -33,17 +33,27 @@ pub fn webhook_protection(config: &AppConfig) -> Result<Arc<WebhookUrlProtection
 
 /// Open the SQLite pool and apply migrations on a blocking thread.
 ///
+/// The audit-ledger key is checked first. An older release does not start on a migrated database,
+/// so a start that will be refused must not migrate it.
+///
 /// # Errors
 ///
-/// Returns an error when the database cannot be opened or migrated.
+/// Returns `AppError::Validation` when a sealed audit ledger does not verify under the key, and
+/// another error when the database cannot be opened or migrated.
 pub async fn open_database(
     config: &AppConfig,
     protection: &Arc<WebhookUrlProtection>,
+    audit_key: [u8; 32],
 ) -> Result<DbPool, AppError> {
     let data_dir = config.data_dir.clone();
     let migration_context = migration_context(config);
     let protection_for_open = Arc::clone(protection);
     tokio::task::spawn_blocking(move || {
+        let path = db::database_path(&data_dir);
+        if path.exists() {
+            // The normal bootstrap connection, because it also recovers a database after a crash.
+            verify_head_key(&db::open_bootstrap_connection(&path)?, &audit_key)?;
+        }
         let cipher = protection_for_open
             .cipher()
             .map(|cipher| cipher as &dyn migrations::WebhookUrlCipher);
@@ -85,15 +95,6 @@ pub fn audit_ledger_key(config: &AppConfig) -> Result<[u8; 32], AppError> {
     parse_hmac_key(
         config.audit_ledger_hmac_key.as_ref().ok_or_else(|| AppError::Validation("AUDIT_LEDGER_HMAC_KEY is required; refusing to start without a tamper-evident audit ledger".to_owned()))?.expose(),
     )
-}
-
-/// Check a sealed audit ledger head against the configured key, before anything is seeded.
-///
-/// # Errors
-///
-/// Returns `AppError::Validation` when a sealed head does not verify under the key.
-pub async fn verify_audit_ledger_key(pool: &DbPool, audit_key: [u8; 32]) -> Result<(), AppError> {
-    db::interact(pool, move |conn| verify_head_key(conn, &audit_key)).await
 }
 
 /// Seed the configured publisher keys and warn when no active key remains.

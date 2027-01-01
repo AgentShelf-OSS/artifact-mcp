@@ -15,11 +15,12 @@ use artifact_mcp::{
     model::{ArtifactMeta, Timestamp},
     persistence::{
         db::{self, Database, PINNED_PRAGMAS},
-        migrations::MigrationContext,
+        migrations::{LATEST_SCHEMA_VERSION, MigrationContext, current_version, migrate_through},
     },
     ports::{HealthProbe, PreviewService, integrations::PreviewPriority},
     security::audit::{
-        AuditContext, AuditEvent, append_in_transaction, reserve_receipt_in_transaction,
+        AuditContext, AuditEvent, append_in_transaction, initialize_head,
+        reserve_receipt_in_transaction,
     },
 };
 use tokio::{
@@ -235,6 +236,68 @@ async fn startup_wrong_ledger_key_with_bootstrap_publisher_key_reports_key_and_w
     bootstrap_ledger(correct)
         .await
         .expect("correct key with bootstrap publisher key starts as before");
+}
+
+#[tokio::test]
+async fn startup_with_a_wrong_ledger_key_does_not_migrate_the_database() {
+    let temp = TempDir::new("audit-key-before-migrations");
+    let path = db::database_path(temp.path());
+    let previous = LATEST_SCHEMA_VERSION - 1;
+    {
+        let mut conn = db::open_bootstrap_connection(&path).expect("create previous database");
+        migrate_through(&mut conn, &MigrationContext::default(), previous)
+            .expect("migrate to the previous schema");
+        initialize_head(&conn, &[0; 32]).expect("seal the ledger with the fixture key");
+    }
+    let version = || {
+        let conn = db::open_bootstrap_connection(&path).expect("open database");
+        current_version(&conn).expect("read schema version")
+    };
+    let before = std::fs::read(&path).expect("read database file");
+    assert_eq!(version(), previous);
+
+    let mut wrong_key = config_for(temp.path());
+    wrong_key.audit_ledger_hmac_key =
+        Some(Secret::new("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="));
+    let error = bootstrap_ledger(wrong_key)
+        .await
+        .expect_err("wrong key must fail closed");
+    assert!(
+        error.to_string().contains("AUDIT_LEDGER_HMAC_KEY"),
+        "the refusal must name the key, got: {error}"
+    );
+    assert_eq!(version(), previous, "a refused start must not migrate");
+    assert!(
+        std::fs::read(&path).expect("read database file") == before,
+        "a refused start must not change the database file"
+    );
+
+    bootstrap_ledger(config_for(temp.path()))
+        .await
+        .expect("the right key migrates and starts");
+    assert_eq!(version(), LATEST_SCHEMA_VERSION);
+}
+
+#[tokio::test]
+async fn startup_migrates_databases_from_before_the_sealed_ledger() {
+    // 24 has no ledger, 25 has a head without a MAC, 26 has a head that is not sealed yet.
+    for old in [24, 25, 26] {
+        let temp = TempDir::new("audit-key-old-schema");
+        let path = db::database_path(temp.path());
+        {
+            let mut conn = db::open_bootstrap_connection(&path).expect("create old database");
+            migrate_through(&mut conn, &MigrationContext::default(), old)
+                .expect("migrate to the old schema");
+        }
+        bootstrap_ledger(config_for(temp.path()))
+            .await
+            .unwrap_or_else(|error| panic!("schema {old} must start: {error}"));
+        assert_ne!(
+            read_head_mac(temp.path()),
+            "",
+            "schema {old}: startup seals the head"
+        );
+    }
 }
 
 #[tokio::test]

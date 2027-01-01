@@ -334,8 +334,10 @@ mod tests {
         });
         let ids: Arc<dyn IdSource> = Arc::new(LegacyIds::default());
         let protection = startup::webhook_protection(&config).unwrap();
-        let pool = startup::open_database(&config, &protection).await.unwrap();
         let audit_key = startup::audit_ledger_key(&config).unwrap();
+        let pool = startup::open_database(&config, &protection, audit_key)
+            .await
+            .unwrap();
         let keys = startup::seed_publisher_keys(&pool, &config, audit_key)
             .await
             .unwrap();
