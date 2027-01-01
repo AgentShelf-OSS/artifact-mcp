@@ -56,10 +56,12 @@ pub(crate) async fn press_control(page: &Page, selector: &str) -> Result<(), Err
     page.locator(selector).click().await
 }
 
+/// The viewer moves controls when the browser reports a new width, which happens in the next frame.
+/// Ask in that frame, after the move.
 pub(crate) async fn in_closed_sheet(page: &Page, selector: &str) -> Result<bool, Error> {
     let found = page
         .evaluate(&format!(
-            "!!document.querySelector({})?.closest('#vmore-dialog:not([open])')",
+            "new Promise(done => requestAnimationFrame(() => done(!!document.querySelector({})?.closest('#vmore-dialog:not([open])'))))",
             json!(selector)
         ))
         .await?;

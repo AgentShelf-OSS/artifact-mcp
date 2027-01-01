@@ -24,6 +24,11 @@ pub fn cases() -> Vec<Case> {
         ),
         e2e_case!(
             SPEC,
+            "leaves the focus alone when a timer of the feedback form runs late",
+            late_form_timer
+        ),
+        e2e_case!(
+            SPEC,
             "keeps Browse, admission and administration on their authorized routes",
             entry_and_admission
         ),
@@ -244,6 +249,43 @@ async fn mounted_review(t: Ctx) -> Result<(), Error> {
     let peer = t.request_as(&other).get(APPEARANCE).await?.json();
     assert_eq!(peer["libraryTheme"], Value::Null);
     Ok(())
+}
+
+/// From `holdTimers` on, keep back every timer without a delay, as a busy page does, until
+/// `releaseTimers` runs them.
+const HOLD_TIMERS: &str = r"(() => {
+  const own = window.setTimeout, held = [];
+  window.holdTimers = () => {
+    window.setTimeout = (run, wait, ...rest) => wait ? own(run, wait, ...rest) : held.push(() => run(...rest));
+    return true;
+  };
+  window.releaseTimers = () => { window.setTimeout = own; held.splice(0).forEach(run => run()); return true; };
+})()";
+
+async fn late_form_timer(t: Ctx) -> Result<(), Error> {
+    let key = t.publisher_key().await?;
+    let row = t.publish(&key, "Late timer", LONG_DOCUMENT, None).await?;
+    let route = format!("/{}", row["id"].as_str().expect("published id"));
+    let page = t.page().await?;
+    page.add_init_script(HOLD_TIMERS).await?;
+    page.set_viewport(1440, 920, 1.0).await?;
+    page.goto(&format!("{route}?panel=feedback")).await?;
+    let compose = page.locator("#vfb-compose-open");
+    expect(&compose).to_be_visible().await?;
+    page.evaluate("holdTimers()").await?;
+    compose.click().await?;
+    page.locator("#vfb-body").fill("Draft feedback").await?;
+    open_personal(&page).await?;
+    page.keyboard().press("Escape").await?;
+    let account = page.locator(".artifact-workspace-header .viewer-studio-appearance");
+    expect(&account).to_be_focused().await?;
+    page.evaluate("releaseTimers()").await?;
+    expect(&account).to_be_focused().await?;
+
+    // The form still takes the focus when it opens.
+    page.locator("#vfb-compose-back").click().await?;
+    compose.click().await?;
+    expect(&page.locator("#vfb-body")).to_be_focused().await
 }
 
 async fn entry_and_admission(t: Ctx) -> Result<(), Error> {
