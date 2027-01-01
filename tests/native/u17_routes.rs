@@ -1866,6 +1866,141 @@ async fn library_navigation_counts_follow_gallery_scope_and_viewer_permissions()
 }
 
 #[tokio::test]
+async fn library_covers_returns_every_visible_artifact_while_plain_library_stays_capped() {
+    fn cover_artifact(id: &str, updated: &str, org: &str) -> ArtifactMeta {
+        let mut meta = artifact(false);
+        meta.id = ArtifactId::from(id);
+        meta.org = OrgId::from(org);
+        meta.title = format!("Cover {id}");
+        meta.updated_at = Timestamp(updated.to_owned());
+        meta
+    }
+    let admin = Fake::standard();
+    let mut acme: Vec<ArtifactMeta> = (0..250)
+        .map(|i| {
+            cover_artifact(
+                &format!("cover-a{i:03}"),
+                &format!("2026-01-01T00:00:00.{i:06}Z"),
+                "acme",
+            )
+        })
+        .collect();
+    let mut hidden = cover_artifact("cover-hidden", "2026-01-01T00:00:00.999999Z", "acme");
+    hidden.hidden = true;
+    acme.push(hidden);
+    let mut archived = cover_artifact("cover-archived", "2026-01-01T00:00:00.999998Z", "acme");
+    archived.archived_at = Some(Timestamp("2026-01-02T00:00:00Z".to_owned()));
+    acme.push(archived);
+    {
+        let mut state = admin.lock();
+        state.viewer = Viewer {
+            email: Some(EmailAddress::from("admin@example.test")),
+            org: Some(OrgId::from("admin")),
+            is_admin: true,
+        };
+        state.org_names = vec![OrgId::from("acme"), OrgId::from("beta")];
+        state.grouped = vec![
+            OrgArtifacts {
+                org: OrgId::from("acme"),
+                items: acme,
+            },
+            OrgArtifacts {
+                org: OrgId::from("beta"),
+                items: vec![
+                    cover_artifact("cover-beta-new", "2026-01-01T00:00:00.000002Z", "beta"),
+                    cover_artifact("cover-beta-old", "2026-01-01T00:00:00.000001Z", "beta"),
+                ],
+            },
+        ];
+    }
+
+    let (status, headers, bytes) = snapshot(&admin, Method::GET, "/api/library?view=covers").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    let body: Value = serde_json::from_slice(&bytes).expect("covers JSON");
+    let orgs = body["orgs"].as_array().expect("covers orgs");
+    assert_eq!(orgs.len(), 2);
+    for org in orgs {
+        let mut keys: Vec<_> = org
+            .as_object()
+            .expect("org object")
+            .keys()
+            .cloned()
+            .collect();
+        keys.sort();
+        assert_eq!(keys, ["artifacts", "org"]);
+        for row in org["artifacts"].as_array().expect("artifacts") {
+            let mut keys: Vec<_> = row
+                .as_object()
+                .expect("row object")
+                .keys()
+                .cloned()
+                .collect();
+            keys.sort();
+            assert_eq!(keys, ["id", "title"], "{row}");
+        }
+    }
+    let acme_rows = orgs[0]["artifacts"].as_array().expect("acme artifacts");
+    assert_eq!(acme_rows.len(), 250);
+    let ids: Vec<_> = acme_rows
+        .iter()
+        .map(|row| row["id"].as_str().expect("id"))
+        .collect();
+    assert_eq!(ids.first(), Some(&"cover-a249"));
+    assert_eq!(ids.last(), Some(&"cover-a000"));
+    assert!(!ids.contains(&"cover-hidden"));
+    assert!(!ids.contains(&"cover-archived"));
+    assert_eq!(
+        orgs[1]["artifacts"],
+        json!([
+            {"id": "cover-beta-new", "title": "Cover cover-beta-new"},
+            {"id": "cover-beta-old", "title": "Cover cover-beta-old"}
+        ])
+    );
+
+    let response = snapshot(&admin, Method::GET, "/api/library").await;
+    assert_eq!(response.0, StatusCode::OK);
+    let body: Value = serde_json::from_slice(&response.2).expect("plain library JSON");
+    assert_eq!(
+        body["orgs"][0]["artifacts"]
+            .as_array()
+            .expect("plain acme")
+            .len(),
+        200
+    );
+    assert_eq!(
+        body["orgs"][1]["artifacts"]
+            .as_array()
+            .expect("plain beta")
+            .len(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn library_covers_excludes_a_members_hidden_and_archived_artifacts() {
+    let member = Fake::standard();
+    let mut own_hidden = artifact(false);
+    own_hidden.id = ArtifactId::from("own-hidden");
+    own_hidden.hidden = true;
+    own_hidden.owner_email = Some("member@acme.test".to_owned());
+    let mut archived = artifact(false);
+    archived.id = ArtifactId::from("archived-one");
+    archived.archived_at = Some(Timestamp("2026-01-02T00:00:00Z".to_owned()));
+    member.lock().org_artifacts = vec![artifact(false), own_hidden, archived];
+
+    let response = snapshot(&member, Method::GET, "/api/library?view=covers").await;
+    assert_eq!(response.0, StatusCode::OK);
+    let body: Value = serde_json::from_slice(&response.2).expect("covers JSON");
+    assert_eq!(
+        body,
+        json!({"orgs": [{"org": "acme", "artifacts": [
+            {"id": ID, "title": "Raw Case"}
+        ]}]})
+    );
+}
+
+#[tokio::test]
 async fn gallery_preserves_admin_registry_union_order_and_unsigned_cache_policy() {
     let admin = Fake::standard();
     {

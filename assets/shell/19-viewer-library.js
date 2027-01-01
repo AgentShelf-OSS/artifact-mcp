@@ -148,7 +148,7 @@
       covers = [];
       updateCovers();
       dialog.showModal();
-      reviewJson('/api/library').then(body => {
+      reviewJson('/api/library?view=covers').then(body => {
         if (request !== draft) return;
         covers = body.orgs;
         updateCovers();
