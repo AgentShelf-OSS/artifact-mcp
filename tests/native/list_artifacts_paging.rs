@@ -1,4 +1,5 @@
-//! Optional paging for the modern `list_artifacts` tool (issue #47, first slice).
+//! Paging for the modern `list_artifacts` tool (issue #47): an explicit page, or one
+//! default page of 50 rows when no `limit` is given.
 //!
 //! Rows are seeded directly so `created_at` ties and page boundaries are deterministic. Every
 //! call goes through the production dispatcher with the modern protocol era, so schema
@@ -105,6 +106,35 @@ fn seed_numbered(fixture: &Fixture, count: usize) {
     }
 }
 
+/// `row-0`, `row-1`, … with `created_at` at minute `index`, for the usual client and org.
+/// Unlike `seed_numbered`, this works past nine rows, so page-boundary counts fit in it.
+fn seed_minute_numbered(fixture: &Fixture, count: usize) {
+    for index in 0..count {
+        seed(
+            fixture,
+            &format!("row-{index}"),
+            TEST_CLIENT,
+            TEST_ORG,
+            &format!("2026-01-01 00:{index:02}:00"),
+            None,
+        );
+    }
+}
+
+/// A legacy-era `list_artifacts` call, with no modern request metadata.
+async fn legacy_list(deps: &AppDeps, auth: &PublisherIdentity, args: Value) -> Value {
+    let message: OrderedJson = serde_json::from_value(json!({
+        "jsonrpc": "2.0",
+        "id": "legacy-list",
+        "method": "tools/call",
+        "params": { "name": "list_artifacts", "arguments": args }
+    }))
+    .expect("request parses");
+    dispatch_for_era(&message, auth, deps, ProtocolEra::Legacy)
+        .await
+        .expect("legacy list_artifacts succeeds")
+}
+
 fn modern_meta() -> Value {
     json!({
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -162,7 +192,7 @@ fn validation_error(result: Result<Value, McpError>, needle: &str) {
     }
 }
 
-/// Follow `next_cursor` from `base` (which must carry `limit` or a starting `cursor`) until
+/// Follow `next_cursor` from `base` until
 /// the empty cursor, returning every page's ids. Guards against a cursor loop.
 async fn read_all_pages(
     deps: &AppDeps,
@@ -262,29 +292,28 @@ async fn empty_library_paged_returns_empty_page_with_empty_cursor() {
 }
 
 #[tokio::test]
-async fn cursor_without_limit_uses_page_size_25() {
+async fn cursor_without_limit_uses_page_size_50() {
     let fixture = Fixture::new("paging-default-size");
     let deps = deps_for(&fixture);
-    for index in 0..30 {
-        seed(
-            &fixture,
-            &format!("row-{index:02}"),
-            TEST_CLIENT,
-            TEST_ORG,
-            &format!("2026-01-01 00:{index:02}:00"),
-            None,
-        );
-    }
+    seed_minute_numbered(&fixture, 60);
     let first = list(&deps, &publisher(), json!({ "limit": 1 })).await;
+    assert_eq!(ids(&first), vec!["row-59"]);
     let cursor = next_cursor(&first).expect("first page cursor");
     assert!(!cursor.is_empty());
     let second = list(&deps, &publisher(), json!({ "cursor": cursor })).await;
-    assert_eq!(ids(&second).len(), 25, "cursor-only page size is 25");
-    assert_eq!(structured(&second)["count"], 25);
+    let expected_second: Vec<String> = (9..=58).rev().map(|index| format!("row-{index}")).collect();
+    assert_eq!(ids(&second), expected_second, "cursor-only page size is 50");
+    assert_eq!(structured(&second)["count"], 50);
+    let cursor = next_cursor(&second).expect("second page cursor");
+    assert!(!cursor.is_empty());
+    let third = list(&deps, &publisher(), json!({ "cursor": cursor })).await;
+    let expected_third: Vec<String> = (0..=8).rev().map(|index| format!("row-{index}")).collect();
+    assert_eq!(ids(&third), expected_third);
+    assert_eq!(next_cursor(&third), Some(String::new()));
 }
 
 #[tokio::test]
-async fn empty_cursor_alone_counts_as_absent_and_keeps_unpaged_shape() {
+async fn empty_cursor_alone_uses_the_default_page() {
     let fixture = Fixture::new("paging-empty-cursor");
     let deps = deps_for(&fixture);
     seed_rows(
@@ -296,10 +325,23 @@ async fn empty_cursor_alone_counts_as_absent_and_keeps_unpaged_shape() {
     );
     let response = list(&deps, &publisher(), json!({ "cursor": "" })).await;
     assert_eq!(ids(&response), vec!["two", "one"]);
-    assert!(
-        structured(&response).get("next_cursor").is_none(),
-        "unpaged answer must not grow a next_cursor"
+    assert_eq!(
+        next_cursor(&response),
+        Some(String::new()),
+        "an empty cursor is the first page, so the answer is a page"
     );
+
+    let fixture = Fixture::new("paging-empty-cursor-51");
+    let deps = deps_for(&fixture);
+    seed_minute_numbered(&fixture, 51);
+    let response = list(&deps, &publisher(), json!({ "cursor": "" })).await;
+    assert_eq!(ids(&response).len(), 50);
+    assert_eq!(structured(&response)["count"], 50);
+    let cursor = next_cursor(&response).expect("empty-cursor page cursor");
+    assert!(!cursor.is_empty());
+    let rest = list(&deps, &publisher(), json!({ "cursor": cursor })).await;
+    assert_eq!(ids(&rest), vec!["row-0"]);
+    assert_eq!(next_cursor(&rest), Some(String::new()));
 }
 
 #[tokio::test]
@@ -462,7 +504,7 @@ async fn archived_rows_follow_current_and_archived_count_is_the_scope_total() {
     assert_eq!(flatten(&pages), vec!["cur-2", "cur-1", "arc-2", "arc-1"]);
 
     // Without include_archived, archived rows never appear, but archived_count still
-    // reports the scope total, exactly as the unpaged answer does.
+    // reports the scope total, exactly as the default first page does.
     let current_only = list(&deps, &publisher(), json!({ "limit": 10 })).await;
     assert_eq!(ids(&current_only), vec!["cur-2", "cur-1"]);
     assert_eq!(structured(&current_only)["archived_count"], 2);
@@ -554,10 +596,11 @@ async fn pending_durability_intent_rows_are_hidden_from_pages_and_archived_count
         "the pending archived row is not counted"
     );
 
-    // The unpaged answer hides the same rows, exactly as before.
-    let unpaged = list(&deps, &publisher(), json!({ "include_archived": true })).await;
-    assert_eq!(ids(&unpaged), vec!["row-2", "row-1", "row-0", "arc-1"]);
-    assert_eq!(structured(&unpaged)["archived_count"], 1);
+    // The default first page hides the same rows, exactly as before.
+    let first_page = list(&deps, &publisher(), json!({ "include_archived": true })).await;
+    assert_eq!(ids(&first_page), vec!["row-2", "row-1", "row-0", "arc-1"]);
+    assert_eq!(structured(&first_page)["archived_count"], 1);
+    assert_eq!(next_cursor(&first_page), Some(String::new()));
 }
 
 #[tokio::test]
@@ -654,7 +697,7 @@ async fn publishing_between_pages_does_not_disturb_the_remaining_rows() {
 }
 
 #[tokio::test]
-async fn each_scope_reads_all_its_pages_and_matches_the_unpaged_set() {
+async fn each_scope_reads_all_its_pages_and_matches_the_whole_list() {
     let fixture = Fixture::new("paging-scopes");
     let deps = deps_for(&fixture);
     fixture.create_org("beta");
@@ -683,13 +726,18 @@ async fn each_scope_reads_all_its_pages_and_matches_the_unpaged_set() {
         (&beta, vec!["beta-b", "beta-a"]),
     ];
     for (auth, expected) in expectations {
-        let unpaged = list(&deps, auth, json!({})).await;
-        let mut unpaged_ids = ids(&unpaged);
-        unpaged_ids.sort();
+        // An explicit limit of 100 fetches the whole set in one page, so the
+        // comparison below does not depend on the modern default page size.
+        let whole_list = list(&deps, auth, json!({ "limit": 100 })).await;
+        let mut whole_list_ids = ids(&whole_list);
+        whole_list_ids.sort();
         let pages = read_all_pages(&deps, auth, json!({ "limit": 3 })).await;
         let mut paged_ids = flatten(&pages);
         paged_ids.sort();
-        assert_eq!(paged_ids, unpaged_ids, "paged set matches unpaged set");
+        assert_eq!(
+            paged_ids, whole_list_ids,
+            "paged set matches whole-list set"
+        );
         let mut expected = expected;
         expected.sort_unstable();
         assert_eq!(paged_ids, expected, "scope sees exactly its own rows");
@@ -752,8 +800,8 @@ async fn a_cursor_minted_in_one_org_shows_another_org_only_its_own_rows() {
 }
 
 #[tokio::test]
-async fn unpaged_default_keeps_its_shape_and_order() {
-    let fixture = Fixture::new("paging-unpaged-default");
+async fn modern_default_on_few_rows_is_a_single_page() {
+    let fixture = Fixture::new("paging-default-few");
     let deps = deps_for(&fixture);
     seed_rows(
         &fixture,
@@ -765,7 +813,113 @@ async fn unpaged_default_keeps_its_shape_and_order() {
     let response = list(&deps, &publisher(), json!({})).await;
     assert_eq!(ids(&response), vec!["two", "one"]);
     assert_eq!(structured(&response)["count"], 2);
-    assert!(structured(&response).get("next_cursor").is_none());
+    assert_eq!(next_cursor(&response), Some(String::new()));
+}
+
+#[tokio::test]
+async fn modern_no_arguments_returns_first_50_and_cursor_reaches_every_row_exactly_once() {
+    let fixture = Fixture::new("paging-default-51");
+    let deps = deps_for(&fixture);
+    seed_minute_numbered(&fixture, 51);
+    let first = list(&deps, &publisher(), json!({})).await;
+    let expected_first: Vec<String> = (1..=50).rev().map(|index| format!("row-{index}")).collect();
+    assert_eq!(ids(&first), expected_first);
+    assert_eq!(structured(&first)["count"], 50);
+    let cursor = next_cursor(&first).expect("first page cursor");
+    assert!(!cursor.is_empty());
+    let pages = read_all_pages(&deps, &publisher(), json!({})).await;
+    assert_eq!(pages.len(), 2, "51 rows at the default page size");
+    assert_eq!(pages[0], expected_first);
+    assert_eq!(pages[1], vec!["row-0"]);
+    let mut all = flatten(&pages);
+    let unique: BTreeSet<&String> = all.iter().collect();
+    assert_eq!(unique.len(), 51, "every row appears exactly once");
+    all.sort();
+    let mut expected: Vec<String> = (0..51).map(|index| format!("row-{index}")).collect();
+    expected.sort();
+    assert_eq!(all, expected);
+}
+
+#[tokio::test]
+async fn modern_no_arguments_on_50_or_fewer_returns_all_rows_with_empty_cursor() {
+    for count in [0, 50] {
+        let fixture = Fixture::new(&format!("paging-default-{count}"));
+        let deps = deps_for(&fixture);
+        seed_minute_numbered(&fixture, count);
+        let response = list(&deps, &publisher(), json!({})).await;
+        let expected: Vec<String> = (0..count)
+            .rev()
+            .map(|index| format!("row-{index}"))
+            .collect();
+        assert_eq!(ids(&response), expected, "{count} rows");
+        assert_eq!(structured(&response)["count"], count, "{count} rows");
+        assert_eq!(
+            next_cursor(&response),
+            Some(String::new()),
+            "{count} rows fit on one page"
+        );
+    }
+}
+
+#[tokio::test]
+async fn modern_no_arguments_with_include_archived_returns_first_page_in_paged_order() {
+    let fixture = Fixture::new("paging-default-archived");
+    let deps = deps_for(&fixture);
+    seed_minute_numbered(&fixture, 51);
+    seed(
+        &fixture,
+        "arc-0",
+        TEST_CLIENT,
+        TEST_ORG,
+        "2026-01-01 00:00:01",
+        Some("2026-01-02 00:00:00"),
+    );
+    seed(
+        &fixture,
+        "arc-1",
+        TEST_CLIENT,
+        TEST_ORG,
+        "2026-01-01 00:00:02",
+        Some("2026-01-02 00:00:00"),
+    );
+    let expected_first: Vec<String> = (1..=50).rev().map(|index| format!("row-{index}")).collect();
+
+    let absent = list(&deps, &publisher(), json!({})).await;
+    assert_eq!(ids(&absent), expected_first, "include_archived absent");
+    assert_eq!(structured(&absent)["archived_count"], 2);
+    assert!(!next_cursor(&absent).expect("cursor").is_empty());
+
+    let false_page = list(&deps, &publisher(), json!({ "include_archived": false })).await;
+    assert_eq!(ids(&false_page), expected_first, "include_archived false");
+    assert_eq!(structured(&false_page)["archived_count"], 2);
+    let rest = list(
+        &deps,
+        &publisher(),
+        json!({ "include_archived": false, "cursor": next_cursor(&false_page).expect("cursor") }),
+    )
+    .await;
+    assert_eq!(ids(&rest), vec!["row-0"]);
+    assert_eq!(next_cursor(&rest), Some(String::new()));
+
+    let pages = read_all_pages(&deps, &publisher(), json!({ "include_archived": true })).await;
+    assert_eq!(pages.len(), 2);
+    assert_eq!(pages[0], expected_first);
+    assert_eq!(pages[1], vec!["row-0", "arc-1", "arc-0"]);
+}
+
+#[tokio::test]
+async fn legacy_no_arguments_returns_full_list_without_next_cursor() {
+    let fixture = Fixture::new("paging-legacy-full-list");
+    let deps = deps_for(&fixture);
+    seed_minute_numbered(&fixture, 51);
+    let response = legacy_list(&deps, &publisher(), json!({})).await;
+    let expected: Vec<String> = (0..51).rev().map(|index| format!("row-{index}")).collect();
+    assert_eq!(ids(&response), expected);
+    assert_eq!(structured(&response)["count"], 51);
+    assert!(
+        structured(&response).get("next_cursor").is_none(),
+        "legacy answers keep the whole-list shape"
+    );
 }
 
 #[tokio::test]
@@ -820,17 +974,33 @@ async fn modern_schema_advertises_paging_and_next_cursor() {
         "string"
     );
     assert_eq!(
+        tool["description"],
+        "List artifacts available to this API key: organization-wide for reader/collaborator keys, own-only for author keys, with URLs and uploader labels. Returns one page, 50 artifacts by default. When next_cursor is not empty there are more: pass it back as cursor. count is the number of artifacts on this page, not the total."
+    );
+    assert_eq!(
+        tool["inputSchema"]["properties"]["limit"]["description"],
+        "Page size, from 1 to 100. The default is 50. Pages list current artifacts first, then archived ones, each newest first."
+    );
+    assert_eq!(
+        tool["inputSchema"]["properties"]["cursor"]["description"],
+        "The next_cursor from the previous page. Omit it for the first page. It is only valid with the same include_archived value."
+    );
+    assert_eq!(
+        tool["outputSchema"]["properties"]["count"]["description"],
+        "Number of artifacts on this page."
+    );
+    assert_eq!(
         tool["outputSchema"]["properties"]["next_cursor"]["type"],
         "string"
     );
     assert_eq!(
         tool["outputSchema"]["properties"]["next_cursor"]["description"],
-        "Opaque cursor for the next page; empty when there is no next page. Only present on paged answers."
+        "Opaque cursor for the next page; empty when there is no next page."
     );
 }
 
 #[tokio::test]
-async fn three_hundred_rows_paged_match_the_unpaged_set_and_order() {
+async fn three_hundred_rows_match_across_page_sizes_and_order() {
     let fixture = Fixture::new("paging-three-hundred");
     let deps = deps_for(&fixture);
     fixture.create_org("beta");
@@ -864,9 +1034,25 @@ async fn three_hundred_rows_paged_match_the_unpaged_set_and_order() {
     }
     fixture.execute(&inserts);
     let admin = admin_grant();
-    let unpaged = list(&deps, &admin, json!({ "include_archived": true })).await;
-    assert_eq!(structured(&unpaged)["count"], 300);
-    assert_eq!(structured(&unpaged)["archived_count"], 28); // index % 11 == 0, 0..300
+    // No single call returns all 300 rows now (the maximum page is 100), so the
+    // reference set is gathered at that page size, with the same order.
+    let whole_pages = read_all_pages(
+        &deps,
+        &admin,
+        json!({ "limit": 100, "include_archived": true }),
+    )
+    .await;
+    assert_eq!(whole_pages.len(), 3, "300 rows at 100 per page");
+    let whole_list_ids = flatten(&whole_pages);
+    assert_eq!(whole_list_ids.len(), 300);
+    let first_whole = list(
+        &deps,
+        &admin,
+        json!({ "limit": 100, "include_archived": true }),
+    )
+    .await;
+    assert_eq!(structured(&first_whole)["count"], 100);
+    assert_eq!(structured(&first_whole)["archived_count"], 28); // index % 11 == 0, 0..300
     expected.sort_by(|a, b| {
         a.0.cmp(&b.0) // current (false) before archived (true)
             .then_with(|| b.1.cmp(&a.1))
@@ -889,7 +1075,7 @@ async fn three_hundred_rows_paged_match_the_unpaged_set_and_order() {
     );
     let mut seen = flatten(&pages);
     seen.sort();
-    let mut unpaged_ids = ids(&unpaged);
-    unpaged_ids.sort();
-    assert_eq!(seen, unpaged_ids, "paged set matches unpaged set");
+    let mut whole_ids = whole_list_ids;
+    whole_ids.sort();
+    assert_eq!(seen, whole_ids, "page sizes agree on the set");
 }

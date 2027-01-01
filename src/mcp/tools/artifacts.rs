@@ -69,7 +69,7 @@ fn parse_read_artifact_input(arguments: &OrderedJson) -> Result<ReadArtifactInpu
     })
 }
 
-const PAGING_DEFAULT_LIMIT: usize = 25;
+const PAGING_DEFAULT_LIMIT: usize = 50;
 const PAGING_MAX_LIMIT: usize = 100;
 const PAGING_MAX_CURSOR_LEN: usize = 1024;
 
@@ -101,7 +101,7 @@ struct ListArtifactsPaging {
 fn parse_list_artifacts_paging(
     arguments: &OrderedJson,
     include_archived: bool,
-) -> Result<Option<ListArtifactsPaging>, McpError> {
+) -> Result<ListArtifactsPaging, McpError> {
     let limit = match arguments.get("limit") {
         None => None,
         Some(value) => {
@@ -119,12 +119,9 @@ fn parse_list_artifacts_paging(
         None => None,
         Some(value) => parse_list_artifacts_cursor(value, include_archived)?,
     };
-    Ok(match (limit, after) {
-        (None, None) => None,
-        (limit, after) => Some(ListArtifactsPaging {
-            page_size: limit.unwrap_or(PAGING_DEFAULT_LIMIT),
-            after,
-        }),
+    Ok(ListArtifactsPaging {
+        page_size: limit.unwrap_or(PAGING_DEFAULT_LIMIT),
+        after,
     })
 }
 
@@ -199,12 +196,15 @@ pub(crate) async fn list_artifacts(
     arguments: &OrderedJson,
     auth: &PublisherIdentity,
     deps: &AppDeps,
+    modern: bool,
 ) -> Result<Value, McpError> {
     let include_archived = arguments
         .get("include_archived")
         .and_then(OrderedJson::as_bool)
         .unwrap_or(false);
-    if let Some(paging) = parse_list_artifacts_paging(arguments, include_archived)? {
+    if modern {
+        // Modern answers are always one page. Legacy keeps the whole list below.
+        let paging = parse_list_artifacts_paging(arguments, include_archived)?;
         return list_artifacts_paged(auth, deps, include_archived, paging).await;
     }
     let rows = match resolve_list_scope(auth, deps) {
