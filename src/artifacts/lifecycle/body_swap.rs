@@ -241,7 +241,7 @@ impl StoreContext {
                 Ok((
                     row.get::<_, i64>(0)?,
                     row.get::<_, i64>(1)? != 0,
-                    row.get::<_, i64>(2)?,
+                    u64_column(row, 2)?,
                 ))
             })
             .and_then(std::iter::Iterator::collect::<rusqlite::Result<Vec<_>>>);
@@ -251,20 +251,12 @@ impl StoreContext {
         let max_history = usize::try_from(self.limits.max_history).unwrap_or(usize::MAX);
         let floor = max_history.min(3);
         let mut keep = 0;
-        let mut kept_bytes: u128 = 0;
-        for (_, _, bytes) in &old[..] {
-            if keep >= max_history {
+        let mut kept_bytes = 0_u64;
+        for (_, _, bytes) in old.iter().take(max_history) {
+            kept_bytes = kept_bytes.saturating_add(*bytes);
+            if keep >= floor && kept_bytes > self.limits.max_history_bytes {
                 break;
             }
-            // A recorded size is never negative in practice; clamp rather than
-            // panic, and accumulate wide so many large rows cannot overflow.
-            let bytes = u128::try_from(*bytes).unwrap_or(0);
-            if keep >= floor
-                && kept_bytes.saturating_add(bytes) > u128::from(self.limits.max_history_bytes)
-            {
-                break;
-            }
-            kept_bytes = kept_bytes.saturating_add(bytes);
             keep += 1;
         }
         // `old` is newest first; delete the pruned tail oldest first.

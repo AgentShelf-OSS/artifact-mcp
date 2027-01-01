@@ -731,6 +731,13 @@ async fn a_failed_revision_delete_keeps_its_body_and_the_update_succeeds() {
     assert_eq!(fixture.history_body(&meta, 1), None);
     assert_eq!(fixture.history_body(&meta, 2).as_deref(), Some("b"));
     assert_eq!(fixture.body_on_disk(&meta).as_deref(), Some("f"));
+    // The revision that the server still lists can still be read and restored.
+    fixture
+        .store
+        .restore_for(&updated.meta, 2, None, mutation_audit())
+        .await
+        .expect("the retained revision restores");
+    assert_eq!(fixture.body_on_disk(&meta).as_deref(), Some("b"));
 }
 
 #[tokio::test]
