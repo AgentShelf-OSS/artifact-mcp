@@ -220,39 +220,72 @@ impl StoreContext {
     }
 
     /// Prune retained history on a best-effort basis, without propagating failures.
+    ///
+    /// Old revisions are kept as a newest-first prefix of the rows below the live
+    /// revision: at most `MAX_HISTORY`, always the newest three (unless `MAX_HISTORY`
+    /// is lower), and otherwise only while their recorded `bytes` stay within
+    /// `MAX_HISTORY_BYTES`. A revision is removed only once its row is gone, oldest
+    /// first, and pruning stops at the first failed delete so a retained row never
+    /// loses its body.
     pub(super) fn prune_history(&self, conn: &Connection, id: &SafeArtifactId) {
-        let Ok(offset) = i64::try_from(self.limits.max_history) else {
-            return;
-        };
         let Ok(mut statement) = conn.prepare(
-            "SELECT revision, is_bundle FROM artifact_revisions \
+            "SELECT revision, is_bundle, bytes FROM artifact_revisions \
              WHERE artifact_id = ?1 \
                AND revision < (SELECT revision FROM artifacts WHERE id = ?1) \
-             ORDER BY revision DESC LIMIT -1 OFFSET ?2",
+             ORDER BY revision DESC",
         ) else {
             return;
         };
-        let prunable = statement
-            .query_map(params![id.as_str(), offset], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)? != 0))
+        let old = statement
+            .query_map(params![id.as_str()], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)? != 0,
+                    row.get::<_, i64>(2)?,
+                ))
             })
             .and_then(std::iter::Iterator::collect::<rusqlite::Result<Vec<_>>>);
-        let Ok(prunable) = prunable else {
+        let Ok(old) = old else {
             return;
         };
-        for (revision, is_bundle) in prunable {
-            let _ = conn.execute(
-                "DELETE FROM artifact_revisions WHERE artifact_id = ?1 AND revision = ?2",
-                params![id.as_str(), revision],
-            );
-            let Ok(revision) = u64::try_from(revision) else {
+        let max_history = usize::try_from(self.limits.max_history).unwrap_or(usize::MAX);
+        let floor = max_history.min(3);
+        let mut keep = 0;
+        let mut kept_bytes: u128 = 0;
+        for (_, _, bytes) in &old[..] {
+            if keep >= max_history {
+                break;
+            }
+            // A recorded size is never negative in practice; clamp rather than
+            // panic, and accumulate wide so many large rows cannot overflow.
+            let bytes = u128::try_from(*bytes).unwrap_or(0);
+            if keep >= floor
+                && kept_bytes.saturating_add(bytes) > u128::from(self.limits.max_history_bytes)
+            {
+                break;
+            }
+            kept_bytes = kept_bytes.saturating_add(bytes);
+            keep += 1;
+        }
+        // `old` is newest first; delete the pruned tail oldest first.
+        for (revision, is_bundle, _) in old[keep..].iter().rev() {
+            if conn
+                .execute(
+                    "DELETE FROM artifact_revisions WHERE artifact_id = ?1 AND revision = ?2",
+                    params![id.as_str(), revision],
+                )
+                .is_err()
+            {
+                return;
+            }
+            let Ok(revision) = u64::try_from(*revision) else {
                 continue;
             };
             safe_remove(&paths::history_body_path(
                 &self.artifact_dir,
                 id,
                 revision,
-                is_bundle,
+                *is_bundle,
             ));
         }
     }

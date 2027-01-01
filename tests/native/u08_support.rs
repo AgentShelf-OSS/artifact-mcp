@@ -61,6 +61,15 @@ impl Fixture {
         Self::with_injector(label, faults, StorageLimits::default())
     }
 
+    /// A store with a caller-controlled injector and custom limits.
+    pub fn with_custom_injector_and_limits(
+        label: &str,
+        faults: Arc<dyn FaultInjector>,
+        limits: StorageLimits,
+    ) -> Self {
+        Self::with_injector(label, faults, limits)
+    }
+
     /// A store with custom limits (used by the history-retention test).
     pub fn with_limits(label: &str, limits: StorageLimits) -> Self {
         Self::with_injector(label, Arc::new(NoFaults), limits)

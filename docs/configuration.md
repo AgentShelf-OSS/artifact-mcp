@@ -241,6 +241,7 @@ and [ingress controls](ops/ingress-controls.md).
 | `MAX_BUNDLE_BYTES` | 8 MB | Maximum total multi-file bundle size. |
 | `MAX_BUNDLE_FILES` | 100 | Maximum number of files in one bundle. |
 | `MAX_HISTORY` | 20 | Retained revisions per artifact. |
+| `MAX_HISTORY_BYTES` | 50 MB | Maximum recorded total size of retained old revisions per artifact. The newest three old revisions always stay, even over the limit; a `MAX_HISTORY` below three wins. Applies after each update or restore. |
 | `FEEDBACK_MAX_BODY` | 4000 | Maximum feedback body length. |
 | `STALE_GUARD` | `warn` | Stale-base guard mode for full-content updates: `warn`, `enforce`, or `off`. See ADR-0023. |
 | `STALE_GUARD_MIN_SEGMENTS` | 20 | Minimum discarded segments before an update counts as stale. |
