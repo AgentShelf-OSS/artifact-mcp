@@ -132,6 +132,11 @@ function settingsFixture(orgs) {
   </main>`;
 }
 
+function closeDialog(dialog) {
+  const closed = new Promise(resolve => dialog.addEventListener("close", resolve, {once:true}));
+  dialog.close();
+  return closed;
+}
 function submitForm(page, selector) {
   page.query(selector).dispatchEvent(new page.window.Event("submit", {bubbles:true, cancelable:true}));
 }
@@ -452,6 +457,7 @@ test("a slow organization label save keeps text typed while the dialog stays ope
     assert.equal(input.value, "Changed again");
     assert.equal(dialog.open, true);
     assert.equal(input.defaultValue, "alpha new");
+    assert.equal(dialog.querySelector('[role="status"]').textContent, "Organization details saved.");
   } finally { page.dispose(); }
 });
 
@@ -578,6 +584,73 @@ test("an untouched preset color takes the server value and a failed save keeps t
   } finally { page.dispose(); }
 });
 
+test("a preset replaces a color that was typed and saved before", async () => {
+  const page = await sandbox(settingsFixture(["alpha"]), "tab=organizations&org=alpha");
+  try {
+    page.run(settingsScript);
+    const card = detail(page, "alpha");
+    page.change('[data-org-detail="alpha"] .oc-hex', "#445566");
+    submitForm(page, ".org-color");
+    await page.reply("/settings/orgs/alpha/color", {color: "#445566"}, "POST");
+    page.click('[data-org-detail="alpha"] [data-org-color="#112233"]');
+    await page.reply("/settings/orgs/alpha/color", {color: "#112233"}, "POST");
+    assert.equal(card.querySelector(".oc-hex").value, "#112233");
+    assert.equal(card.querySelector(".oc-swatch").value, "#112233");
+  } finally { page.dispose(); }
+});
+
+test("a slow key editor save does not report in the editor of another key", async () => {
+  const page = await sandbox(settingsFixture(["alpha", "beta"]), "tab=keys&org=alpha");
+  try {
+    page.run(settingsScript);
+    page.change("#key-all-organizations", "on", "change");
+    page.query("#key-all-organizations").checked = true;
+    page.change("#key-search", "");
+    page.click('#keys tr[data-id="alpha-key"] .key-edit');
+    page.query(".key-edit-form").elements.label.value = "First";
+    submitForm(page, ".key-edit-form");
+    page.click('#keys tr[data-id="beta-key"] .key-edit');
+    await page.reply("/settings/keys/alpha-key", {label: "First", role: "author", ownerEmail: ""}, "PATCH");
+    assert.equal(page.query(".key-edit-status").textContent, "");
+    assert.equal(page.query(".key-edit-form").elements.label.value, "beta key");
+  } finally { page.dispose(); }
+});
+
+test("an owner saved in the key editor replaces one saved in the owner form", async () => {
+  const page = await sandbox(settingsFixture(["alpha"]), "tab=keys&org=alpha");
+  try {
+    page.run(settingsScript);
+    page.click('#keys tr[data-id="alpha-key"] .key-edit');
+    const editor = page.query(".key-edit-dialog");
+    const owner = editor.querySelector(".owner-form input");
+    owner.value = "first@example.com";
+    submitForm(page, ".key-edit-dialog .owner-form");
+    await page.reply("/settings/keys/alpha-key/owner", {ownerEmail: "first@example.com"}, "POST");
+    editor.querySelector(".key-edit-form").elements.ownerEmail.value = "second@example.com";
+    submitForm(page, ".key-edit-form");
+    await page.reply("/settings/keys/alpha-key", {label: "alpha key", role: "author", ownerEmail: "second@example.com"}, "PATCH");
+    assert.equal(owner.value, "second@example.com");
+  } finally { page.dispose(); }
+});
+
+test("a slow webhook-add save leaves a reopened form alone before anything is typed", async () => {
+  const page = await sandbox(settingsFixture(["alpha"]), "tab=notifications&org=alpha");
+  try {
+    page.run(settingsScript);
+    page.click("#open-webhook-add");
+    const dialog = page.query("#webhook-add-dialog-alpha");
+    const form = dialog.querySelector(".webhook-add");
+    form.elements.url.value = "https://example.test/first";
+    submitForm(page, ".webhook-add");
+    await closeDialog(dialog);
+    page.click("#open-webhook-add");
+    assert.equal(form.elements.url.value, "");
+    await page.reply("/settings/orgs/alpha/webhooks", {id: "wh1", label: "", url: "https://example.test/first", events: ["published"], paused: false}, "POST");
+    assert.equal(dialog.open, true);
+    assert.equal(form.hidden, false);
+  } finally { page.dispose(); }
+});
+
 test("a slow webhook-add save keeps a second webhook typed after reopening", async () => {
   const page = await sandbox(settingsFixture(["alpha"]), "tab=notifications&org=alpha");
   try {
@@ -589,7 +662,7 @@ test("a slow webhook-add save keeps a second webhook typed after reopening", asy
     form.elements.url.value = "https://example.test/first";
     form.elements.label.value = "First";
     submitForm(page, ".webhook-add");
-    dialog.close();
+    await closeDialog(dialog);
     page.click("#open-webhook-add");
     assert.equal(dialog.open, true);
     form.elements.url.value = "https://example.test/second";
