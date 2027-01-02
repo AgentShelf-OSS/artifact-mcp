@@ -36,6 +36,7 @@
   var presentationBeforeSave;
   var presentationFailureUrl;
   var preferenceVersion = 0;
+  var presentationVersion = 0;
   var canonicalCardIndex = null;
   var canonicalCardIndexKey = "";
   var membershipNamesByArtifact = new Map();
@@ -117,10 +118,16 @@
     collection.color = collection.color || "#e4d3b4";
     return collection;
   }
-  function normalizeProjection(body) {
+  function normalizeProjection(body, preferenceVersionAtRequest, savedPreferencesAtRequest) {
     var rows = Array.isArray(body.collections) ? body.collections : [];
     setCollectionRows(rows.map(normalizeCollection), Number(body.uncollectedCount || 0));
-    if(!saveTimer) { state.preferences = body.preferences || state.preferences || {}; savedPreferences=JSON.parse(JSON.stringify(state.preferences)); }
+    // Take the server preferences only when nothing preference-wise moved
+    // while the request was in flight. saveTimer still covers a pending or
+    // in-flight save; the version covers a change made after the request;
+    // savedPreferences is replaced, never mutated, when a save lands, so an
+    // identity change covers a save that finished during the request for a
+    // change made before it. The folders above are used either way.
+    if (preferenceVersionAtRequest === preferenceVersion && savedPreferencesAtRequest === savedPreferences && !saveTimer) { state.preferences = body.preferences || state.preferences || {}; savedPreferences=JSON.parse(JSON.stringify(state.preferences)); }
     var scope = preferenceOrg();
     ["collectionOrderByOrg", "collapsedCollectionIdsByOrg"].forEach(function (key) {
       var values = state.preferences[key] || {};
@@ -497,8 +504,24 @@
     var version=++preferenceVersion; clearTimeout(saveTimer);
     saveTimer=setTimeout(function(){
       var payload={view:state.preferences.view,previewSize:state.preferences.previewSize,artifactLayout:state.preferences.artifactLayout,collectionOrderByOrg:state.preferences.collectionOrderByOrg||{},collapsedCollectionIdsByOrg:state.preferences.collapsedCollectionIdsByOrg||{}};
+      var presentationAtSave = presentationVersion;
+      var viewAtSave = view;
       endpoint("/gallery/preferences",{method:"PUT",body:JSON.stringify(payload)}).then(function(body){
-        if (version !== preferenceVersion) return;
+        if (version !== preferenceVersion) {
+          // A newer change is waiting and keeps its local values, but the
+          // server confirmed this save, so remember it as the rollback
+          // baseline for a later failure.
+          savedPreferences = JSON.parse(JSON.stringify(body.preferences || body));
+          if (presentationAtSave === presentationVersion) {
+            presentationBeforeSave = undefined;
+            presentationFailureUrl = undefined;
+          } else {
+            // A newer presentation change is pending; roll back to the view
+            // this save confirmed, not to the one before both changes.
+            presentationBeforeSave = viewAtSave;
+          }
+          return;
+        }
         saveTimer = 0;
         state.preferences = body.preferences || body;
         savedPreferences = JSON.parse(JSON.stringify(state.preferences));
@@ -568,6 +591,8 @@
   }
   function refresh() {
     var sequence = ++requestSequence;
+    var preferenceVersionAtRequest = preferenceVersion;
+    var savedPreferencesAtRequest = savedPreferences;
     surface.setAttribute("aria-busy", "true");
     var nextOrg = libraryOrg();
     if (nextOrg !== state.org) {
@@ -588,7 +613,7 @@
     return endpoint(projectionUrl()).then(function (body) {
       if (sequence !== requestSequence) return;
       surface.removeAttribute("aria-busy");
-      normalizeProjection(body);
+      normalizeProjection(body, preferenceVersionAtRequest, savedPreferencesAtRequest);
       if (!projectionReady || projectionFailed) status("");
       projectionReady = true;
       projectionFailed = false;
@@ -950,6 +975,7 @@
     getPerformanceStats: function () { return Object.assign({}, collectionPerformance); },
     setView: function (next, rollbackUrl) {
       if (!["reel", "sheets", "ribbons", "all"].includes(next)) return;
+      presentationVersion += 1;
       if (presentationBeforeSave === undefined) {
         presentationBeforeSave = new URL(location.href).searchParams.get("libraryView");
       }
