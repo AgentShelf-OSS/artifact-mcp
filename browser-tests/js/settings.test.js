@@ -726,6 +726,68 @@ test("switching tabs still resets an open key editor", async () => {
   } finally { page.dispose(); }
 });
 
+// #269: re-adding an existing category shows one chip, compared by the
+// server-returned (normalized) value.
+
+test("adding the same category twice shows one chip and removing it removes it", async () => {
+  const page = await sandbox(settingsFixture(["alpha"]), "tab=organizations&org=alpha");
+  try {
+    page.run(settingsScript);
+    const form = detail(page, "alpha").querySelector('.chip-add[data-kind="category"]');
+    const input = form.querySelector("input");
+    input.value = "Reports";
+    submitForm(page, '.chips[data-kind="category"] .chip-add');
+    await page.reply("/settings/orgs/alpha/categories", {name: "Reports"}, "POST");
+    assert.equal(chipCount(page, "alpha", "category"), 1);
+    input.value = "  Reports  ";
+    submitForm(page, '.chips[data-kind="category"] .chip-add');
+    await page.reply("/settings/orgs/alpha/categories", {name: "Reports"}, "POST");
+    assert.equal(chipCount(page, "alpha", "category"), 1);
+    assert.equal(input.value, "");
+    assert.equal(form.closest("dialog").querySelector("[role='status']").textContent, "Saved.");
+    page.click('[data-org-detail="alpha"] .chips[data-kind="category"] .chip-x');
+    await page.reply("/settings/orgs/alpha/categories", {removed: true}, "DELETE");
+    assert.equal(chipCount(page, "alpha", "category"), 0);
+  } finally { page.dispose(); }
+});
+
+test("adding a duplicate category with quotes compares the server-returned value", async () => {
+  const page = await sandbox(settingsFixture(["alpha"]), "tab=organizations&org=alpha");
+  const name = `O'Brien "Reports"`;
+  try {
+    page.run(settingsScript);
+    const form = detail(page, "alpha").querySelector('.chip-add[data-kind="category"]');
+    const input = form.querySelector("input");
+    input.value = name;
+    submitForm(page, '.chips[data-kind="category"] .chip-add');
+    await page.reply("/settings/orgs/alpha/categories", {name}, "POST");
+    assert.equal(chipCount(page, "alpha", "category"), 1);
+    input.value = name;
+    submitForm(page, '.chips[data-kind="category"] .chip-add');
+    await page.reply("/settings/orgs/alpha/categories", {name}, "POST");
+    assert.equal(chipCount(page, "alpha", "category"), 1);
+    assert.equal(detail(page, "alpha").querySelector('.chips[data-kind="category"] .chip-value').textContent, name);
+  } finally { page.dispose(); }
+});
+
+test("adding a category the server normalizes to an existing one shows one chip", async () => {
+  const page = await sandbox(settingsFixture(["alpha"]), "tab=organizations&org=alpha");
+  try {
+    page.run(settingsScript);
+    const form = detail(page, "alpha").querySelector('.chip-add[data-kind="category"]');
+    const input = form.querySelector("input");
+    input.value = "  design   docs  ";
+    submitForm(page, '.chips[data-kind="category"] .chip-add');
+    await page.reply("/settings/orgs/alpha/categories", {name: "design docs"}, "POST");
+    assert.equal(chipCount(page, "alpha", "category"), 1);
+    input.value = "design docs";
+    submitForm(page, '.chips[data-kind="category"] .chip-add');
+    await page.reply("/settings/orgs/alpha/categories", {name: "design docs"}, "POST");
+    assert.equal(chipCount(page, "alpha", "category"), 1);
+    assert.equal(input.value, "");
+  } finally { page.dispose(); }
+});
+
 test("an untouched reopened key editor takes the saved label", async () => {
   const page = await sandbox(settingsFixture(["alpha"]), "tab=keys&org=alpha");
   try {
