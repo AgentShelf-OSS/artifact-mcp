@@ -48,9 +48,69 @@ async function withRail(run) {
   }
 }
 
-async function project(request, collections, uncollectedCount = 0) {
-  request.resolve({ ok: true, json: async () => ({ collections, uncollectedCount }) });
+async function project(request, collections, uncollectedCount = 0, preferences) {
+  const body = { collections, uncollectedCount };
+  if (preferences !== undefined) body.preferences = preferences;
+  request.resolve({ ok: true, json: async () => body });
   await new Promise(resolve => setTimeout(resolve, 0));
+}
+
+async function flush() {
+  await new Promise(resolve => setTimeout(resolve, 0));
+}
+
+// A save starts 180 ms after the last change.
+async function waitForSave() {
+  await new Promise(resolve => setTimeout(resolve, 220));
+}
+
+async function resolveSave(request, preferences) {
+  request.resolve({ ok: true, json: async () => ({ preferences }) });
+  await flush();
+}
+
+async function failSave(request, message) {
+  request.resolve({ ok: false, json: async () => ({ message }) });
+  await flush();
+}
+
+function makePreferences(ids, { collapsed = [], order = ids, view = "ribbons", previewSize = "compact" } = {}) {
+  return {
+    view,
+    previewSize,
+    artifactLayout: "grid",
+    collectionOrderByOrg: { alpha: order.slice() },
+    collapsedCollectionIdsByOrg: { alpha: collapsed.slice() },
+  };
+}
+
+function folders(ids) {
+  return ids.map(id => ({ id, org: "alpha", name: id[0].toUpperCase() + id.slice(1) }));
+}
+
+async function loadRibbons({ win, requests }, ids) {
+  await project(requests[0], folders(ids), 0, makePreferences(ids));
+  win.ArtifactCollections.setView("ribbons");
+  await waitForSave();
+  const save = requests[1];
+  assert.equal(save.url, "/gallery/preferences");
+  assert.equal(save.options.method, "PUT");
+  assert.deepEqual(JSON.parse(save.options.body), makePreferences(ids));
+  await resolveSave(save, makePreferences(ids));
+}
+
+function ribbonOrder(doc) {
+  return Array.from(doc.querySelectorAll("[data-ribbon-id]"), element => element.dataset.ribbonId);
+}
+
+function isCollapsed(doc, id) {
+  const ribbon = doc.querySelector(`[data-ribbon-id="${id}"]`);
+  assert.ok(ribbon, `ribbon for ${id} should be rendered`);
+  return ribbon.classList.contains("is-collapsed");
+}
+
+function clickRibbon(doc, id, selector) {
+  doc.querySelector(`[data-ribbon-id="${id}"] ${selector}`).click();
 }
 
 test("rail uses projection counts and stable links for same-name folders", async () => {
@@ -285,5 +345,228 @@ test("deleting an artifact with more than one card removes it once from the sele
     deleteCard(doc, win, "dup");
     assert.equal(doc.querySelectorAll(".card[data-id=\"dup\"]").length, 0);
     assert.equal(bar.hidden, true);
+  });
+});
+
+test("a folder answer arriving after a save finishes does not undo a collapse", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    const ids = ["alpha", "beta"];
+    await loadRibbons({ win, requests }, ids);
+    win.ArtifactCollections.refresh();
+    const answer = requests[2];
+    clickRibbon(doc, "alpha", "[data-ribbon-collapse]");
+    await waitForSave();
+    const save = requests[3];
+    assert.deepEqual(JSON.parse(save.options.body), makePreferences(ids, { collapsed: ["alpha"] }));
+    await resolveSave(save, makePreferences(ids, { collapsed: ["alpha"] }));
+    await project(answer, [{ ...folders(["alpha"])[0], artifactCount: 5 }, ...folders(["beta"])], 0, makePreferences(ids));
+    assert.equal(isCollapsed(doc, "alpha"), true);
+    assert.equal(isCollapsed(doc, "beta"), false);
+    assert.deepEqual(win.ArtifactCollections.getState().preferences.collapsedCollectionIdsByOrg, { alpha: ["alpha"] });
+    assert.equal(win.ArtifactCollections.getState().collections.find(row => row.id === "alpha").artifactCount, 5);
+    clickRibbon(doc, "beta", "[data-ribbon-collapse]");
+    await waitForSave();
+    assert.deepEqual(JSON.parse(requests[4].options.body).collapsedCollectionIdsByOrg, { alpha: ["alpha", "beta"] });
+  });
+});
+
+test("projection answers keep changes made before, after, and during a save", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    const ids = ["alpha", "beta"];
+    await loadRibbons({ win, requests }, ids);
+    // A change made before the request, whose save is still running at the answer.
+    clickRibbon(doc, "alpha", "[data-ribbon-collapse]");
+    await waitForSave();
+    const firstSave = requests[2];
+    win.ArtifactCollections.refresh();
+    await project(requests[3], [{ ...folders(["alpha"])[0], artifactCount: 9 }, ...folders(["beta"])], 0, makePreferences(ids));
+    assert.equal(isCollapsed(doc, "alpha"), true);
+    assert.equal(win.ArtifactCollections.getState().collections.find(row => row.id === "alpha").artifactCount, 9);
+    await resolveSave(firstSave, makePreferences(ids, { collapsed: ["alpha"] }));
+    // A change made after the request, whose save finishes before the answer.
+    win.ArtifactCollections.refresh();
+    clickRibbon(doc, "beta", "[data-ribbon-collapse]");
+    await waitForSave();
+    await resolveSave(requests[5], makePreferences(ids, { collapsed: ["alpha", "beta"] }));
+    await project(requests[4], folders(ids), 0, makePreferences(ids, { collapsed: ["alpha"] }));
+    assert.equal(isCollapsed(doc, "alpha"), true);
+    assert.equal(isCollapsed(doc, "beta"), true);
+    // A change still inside the delay when the answer arrives.
+    win.ArtifactCollections.refresh();
+    clickRibbon(doc, "alpha", "[data-ribbon-collapse]");
+    await project(requests[6], folders(ids), 0, makePreferences(ids, { collapsed: ["alpha", "beta"] }));
+    assert.equal(isCollapsed(doc, "alpha"), false);
+    assert.equal(isCollapsed(doc, "beta"), true);
+  });
+});
+
+test("a reload without a local change still takes the preferences from the server", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    const ids = ["alpha", "beta"];
+    await loadRibbons({ win, requests }, ids);
+    win.ArtifactCollections.refresh();
+    await project(requests[2], folders(ids), 0, makePreferences(ids, { collapsed: ["beta"], order: ["beta", "alpha"], previewSize: "large" }));
+    assert.deepEqual(ribbonOrder(doc), ["beta", "alpha"]);
+    assert.equal(isCollapsed(doc, "alpha"), false);
+    assert.equal(isCollapsed(doc, "beta"), true);
+    assert.equal(win.ArtifactCollections.getState().preferences.previewSize, "large");
+    assert.equal(doc.documentElement.dataset.collectionDensity, "large");
+  });
+});
+
+test("a failed second save keeps the first save that the server confirmed", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    const ids = ["alpha", "beta", "gamma"];
+    await loadRibbons({ win, requests }, ids);
+    clickRibbon(doc, "gamma", "[data-ribbon-collapse]");
+    await waitForSave();
+    const firstSave = requests[2];
+    assert.deepEqual(JSON.parse(firstSave.options.body), makePreferences(ids, { collapsed: ["gamma"] }));
+    clickRibbon(doc, "beta", '[data-ribbon-move="down"]');
+    assert.deepEqual(ribbonOrder(doc), ["alpha", "gamma", "beta"]);
+    await resolveSave(firstSave, makePreferences(ids, { collapsed: ["gamma"] }));
+    assert.equal(isCollapsed(doc, "gamma"), true);
+    assert.deepEqual(ribbonOrder(doc), ["alpha", "gamma", "beta"]);
+    await waitForSave();
+    const secondSave = requests[3];
+    assert.deepEqual(JSON.parse(secondSave.options.body), makePreferences(ids, { collapsed: ["gamma"], order: ["alpha", "gamma", "beta"] }));
+    await failSave(secondSave, "Preference write blocked");
+    assert.equal(isCollapsed(doc, "gamma"), true);
+    assert.deepEqual(ribbonOrder(doc), ids);
+    assert.match(doc.querySelector(".collection-status").textContent, /Preference write blocked/);
+    clickRibbon(doc, "alpha", "[data-ribbon-collapse]");
+    await waitForSave();
+    assert.deepEqual(JSON.parse(requests[4].options.body), makePreferences(ids, { collapsed: ["gamma", "alpha"] }));
+  });
+});
+
+test("a failed first save does not undo a second save that succeeds", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    const ids = ["alpha", "beta", "gamma"];
+    await loadRibbons({ win, requests }, ids);
+    clickRibbon(doc, "gamma", "[data-ribbon-collapse]");
+    await waitForSave();
+    const firstSave = requests[2];
+    clickRibbon(doc, "beta", '[data-ribbon-move="down"]');
+    await failSave(firstSave, "Preference write blocked");
+    assert.equal(isCollapsed(doc, "gamma"), true);
+    assert.deepEqual(ribbonOrder(doc), ["alpha", "gamma", "beta"]);
+    await waitForSave();
+    const secondSave = requests[3];
+    assert.deepEqual(JSON.parse(secondSave.options.body), makePreferences(ids, { collapsed: ["gamma"], order: ["alpha", "gamma", "beta"] }));
+    await resolveSave(secondSave, makePreferences(ids, { collapsed: ["gamma"], order: ["alpha", "gamma", "beta"] }));
+    assert.equal(isCollapsed(doc, "gamma"), true);
+    assert.deepEqual(ribbonOrder(doc), ["alpha", "gamma", "beta"]);
+  });
+});
+
+test("two failed saves roll back both changes", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    const ids = ["alpha", "beta", "gamma"];
+    await loadRibbons({ win, requests }, ids);
+    clickRibbon(doc, "gamma", "[data-ribbon-collapse]");
+    await waitForSave();
+    const firstSave = requests[2];
+    clickRibbon(doc, "beta", '[data-ribbon-move="down"]');
+    await failSave(firstSave, "Preference write blocked");
+    await waitForSave();
+    await failSave(requests[3], "Preference write blocked");
+    assert.equal(isCollapsed(doc, "gamma"), false);
+    assert.deepEqual(ribbonOrder(doc), ids);
+  });
+});
+
+test("a confirmed view survives a later failed density change and keeps its URL", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    const ids = ["alpha", "beta"];
+    await loadRibbons({ win, requests }, ids);
+    win.ArtifactCollections.setView("sheets");
+    await waitForSave();
+    const firstSave = requests[2];
+    assert.deepEqual(JSON.parse(firstSave.options.body), makePreferences(ids, { view: "sheets" }));
+    win.ArtifactCollections.setDensity("large");
+    await resolveSave(firstSave, makePreferences(ids, { view: "sheets" }));
+    await waitForSave();
+    const secondSave = requests[3];
+    assert.deepEqual(JSON.parse(secondSave.options.body), makePreferences(ids, { view: "sheets", previewSize: "large" }));
+    await failSave(secondSave, "Preference write blocked");
+    assert.equal(win.ArtifactCollections.getState().view, "sheets");
+    assert.equal(new URL(win.location.href).searchParams.get("libraryView"), "sheets");
+    assert.equal(win.ArtifactCollections.getState().preferences.previewSize, "compact");
+    assert.equal(doc.documentElement.dataset.collectionDensity, "compact");
+    assert.equal(doc.querySelector("#collection-surface").dataset.view, "sheets");
+  });
+});
+
+test("a newer failed view change returns to the view that the server confirmed", async () => {
+  await withRail(async ({ win, requests }) => {
+    const ids = ["alpha"];
+    const libraryView = () => new URL(win.location.href).searchParams.get("libraryView");
+    await loadRibbons({ win, requests }, ids);
+    win.ArtifactCollections.setView("sheets");
+    await waitForSave();
+    win.ArtifactCollections.setView("reel");
+    await resolveSave(requests[2], makePreferences(ids, { view: "sheets" }));
+    assert.equal(libraryView(), "reel");
+    await waitForSave();
+    await failSave(requests[3], "Preference write blocked");
+    assert.equal(win.ArtifactCollections.getState().view, "sheets");
+    assert.equal(libraryView(), "sheets");
+  });
+});
+
+test("a failed view change keeps a URL without a view when an older save finishes first", async () => {
+  await withRail(async ({ win, requests }) => {
+    await project(requests[0], folders(["alpha"]), 0, makePreferences(["alpha"]));
+    win.ArtifactCollections.setDensity("large");
+    await waitForSave();
+    win.ArtifactCollections.setView("sheets");
+    await resolveSave(requests[1], makePreferences(["alpha"], { previewSize: "large" }));
+    await waitForSave();
+    await failSave(requests[2], "Preference write blocked");
+    assert.equal(win.ArtifactCollections.getState().view, "all");
+    assert.equal(new URL(win.location.href).searchParams.has("libraryView"), false);
+  });
+});
+
+for (const [name, waitFirst] of [["long before", true], ["just before", false]]) {
+  test(`a choice made ${name} the first folder answer keeps the stored preferences`, async () => {
+    await withRail(async ({ win, requests }) => {
+      const ids = ["alpha", "beta"];
+      const stored = makePreferences(ids, { collapsed: ["alpha"], order: ["beta", "alpha"] });
+      win.ArtifactCollections.setDensity("large");
+      if (waitFirst) await waitForSave();
+      assert.equal(requests.length, 1);
+      await project(requests[0], folders(ids), 0, stored);
+      assert.equal(win.document.documentElement.dataset.collectionDensity, "large");
+      await waitForSave();
+      assert.equal(requests.length, 2);
+      assert.deepEqual(JSON.parse(requests[1].options.body), { ...stored, previewSize: "large" });
+      await failSave(requests[1], "Preference write blocked");
+      assert.deepEqual(JSON.parse(JSON.stringify(win.ArtifactCollections.getState().preferences)), stored);
+      assert.equal(win.document.documentElement.dataset.collectionDensity, "compact");
+    });
+  });
+}
+
+test("a failed view change restores the previous view and URL", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    await project(requests[0], folders(["alpha"]), 0, makePreferences(["alpha"]));
+    win.ArtifactCollections.setView("ribbons");
+    await waitForSave();
+    const save = requests[1];
+    assert.deepEqual(JSON.parse(save.options.body), makePreferences(["alpha"]));
+    await failSave(save, "Preference write blocked");
+    assert.equal(win.ArtifactCollections.getState().view, "all");
+    assert.equal(new URL(win.location.href).searchParams.has("libraryView"), false);
+    assert.match(doc.querySelector(".collection-status").textContent, /Preference write blocked/);
   });
 });
