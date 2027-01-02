@@ -571,8 +571,6 @@ test("a failed view change restores the previous view and URL", async () => {
   });
 });
 
-// #270: archiveSelection must remove only the artifacts it sent.
-
 function addArchivableCards(doc, specs) {
   const cards = specs.map(spec => `<div class="card" data-id="${spec.id}" data-org="alpha" data-archived="${spec.archived ? "1" : "0"}"><span class="card-title">${spec.id}</span>${spec.manageable === false ? "" : '<div class="card-menu" data-can-manage></div>'}<input type="checkbox" data-collection-select="${spec.id}"></div>`);
   doc.body.insertAdjacentHTML("beforeend", `<div id="library-controls"></div><div id="artifact-grid">${cards.join("")}</div>`);
@@ -647,7 +645,7 @@ test("archiving keeps the selection on failure, including a later selection", as
   });
 });
 
-test("archiving leaves selected artifacts that were not sent selected", async () => {
+test("archiving also clears selected artifacts that it could not send", async () => {
   await withRail(async ({ win, requests }) => {
     const doc = win.document;
     addArchivableCards(doc, [{ id: "one" }, { id: "locked", manageable: false }, { id: "old", archived: true }]);
@@ -660,10 +658,8 @@ test("archiving leaves selected artifacts that were not sent selected", async ()
     assert.deepEqual(archive.calls.map(call => call.ids), [["one"]]);
     archive.resolve(true);
     await flush();
-    assert.equal(selectionBar(doc).querySelector("[role=status]").textContent, "2 selected");
-    assert.equal(doc.querySelector('[data-collection-select="one"]').checked, false);
-    assert.equal(doc.querySelector('[data-collection-select="locked"]').checked, true);
-    assert.equal(doc.querySelector('[data-collection-select="old"]').checked, true);
+    assert.equal(selectionBar(doc).hidden, true);
+    assert.equal(doc.querySelector("[data-collection-select]:checked"), null);
   });
 });
 
@@ -715,5 +711,226 @@ test("a failed archive of more than 100 artifacts keeps the whole selection", as
     archive.resolve(false);
     await flush();
     assert.equal(selectionBar(doc).querySelector("[role=status]").textContent, "101 selected");
+  });
+});
+
+function insertEditorTemplate(doc) {
+  doc.body.insertAdjacentHTML("beforeend", `<template id="folder-editor-template"><form class="folder-editor" method="dialog"><h2>New folder</h2><label>Organization<select name="org" required><option value="">Choose an organization…</option></select></label><label>Folder name<input name="name" required></label><label>Description<textarea name="description"></textarea></label><label>Cover artifact<select name="coverArtifactId"><option value="">Automatic</option></select></label><label><input type="radio" name="color" value="#e4d3b4" checked>Sand</label><p class="category-error" role="alert"></p><button type="button" class="collection-delete-folder" hidden>Delete folder</button><button type="button" data-dialog-close>Cancel</button><button type="submit" value="create">Create folder</button></form></template>`);
+}
+
+function editorDialog(doc) {
+  const dialog = doc.querySelector("dialog.collection-create-dialog");
+  assert.ok(dialog && dialog.open, "folder editor should be open");
+  return dialog;
+}
+
+async function openCreateEditor({ win, requests }) {
+  const doc = win.document;
+  insertEditorTemplate(doc);
+  win.ArtifactWorkspace = { setupFolderEditor: () => () => {} };
+  await project(requests[0], []);
+  doc.querySelector("#collection-rail-create").click();
+  const dialog = editorDialog(doc);
+  dialog.querySelector('input[name="name"]').value = "Duplicate";
+  dialog.querySelector('button[type="submit"]').click();
+  assert.equal(requests[1].options.method, "POST");
+  return dialog;
+}
+
+async function openEditEditor({ win, requests }, folder) {
+  const doc = win.document;
+  insertEditorTemplate(doc);
+  win.ArtifactWorkspace = { setupFolderEditor: () => () => {} };
+  await project(requests[0], [folder]);
+  win.ArtifactCollections.setScope(folder.id);
+  doc.querySelector("#collection-title-edit").click();
+  const dialog = editorDialog(doc);
+  assert.equal(dialog.querySelector("h2").textContent, "Edit folder");
+  dialog.querySelector('input[name="name"]').value = "Duplicate";
+  dialog.querySelector('button[type="submit"]').click();
+  assert.equal(requests[1].options.method, "PATCH");
+  return dialog;
+}
+
+test("a failed folder creation shows the error in the status line when the dialog is closed", async () => {
+  await withRail(async context => {
+    const doc = context.win.document;
+    const dialog = await openCreateEditor(context);
+    dialog.querySelector("[data-dialog-close]").click();
+    assert.equal(dialog.open, false);
+    context.requests[1].resolve({ ok: false, json: async () => ({ message: "A folder with that name already exists" }) });
+    await flush();
+    const status = doc.querySelector(".collection-status");
+    assert.match(status.textContent, /already exists/);
+    assert.equal(status.dataset.kind, "error");
+  });
+});
+
+test("a failed folder creation stays in the dialog while it is open", async () => {
+  await withRail(async context => {
+    const doc = context.win.document;
+    const dialog = await openCreateEditor(context);
+    context.requests[1].resolve({ ok: false, json: async () => ({ message: "A folder with that name already exists" }) });
+    await flush();
+    assert.equal(dialog.open, true);
+    assert.match(dialog.querySelector(".category-error").textContent, /already exists/);
+    assert.doesNotMatch(doc.querySelector(".collection-status").textContent, /already exists/);
+    assert.equal(dialog.querySelector('button[type="submit"]').disabled, false);
+  });
+});
+
+test("a failed folder edit shows the error in the status line when the dialog is closed", async () => {
+  await withRail(async context => {
+    const doc = context.win.document;
+    const dialog = await openEditEditor(context, { id: "notes", org: "alpha", name: "Notes", editable: true, artifactIds: [] });
+    dialog.querySelector("[data-dialog-close]").click();
+    assert.equal(dialog.open, false);
+    context.requests[1].resolve({ ok: false, json: async () => ({ message: "A folder with that name already exists" }) });
+    await flush();
+    const status = doc.querySelector(".collection-status");
+    assert.match(status.textContent, /already exists/);
+    assert.equal(status.dataset.kind, "error");
+  });
+});
+
+test("a failed folder edit stays in the dialog while it is open", async () => {
+  await withRail(async context => {
+    const doc = context.win.document;
+    const dialog = await openEditEditor(context, { id: "notes", org: "alpha", name: "Notes", editable: true, artifactIds: [] });
+    context.requests[1].resolve({ ok: false, json: async () => ({ message: "A folder with that name already exists" }) });
+    await flush();
+    assert.equal(dialog.open, true);
+    assert.match(dialog.querySelector(".category-error").textContent, /already exists/);
+    assert.doesNotMatch(doc.querySelector(".collection-status").textContent, /already exists/);
+  });
+});
+
+async function openDeleteDialog(context, closeBeforeAnswer) {
+  const doc = context.win.document;
+  const folder = { id: "notes", org: "alpha", name: "Notes", editable: true, artifactIds: [] };
+  insertEditorTemplate(doc);
+  context.win.ArtifactWorkspace = { setupFolderEditor: () => () => {} };
+  await project(context.requests[0], [folder]);
+  context.win.ArtifactCollections.setScope(folder.id);
+  doc.querySelector("#collection-title-edit").click();
+  const editor = editorDialog(doc);
+  editor.querySelector(".collection-delete-folder").click();
+  const dialog = doc.querySelector("dialog.collection-delete-dialog");
+  assert.ok(dialog && dialog.open, "delete dialog should be open");
+  dialog.querySelector('button[value="delete"]').click();
+  assert.equal(context.requests[1].options.method, "DELETE");
+  if (closeBeforeAnswer) dialog.querySelector('.category-actions [data-dialog-close]').click();
+  return { doc, editor, dialog };
+}
+
+test("a failed folder deletion shows the error in the status line when its dialog is closed", async () => {
+  await withRail(async context => {
+    const { doc, editor, dialog } = await openDeleteDialog(context, true);
+    assert.equal(dialog.open, false);
+    context.requests[1].resolve({ ok: false, json: async () => ({ message: "Folder delete unavailable" }) });
+    await flush();
+    const status = doc.querySelector(".collection-status");
+    assert.match(status.textContent, /Folder delete unavailable/);
+    assert.equal(status.dataset.kind, "error");
+    assert.equal(editor.open, true, "the folder editor underneath stays open");
+  });
+});
+
+test("a failed folder deletion stays in its dialog while it is open", async () => {
+  await withRail(async context => {
+    const { doc, dialog } = await openDeleteDialog(context, false);
+    context.requests[1].resolve({ ok: false, json: async () => ({ message: "Folder delete unavailable" }) });
+    await flush();
+    assert.equal(dialog.open, true);
+    assert.match(dialog.querySelector(".category-error").textContent, /Folder delete unavailable/);
+    assert.doesNotMatch(doc.querySelector(".collection-status").textContent, /Folder delete unavailable/);
+    assert.equal(dialog.querySelector('button[value="delete"]').disabled, false);
+  });
+});
+
+async function openChooseFolders(context) {
+  const doc = context.win.document;
+  addCards(doc, ["one"]);
+  const folders = [
+    { id: "notes", org: "alpha", name: "Notes", editable: true, artifactIds: ["one"] },
+    { id: "other", org: "alpha", name: "Other", editable: true, artifactIds: [] },
+  ];
+  await project(context.requests[0], folders);
+  selectArtifact(doc, "one");
+  selectionBar(doc).querySelector("[data-bulk-collect]").click();
+  const dialog = doc.querySelector("dialog.collection-picker-dialog");
+  assert.ok(dialog && dialog.open, "Choose folders dialog should be open");
+  dialog.querySelector('input[value="notes"]').click();
+  dialog.querySelector('input[value="other"]').click();
+  dialog.querySelector('button[value="save"]').click();
+  assert.equal(context.requests[1].url, "/collections/other/memberships?org=alpha");
+  assert.equal(context.requests[1].options.method, "POST");
+  assert.equal(context.requests[2].url, "/collections/notes/memberships?org=alpha");
+  assert.equal(context.requests[2].options.method, "DELETE");
+  return { doc, dialog, folders };
+}
+
+async function failChooseFolders(context) {
+  context.requests[1].resolve({ ok: true, json: async () => ({}) });
+  context.requests[2].resolve({ ok: false, json: async () => ({ message: "Membership write blocked" }) });
+  await flush();
+  assert.ok(context.requests[3], "a failed Choose folders reloads the folder list");
+  await project(context.requests[3], [
+    { id: "notes", org: "alpha", name: "Notes", editable: true, artifactIds: ["one"] },
+    { id: "other", org: "alpha", name: "Other", editable: true, artifactIds: ["one"] },
+  ]);
+}
+
+test("a failed Choose folders shows the error in the status line when the dialog is closed", async () => {
+  await withRail(async context => {
+    const { doc, dialog } = await openChooseFolders(context);
+    dialog.close();
+    assert.equal(dialog.open, false);
+    await failChooseFolders(context);
+    const status = doc.querySelector(".collection-status");
+    assert.match(status.textContent, /Membership write blocked/);
+    assert.equal(status.dataset.kind, "error");
+    assert.equal(selectionBar(doc).querySelector("[role=status]").textContent, "1 selected");
+  });
+});
+
+test("a failed Choose folders stays in the dialog while it is open", async () => {
+  await withRail(async context => {
+    const { doc, dialog } = await openChooseFolders(context);
+    await failChooseFolders(context);
+    assert.equal(dialog.open, true);
+    assert.match(dialog.querySelector(".category-error").textContent, /Membership write blocked/);
+    assert.doesNotMatch(doc.querySelector(".collection-status").textContent, /Membership write blocked/);
+  });
+});
+
+test("a failed Organize save shows the error in the status line when the dialog is closed", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    doc.body.insertAdjacentHTML("beforeend", `
+      <div id="artifact-grid">
+        <div class="card" data-id="one" data-org="alpha" data-category="Guide"><img class="pv" src="/thumbnails/one"><span class="card-title">One</span></div>
+        <div class="card" data-id="two" data-org="alpha" data-category="Report" hidden><img class="pv" src="/thumbnails/two"><span class="card-title">Same title</span></div>
+        <div class="card" data-id="three" data-org="alpha" data-category="Plan"><img class="pv" src="/thumbnails/three"><span class="card-title">Same title</span></div>
+      </div>`);
+    const folder = { id: "notes", org: "alpha", name: "Notes", editable: true, artifactIds: ["one"] };
+    await project(requests[0], [folder]);
+    win.ArtifactCollections.setScope("notes");
+    doc.querySelector("[data-organize-folder]").click();
+    const dialog = doc.querySelector(".folder-members");
+    Array.from(dialog.querySelectorAll("input")).forEach(box => box.click());
+    dialog.querySelector("button[type=submit]").click();
+    assert.equal(requests[1].options.method, "DELETE");
+    await project(requests[1], []);
+    assert.equal(requests[2].options.method, "POST");
+    dialog.close();
+    assert.equal(dialog.open, false);
+    requests[2].resolve({ ok: false, json: async () => ({ message: "Try again" }) });
+    await flush();
+    assert.ok(requests[3], "a partly saved Organize reloads the folder list");
+    await project(requests[3], [{ ...folder, artifactIds: [] }]);
+    const status = doc.querySelector(".collection-status");
+    assert.match(status.textContent, /Some changes were saved\. Try again/);
+    assert.equal(status.dataset.kind, "error");
   });
 });

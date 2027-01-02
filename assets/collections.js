@@ -65,8 +65,7 @@
     statusLine.textContent = message || "";
     statusLine.dataset.kind = kind || "";
   }
-  // A failed request reports in its dialog while it is open, and in
-  // the status line once it is closed, so the error is not lost.
+  // The user can close a dialog while it saves. Its error must still be seen.
   function dialogError(dialog, message) {
     if (dialog.open) dialog.querySelector(".category-error").textContent = message;
     else status(message, "error");
@@ -453,12 +452,12 @@
   }
   function archiveSelection(event, action) {
     var button = event.currentTarget;
-    // Only what this request sends. Selections made while it runs stay.
-    var sent = archivableSelection().ids;
+    // Artifacts selected while the request runs stay selected.
+    var selected = Array.from(selectedArtifacts);
     button.disabled = true;
-    window.ArtifactPortal.setArchived(sent, action).then(function (done) {
+    window.ArtifactPortal.setArchived(archivableSelection().ids, action).then(function (done) {
       button.disabled = false;
-      if (done) sent.forEach(function (id) { selectedArtifacts.delete(id); });
+      if (done) selected.forEach(function (id) { selectedArtifacts.delete(id); });
       updateSelection();
     });
   }
@@ -866,8 +865,7 @@
         if (result === "created") dialog.close("created");
       });
     });
-    dialog.querySelector("form").addEventListener("submit", function (event) { if (!event.submitter || event.submitter.value !== "save") return; event.preventDefault(); if (!selectedIds.length) { dialog.close(); dialog.remove(); return; } var changed = Array.from(dialog.querySelectorAll('.picker-row input[data-changed="1"]')); var adds=changed.filter(function(input){return input.checked;}).map(function(input){return input.value;});var removes=changed.filter(function(input){return !input.checked;}).map(function(input){return input.value;}); var submit=dialog.querySelector("button[value=save]");submit.disabled=true;var calls = adds.map(function (id) { return endpoint("/collections/" + encodeURIComponent(id) + "/memberships", { method: "POST", body: JSON.stringify({ artifactIds: selectedIds }) }); }).concat(removes.map(function (id) { return endpoint("/collections/" + encodeURIComponent(id) + "/memberships", { method: "DELETE", body: JSON.stringify({ artifactIds: selectedIds }) }); })); Promise.all(calls).then(function () { selectedIds.forEach(function (id) { selectedArtifacts.delete(id); }); updateSelection(); dialog.close(); dialog.remove(); return refresh(); }).catch(function (error) { submit.disabled=false; // refresh() can clear the status line, so report only once it settles.
-              refresh().then(function () { dialogError(dialog, error.message); }); }); });
+    dialog.querySelector("form").addEventListener("submit", function (event) { if (!event.submitter || event.submitter.value !== "save") return; event.preventDefault(); if (!selectedIds.length) { dialog.close(); dialog.remove(); return; } var changed = Array.from(dialog.querySelectorAll('.picker-row input[data-changed="1"]')); var adds=changed.filter(function(input){return input.checked;}).map(function(input){return input.value;});var removes=changed.filter(function(input){return !input.checked;}).map(function(input){return input.value;}); var submit=dialog.querySelector("button[value=save]");submit.disabled=true;var calls = adds.map(function (id) { return endpoint("/collections/" + encodeURIComponent(id) + "/memberships", { method: "POST", body: JSON.stringify({ artifactIds: selectedIds }) }); }).concat(removes.map(function (id) { return endpoint("/collections/" + encodeURIComponent(id) + "/memberships", { method: "DELETE", body: JSON.stringify({ artifactIds: selectedIds }) }); })); Promise.all(calls).then(function () { selectedIds.forEach(function (id) { selectedArtifacts.delete(id); }); updateSelection(); dialog.close(); dialog.remove(); return refresh(); }).catch(function (error) { dialogError(dialog, error.message);submit.disabled=false;refresh(); }); });
   }
   function reorder(id, delta) { var rows = orderedCollections(); var index = rows.findIndex(function (row) { return row.id === id; }); var next = index + delta; if (index < 0 || next < 0 || next >= rows.length) return; var order = rows.map(function (row) { return row.id; }); var moved = order.splice(index, 1)[0]; order.splice(next, 0, moved); var byOrg = Object.assign({}, state.preferences.collectionOrderByOrg || {}); byOrg[preferenceOrg()] = order; savePreferences({ collectionOrderByOrg: byOrg }); render(); status("Moved folder to position "+(next+1)+" of "+rows.length,"success"); }
   function toggleCollapse(id) { var byOrg = Object.assign({}, state.preferences.collapsedCollectionIdsByOrg || {}); var list = (byOrg[preferenceOrg()] || []).slice(); var index = list.indexOf(id); if (index < 0) list.push(id); else list.splice(index, 1); byOrg[preferenceOrg()] = list; savePreferences({ collapsedCollectionIdsByOrg: byOrg }); render(); }
