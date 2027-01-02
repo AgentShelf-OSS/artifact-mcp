@@ -570,3 +570,150 @@ test("a failed view change restores the previous view and URL", async () => {
     assert.match(doc.querySelector(".collection-status").textContent, /Preference write blocked/);
   });
 });
+
+// #270: archiveSelection must remove only the artifacts it sent.
+
+function addArchivableCards(doc, specs) {
+  const cards = specs.map(spec => `<div class="card" data-id="${spec.id}" data-org="alpha" data-archived="${spec.archived ? "1" : "0"}"><span class="card-title">${spec.id}</span>${spec.manageable === false ? "" : '<div class="card-menu" data-can-manage></div>'}<input type="checkbox" data-collection-select="${spec.id}"></div>`);
+  doc.body.insertAdjacentHTML("beforeend", `<div id="library-controls"></div><div id="artifact-grid">${cards.join("")}</div>`);
+}
+
+function stubArchive(win) {
+  const calls = [];
+  let resolveArchive;
+  win.ArtifactPortal.setArchived = (ids, action) => {
+    calls.push({ ids: [...ids], action });
+    return new Promise(resolve => { resolveArchive = resolve; });
+  };
+  return { calls, resolve: done => resolveArchive(done) };
+}
+
+function selectArtifact(doc, id) {
+  doc.querySelector(`[data-collection-select="${id}"]`).click();
+}
+
+function selectionBar(doc) {
+  return doc.querySelector("#collection-selection");
+}
+
+test("archiving keeps an artifact selected during the request", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    addArchivableCards(doc, [{ id: "one" }, { id: "two" }]);
+    await project(requests[0], []);
+    selectArtifact(doc, "one");
+    const archive = stubArchive(win);
+    selectionBar(doc).querySelector("[data-bulk-archive]").click();
+    assert.deepEqual(archive.calls, [{ ids: ["one"], action: "archive" }]);
+    selectArtifact(doc, "two");
+    assert.equal(selectionBar(doc).querySelector("[role=status]").textContent, "2 selected");
+    archive.resolve(true);
+    await flush();
+    assert.equal(selectionBar(doc).querySelector("[role=status]").textContent, "1 selected");
+    assert.equal(doc.querySelector('[data-collection-select="one"]').checked, false);
+    assert.equal(doc.querySelector('[data-collection-select="two"]').checked, true);
+  });
+});
+
+test("archiving clears the original selection on success", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    addArchivableCards(doc, [{ id: "one" }]);
+    await project(requests[0], []);
+    selectArtifact(doc, "one");
+    const archive = stubArchive(win);
+    selectionBar(doc).querySelector("[data-bulk-archive]").click();
+    archive.resolve(true);
+    await flush();
+    assert.equal(selectionBar(doc).hidden, true);
+    assert.equal(doc.querySelector('[data-collection-select="one"]').checked, false);
+  });
+});
+
+test("archiving keeps the selection on failure, including a later selection", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    addArchivableCards(doc, [{ id: "one" }, { id: "two" }]);
+    await project(requests[0], []);
+    selectArtifact(doc, "one");
+    const archive = stubArchive(win);
+    selectionBar(doc).querySelector("[data-bulk-archive]").click();
+    selectArtifact(doc, "two");
+    archive.resolve(false);
+    await flush();
+    assert.equal(selectionBar(doc).querySelector("[role=status]").textContent, "2 selected");
+    assert.equal(doc.querySelector('[data-collection-select="one"]').checked, true);
+    assert.equal(doc.querySelector('[data-collection-select="two"]').checked, true);
+  });
+});
+
+test("archiving leaves selected artifacts that were not sent selected", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    addArchivableCards(doc, [{ id: "one" }, { id: "locked", manageable: false }, { id: "old", archived: true }]);
+    await project(requests[0], []);
+    selectArtifact(doc, "one");
+    selectArtifact(doc, "locked");
+    selectArtifact(doc, "old");
+    const archive = stubArchive(win);
+    selectionBar(doc).querySelector("[data-bulk-archive]").click();
+    assert.deepEqual(archive.calls.map(call => call.ids), [["one"]]);
+    archive.resolve(true);
+    await flush();
+    assert.equal(selectionBar(doc).querySelector("[role=status]").textContent, "2 selected");
+    assert.equal(doc.querySelector('[data-collection-select="one"]').checked, false);
+    assert.equal(doc.querySelector('[data-collection-select="locked"]').checked, true);
+    assert.equal(doc.querySelector('[data-collection-select="old"]').checked, true);
+  });
+});
+
+test("archiving keeps a different artifact selected again after Clear selection during the request", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    addArchivableCards(doc, [{ id: "one" }, { id: "two" }]);
+    await project(requests[0], []);
+    selectArtifact(doc, "one");
+    const archive = stubArchive(win);
+    selectionBar(doc).querySelector("[data-bulk-archive]").click();
+    selectionBar(doc).querySelector("[data-bulk-clear]").click();
+    assert.equal(selectionBar(doc).hidden, true);
+    selectArtifact(doc, "two");
+    archive.resolve(true);
+    await flush();
+    assert.equal(selectionBar(doc).querySelector("[role=status]").textContent, "1 selected");
+    assert.equal(doc.querySelector('[data-collection-select="two"]').checked, true);
+  });
+});
+
+test("an artifact deleted during an archive request does not disturb a later selection", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    addArchivableCards(doc, [{ id: "one" }, { id: "two" }]);
+    await project(requests[0], []);
+    selectArtifact(doc, "one");
+    const archive = stubArchive(win);
+    selectionBar(doc).querySelector("[data-bulk-archive]").click();
+    deleteCard(doc, win, "one");
+    selectArtifact(doc, "two");
+    archive.resolve(true);
+    await flush();
+    assert.equal(selectionBar(doc).querySelector("[role=status]").textContent, "1 selected");
+    assert.equal(doc.querySelector('[data-collection-select="two"]').checked, true);
+  });
+});
+
+test("a failed archive of more than 100 artifacts keeps the whole selection", async () => {
+  await withRail(async ({ win, requests }) => {
+    const doc = win.document;
+    const ids = Array.from({ length: 101 }, (_, index) => `a${index}`);
+    addArchivableCards(doc, ids.map(id => ({ id })));
+    await project(requests[0], []);
+    ids.forEach(id => selectArtifact(doc, id));
+    const archive = stubArchive(win);
+    selectionBar(doc).querySelector("[data-bulk-archive]").click();
+    assert.equal(archive.calls[0].ids.length, 101);
+    archive.resolve(false);
+    await flush();
+    assert.equal(selectionBar(doc).querySelector("[role=status]").textContent, "101 selected");
+  });
+});

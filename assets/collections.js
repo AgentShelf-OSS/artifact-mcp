@@ -447,10 +447,12 @@
   }
   function archiveSelection(event, action) {
     var button = event.currentTarget;
+    // Only what this request sends. Selections made while it runs stay.
+    var sent = archivableSelection().ids;
     button.disabled = true;
-    window.ArtifactPortal.setArchived(archivableSelection().ids, action).then(function (done) {
+    window.ArtifactPortal.setArchived(sent, action).then(function (done) {
       button.disabled = false;
-      if (done) selectedArtifacts.clear();
+      if (done) sent.forEach(function (id) { selectedArtifacts.delete(id); });
       updateSelection();
     });
   }
