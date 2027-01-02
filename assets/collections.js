@@ -117,10 +117,15 @@
     collection.color = collection.color || "#e4d3b4";
     return collection;
   }
-  function normalizeProjection(body) {
+  function normalizeProjection(body, preferencesCurrent) {
     var rows = Array.isArray(body.collections) ? body.collections : [];
     setCollectionRows(rows.map(normalizeCollection), Number(body.uncollectedCount || 0));
-    if(!saveTimer) { state.preferences = body.preferences || state.preferences || {}; savedPreferences=JSON.parse(JSON.stringify(state.preferences)); }
+    var firstPreferences = !savedPreferences;
+    if (firstPreferences || preferencesCurrent) {
+      savedPreferences = JSON.parse(JSON.stringify(body.preferences || state.preferences));
+      // A choice made before the first answer waits here, on top of the stored preferences.
+      state.preferences = Object.assign({}, savedPreferences, firstPreferences && state.preferences);
+    }
     var scope = preferenceOrg();
     ["collectionOrderByOrg", "collapsedCollectionIdsByOrg"].forEach(function (key) {
       var values = state.preferences[key] || {};
@@ -128,6 +133,7 @@
       delete values[""];
       state.preferences[key] = values;
     });
+    if (firstPreferences && preferenceVersion && !saveTimer) savePreferences({});
   }
   function setCollectionRows(rows, uncollectedCount) {
     state.collections = rows;
@@ -496,9 +502,21 @@
     state.preferences=Object.assign({},state.preferences,patch);
     var version=++preferenceVersion; clearTimeout(saveTimer);
     saveTimer=setTimeout(function(){
+      // A save replaces everything stored, so it waits for the first answer.
+      if (!savedPreferences) { saveTimer = 0; return; }
       var payload={view:state.preferences.view,previewSize:state.preferences.previewSize,artifactLayout:state.preferences.artifactLayout,collectionOrderByOrg:state.preferences.collectionOrderByOrg||{},collapsedCollectionIdsByOrg:state.preferences.collapsedCollectionIdsByOrg||{}};
+      var presentation = new URL(location.href).searchParams.get("libraryView");
       endpoint("/gallery/preferences",{method:"PUT",body:JSON.stringify(payload)}).then(function(body){
-        if (version !== preferenceVersion) return;
+        if (version !== preferenceVersion) {
+          // A newer change is waiting. If it fails, go back to what this save stored.
+          savedPreferences = JSON.parse(JSON.stringify(body.preferences || body));
+          if (presentationBeforeSave === undefined) return;
+          if (presentation === new URL(location.href).searchParams.get("libraryView")) {
+            presentationBeforeSave = undefined;
+            presentationFailureUrl = undefined;
+          } else presentationBeforeSave = presentation;
+          return;
+        }
         saveTimer = 0;
         state.preferences = body.preferences || body;
         savedPreferences = JSON.parse(JSON.stringify(state.preferences));
@@ -568,6 +586,8 @@
   }
   function refresh() {
     var sequence = ++requestSequence;
+    var versionAtRequest = preferenceVersion;
+    var savedAtRequest = savedPreferences;
     surface.setAttribute("aria-busy", "true");
     var nextOrg = libraryOrg();
     if (nextOrg !== state.org) {
@@ -588,7 +608,8 @@
     return endpoint(projectionUrl()).then(function (body) {
       if (sequence !== requestSequence) return;
       surface.removeAttribute("aria-busy");
-      normalizeProjection(body);
+      // The answer can be older than a change or a save that happened since the request.
+      normalizeProjection(body, !saveTimer && versionAtRequest === preferenceVersion && savedAtRequest === savedPreferences);
       if (!projectionReady || projectionFailed) status("");
       projectionReady = true;
       projectionFailed = false;
