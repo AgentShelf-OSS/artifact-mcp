@@ -59,7 +59,7 @@ async function flush() {
   await new Promise(resolve => setTimeout(resolve, 0));
 }
 
-// The preference debounce is 180 ms; wait past it so the save fires.
+// A save starts 180 ms after the last change.
 async function waitForSave() {
   await new Promise(resolve => setTimeout(resolve, 220));
 }
@@ -504,6 +504,57 @@ test("a confirmed view survives a later failed density change and keeps its URL"
     assert.equal(doc.querySelector("#collection-surface").dataset.view, "sheets");
   });
 });
+
+test("a newer failed view change returns to the view that the server confirmed", async () => {
+  await withRail(async ({ win, requests }) => {
+    const ids = ["alpha"];
+    const libraryView = () => new URL(win.location.href).searchParams.get("libraryView");
+    await loadRibbons({ win, requests }, ids);
+    win.ArtifactCollections.setView("sheets");
+    await waitForSave();
+    win.ArtifactCollections.setView("reel");
+    await resolveSave(requests[2], makePreferences(ids, { view: "sheets" }));
+    assert.equal(libraryView(), "reel");
+    await waitForSave();
+    await failSave(requests[3], "Preference write blocked");
+    assert.equal(win.ArtifactCollections.getState().view, "sheets");
+    assert.equal(libraryView(), "sheets");
+  });
+});
+
+test("a failed view change keeps a URL without a view when an older save finishes first", async () => {
+  await withRail(async ({ win, requests }) => {
+    await project(requests[0], folders(["alpha"]), 0, makePreferences(["alpha"]));
+    win.ArtifactCollections.setDensity("large");
+    await waitForSave();
+    win.ArtifactCollections.setView("sheets");
+    await resolveSave(requests[1], makePreferences(["alpha"], { previewSize: "large" }));
+    await waitForSave();
+    await failSave(requests[2], "Preference write blocked");
+    assert.equal(win.ArtifactCollections.getState().view, "all");
+    assert.equal(new URL(win.location.href).searchParams.has("libraryView"), false);
+  });
+});
+
+for (const [name, waitFirst] of [["long before", true], ["just before", false]]) {
+  test(`a choice made ${name} the first folder answer keeps the stored preferences`, async () => {
+    await withRail(async ({ win, requests }) => {
+      const ids = ["alpha", "beta"];
+      const stored = makePreferences(ids, { collapsed: ["alpha"], order: ["beta", "alpha"] });
+      win.ArtifactCollections.setDensity("large");
+      if (waitFirst) await waitForSave();
+      assert.equal(requests.length, 1);
+      await project(requests[0], folders(ids), 0, stored);
+      assert.equal(win.document.documentElement.dataset.collectionDensity, "large");
+      await waitForSave();
+      assert.equal(requests.length, 2);
+      assert.deepEqual(JSON.parse(requests[1].options.body), { ...stored, previewSize: "large" });
+      await failSave(requests[1], "Preference write blocked");
+      assert.deepEqual(JSON.parse(JSON.stringify(win.ArtifactCollections.getState().preferences)), stored);
+      assert.equal(win.document.documentElement.dataset.collectionDensity, "compact");
+    });
+  });
+}
 
 test("a failed view change restores the previous view and URL", async () => {
   await withRail(async ({ win, requests }) => {
