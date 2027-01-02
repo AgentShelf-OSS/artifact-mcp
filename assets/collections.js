@@ -65,6 +65,12 @@
     statusLine.textContent = message || "";
     statusLine.dataset.kind = kind || "";
   }
+  // A failed request reports in its dialog while it is open, and in
+  // the status line once it is closed, so the error is not lost.
+  function dialogError(dialog, message) {
+    if (dialog.open) dialog.querySelector(".category-error").textContent = message;
+    else status(message, "error");
+  }
   function renderSurface(markup) {
     while (statusLine.nextSibling) statusLine.nextSibling.remove();
     surface.insertAdjacentHTML("beforeend", markup);
@@ -694,7 +700,7 @@
       if(!editing) body.artifactIds = Array.from(new Set(initialArtifactIds.concat(form.elements.coverArtifactId.value || [])));
       submit.disabled = true;
       form.querySelector(".category-error").textContent = "";
-      endpoint(editing ? "/collections/"+encodeURIComponent(collection.id) : "/collections",{method:editing ? "PATCH" : "POST",body:JSON.stringify(body)}).then(function(){dialog.close(editing ? "saved" : "created");return refresh();}).then(function(){status(editing ? "Folder updated" : "Folder created","success");}).catch(function(error){form.querySelector(".category-error").textContent = error.message;submit.disabled = false;});
+      endpoint(editing ? "/collections/"+encodeURIComponent(collection.id) : "/collections",{method:editing ? "PATCH" : "POST",body:JSON.stringify(body)}).then(function(){dialog.close(editing ? "saved" : "created");return refresh();}).then(function(){status(editing ? "Folder updated" : "Folder created","success");}).catch(function(error){dialogError(dialog, error.message);submit.disabled = false;});
     });
     form.elements.name.addEventListener("input",function(){form.elements.name.setCustomValidity("");});
   }
@@ -735,7 +741,7 @@
       if(event.submitter !== submit || submit.disabled) return;
       submit.disabled = true;
       dialog.querySelector(".category-error").textContent = "";
-      endpoint("/collections/"+encodeURIComponent(id),{method:"DELETE"}).then(function(){dialog.close("deleted");if(onDeleted) onDeleted();status("Folder deleted","success");return refresh();}).catch(function(error){dialog.querySelector(".category-error").textContent = error.message;submit.disabled = false;});
+      endpoint("/collections/"+encodeURIComponent(id),{method:"DELETE"}).then(function(){dialog.close("deleted");if(onDeleted) onDeleted();status("Folder deleted","success");return refresh();}).catch(function(error){dialogError(dialog, error.message);submit.disabled = false;});
     });
   }
   function openFolder(collectionId) {
@@ -834,11 +840,11 @@
         dialog.close("saved");
       } catch (failure) {
         if (completed) await refresh();
-        error.textContent = (completed ? "Some changes were saved. " : "") + failure.message;
         saving = false;
         for (var control of form.elements) control.disabled = false;
         submit.textContent = "Save members";
-        submit.focus();
+        if (dialog.open) submit.focus();
+        dialogError(dialog, (completed ? "Some changes were saved. " : "") + failure.message);
       }
     });
   }
@@ -860,7 +866,8 @@
         if (result === "created") dialog.close("created");
       });
     });
-    dialog.querySelector("form").addEventListener("submit", function (event) { if (!event.submitter || event.submitter.value !== "save") return; event.preventDefault(); if (!selectedIds.length) { dialog.close(); dialog.remove(); return; } var changed = Array.from(dialog.querySelectorAll('.picker-row input[data-changed="1"]')); var adds=changed.filter(function(input){return input.checked;}).map(function(input){return input.value;});var removes=changed.filter(function(input){return !input.checked;}).map(function(input){return input.value;}); var submit=dialog.querySelector("button[value=save]");submit.disabled=true;var calls = adds.map(function (id) { return endpoint("/collections/" + encodeURIComponent(id) + "/memberships", { method: "POST", body: JSON.stringify({ artifactIds: selectedIds }) }); }).concat(removes.map(function (id) { return endpoint("/collections/" + encodeURIComponent(id) + "/memberships", { method: "DELETE", body: JSON.stringify({ artifactIds: selectedIds }) }); })); Promise.all(calls).then(function () { selectedIds.forEach(function (id) { selectedArtifacts.delete(id); }); updateSelection(); dialog.close(); dialog.remove(); return refresh(); }).catch(function (error) { dialog.querySelector(".category-error").textContent = error.message;submit.disabled=false;refresh(); }); });
+    dialog.querySelector("form").addEventListener("submit", function (event) { if (!event.submitter || event.submitter.value !== "save") return; event.preventDefault(); if (!selectedIds.length) { dialog.close(); dialog.remove(); return; } var changed = Array.from(dialog.querySelectorAll('.picker-row input[data-changed="1"]')); var adds=changed.filter(function(input){return input.checked;}).map(function(input){return input.value;});var removes=changed.filter(function(input){return !input.checked;}).map(function(input){return input.value;}); var submit=dialog.querySelector("button[value=save]");submit.disabled=true;var calls = adds.map(function (id) { return endpoint("/collections/" + encodeURIComponent(id) + "/memberships", { method: "POST", body: JSON.stringify({ artifactIds: selectedIds }) }); }).concat(removes.map(function (id) { return endpoint("/collections/" + encodeURIComponent(id) + "/memberships", { method: "DELETE", body: JSON.stringify({ artifactIds: selectedIds }) }); })); Promise.all(calls).then(function () { selectedIds.forEach(function (id) { selectedArtifacts.delete(id); }); updateSelection(); dialog.close(); dialog.remove(); return refresh(); }).catch(function (error) { submit.disabled=false; // refresh() can clear the status line, so report only once it settles.
+              refresh().then(function () { dialogError(dialog, error.message); }); }); });
   }
   function reorder(id, delta) { var rows = orderedCollections(); var index = rows.findIndex(function (row) { return row.id === id; }); var next = index + delta; if (index < 0 || next < 0 || next >= rows.length) return; var order = rows.map(function (row) { return row.id; }); var moved = order.splice(index, 1)[0]; order.splice(next, 0, moved); var byOrg = Object.assign({}, state.preferences.collectionOrderByOrg || {}); byOrg[preferenceOrg()] = order; savePreferences({ collectionOrderByOrg: byOrg }); render(); status("Moved folder to position "+(next+1)+" of "+rows.length,"success"); }
   function toggleCollapse(id) { var byOrg = Object.assign({}, state.preferences.collapsedCollectionIdsByOrg || {}); var list = (byOrg[preferenceOrg()] || []).slice(); var index = list.indexOf(id); if (index < 0) list.push(id); else list.splice(index, 1); byOrg[preferenceOrg()] = list; savePreferences({ collapsedCollectionIdsByOrg: byOrg }); render(); }
